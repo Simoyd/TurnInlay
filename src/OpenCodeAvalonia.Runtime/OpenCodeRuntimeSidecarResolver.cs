@@ -8,11 +8,11 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string CustomSidecarVersionFamilyPrefix = "1.14.24-avalonia.";
-    private const string CustomReleaseVersion = "1.14.24-avalonia.20260427.1";
-    private const string CustomDevVersion = "1.14.24-avalonia.dev";
+    private const string CustomSidecarVersionFamilyPrefix = "1.15.10-avalonia.";
+    private const string CustomReleaseVersion = "1.15.10-avalonia.20260524.1";
+    private const string CustomDevVersion = "1.15.10-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "6f849bc2a8a73fd4f00cdce1e7427fe26aa996df";
+    private const string ExpectedForkCommit = "b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
@@ -86,7 +86,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         }
 
         // Intentional guardrail: do not download official anomalyco/opencode assets or reuse
-        // the old official 1.14.24 cache. Agents must use the repo-recorded fork sidecar
+        // old official caches. Agents must use the repo-recorded fork sidecar
         // produced by the DebugHost ensure script or an explicitly supplied custom artifact.
         throw new InvalidOperationException(
             $"No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to the selected custom fork sidecar reporting '{CustomReleaseVersion}' or '{CustomDevVersion}'.");

@@ -37,7 +37,7 @@ OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only.
 - Additive message-part presentation metadata such as `OpenCodeToolMessagePart.DisplayDescriptor` is snapshot-safe display state. Consumers should treat it as optional and display-only, with raw tool input/details and existing parser fallbacks remaining the compatibility path when descriptors are absent.
 
 ## Runtime Sidecars
-- The built-in resolver supports only the repo-selected custom sidecar identities for this repo version: release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`.
+- The built-in resolver supports only the repo-selected custom sidecar identities for this repo version: release `1.15.10-avalonia.20260524.1` or stamped dev `1.15.10-avalonia.dev`.
 - Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are unsupported fallbacks.
 - Built-in runtime support is 1:1 version-locked: one OpenCodeAvalonia repo version supports one repo-selected custom sidecar identity. A custom version prefix alone does not make an arbitrary sidecar suffix supported.
 - Selected dev sidecars require matching provenance stamps for RID, version, parent gitlink, upstream commit, and executable hash; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.

@@ -9,10 +9,11 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 
 internal static class Program
 {
-    private const string DefaultDevVersion = "1.14.24-avalonia.dev";
+    private const string DefaultDevVersion = "1.15.10-avalonia.dev";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const int StampSchemaVersion = 1;
     private const int CapturedProcessOutputLimit = 64 * 1024;
+    private const int EnsureLockTimeoutSeconds = 300;
     private const string WindowsBuildWorkspaceExcludedNamesVersion = "1";
 
     private static readonly HashSet<string> WindowsBuildWorkspaceExcludedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -73,6 +74,8 @@ internal static class Program
         {
             Fail($"Tool resolved repo root '{expectedGitRepoRoot}', but git reported '{actualRepoRoot}'.");
         }
+
+        using var ensureLock = AcquireEnsureLock(repoRoot);
 
         var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
         var rid = GetCurrentRid();
@@ -228,6 +231,47 @@ internal static class Program
         File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
         WriteStep($"Wrote dev sidecar stamp: {stampPath}");
         CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+    }
+
+    private static FileStream AcquireEnsureLock(string repoRoot)
+    {
+        var lockDirectory = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev");
+        Directory.CreateDirectory(lockDirectory);
+        var lockPath = Path.Combine(lockDirectory, ".ensure.lock");
+        var deadline = DateTime.UtcNow.AddSeconds(EnsureLockTimeoutSeconds);
+        var reportedWait = false;
+
+        while (true)
+        {
+            try
+            {
+                var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                stream.SetLength(0);
+                using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
+                writer.WriteLine($"pid={Environment.ProcessId}");
+                writer.WriteLine($"startedUtc={DateTimeOffset.UtcNow:O}");
+                writer.Flush();
+                stream.Position = 0;
+                return stream;
+            }
+            catch (IOException exception)
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    throw new ToolFailureException(
+                        $"Timed out after {EnsureLockTimeoutSeconds} seconds waiting for another sidecar ensure process to release '{lockPath}'.",
+                        exception);
+                }
+
+                if (!reportedWait)
+                {
+                    WriteStep($"Waiting for another sidecar ensure process to release {lockPath}");
+                    reportedWait = true;
+                }
+
+                Thread.Sleep(250);
+            }
+        }
     }
 
     private static string ResolveRepoRoot(string? explicitRepoRoot)
@@ -1247,7 +1291,7 @@ Options:
   --target-dir      Required app output directory that receives runtimes/<rid>/native/<executable>.
   --configuration  Build configuration recorded in the sidecar identity. Defaults to Debug.
   --repo-root      Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
-  --dev-version    Custom dev sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.14.24-avalonia.dev.
+  --dev-version    Custom dev sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.15.10-avalonia.dev.
   --force          Rebuild even when cache stamp and executable hash are current.
 """);
     }

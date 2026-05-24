@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready for separate implementation prompt; planning only in this task.
+- Phase: review-fix staging lane validated for source/typecheck/fast-runtime coverage where possible; upstream publication, release artifacts, and live current-RID artifact proof remain blocked.
 - Last updated: 2026-05-24.
-- Current confidence: high for implementation planning; no runtime correctness is claimed until the validation gates below pass.
-- Next action: implement this plan in an upstream/submodule write task; do not start implementation from this planning task.
+- Current confidence: high for upstream source seam port after source tests and moderate-high for parent identity/environment/tooling updates after compile and fast-runtime validation; no live current-RID artifact correctness is claimed until the later validation gates below pass.
+- Next action: push or otherwise publish the upstream fork commit before any parent integration push, then build/prove the selected current-RID sidecar artifact from the committed parent gitlink.
 
 ## Goal
 
@@ -31,7 +31,7 @@ Default chosen: complete the full custom sidecar update path, including a new cu
 - Implementing unrelated upstream product features just because `v1.15.10` contains them.
 - Turning OpenCodeAvalonia into a Desktop/TUI shell clone.
 - Adding embedded PTY terminal UI, editor/browser/file-viewer panes, provider credential ownership, dynamic sidecar negotiation, package-managed multi-version sidecar acquisition, or multi-RID release claims unless a separate user request promotes that scope.
-- Running implementation, builds, tests, sidecar builds, release publication, branch pushes, or gitlink changes in this planning-only task.
+- Parent staging/commit, branch pushes, release publication, and final selected-artifact proof in this narrowed parent implementation lane.
 
 ## Current And Target Facts
 
@@ -349,6 +349,31 @@ These are useful to know but should not be implemented as part of the sidecar up
 - Manual blocker ledger status:
 - Protected root/submodule alignment status if merged:
 
+Partial implementation evidence from this narrowed upstream-source pass:
+
+- Upstream branch/ref: local `ai/oca-v1.15.10-sidecar` in `upstream/opencode`.
+- Upstream base commit: `d74d166acf40e51146f8547216913a4e787a4bc1` (`v1.15.10`).
+- Upstream custom commit: local `b141ad24d` (`Harden Avalonia sidecar auth edge cases`), not pushed/fetchable yet; it is based on local `0aa10a4fe` (`Port Avalonia sidecar seams to v1.15.10`).
+- Parent gitlink commit at the end of the narrowed upstream-source pass: not advanced/committed in parent; parent worktree only recorded a dirty submodule gitlink.
+- Parent task branch/commit: not committed by instruction.
+- Validation commands/results: `bun install --frozen-lockfile` passed; `bun run typecheck` passed; `bun run test:httpapi` passed with `mode=coverage selected=156 scenarioTimeout=30s effectRoutes=138 missing=0 extra=0`; targeted `bun test test/server/httpapi-session.test.ts test/server/httpapi-instance-context.test.ts test/server/httpapi-workspace-routing.test.ts test/server/httpapi-promptasync-context.test.ts test/session/prompt.test.ts` passed with `89 pass`, `0 fail`, `356 expect() calls`; `git diff --check` passed.
+- Live sidecar proof path/results: not run; no current-RID artifact/runtime support claim made.
+- Docs updated at the end of the narrowed upstream-source pass: only this execution ledger; parent product docs were not updated in that earlier pass because parent runtime/artifact truth had not changed yet.
+- Manual blocker ledger status: upstream publication, parent gitlink/runtime/docs work, current-RID artifact proof, and release publication remain blocked/out of current narrowed scope.
+
+Parent implementation evidence from the follow-up parent integration lane:
+
+- Parent gitlink commit: worktree/submodule currently points at local upstream commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`; this staging lane is expected to commit the parent gitlink and matching resolver/docs updates locally before handoff.
+- Parent runtime identity: `OpenCodeRuntimeSidecarResolver` now selects release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, repository `Simoyd/opencode`, and expected fork commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`.
+- Parent launch environment: built-in launches now set `OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING=1`, scrub inherited unsupported workspace/storage/permission/pure/broad-experimental OpenCode env flags, and fingerprint allowed inherited config/auth/model/runtime sidecar inputs for shared-lease isolation; dev-source launch now checks the `1.15.10` package version plus custom route/diagnostic/workspace-routing markers instead of accepting compaction markers alone.
+- Parent tooling: `.NET` sidecar ensure and legacy PowerShell ensure default to `1.15.10-avalonia.dev`.
+- Parent tooling race fix: `.NET` sidecar ensure now takes a repo-local file lock under `artifacts/opencode-sidecars/dev/.ensure.lock` so parallel sample project builds serialize submodule update/build/copy work instead of racing on the submodule index.
+- Parent parser/API audit: no public contract shape was added in this lane; existing MessageV2 parsing remains fail-safe for unknown part kinds, visible context still uses `POST /session/{id}/message` with `noReply = true`, staged context uses provider-only `context/stage`, and route/event paths match the ported upstream custom routes. Live artifact proof is still required before claiming runtime behavior.
+- Release artifact proof: not run/not available; selected release identity is recorded but release assets/publication/provenance remain blockers.
+- Live sidecar proof path/results: blocked; no selected current-RID artifact was built/proven from the new parent gitlink in this lane, and release/dev artifacts remain unpublished/unproven.
+- Parent validation commands/results: `dotnet build OpenCodeAvalonia.sln` failed before the ensure lock fix because parallel sample project sidecar ensure invocations raced on `upstream/opencode/index.lock` while parent `HEAD:upstream/opencode` still named the old gitlink; after the review-fix lane, `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` passed with `318` tests; `git diff --check` passed in parent and upstream; unresolved-conflict check passed. The commit-state gitlink gate is expected to pass only after this lane commits the parent gitlink and resolver update.
+- Upstream review-fix validation commands/results: `bun install --frozen-lockfile` passed; `bun run typecheck` passed; `bun run test:httpapi` passed with `157` scenarios in coverage/auth/effect modes; `bun test test/server/httpapi-authorization.test.ts test/server/httpapi-ui.test.ts test/server/httpapi-listen.test.ts` passed with `30` tests; upstream `git diff --check` passed.
+
 ## Flat Done Ledger
 
 - [x] Created isolated task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-upstream-opencode-update-plan` on branch `ai/upstream-opencode-update-plan` from fetched `origin/dev`.
@@ -367,21 +392,46 @@ These are useful to know but should not be implemented as part of the sidecar up
   - `session-id-0810`: product boundary/docs/no-deferral.
   - `session-id-0809`: artifact/workflow/provenance.
 - [x] Synthesized findings into this no-deferral implementation/refactor plan.
+- [x] Checked out local submodule implementation branch `ai/oca-v1.15.10-sidecar` from exact target commit `d74d166acf40e51146f8547216913a4e787a4bc1`.
+- [x] Ported upstream custom source seams for `/session/{id}/turns`, staged provider-only context, compacted range recall, stream diagnostics, `/event` filtering/instrumentation, `/global/event` instrumentation, auth hardening, and workspace-routing isolation controls.
+- [x] Retired `/session/{id}/context/history` for this source pass after confirming no active source dependency emerged.
+- [x] Added upstream source exercise coverage for the custom routes and workspace-routing fail-closed behavior.
+- [x] Removed generated untracked `packages/opencode/config.json` after validation classified it as a local test artifact.
+- [x] Created local upstream submodule commit `0aa10a4fe` on `ai/oca-v1.15.10-sidecar`; it is not pushed/fetchable yet.
+- [x] Created follow-up local upstream submodule commit `b141ad24d` on `ai/oca-v1.15.10-sidecar` for review fixes to Basic-only auth tests/comments, PTY Basic-auth connection proof, public UI auth proof, and typed staged-context 400 behavior; it is not pushed/fetchable yet.
+- [x] Updated parent resolver selected identity to release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, and expected fork commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`.
+- [x] Updated sidecar-producing defaults in `tools/OpenCodeAvalonia.SidecarEnsure` and `scripts/ensure-opencode-dev-sidecar.ps1` to `1.15.10-avalonia.dev`.
+- [x] Updated built-in launch environment to enable upstream workspace-routing fail-closed behavior, scrub inherited unsupported OpenCode workspace/storage/permission/pure/broad-experimental env flags, and fingerprint allowed inherited sidecar behavior inputs that may legitimately affect a shared process.
+- [x] Strengthened dev-source launch validation to require the `1.15.10` package version plus custom route, staged-context, diagnostics, and workspace-routing markers.
+- [x] Updated parent runtime tests and sidecar identity docs/decision supersession notes for the new selected identity.
+- [x] Added a repo-local interprocess lock to `.NET` sidecar ensure after the default solution build exposed parallel sample-project ensure races against the submodule index.
+- [x] Ran parent compile validation with sidecar ensure disabled and fast runtime validation excluding the commit-state gitlink gate.
+- [x] Ran review-fix upstream validation: frozen-lockfile install, typecheck, HttpApi route exercise coverage/auth/effect, focused auth/UI/listen tests, and diff whitespace checks.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Type | Needed For | Current State | Bypass/Decision | Status |
 | --- | --- | --- | --- | --- | --- |
-| Separate implementation authorization | Product/workflow decision | Any code/submodule/artifact changes | User requested planning only | Stop before implementation | Clear for this task; required later |
-| Upstream fork branch push | External mutation | Fetchable parent gitlink | Not performed in planning | Required during implementation | Blocked later |
-| Custom release publication credentials/authorization | External mutation/resource | Release identity acceptance | Not available/proven in planning | Full release path is default; stop blocked if unavailable | Blocked later |
-| Current-RID custom sidecar build prerequisites | Runtime artifact proof | Any runtime support claim | Not run in planning | Required during implementation | Blocked later |
+| Separate implementation authorization | Product/workflow decision | Any code/submodule/artifact changes | User authorized this parent implementation lane | Local parent staging/commit is in scope for this lane; upstream publication and parent integration remain separate closeout steps | Clear for this lane |
+| Upstream fork branch push | External mutation | Fetchable parent gitlink | Local upstream commit `b141ad24d` exists but is not pushed | Required before parent integration/merge | Blocked |
+| Parent task-branch staging/commit | Workflow/handoff | Durable parent gitlink/resolver/docs handoff and gitlink-state tests | This review-fix lane is staging/commit-capable and has no known local handoff blocker; exact commit is reported in the handoff response | Required before parent integration; integration still requires upstream publish first | Clear for local handoff |
+| Custom release publication credentials/authorization | External mutation/resource | Release identity acceptance and release-artifact availability claims | Not available/proven in this lane | Full release path is default; stop blocked if unavailable | Blocked |
+| Current-RID custom sidecar build prerequisites | Runtime artifact proof | Any runtime support claim | Not run; no selected dev/release artifact has been built and proven from the new gitlink | Required after parent gitlink handoff/commit or explicit artifact-build lane | Blocked |
 | Real provider credentials/accounts | External resource | Only real-provider-quality claims | Not needed for route fake-provider proof | Use fake provider unless real-provider scope is promoted | Future/out of current update unless promoted |
 | Manual UI smoke | Manual validation | DebugHost/Zellij visual claims | Not run by agent | Operator-owned unless explicitly delegated | Future/out of update unless promoted |
 
-## Validation For This Plan-Only Task
+## Validation For This Parent Implementation Lane
 
+- Failed earlier: `dotnet build OpenCodeAvalonia.sln` failed in sample-project sidecar ensure because two ensure invocations raced on the submodule index while parent `HEAD:upstream/opencode` still recorded the old gitlink; a repo-local ensure lock was added afterward, and default sidecar-ensure build still needs a post-commit/artifact lane before it can be used as live sidecar proof.
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Failed earlier as expected for commit-state gate: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` failed only at `OpenCodeRuntimeSmokeTests.SidecarGitlinkMatchesResolverExpectedCommit` because the parent gitlink had not been committed yet and the guard reads `HEAD:upstream/opencode`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` (`317` passed, `0` failed).
 - Passed: `git diff --check`.
-- Passed: conflict-marker scan in edited Markdown found no matches.
-- Passed: targeted sidecar/version stale-wording review found only intentional current/target/no-deferral analysis references in this plan.
-- Product build/tests are not applicable for this analysis-only docs plan because product code, tests, resolver constants, submodule gitlink, and runtime behavior are unchanged.
+- Passed: unresolved-conflict check (`git diff --name-only --diff-filter=U`) produced no files.
+- Blocked: live current-RID selected sidecar artifact proof; no custom dev/release artifact built from a committed parent gitlink and no release assets are published/proven.
+- Passed: `bun install --frozen-lockfile` in `upstream/opencode` after validation exposed duplicate Effect package installs in `node_modules`.
+- Passed: `bun run typecheck` in `upstream/opencode`.
+- Passed: `bun run test:httpapi` in `upstream/opencode/packages/opencode` (`157` route scenarios in coverage/auth/effect modes, `0` failed).
+- Passed: `bun test test/server/httpapi-authorization.test.ts test/server/httpapi-ui.test.ts test/server/httpapi-listen.test.ts` in `upstream/opencode/packages/opencode` (`30` passed, `0` failed).
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` (`318` passed, `0` failed).

@@ -9,7 +9,7 @@ This note records the current pre-release packaging and validation stance.
 - Packages include the root `README.md` and `NOTICE` for context and upstream attribution.
 
 ## First RC Scope
-- First RC is single/current-RID only: it supports the repo-selected custom sidecar identity supplied through the app-local or override path for the host's current RID, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`.
+- First RC is single/current-RID only: it supports the repo-selected custom sidecar identity supplied through the app-local or override path for the host's current RID, currently release `1.15.10-avalonia.20260524.1` or stamped dev `1.15.10-avalonia.dev`.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
@@ -25,7 +25,7 @@ This note records the current pre-release packaging and validation stance.
 - NuGet packages do not bundle a runtime sidecar yet.
 - Built-in startup requires the repo-selected custom sidecar identity supplied through the supported app-local or override path; arbitrary custom suffixes are rejected.
 - Official OpenCode sidecars, old official runtime caches, and ambient `PATH` executables are rejected as fallbacks.
-- Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC.
+- Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC. Publication/provenance for the selected `1.15.10-avalonia.20260524.1` custom release assets is still required before claiming release-artifact availability for that identity.
 
 ## Current Not Claimed
 - Production-ready release posture.
