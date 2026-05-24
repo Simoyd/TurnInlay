@@ -6,7 +6,7 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed class ZellijSamplePane
 {
-    private static readonly Thickness ThinPaneChromePadding = new(1);
+    private static readonly Thickness ThinPaneChromePadding = new(0);
 
     public ZellijSamplePane(string id, string title, string? workspaceOverride = null)
     {

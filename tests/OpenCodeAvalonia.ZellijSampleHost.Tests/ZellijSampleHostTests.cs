@@ -17,6 +17,7 @@ namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 public sealed class ZellijSampleHostTests : IDisposable
 {
     private const double ThinPaneGap = 1;
+    private static readonly Thickness ZeroControlChromePadding = new(0);
     private static readonly Thickness ThinPaneThickness = new(ThinPaneGap);
 
     private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessZellijSampleHostTestApp));
@@ -76,7 +77,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(0, Grid.GetRow(operatorPane.Control));
             Assert.Equal(0, Grid.GetColumn(operatorPane.Control));
             Assert.Equal("Sample pane Operator", AutomationProperties.GetName(operatorPane.Control));
-            Assert.Equal(ThinPaneThickness, operatorPane.Control.Resources["OpenCodeControlChromePadding"]);
+            Assert.Equal(ZeroControlChromePadding, operatorPane.Control.Resources["OpenCodeControlChromePadding"]);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, operatorPane.Control));
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<Border>(),
