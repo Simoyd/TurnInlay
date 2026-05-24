@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: review-fix staging lane validated for source/typecheck/fast-runtime coverage where possible; upstream publication, release artifacts, and live current-RID artifact proof remain blocked.
+- Phase: review-fix staging lane validated for source/typecheck/fast-runtime coverage and local dev current-RID artifact proof. Remaining blockers are upstream publication, release artifacts/provenance, and parent integration.
 - Last updated: 2026-05-24.
-- Current confidence: high for upstream source seam port after source tests and moderate-high for parent identity/environment/tooling updates after compile and fast-runtime validation; no live current-RID artifact correctness is claimed until the later validation gates below pass.
-- Next action: push or otherwise publish the upstream fork commit before any parent integration push, then build/prove the selected current-RID sidecar artifact from the committed parent gitlink.
+- Current confidence: high for upstream source seam port after source tests and moderate-high for parent identity/environment/tooling updates after compile, fast-runtime validation, and local dev current-RID artifact proof; release artifact/provenance correctness is not claimed until release publication gates pass.
+- Next action: push or otherwise publish the upstream fork commit before any parent integration push; release publication/provenance remains blocked separately before accepting the release identity.
 
 ## Goal
 
@@ -31,7 +31,7 @@ Default chosen: complete the full custom sidecar update path, including a new cu
 - Implementing unrelated upstream product features just because `v1.15.10` contains them.
 - Turning OpenCodeAvalonia into a Desktop/TUI shell clone.
 - Adding embedded PTY terminal UI, editor/browser/file-viewer panes, provider credential ownership, dynamic sidecar negotiation, package-managed multi-version sidecar acquisition, or multi-RID release claims unless a separate user request promotes that scope.
-- Parent staging/commit, branch pushes, release publication, and final selected-artifact proof in this narrowed parent implementation lane.
+- Branch pushes, parent integration, release publication, and release-asset provenance proof in this narrowed parent implementation lane.
 
 ## Current And Target Facts
 
@@ -360,7 +360,7 @@ Partial implementation evidence from this narrowed upstream-source pass:
 - Validation commands/results: `bun install --frozen-lockfile` passed; `bun run typecheck` passed; `bun run test:httpapi` passed with `mode=coverage selected=156 scenarioTimeout=30s effectRoutes=138 missing=0 extra=0`; targeted `bun test test/server/httpapi-session.test.ts test/server/httpapi-instance-context.test.ts test/server/httpapi-workspace-routing.test.ts test/server/httpapi-promptasync-context.test.ts test/session/prompt.test.ts` passed with `89 pass`, `0 fail`, `356 expect() calls`; `git diff --check` passed.
 - Live sidecar proof path/results: not run; no current-RID artifact/runtime support claim made.
 - Docs updated at the end of the narrowed upstream-source pass: only this execution ledger; parent product docs were not updated in that earlier pass because parent runtime/artifact truth had not changed yet.
-- Manual blocker ledger status: upstream publication, parent gitlink/runtime/docs work, current-RID artifact proof, and release publication remain blocked/out of current narrowed scope.
+- Manual blocker ledger status at that earlier pass: upstream publication, parent gitlink/runtime/docs work, local current-RID artifact proof, and release publication were still outside that narrowed upstream-source scope; the follow-up parent lane later cleared parent work and local dev current-RID proof only.
 
 Parent implementation evidence from the follow-up parent integration lane:
 
@@ -369,7 +369,7 @@ Parent implementation evidence from the follow-up parent integration lane:
 - Parent launch environment: built-in launches now set `OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING=1`, scrub inherited unsupported workspace/storage/permission/pure/broad-experimental OpenCode env flags, and fingerprint allowed inherited config/auth/model/runtime sidecar inputs for shared-lease isolation; dev-source launch now checks the `1.15.10` package version plus custom route/diagnostic/workspace-routing markers instead of accepting compaction markers alone.
 - Parent tooling: `.NET` sidecar ensure and legacy PowerShell ensure default to `1.15.10-avalonia.dev`.
 - Parent tooling race fix: `.NET` sidecar ensure now takes a repo-local file lock under `artifacts/opencode-sidecars/dev/.ensure.lock` so parallel sample project builds serialize submodule update/build/copy work instead of racing on the submodule index.
-- Parent parser/API audit: no public contract shape was added in this lane; existing MessageV2 parsing remains fail-safe for unknown part kinds, visible context still uses `POST /session/{id}/message` with `noReply = true`, staged context uses provider-only `context/stage`, and route/event paths match the ported upstream custom routes. Live artifact proof is still required before claiming runtime behavior.
+- Parent parser/API audit: no public contract shape was added in this lane; existing MessageV2 parsing remains fail-safe for unknown part kinds, visible context still uses `POST /session/{id}/message` with `noReply = true`, staged context uses provider-only `context/stage`, and route/event paths match the ported upstream custom routes. Local dev live artifact proof is recorded below; release artifact/provenance claims remain blocked.
 - Release artifact proof: not run/not available; selected release identity is recorded but release assets/publication/provenance remain blockers.
 - Live sidecar proof path/results: passed for the local current-RID dev artifact after parent commit `1759c13a52647a14ecca9e2012dc1db0b46ed6b0`; `dotnet build OpenCodeAvalonia.sln` rebuilt and smoke-tested `1.15.10-avalonia.dev`, wrote cache stamp `artifacts/opencode-sidecars/dev/1.15.10-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json`, and refreshed DebugHost/Zellij app-local `runtimes/linux-x64/native/opencode` binaries. Stamp evidence: `devVersion=1.15.10-avalonia.dev`, `runtimeIdentifier=linux-x64`, `parentGitlink=6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`, `upstreamCommit=6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`, `version=1.15.10-avalonia.dev`, executable SHA-256 `3C268285713F9C452CA60E09FDCA37B00F4D69DBA9EF634AAA32164277CB9A58`; cache and DebugHost app-local `opencode --version` both returned `1.15.10-avalonia.dev`.
 - Parent validation commands/results: `dotnet build OpenCodeAvalonia.sln` failed before the ensure lock fix because parallel sample project sidecar ensure invocations raced on `upstream/opencode/index.lock` while parent `HEAD:upstream/opencode` still named the old gitlink; after the review-fix lane, `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` passed with `318` tests; `git diff --check` passed in parent and upstream; unresolved-conflict check passed. After parent handoff commit `1759c13a52647a14ecca9e2012dc1db0b46ed6b0`, `git diff --check` passed, conflict-marker scan passed, `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed, `dotnet build OpenCodeAvalonia.sln` passed and rebuilt the current-RID dev sidecar, `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with Runtime `17` tests, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker `13`, Core `15`, Runtime `320`, Controls `227`, DebugHost `22`, and ZellijSampleHost `88` tests.
@@ -428,13 +428,13 @@ Parent implementation evidence from the follow-up parent integration lane:
 
 ## Validation For This Parent Implementation Lane
 
-- Failed earlier: `dotnet build OpenCodeAvalonia.sln` failed in sample-project sidecar ensure because two ensure invocations raced on the submodule index while parent `HEAD:upstream/opencode` still recorded the old gitlink; a repo-local ensure lock was added afterward, and default sidecar-ensure build still needs a post-commit/artifact lane before it can be used as live sidecar proof.
+- Failed earlier: `dotnet build OpenCodeAvalonia.sln` failed in sample-project sidecar ensure because two ensure invocations raced on the submodule index while parent `HEAD:upstream/opencode` still recorded the old gitlink; a repo-local ensure lock was added afterward, and later post-parent-commit validation rebuilt and smoke-tested the local dev current-RID artifact.
 - Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
 - Failed earlier as expected for commit-state gate: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` failed only at `OpenCodeRuntimeSmokeTests.SidecarGitlinkMatchesResolverExpectedCommit` because the parent gitlink had not been committed yet and the guard reads `HEAD:upstream/opencode`.
 - Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` (`317` passed, `0` failed).
 - Passed: `git diff --check`.
 - Passed: unresolved-conflict check (`git diff --name-only --diff-filter=U`) produced no files.
-- Blocked: live current-RID selected sidecar artifact proof; no custom dev/release artifact built from a committed parent gitlink and no release assets are published/proven.
+- Passed later after parent handoff commit: local dev current-RID selected sidecar artifact proof; release assets/provenance remain unpublished/unproven.
 - Passed: `bun install --frozen-lockfile` in `upstream/opencode` after validation exposed duplicate Effect package installs in `node_modules`.
 - Passed: `bun run typecheck` in `upstream/opencode`.
 - Passed: `bun run test:httpapi` in `upstream/opencode/packages/opencode` (`157` route scenarios in coverage/auth/effect modes, `0` failed).
