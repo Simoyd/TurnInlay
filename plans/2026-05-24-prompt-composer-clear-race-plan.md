@@ -48,6 +48,12 @@ Fix the prompt composer race where pressing Enter submits the intended prompt, b
 - Failed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; the failure was again a varying Controls test failing from `Avalonia.Headless.HeadlessUnitTestSession.Dispose()` and the exact rerun passed.
 - Failed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"` once after a prior isolated Controls fast-suite pass; the failure was again a varying Controls test failing from `Avalonia.Headless.HeadlessUnitTestSession.Dispose()` and the exact rerun passed.
 
+## Push Closeout Ledger
+
+- Merged fetched `origin/dev` commit `f991d27` into task branch before pushing; merge commit `b93b451` brought the existing zero-control-edge-gaps changes into the task branch.
+- Passed after merge: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerEnterKeepsNextDraftTypedBeforeSubmitCompletes|FullyQualifiedName~ComposerSubmitFailureRestoresDraftOnlyWhenUneditedSinceClear|FullyQualifiedName~ComposerTransactionsPreserveDraftAndAttachmentsOnFailureAndClearOnSuccess|FullyQualifiedName~ComposerEnterSubmitsAndModifiedEnterInsertsNewLine"`.
+- Passed after merge: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"`.
+
 ## Manual Blocker And Bypass Ledger
 
 - Manual UI validation: not planned; automated headless/control tests are the validation path for this input race. No interactive app/UI launch is authorized.
