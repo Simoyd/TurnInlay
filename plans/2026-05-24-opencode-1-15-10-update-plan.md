@@ -1,14 +1,37 @@
-# 2026-05-24 OpenCode 1.15.10 Update Plan
+# 2026-05-24 OpenCode 1.15.10 Max-Confidence Refactor Plan
 
 ## Status
 
-Analysis-only plan. Implementation is explicitly not started.
+- Phase: ready for separate implementation prompt; planning only in this task.
+- Last updated: 2026-05-24.
+- Current confidence: high for implementation planning; no runtime correctness is claimed until the validation gates below pass.
+- Next action: implement this plan in an upstream/submodule write task; do not start implementation from this planning task.
 
-## Request And Scope
+## Goal
 
-- Analyze updating the repo-pinned custom OpenCode sidecar from the current `1.14.24-avalonia.*` lineage to the latest released upstream OpenCode.
-- Record a concise implementation plan and impact summary for OpenCodeAvalonia.
-- Do not update the submodule gitlink, resolver constants, tests, sidecar artifacts, runtime code, or docs that claim changed current behavior in this plan-only task.
+Update OpenCodeAvalonia from the current repo-pinned custom OpenCode sidecar lineage to latest released OpenCode `v1.15.10` while completing every refactor required by that update and preserving current OpenCodeAvalonia behavior, contracts, security posture, and validation integrity.
+
+"Do not defer anything" means every refactor needed to keep currently supported OpenCodeAvalonia runtime/control behavior working on the selected `1.15.10-avalonia.*` custom sidecar is in scope. It does not promote unrelated upstream shell/provider/PTY/MCP/LSP/Desktop features into OpenCodeAvalonia product obligations unless they are required to preserve an existing normalized contract.
+
+## Human Decisions
+
+None for planning.
+
+Default chosen: complete the full custom sidecar update path, including a new custom release identity and stamped dev identity. If implementation cannot publish/prove the custom release identity, it must stop blocked or ask for an explicit scope change; it must not silently downgrade to dev-only support.
+
+## Scope
+
+- Port the custom sidecar source from the current `1.14.24-avalonia.*` fork lineage onto official OpenCode `v1.15.10` tag commit `d74d166acf40e51146f8547216913a4e787a4bc1`.
+- Preserve current built-in runtime policy: custom-sidecar-only, one repo-selected sidecar identity, no official sidecar fallback, no dynamic compatibility negotiation, no ambient `PATH` fallback, no arbitrary custom suffix support.
+- Complete upstream sidecar, parent runtime, parser, test, artifact, provenance, and docs refactors required by the version update.
+- Publish/prove any upstream fork commit and custom release artifacts required by the selected resolver identity before claiming completion.
+
+## Out Of Scope
+
+- Implementing unrelated upstream product features just because `v1.15.10` contains them.
+- Turning OpenCodeAvalonia into a Desktop/TUI shell clone.
+- Adding embedded PTY terminal UI, editor/browser/file-viewer panes, provider credential ownership, dynamic sidecar negotiation, package-managed multi-version sidecar acquisition, or multi-RID release claims unless a separate user request promotes that scope.
+- Running implementation, builds, tests, sidecar builds, release publication, branch pushes, or gitlink changes in this planning-only task.
 
 ## Current And Target Facts
 
@@ -17,144 +40,348 @@ Analysis-only plan. Implementation is explicitly not started.
 | Current parent gitlink / resolver commit | `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df` |
 | Current accepted sidecar identities | `1.14.24-avalonia.20260427.1`, `1.14.24-avalonia.dev` |
 | Current upstream fork remote | `https://github.com/Simoyd/opencode.git` |
-| Official upstream release baseline | `v1.14.24` at `da6683fedcbb57a36c4ba54ba5ad00dd8bc2da65` |
-| Latest official release found | `v1.15.10`, published `2026-05-23T01:04:24Z` |
-| Latest official tag commit | `d74d166acf40e51146f8547216913a4e787a4bc1` |
-| Latest release target commitish | `3bf054c1d9c30b6f294def81da735a6c15cb3d07` |
-| Release asset shape | Existing resolver RID names are still present: `opencode-windows-x64-baseline.zip`, `opencode-windows-arm64.zip`, `opencode-linux-x64-baseline.tar.gz`, `opencode-linux-arm64.tar.gz`, `opencode-darwin-x64-baseline.zip`, `opencode-darwin-arm64.zip` |
-| Delta scale from current fork to latest tag | `11` current-only commits and `1563` upstream-only commits; source diff sampled at `1018` files changed under sidecar/app/sdk areas |
+| Official baseline release | `v1.14.24` at `da6683fedcbb57a36c4ba54ba5ad00dd8bc2da65` |
+| Target official release | `v1.15.10` at tag commit `d74d166acf40e51146f8547216913a4e787a4bc1` |
+| Important target-ref caveat | GitHub release target commitish `3bf054c1d9c30b6f294def81da735a6c15cb3d07` still reports package version `1.15.9`; use the tag commit `d74d166...` unless later write-mode verification proves otherwise. |
+| Local ref caveat | The submodule currently has `refs/remotes/anomalyco/tags/v1.15.10`; plain `v1.15.10` is not guaranteed locally until implementation normalizes/fetches refs in write mode. |
+| Release asset shape | Existing resolver RID names are present in official release metadata: `opencode-windows-x64-baseline.zip`, `opencode-windows-arm64.zip`, `opencode-linux-x64-baseline.tar.gz`, `opencode-linux-arm64.tar.gz`, `opencode-darwin-x64-baseline.zip`, `opencode-darwin-arm64.zip`. Official assets remain unsupported for the built-in path. |
+| Delta scale from current fork to latest tag | `11` current-only commits and `1563` upstream-only commits; source diff sampled at `1018` files changed under sidecar/app/sdk areas. |
 
-## Executive Summary
+## Max-Confidence Review Lanes
 
-This is a major sidecar port, not a safe version-string bump.
+| Lane | Session | Lens | Material plan changes from lane |
+| --- | --- | --- | --- |
+| 1 | `session-id-0814` | Upstream HttpApi/custom seam port | Added `/context/history` disposition, compaction replay metadata, cross-cutting diagnostics, `/event` proof, visible-context and action routes, and upstream `test:httpapi` proof. |
+| 2 | `session-id-0813` | Runtime contracts/parsers/state | Added `MessageV2` patch/media parser audit, advanced `/event` compatibility proof, legacy script update, snapshot import route-state proof, operator-state race proof, and stronger `/turns` cases. |
+| 3 | `session-id-0812` | Validation/proof quality | Replaced vague risk groups with actual risk groups, added route-inventory gate, full-suite/slow-group expectations, hard blocker rules, and expanded live proof. |
+| 4 | `session-id-0811` | Security/isolation/auth/concurrency | Added workspace-routing flags/proxy review, launch-environment fingerprint hardening, full auth matrix, PTY ticket/public UI bypass proof, global-event envelope proof, dev-source guard refresh, and secret sentinel redaction proof. |
+| 5 | `session-id-0810` | Product boundary/docs/no-deferral | Clarified no-deferral interpretation, made existing custom seams mandatory gates, chose conservative feature scope, and made release identity proof mandatory. |
+| 6 | `session-id-0809` | Artifact/workflow/provenance | Chose tag commit `d74d166...`, added upstream branch publish/reachability, final sidecar rebuild after parent gitlink, generated artifact handling, release-credential blocker, and operational closeout checklist. |
 
-- Upstream moved the server/API implementation to Effect `HttpApi` groups and handlers. Most route URLs we consume still exist, but the files our custom patches touched are gone or moved.
-- Our fork-only sidecar seams are absent in official `v1.15.10`: `/session/{id}/turns`, `/session/{id}/context/stage`, `/session/{id}/compacted_range`, and `/debug/stream-diagnostics` must be re-ported or explicitly capability-gated/fail-closed.
-- `x-opencode-directory` handling changed materially. Our C# runtime sends an escaped path header; the current custom sidecar decodes it, while official `v1.15.10` reads it raw in the new workspace-routing middleware. This is a likely workspace/session isolation bug unless fixed.
-- SSE/event handling changed and has upstream race/heartbeat fixes. We need live proof for `/global/event`, `/event`, route correlation, and transcript event application.
-- LLM/message/provider internals changed materially. Transcript projection, final-output/turn-boundary logic, compaction, image/tool-result media, provider errors, approval/question flows, and model bootstrap need targeted re-audit.
-- Official release assets still include the names our resolver understands, but built-in OpenCodeAvalonia must remain custom-sidecar-only unless a separate policy change is explicitly approved.
+## Defaults And Decisions Made
 
-## Sidecar And OpenCodeAvalonia Impact
+- **Target ref:** use official tag commit `d74d166acf40e51146f8547216913a4e787a4bc1`, not release target commitish `3bf054c...`, unless implementation-time write-mode verification proves a different authoritative release source.
+- **Identity path:** implement both `1.15.10-avalonia.<date>.1` release identity and `1.15.10-avalonia.dev` stamped dev identity. Release artifact publication/provenance is mandatory before accepting the release identity.
+- **Workspace header contract:** preserve the current C# encoded `x-opencode-directory` header contract. Decode once in the custom sidecar/instance context and prove paths with spaces and percent-like characters.
+- **Existing custom seams:** port or explicitly retire with proof every current custom seam. Completion cannot leave a seam unexamined.
+- **`/session/{id}/context/history`:** default to retiring it as product behavior because current OpenCodeAvalonia visible context uses `POST /session/{id}/message` with `noReply = true`; implementation must still prove no current runtime dependency remains and update stale docs if any claim it.
+- **Unrelated upstream features:** classify as awareness/future unless required by current behavior. Do not add new public product promises for PTY, MCP, LSP, Desktop shell, session warps, scout/background agents, provider credential UX, or v2 route wrappers without explicit promotion.
+- **Validation posture:** source-only, fake-server-only, or gitlink-only proof is not enough for route/event claims. Live current-RID proof against the selected custom sidecar artifact is mandatory.
 
-| Area | Impact For Us | Required Update Work |
+## No-Deferral Implementation Work Packages
+
+### 0. Preflight And Exact Target Lock
+
+- Use the upstream/submodule task route in the assigned parent task worktree.
+- Verify the target official release in write mode without relying on stale local refs:
+  - latest release tag still `v1.15.10` or consciously rebaseline to the then-latest release before implementation;
+  - tag commit reports `packages/opencode/package.json` version `1.15.10`;
+  - release assets still include the current RID names or update resolver asset metadata deliberately.
+- Create an upstream fork branch under `avalonia/` from the target tag commit.
+- Do not advance the parent gitlink until the fork commit is pushed/fetchable and source proof passes.
+
+### 1. Upstream Custom Sidecar Port
+
+Port current custom behavior onto the `v1.15.10` Effect `HttpApi` architecture instead of mechanically applying old Hono patches.
+
+Required source areas:
+
+- `packages/opencode/src/server/routes/instance/httpapi/groups/*`
+- `packages/opencode/src/server/routes/instance/httpapi/handlers/*`
+- `packages/opencode/src/server/routes/instance/httpapi/middleware/*`
+- `packages/opencode/src/session/*`
+- `packages/opencode/src/session/message-v2.ts`
+- bus/global event source files
+- diagnostic/stream instrumentation files or their `v1.15.10` equivalents
+- generated OpenAPI/SDK files if custom HttpApi route generation requires them
+
+Mandatory custom seam dispositions:
+
+- Port `/session/{id}/turns` and its supporting work-boundary facts.
+- Port compaction replay metadata, including `compaction_replay` semantics needed by `/turns`.
+- Port `/session/{id}/context/stage` and staged-context prompt injection.
+- Port `/session/{id}/context/stage/{contextId}` clearing semantics.
+- Port `/session/{id}/compacted_range` if compaction recall remains claimed.
+- Port `/debug/stream-diagnostics` if diagnostics remain claimed.
+- Port the whole stream-diagnostics chain, not just the HTTP route:
+  - env flag/schema marker;
+  - prompt correlation header;
+  - provider stream and processor instrumentation;
+  - session update and bus instrumentation;
+  - `/event` and `/global/event` correlation;
+  - sanitized aggregate snapshots and retention boundaries.
+- Disposition `/session/{id}/context/history`:
+  - prove no current parent runtime dependency;
+  - either retire it and update stale docs/tests, or port it as a compatibility alias if a current contract still depends on it.
+- Preserve current visible context behavior through `POST /session/{id}/message` with `noReply = true`.
+
+HttpApi/security/customization requirements:
+
+- Decode/normalize the current escaped `x-opencode-directory` input once before instance loading and event directory emission.
+- Preserve canonical directory values in global event envelopes for all consumed session/operator events.
+- Keep Basic auth behavior and prove wrong/missing auth fails closed.
+- Do not make OpenCodeAvalonia use query `auth_token`; if upstream keeps it, treat it as an upstream surface and prove OpenCodeAvalonia does not log, expose, or depend on it.
+- Treat `workspace` query, `OPENCODE_WORKSPACE_ID`, `OPENCODE_EXPERIMENTAL_WORKSPACES`, remote workspace proxying, and control-plane workspace behavior as unsupported for built-in OpenCodeAvalonia unless explicitly promoted. Scrub, disable, or fail closed for the built-in path rather than silently changing shared-sidecar isolation semantics.
+- Review new target-sidecar `OPENCODE_*` flags and expand the shared lease environment fingerprint or launch scrubbing for behavior-changing values such as workspace, DB/config directory, auth/config content, provider, permission, and experimental flags.
+- Ensure PTY ticket/public UI auth bypasses cannot be used through any OpenCodeAvalonia public surface and fail closed when unauthenticated.
+
+Message/session behavior to re-audit in source:
+
+- `MessageV2` part shapes, especially `patch` parts, richer tool/media fields, image/file result parts, nested provider error fields, and unknown part handling.
+- Final-output detection for `finish: tool-calls`, summaries, continues, no-reply visible context, patch/tool messages, tail-turn compaction, and replay prompts.
+- Approval/question events and route reads under the new HttpApi handlers.
+- `session.status`, `session.idle`, `session.created/updated/deleted`, `session.compacted`, `session.diff`, `session.error`, `message.*`, `permission.*`, `question.*`, and `todo.updated` event payloads.
+
+Upstream source proof before parent gitlink advance:
+
+- Focused upstream tests for touched session, compaction, diagnostics, event, auth, HttpApi, and staged-context behavior.
+- Upstream typecheck for touched package(s).
+- Dedicated upstream HttpApi route exercise (`test:httpapi` or current equivalent) when available.
+- Generated OpenAPI route inventory includes current consumed routes and custom route schemas.
+- Upstream branch pushed to `Simoyd/opencode` and exact commit fetchable before parent gitlink update.
+
+### 2. Parent Repo Runtime Refactors
+
+After upstream source proof and reachable fork commit:
+
+- Advance parent `upstream/opencode` gitlink to the pushed/fetchable custom fork commit.
+- Update `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`:
+  - version family prefix;
+  - release/dev versions;
+  - expected fork commit;
+  - release tag/repository/provenance messages;
+  - no official sidecar acceptance;
+  - no arbitrary custom suffix acceptance.
+- Update every sidecar-producing path:
+  - `tools/OpenCodeAvalonia.SidecarEnsure/Program.cs` default dev version and stamp identity inputs;
+  - `scripts/ensure-opencode-dev-sidecar.ps1` or make it explicitly obsolete/fail closed if no longer supported;
+  - app-local/runtime native asset metadata if any path-sensitive constants exist.
+- Refresh dev-source launch guardrails in `OpenCodeServerProcess` so official `v1.15.10` source cannot pass as a custom dev fork; include new custom seam/version/provenance markers.
+- Update runtime tests that assert exact versions, release URIs, expected fork commit, accepted/rejected sidecar identity, provenance stamps, and stale official-cache rejection.
+
+Runtime route inventory to audit against OpenAPI and live sidecar behavior:
+
+- `/global/health`
+- `/global/event`
+- `/event?sessionID=...`
+- `/event`
+- `/debug/stream-diagnostics`
+- `/session`
+- `/session/status`
+- `/session/{id}`
+- `/session/{id}/message`
+- `/session/{id}/message/{messageId}`
+- `/session/{id}/prompt_async`
+- `/session/{id}/context/stage`
+- `/session/{id}/context/stage/{contextId}`
+- `/session/{id}/turns`
+- `/session/{id}/compacted_range`
+- `/session/{id}/todo`
+- `/session/{id}/children`
+- `/session/{id}/abort`
+- `/session/{id}/command`
+- `/session/{id}/shell`
+- `/session/{id}/summarize`
+- `/session/{id}/revert`
+- `/session/{id}/unrevert`
+- `/session/{id}/fork`
+- `/session/{id}/share` POST/DELETE
+- `/permission`
+- `/permission/{id}/reply`
+- `/question`
+- `/question/{id}/reply`
+- `/question/{id}/reject`
+- `/provider`
+- `/agent`
+- `/command`
+- `/find/file`
+
+Runtime parser/state refactors:
+
+- Update message/part parsers for latest `MessageV2`, including `patch` parts and richer tool/media/image/file/provider-error content.
+- Preserve unknown-part fail-safe behavior, but do not silently hide user-visible tool/progress data if latest sidecar emits stable fields needed by current transcript visibility.
+- Re-audit provider/model/agent/command bootstrap parsing and stale imported capability scrubbing.
+- Re-audit runtime action availability and route execution for compact/summarize, undo/redo, fork, share/unshare, command, and shell.
+- Re-audit approval/question lifecycle so resolved pending requests cannot be resurrected by stale repair refreshes.
+- Re-audit advanced external `ServerEndpoint` mode and direct per-session `/event` compatibility; filtered query failure must fall back safely to unfiltered local filtering or fail closed with clear route state.
+- Re-audit snapshots:
+  - old-identity imported provider/model/agent/command/action/todo/child rows are historical only;
+  - route states are recomputed from current bootstrap;
+  - valid local work-boundary facts remain projection-only unless current `/turns` support is proven.
+- Re-audit streaming diagnostics redaction and raw-payload suppression.
+
+### 3. Artifact, Release, And Provenance
+
+- Build current-RID custom dev sidecar only after the parent gitlink records the new upstream commit, because repo-recorded ensure paths require submodule `HEAD` to match the parent gitlink.
+- The final dev artifact proof must record:
+  - sidecar `--version` = `1.15.10-avalonia.dev`;
+  - parent gitlink;
+  - upstream commit;
+  - runtime identifier;
+  - executable SHA-256;
+  - stamp identity hash;
+  - toolchain versions;
+  - app-local or override path used for live tests.
+- If resolver accepts a new release identity, publish custom release assets for the advertised resolver asset names or stop blocked before claiming completion.
+- Release artifact proof must record:
+  - GitHub release/tag/ref in `Simoyd/opencode`;
+  - asset names;
+  - checksums/provenance;
+  - exact upstream fork commit;
+  - fetchability from configured/approved remote;
+  - parent resolver constants matching the release identity.
+- Do not merge/push the parent repo integration branch with a submodule gitlink that is not fetchable from the approved upstream remote/ref.
+
+### 4. Parent Tests And Validation
+
+Minimum automated validation before support claim:
+
+- `dotnet build OpenCodeAvalonia.sln`
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
+- Full suite or every matching slow risk group required by touched areas. At minimum plan for:
+  - `Risk=RuntimeSidecar`
+  - `Risk=RuntimePolling`
+  - `Risk=TranscriptRendering` if transcript/message/parser/projection changes materially
+  - `Risk=TranscriptScroll` if transcript behavior affects scrolling/bottom-follow
+  - `Risk=ControlRichSurface` if control surface behavior changes
+- Rerun exact failed tests after root-cause fixes.
+
+Live current-RID custom sidecar proof must cover:
+
+- Selected version/provenance and official-sidecar rejection.
+- Missing/invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` failure behavior.
+- Loopback-only managed startup and generated Basic auth.
+- Wrong/missing auth for root, instance, raw, v2, `/doc`, public UI assets, PTY ticket paths, `/global/event`, and normal route calls.
+- No `auth_token` use by OpenCodeAvalonia and no credential/token leakage.
+- Shared sidecar leasing under concurrent cold start.
+- Auth/startup failure cleanup after lease acquisition.
+- Global-event auth failure after startup fails closed.
+- Cancellation during startup does not strand leases/processes.
+- Managed built-in path does not silently fall back from `/global/event` to per-session `/event`.
+- Same-workspace and cross-workspace sessions share one compatible process without directory/session leakage.
+- Workspace paths with spaces and percent-like characters.
+- Directory-bearing and directoryless `server.connected` behavior.
+- `/global/event`, `/event?sessionID=...`, and `/event` probes.
+- Full route inventory listed above.
+- Visible context no-reply append.
+- Staged context inject/clear behavior.
+- Runtime actions: compact/summarize, undo/redo, fork, share/unshare.
+- Approval/question reply/reject scoping and stale-refresh race prevention.
+- Cancellation/abort and final refresh.
+- Fake-provider plain text, provider stream errors, cancellation, final refresh, title/model/agent propagation, tool/media/image/file parts, and typed error handling.
+- `/turns` route-backed projection, compaction replay, final-output visibility, tail compaction, malformed/stale fallback-to-raw behavior.
+- `/session/{id}/compacted_range` if compaction recall remains claimed.
+- `/debug/stream-diagnostics` if diagnostics remain claimed, including correlation and aggregate snapshot retention.
+- Redaction with synthetic secret sentinels across startup errors, transport errors, diagnostics, snapshots, stream diagnostics, provenance, logs, and exported debug surfaces.
+
+Failure triage rules:
+
+- Any failed build/test/live proof blocks completion until fixed or explicitly recorded as out of scope by user decision.
+- Intermittent failures are real until investigated and rerun exactly.
+- Missing custom artifact, dev-source-only proof, official sidecar acceptance, auth fail-open, workspace/session leakage, raw credential/diagnostic leakage, unsupported custom route claims, or release identity without artifact provenance are hard blockers.
+- Do not report source-only or fake-server proof as live sidecar proof.
+
+### 5. Docs And Contract Updates
+
+Update docs in the same implementation task after behavior/proof is true:
+
+- `docs/architecture/current-state.md`
+- `docs/reference/control-contract.md` if route state, optional session interfaces, diagnostics, compaction recall, work-boundary semantics, provider/model bootstrap, snapshots, or lifecycle behavior changes.
+- `docs/reference/transcript-projection.md` if `/turns`, compaction, replay, final-output, or fallback projection changes.
+- `docs/reference/release-readiness.md`
+- `docs/reference/compatibility-versioning.md`
+- `docs/reference/desktop-parity-seams.md` only if route/event parity posture changes; do not widen shell scope.
+- `docs/playbooks/docs-maintenance.md` first-RC sidecar wording if the selected identity changes.
+- Sidecar policy/version-lock/current-RID decision docs that name `1.14.24-avalonia.*`, with supersession notes rather than deleting history.
+- `README.md` and `NOTICE` only if public package/version/sidecar truth changes.
+- `plans/README.md` route/index entries if this plan becomes implementation authority or is superseded.
+
+## Acceptance Criteria
+
+- Upstream fork branch is based on official tag commit `d74d166...`, includes the custom sidecar port, and is pushed/fetchable from `Simoyd/opencode`.
+- Parent `upstream/opencode` gitlink records that fetchable custom fork commit.
+- Resolver, ensure tooling, legacy script/fail-closed path, tests, docs, and sidecar identity constants all agree on the new `1.15.10-avalonia.*` identity.
+- Current OpenCodeAvalonia public/advanced contracts continue to work or fail closed exactly as documented.
+- All existing custom sidecar seams are ported or explicitly retired with proof and docs updates.
+- All consumed routes are audited against generated OpenAPI and live artifact behavior.
+- Current-RID custom sidecar artifact proof passes with dev-source launch disabled.
+- Release identity is not accepted until published/proven custom assets exist; otherwise implementation stops blocked.
+- Required automated tests and risk/live proof pass after final parent gitlink and final artifact identity.
+- Docs reflect current truth and historical docs are not misleading.
+
+## Known Blockers For Later Implementation
+
+| Blocker | Why It Blocks Completion | Default Handling |
 | --- | --- | --- |
-| Sidecar identity lock | Current resolver accepts only `1.14.24-avalonia.20260427.1` / `.dev` and expected commit `6f849bc2...`. | After a successful port, update `OpenCodeRuntimeSidecarResolver`, sidecar ensure default dev version, tests, and current sidecar docs to a new `1.15.10-avalonia.*` identity. |
-| Custom route seams | Current custom patches are on old files such as `routes/global.ts`, `routes/instance/session.ts`, `routes/instance/event.ts`, `session/staged-context.ts`, `diagnostic/stream.ts`. Several no longer exist upstream. | Re-port into `packages/opencode/src/server/routes/instance/httpapi/groups/*`, `handlers/*`, and current session internals. Do not carry old patches mechanically. |
-| Workspace isolation | Official `v1.15.10` `workspace-routing.ts` uses `request.headers["x-opencode-directory"]` raw; our runtime sends `Uri.EscapeDataString(_normalizedWorkspacePath)`. | Preserve decode behavior in the custom sidecar or change the C# header/query contract in a deliberate compatibility slice; reprove cross-workspace isolation. |
-| HTTP routes | Core URLs are still recognizable: `/global/health`, `/global/event`, `/event`, `/session`, `/session/{id}/message`, `/session/{id}/prompt_async`, `/provider`, `/agent`, `/command`, `/permission`, `/question`. | Re-audit request/response schemas, typed errors, status codes, query params, and optional fields through the generated OpenAPI and live current-RID sidecar proof. |
-| Event/SSE | New HttpApi event handlers subscribe eagerly and emit heartbeats; upstream includes event race fixes. | Reprove manager-owned `/global/event` fanout, instance `/event` fallback/probes, directory/session filtering, `server.connected`, heartbeat, message/part events, permission/question events, and fail-closed behavior. |
-| Transcript/turn facts | Our route-backed work-boundary projection depends on fork-only `/turns` and compaction facts. | Rebuild `/turns` over the new message/session model, then prove compaction archives, final output visibility, and fallback-to-raw behavior. |
-| Staged context | Provider-only `StageContextAsync` depends on `/session/{id}/context/stage`. | Port staging into the current `SessionPrompt` flow or explicitly hide/fail closed until available. |
-| Diagnostics | Opt-in stream diagnostics depend on `/debug/stream-diagnostics` and correlation headers. | Re-port diagnostics into new route layout or remove the route claim; retain redaction/no-raw-payload guarantees. |
-| Auth/security | Basic auth env vars remain, but authorization middleware moved. | Reprove loopback-only launch, generated Basic auth, 401/403 failure paths, redaction, and no public credential leakage. |
-| Build/tooling | Latest root metadata moves to `bun@1.3.14`, newer Effect/OpenTUI versions, and a larger HttpApi/generated SDK surface. | Verify local and Windows sidecar ensure builds with frozen lockfile; no product claim until `--version` and provenance stamp match the new identity. |
+| Missing upstream fork publish authorization | Parent gitlink must point to fetchable commit before merge/push. | Stop blocked; do not record local-only gitlink. |
+| Missing custom release asset publication authority | Resolver release identity validates release artifacts without dev stamp, so accepting an unpublished release identity is unsafe. | Stop blocked or get explicit user scope change; do not silently dev-only downgrade. |
+| Missing current-RID sidecar build prerequisites | Runtime route/event claims require live selected-artifact proof. | Stop blocked; source/fake tests are supplemental only. |
+| Plain `v1.15.10` ref unavailable locally | Wrong ref can select package version `1.15.9` target commitish. | Use exact tag commit or normalize refs in write mode. |
+| Official source/binary accidentally accepted | Violates repo sidecar policy. | Add guard tests and fail closed. |
 
-## Features Added Or Changed Upstream Worth Knowing
+## Upstream Features Awareness, Not Current Update Obligations
 
-### Likely relevant to OpenCodeAvalonia
+These are useful to know but should not be implemented as part of the sidecar update unless needed by existing behavior or separately promoted:
 
-- Effect `HttpApi` backend, generated OpenAPI, and typed public errors. This can improve route-contract auditing and reduce guesswork, but does not replace our normalized C# contracts.
-- `v2.model.list` and broader model/provider refactors. Useful for future model picker/bootstrap hardening after current route parity is proven.
-- Native LLM/provider runtime changes: Anthropic API-key routing through native runtime, route-first provider API, native OpenAI OAuth fetch, richer provider stream errors, GPT-5 reasoning variant fixes, OpenAI reasoning stream fixes, and GPT-5.5 compaction sizing fix.
-- Better image/tool-result media handling for OpenAI Responses and Anthropic Messages. Consider for attachment/transcript rendering after parser re-audit.
-- HTTP response compression and CORS middleware for instance routes. Useful operationally; ensure it does not affect SSE or diagnostics.
-- PTY WebSocket auth tickets and shell route improvements. Still host-owned/outside `OpenCodeControl`, but relevant for future host terminal integrations.
-- MCP control/OAuth/status routes and desktop MCP registration status. Future provider/tooling status UI candidate; not core first-RC scope.
-- LSP status/API and Roslyn support for Razor/C# scripts. Mostly upstream feature awareness; keep separate from the repo-local C# LSP broker unless explicitly promoted.
+- `v2.model.list` wrappers and broad v2 route adoption.
+- MCP control/OAuth/status UI.
+- PTY terminal/WebSocket UI.
+- LSP/Roslyn user-facing integration.
+- Desktop v2 shell surfaces, titlebar/home/log export/menu/clipboard/notification behavior.
+- Background subagents, scout/reference repos, session warping, pinned sessions, TUI diff viewer, minimal thinking UI, and shell selection UX.
+- Provider/account UX or credential ownership for xAI Grok OAuth, DigitalOcean, NVIDIA headers, Mistral, websearch rollout, or other provider changes.
 
-### Mostly future consideration or host/sample inspiration
+## Implementation Handoff Checklist
 
-- Experimental background subagents, scout agent, configured mention autocomplete, reference repo materialization, session warping, worktree path copy, pinned/quick-switch sessions, and shell selection.
-- TUI diff viewer redesign, minimal thinking mode, improved file tree behavior, `/connect` onboarding tip, and paste-summary toggle.
-- Desktop v2 home/session/titlebar, log export, pinch zoom, Linux/Windows menu behavior, notification permission, clipboard permission, utility-process server hosting, and restored desktop production open/start flows.
-- New/changed provider integrations such as xAI Grok OAuth/SuperGrok, DigitalOcean OAuth/Inference Routers, NVIDIA endpoint headers, Mistral Medium 3.5, websearch provider rollout, and many provider/auth fixes.
-
-## Proposed Implementation Plan
-
-1. **Freeze target and branch**
-   - Confirm `v1.15.10` remains latest when implementation starts.
-   - Create/update an upstream fork branch from official `v1.15.10`; do not move the parent gitlink yet.
-   - Keep official binaries unsupported for the built-in path.
-
-2. **Port custom sidecar seams in upstream fork**
-   - Re-apply custom behavior on the new HttpApi/server/session architecture:
-     - `/session/{id}/turns`
-     - `/session/{id}/context/stage`
-     - `/session/{id}/compacted_range`
-     - `/debug/stream-diagnostics`
-     - global event envelope/diagnostic correlation behavior
-     - `x-opencode-directory` decode/normalization compatibility
-   - Prefer additive, merge-friendly code; avoid changing public official route behavior unless needed for our custom seam.
-
-3. **Prove upstream source before parent changes**
-   - Run focused upstream tests/typecheck for touched sidecar areas.
-   - Confirm generated OpenAPI still contains routes we consume and any custom route schemas we add.
-   - Build a current-RID custom dev sidecar with `OPENCODE_VERSION=1.15.10-avalonia.dev`.
-
-4. **Update parent repo only after source proof**
-   - Advance `upstream/opencode` gitlink to the pushed/fetchable fork commit.
-   - Update `OpenCodeRuntimeSidecarResolver` constants and tests to the new custom release/dev identity.
-   - Update `tools/OpenCodeAvalonia.SidecarEnsure` default dev version and any version-sensitive docs/tests.
-   - Keep the resolver fail-closed against official sidecars, old caches, ambient `PATH`, and arbitrary custom suffixes.
-
-5. **Runtime/API re-audit in OpenCodeAvalonia**
-   - Re-audit parsing for providers/models/agents/commands/actions/todos/children/messages/parts/status.
-   - Re-audit prompt submission, cancel, shell, runtime actions, approval/question reply/reject, and session catalog/navigation behavior.
-   - Re-audit snapshot import/export so historical rows do not become executable stale route facts.
-
-6. **Validation gate before claiming support**
-   - Parent repo: `dotnet build OpenCodeAvalonia.sln`.
-   - Parent repo: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
-   - Risk-targeted tests: at minimum `Risk=RuntimeSidecar`; add transcript/compaction/provider/catalog risk groups when touched.
-   - Live current-RID custom sidecar proof against the newly built app-local/override artifact:
-     - version/provenance stamp matches new gitlink and executable hash;
-     - Basic auth and unauthorized fail-closed behavior;
-     - decoded workspace path and cross-workspace isolation;
-     - shared sidecar leasing and one manager-owned `/global/event` hub;
-     - `/session`, `/message`, `/prompt_async`, `/status`, `/provider`, `/agent`, `/command`, `/permission`, `/question`, `/todo`, `/children`, `/turns`, staged context, and diagnostics routes as applicable;
-     - no cross-session/directory leakage;
-     - transcript streaming, final refresh, compaction, and cancellation behavior.
-
-7. **Release/artifact follow-up, if needed**
-   - Publish a custom release only after the fork commit is pushed/fetchable and artifact provenance is recorded.
-   - Update release-readiness docs with exact sidecar version, commit, assets, checksums/provenance if promoted.
-
-## Primary Risks
-
-- **High:** old custom patches touch files removed by the HttpApi migration.
-- **High:** encoded workspace header may silently break workspace identity and event filtering.
-- **High:** message/session/LLM internals changed enough to risk transcript, compaction, and final-output regressions.
-- **Medium:** provider/model bootstrap may change optional fields, typed errors, and model status semantics.
-- **Medium:** sidecar build tooling may need exact Bun/Node compatibility reproof despite prior local Node/Bun fixes.
-- **Low/medium:** official release asset names still match resolver expectations, but artifact publication/provenance remains custom-release work.
+- Upstream branch/ref:
+- Upstream base commit:
+- Upstream custom commit:
+- Parent gitlink commit:
+- Parent task branch/commit:
+- New release identity:
+- New dev identity:
+- Current-RID artifact path:
+- Artifact SHA-256:
+- Release asset URLs/checksums:
+- Validation commands/results:
+- Live sidecar proof path/results:
+- Docs updated:
+- Manual blocker ledger status:
+- Protected root/submodule alignment status if merged:
 
 ## Flat Done Ledger
 
 - [x] Created isolated task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-upstream-opencode-update-plan` on branch `ai/upstream-opencode-update-plan` from fetched `origin/dev`.
-- [x] Initialized `upstream/opencode` at the current parent gitlink `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df` without changing the gitlink.
-- [x] Confirmed latest official upstream release `v1.15.10` through GitHub release metadata.
-- [x] Fetched official release refs into the submodule for analysis only: `v1.14.24` and `v1.15.10`.
+- [x] Initialized `upstream/opencode` at current parent gitlink `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df` without changing the parent gitlink.
+- [x] Confirmed latest official upstream release `v1.15.10` through GitHub release metadata during the initial analysis pass.
+- [x] Fetched official release refs into the submodule for analysis only during the initial analysis pass: `v1.14.24` and `v1.15.10`.
 - [x] Compared current fork patches, official baseline, and latest release source layout.
-- [x] Ran two read-only investigation lanes:
+- [x] Ran the initial two read-only investigation lanes:
   - `session-id-0816`: sidecar/runtime/API/event impact.
   - `session-id-0815`: feature/user-facing delta review.
-- [x] Recorded this plan and concise impact summary.
+- [x] Ran six max-confidence read-only review lanes:
+  - `session-id-0814`: upstream HttpApi/custom seam port.
+  - `session-id-0813`: runtime contracts/parsers/state.
+  - `session-id-0812`: validation/proof quality.
+  - `session-id-0811`: security/isolation/auth/concurrency.
+  - `session-id-0810`: product boundary/docs/no-deferral.
+  - `session-id-0809`: artifact/workflow/provenance.
+- [x] Synthesized findings into this no-deferral implementation/refactor plan.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Type | Needed For | Current State | Bypass/Decision | Status |
 | --- | --- | --- | --- | --- | --- |
-| User decision to implement the update | Product decision | Any code/submodule/artifact change | Not requested in this task | Analysis-only plan; no implementation | Clear for this task; required later |
-| Upstream fork branch/push | External mutation | Parent gitlink update and merge-to-dev closeout | Not performed | Do not update parent gitlink until fork commit is fetchable | Blocked later |
-| Current-RID custom sidecar build/proof | Runtime artifact proof | Any support claim for `1.15.10-avalonia.*` | Not run in this task | Source analysis only; live proof required later | Blocked later |
-| Release artifact publication/checksums | Release evidence | Stronger release claims or packaged custom sidecar | Not in current scope | Keep first-RC custom app-local/override stance until promoted | Future |
-| Manual UI smoke | Manual validation | DebugHost/Zellij live visual claims | Not run by agent | Operator-owned unless explicitly delegated | Future |
-| Real provider credentials/accounts | External resource | Provider-quality live proof | Not needed for route fake-provider proof | Use fake provider for sidecar route smoke unless real-provider scope is promoted | Future |
+| Separate implementation authorization | Product/workflow decision | Any code/submodule/artifact changes | User requested planning only | Stop before implementation | Clear for this task; required later |
+| Upstream fork branch push | External mutation | Fetchable parent gitlink | Not performed in planning | Required during implementation | Blocked later |
+| Custom release publication credentials/authorization | External mutation/resource | Release identity acceptance | Not available/proven in planning | Full release path is default; stop blocked if unavailable | Blocked later |
+| Current-RID custom sidecar build prerequisites | Runtime artifact proof | Any runtime support claim | Not run in planning | Required during implementation | Blocked later |
+| Real provider credentials/accounts | External resource | Only real-provider-quality claims | Not needed for route fake-provider proof | Use fake provider unless real-provider scope is promoted | Future/out of current update unless promoted |
+| Manual UI smoke | Manual validation | DebugHost/Zellij visual claims | Not run by agent | Operator-owned unless explicitly delegated | Future/out of update unless promoted |
 
 ## Validation For This Plan-Only Task
 
 - Passed: `git diff --check`.
 - Passed: conflict-marker scan in edited Markdown found no matches.
-- Passed: targeted sidecar/version stale-wording review found only intentional current/target analysis references in this plan.
+- Passed: targeted sidecar/version stale-wording review found only intentional current/target/no-deferral analysis references in this plan.
 - Product build/tests are not applicable for this analysis-only docs plan because product code, tests, resolver constants, submodule gitlink, and runtime behavior are unchanged.
