@@ -16,6 +16,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
 | Current transcript and compaction projection reference | `docs/reference/transcript-projection.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` and `plans/2026-05-03-shared-sidecar-topology-lock-plan.md` |
+| OpenCode `v1.15.10` upstream sidecar update analysis | `plans/2026-05-24-opencode-1-15-10-update-plan.md` |
 | Avalonia MCP RC/main hardening sequence | `plans/2026-05-21-avalonia-mcp-audit-improvement-plan.md`; public customization, broad architecture, and power-user follow-up lives in `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` |
 | Parallel control startup coordinator gap | `plans/2026-05-19-parallel-control-startup-coordinator-plan.md` |
 | Desktop parity seam posture and first-release scope | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `plans/2026-05-03-desktop-parity-seams-capture-plan.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md` |
