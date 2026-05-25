@@ -19,6 +19,8 @@ public sealed class ZellijSampleTab
 
     public string? SelectedLayoutName { get; set; }
 
+    public ZellijSampleModelDefaultState? ModelDefault { get; set; }
+
     public List<ZellijSamplePane> Panes { get; }
 
     internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);

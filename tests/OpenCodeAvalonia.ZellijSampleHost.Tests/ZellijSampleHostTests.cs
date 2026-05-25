@@ -197,10 +197,13 @@ public sealed class ZellijSampleHostTests : IDisposable
         using var freshWorkspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
         var statePath = ZellijSampleHostSettings.FromArgs([], persistedWorkspace.Path, appData.Path).ShellStatePath!;
+        var modelDefault = new ZellijSampleModelDefaultState("persisted-provider", "persisted-model", "slow", "persisted-agent");
 
         await _session.Dispatch(async () =>
         {
             var persisted = new MainWindow(new ZellijSampleHostSettings(persistedWorkspace.Path, statePath));
+            persisted.Tabs[0].ModelDefault = modelDefault;
+            persisted.Tabs[0].Panes[0].ModelDefault = modelDefault;
             persisted.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-ignored-existing");
             persisted.SaveShellStateForTesting(statePath);
 
@@ -216,6 +219,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(state);
             Assert.Equal("ses-ignored-existing", state!.Tabs[0].Panes[0].ExistingSessionId);
             Assert.Equal(Path.GetFullPath(persistedWorkspace.Path), Path.GetFullPath(state.Tabs[0].WorkspacePath));
+            Assert.Equal(modelDefault, state.Tabs[0].ModelDefault);
+            Assert.Equal(modelDefault, state.Tabs[0].Panes[0].ModelDefault);
 
             persisted.Close();
             return true;
@@ -249,16 +254,62 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task NoShellStateLeavesExistingModelDefaultStateUntouched()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "disabled-model-state.json");
+        var modelDefault = new ZellijSampleModelDefaultState("disabled-provider", "disabled-model", "max", "disabled-agent");
+        var existingState = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 3,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-disabled", modelDefault)],
+                    modelDefault),
+            ]);
+        var originalJson = JsonSerializer.Serialize(existingState, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await File.WriteAllTextAsync(statePath, originalJson);
+
+        await _session.Dispatch(async () =>
+        {
+            var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", statePath, "--reset-shell-state", "--no-shell-state"], workspace.Path, stateDirectory.Path);
+            var window = new MainWindow(settings);
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            window.Close();
+
+            Assert.Empty(window.ModalMessagesForTesting);
+            Assert.Equal(originalJson, await File.ReadAllTextAsync(statePath));
+            Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "corruption")));
+            Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "reset")));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ResetShellStateMovesExistingStateAsideBeforeSavingFreshState()
     {
         using var oldWorkspace = TemporaryDirectory.Create();
         using var freshWorkspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
         var statePath = ZellijSampleHostSettings.FromArgs([], oldWorkspace.Path, appData.Path).ShellStatePath!;
+        var modelDefault = new ZellijSampleModelDefaultState("reset-provider", "reset-model", null, "reset-agent");
 
         await _session.Dispatch(async () =>
         {
             var old = new MainWindow(new ZellijSampleHostSettings(oldWorkspace.Path, statePath));
+            old.Tabs[0].ModelDefault = modelDefault;
+            old.Tabs[0].Panes[0].ModelDefault = modelDefault;
             old.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-before-reset");
             old.SaveShellStateForTesting(statePath);
 
@@ -278,6 +329,8 @@ public sealed class ZellijSampleHostTests : IDisposable
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
             Assert.NotNull(movedState);
             Assert.Equal("ses-before-reset", movedState!.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Equal(modelDefault, movedState.Tabs[0].ModelDefault);
+            Assert.Equal(modelDefault, movedState.Tabs[0].Panes[0].ModelDefault);
 
             var freshState = JsonSerializer.Deserialize<ZellijSampleShellState>(
                 await File.ReadAllTextAsync(statePath),
@@ -285,6 +338,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(freshState);
             Assert.Equal(Path.GetFullPath(freshWorkspace.Path), Path.GetFullPath(freshState!.Tabs[0].WorkspacePath));
             Assert.Null(freshState.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Null(freshState.Tabs[0].ModelDefault);
+            Assert.Null(freshState.Tabs[0].Panes[0].ModelDefault);
 
             old.Close();
             return true;
@@ -468,6 +523,256 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.False(startupConfigurations["a-2"].RestoreLatestAutosaveOnStart);
 
             window.Close();
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShellStateWithoutModelDefaultsLoadsWithoutQuarantine()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "schema-one-state.json");
+        await File.WriteAllTextAsync(statePath,
+            $$"""
+            {
+              "schemaVersion": 1,
+              "activeTabId": "tab-a",
+              "workspaceHeadersOnLeft": false,
+              "nextWorkspaceOrdinal": 3,
+              "tabs": [
+                {
+                  "id": "tab-a",
+                  "title": "Recovered A",
+                  "workspacePath": {{JsonSerializer.Serialize(workspace.Path)}},
+                  "selectedLayoutName": "test1",
+                  "nextPaneOrdinal": 2,
+                  "selectedStackedPaneIds": {},
+                  "panes": [
+                    {
+                      "id": "a-1",
+                      "title": "Operator",
+                      "workspaceOverride": null,
+                      "existingSessionId": "ses-a"
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Empty(recovered.ModalMessagesForTesting);
+            Assert.True(File.Exists(statePath));
+            Assert.Equal("Recovered A", recovered.ActiveTab.Title);
+            Assert.Equal("ses-a", recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].ModelDefault);
+            Assert.Null(recovered.Tabs[0].Panes[0].ModelDefault);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MalformedModelDefaultMetadataIsDroppedWithoutQuarantiningValidShellState()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "bad-default-state.json");
+        await File.WriteAllTextAsync(statePath,
+            $$"""
+            {
+              "schemaVersion": 1,
+              "activeTabId": "tab-a",
+              "workspaceHeadersOnLeft": true,
+              "nextWorkspaceOrdinal": 3,
+              "tabs": [
+                {
+                  "id": "tab-a",
+                  "title": "Recovered A",
+                  "workspacePath": {{JsonSerializer.Serialize(workspace.Path)}},
+                  "selectedLayoutName": "test1",
+                  "nextPaneOrdinal": 2,
+                  "selectedStackedPaneIds": {},
+                  "modelDefault": 42,
+                  "panes": [
+                    {
+                      "id": "a-1",
+                      "title": "Operator",
+                      "workspaceOverride": null,
+                      "existingSessionId": null,
+                      "modelDefault": { "providerId": " ", "modelId": "gpt-test", "variant": 5 }
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Empty(recovered.ModalMessagesForTesting);
+            Assert.True(File.Exists(statePath));
+            Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "corruption")));
+            Assert.True(recovered.WorkspaceHeadersOnLeft);
+            Assert.Null(recovered.Tabs[0].ModelDefault);
+            Assert.Null(recovered.Tabs[0].Panes[0].ModelDefault);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstRunBootstrapSeedsBothWorkspacesAndFreshPanesUseWorkspaceDefault()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var appData = TemporaryDirectory.Create();
+        var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
+        var defaultModel = new ZellijSampleModelDefaultState("provider-a", "model-a", "high", "build");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(settings)
+            {
+                ModelDefaultBootstrapForTesting = (_, _) => Task.FromResult<ZellijSampleModelDefaultState?>(defaultModel),
+            };
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(window, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.All(window.Tabs, tab => Assert.Equal(defaultModel, tab.ModelDefault));
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id).Order(StringComparer.Ordinal), configurations.Keys.Order(StringComparer.Ordinal));
+            Assert.All(configurations.Values, configuration =>
+            {
+                Assert.Equal(new OpenCodeModelSelection("provider-a", "model-a", "high"), configuration.PreferredModel);
+                Assert.Equal("build", configuration.PreferredAgent);
+                Assert.Null(configuration.ExistingSessionId);
+            });
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PersistedWorkspaceDefaultWinsOverLaterBootstrapAndNewWorkspaceInheritsActiveDefault()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var newWorkspace = TemporaryDirectory.Create();
+        using var appData = TemporaryDirectory.Create();
+        var recoveredSettings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
+        var statePath = recoveredSettings.ShellStatePath!;
+        var persistedDefault = new ZellijSampleModelDefaultState("persisted-provider", "persisted-model", null, "plan");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            first.Tabs[0].ModelDefault = persistedDefault;
+            first.Tabs[1].ModelDefault = persistedDefault;
+            first.SaveShellStateForTesting(statePath);
+
+            var recovered = new MainWindow(recoveredSettings)
+            {
+                ModelDefaultBootstrapForTesting = (_, _) => throw new InvalidOperationException("Persisted defaults should not be replaced by bootstrap."),
+            };
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+            var addedPane = recovered.AddPaneToActiveTab();
+            Assert.NotNull(addedPane);
+            StubPaneLifecycle(addedPane);
+            await WaitUntilAsync(() => addedPane.Control.RuntimeConfiguration is not null);
+            var inherited = recovered.AddWorkspace("Workspace 3", newWorkspace.Path);
+            Assert.NotNull(inherited);
+            StubPaneLifecycle(inherited.Panes[0]);
+            await WaitUntilAsync(() => inherited.Panes[0].Control.RuntimeConfiguration is not null);
+
+            Assert.All(recovered.Tabs, tab => Assert.Equal(persistedDefault, tab.ModelDefault));
+            Assert.All(configurations.Values, configuration =>
+            {
+                Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), configuration.PreferredModel);
+                Assert.Equal("plan", configuration.PreferredAgent);
+            });
+            Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), addedPane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("plan", addedPane.Control.RuntimeConfiguration!.PreferredAgent);
+            Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), inherited.Panes[0].Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("plan", inherited.Panes[0].Control.RuntimeConfiguration!.PreferredAgent);
+
+            first.Close();
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneModelDefaultOverridesWorkspaceDefaultForFreshPaneButNotExactSessionRecovery()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "pane-default-state.json");
+        var workspaceDefault = new ZellijSampleModelDefaultState("workspace-provider", "workspace-model", null, "workspace-agent");
+        var paneDefault = new ZellijSampleModelDefaultState("pane-provider", "pane-model", "max", "pane-agent");
+
+        await _session.Dispatch(async () =>
+        {
+            var state = new ZellijSampleShellState(
+                ZellijSampleShellState.CurrentSchemaVersion,
+                "tab-a",
+                WorkspaceHeadersOnLeft: false,
+                NextWorkspaceOrdinal: 3,
+                [
+                    new ZellijSampleShellTabState(
+                        "tab-a",
+                        "Recovered A",
+                        workspace.Path,
+                        "test1",
+                        3,
+                        new Dictionary<string, string>(),
+                        [
+                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact", paneDefault),
+                            new ZellijSampleShellPaneState("a-2", "Fresh", null, null, paneDefault),
+                        ],
+                        workspaceDefault),
+                ]);
+            await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Equal("ses-exact", configurations["a-1"].ExistingSessionId);
+            Assert.Null(configurations["a-1"].PreferredModel);
+            Assert.Null(configurations["a-1"].PreferredAgent);
+            Assert.Null(configurations["a-2"].ExistingSessionId);
+            Assert.Equal(new OpenCodeModelSelection("pane-provider", "pane-model", "max"), configurations["a-2"].PreferredModel);
+            Assert.Equal("pane-agent", configurations["a-2"].PreferredAgent);
+
             recovered.Close();
             return true;
         }, CancellationToken.None);

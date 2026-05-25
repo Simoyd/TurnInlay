@@ -3,7 +3,7 @@
 Date: 2026-05-24
 Last updated: 2026-05-24 after merging `origin/dev` at `88b4ec1` and running max-confidence review.
 
-Status: Deferred follow-up plan, reviewed and ready for a separate explicit implementation prompt. The earlier pre-manual-validation/default shell-state persistence dependency has landed on `origin/dev`; do not reimplement that foundation from this plan.
+Status: Implemented in the assigned task worktree after the explicit implementation prompt; awaiting coordinator handoff. The earlier pre-manual-validation/default shell-state persistence dependency has landed on `origin/dev`; this implementation builds on it without reimplementing that foundation.
 
 ## Scope Note
 
@@ -107,6 +107,15 @@ When promoted by a separate explicit implementation prompt:
 - The remaining high-risk design choice is exact OpenCode default parity versus an explicitly accepted approximate provider-bootstrap fallback.
 - Best sequence: keep this plan as the handoff, then implement only after a separate prompt that chooses or accepts the default acquisition route.
 
+## Implementation Record
+
+- State shape stayed sample-local: `ZellijSampleModelDefaultState` is stored optionally on workspace/tab state and pane state, with provider id, model id, optional variant, and optional preferred agent.
+- Existing schema-1 state without model-default fields remains schema-compatible. Shell-state load now sanitizes optional model-default metadata separately so malformed defaults are dropped without quarantining otherwise valid tabs, panes, layouts, selected stacked panes, or exact session bindings.
+- First-run default acquisition uses the existing runtime capabilities bootstrap through `OpenCodeRuntime.StartSessionAsync` only for the default no-argument/manual-smoke shell-state path, only when startup is not suppressed/reset, and only when a non-null current or fallback model is available. This is an approximate provider-bootstrap fallback, not exact OpenCode CLI/global-recent default parity.
+- Both built-in first-run workspaces are seeded when the bootstrap yields a default; no null or failed bootstrap result is persisted as an app default.
+- New workspaces inherit the active workspace model default. Fresh panes apply pane model defaults when present, otherwise workspace defaults, via `OpenCodeRuntimeConfiguration.PreferredModel` and `PreferredAgent`.
+- Exact reopened sessions keep their persisted `ExistingSessionId` precedence; `PreferredModel` and `PreferredAgent` are not passed for those exact-session starts.
+
 ## Acceptance Criteria When Implemented
 
 - Existing shell-state files without model/default fields continue to load; no schema-1 state is quarantined solely because new fields are absent.
@@ -155,7 +164,9 @@ Synthesis:
 | Exact OpenCode default route/seam | Future design item | Required only if exact OpenCode default parity is in scope; otherwise user must explicitly accept approximate provider-bootstrap fallback. |
 | Fallback acceptance | Future human decision if needed | No decision needed for this plan update; implementation should stop before claiming exact behavior from an approximate fallback. |
 | Workspace-default settings UI | Deferred unless explicitly scoped | Persistence/inheritance can be implemented without adding a new user-facing settings surface. |
-| Manual UI validation | Not run | This plan update is documentation only; no SampleHost GUI launch was authorized or run. |
+| Exact OpenCode default parity | Not implemented by design | Implementation uses the accepted conservative runtime/provider capability bootstrap fallback and records that it is approximate; no SampleHost `model.json` read and no new runtime sidecar seam were added. |
+| Manual UI validation | Not run | No SampleHost GUI launch was authorized or run; validation is automated/headless only in this implementation turn. |
+| Slow tests | Not run | No slow test or `Risk=...` group was run in this implementation turn. |
 
 ## Done Ledger
 
@@ -166,3 +177,9 @@ Synthesis:
 | Latest `origin/dev` merged into plan branch | Branch `ai/samplehost-model-defaults-plan` contains merge commit `f89e0f3` with `origin/dev` at `88b4ec1`. |
 | Max-confidence review completed | Four read-only `investigate` lanes reviewed product scope, runtime/defaults, state/tests, and docs/workflow. |
 | Plan updated after review | This file now reflects landed shell-state persistence, narrowed scope, defaults/decisions, acceptance criteria, validation expectations, and blockers. |
+| SampleHost model-default persistence implemented | `samples/OpenCodeAvalonia.ZellijSampleHost` now persists/sanitizes workspace and pane model-default metadata, seeds default workspaces from conservative runtime bootstrap when available, applies defaults only to fresh panes, and preserves exact-session precedence. |
+| Focused SampleHost validation run | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1` passed with 85 passed, 0 failed. |
+| Solution build validation run | `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors. |
+| Fast-suite validation run | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 347, Controls 233, DebugHost 22, ZellijSampleHost 109, LspBroker 13. |
+| Diff whitespace validation run | `git diff --check` passed. |
+| Conflict-marker scan | Edited `*.cs` and `*.md` files were scanned for conflict markers and passed. |

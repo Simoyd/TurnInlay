@@ -10,6 +10,12 @@ public sealed record ZellijSampleShellState(
     public const int CurrentSchemaVersion = 1;
 }
 
+public sealed record ZellijSampleModelDefaultState(
+    string ProviderId,
+    string ModelId,
+    string? Variant = null,
+    string? PreferredAgent = null);
+
 public sealed record ZellijSampleShellTabState(
     string Id,
     string Title,
@@ -17,10 +23,12 @@ public sealed record ZellijSampleShellTabState(
     string? SelectedLayoutName,
     int NextPaneOrdinal,
     IReadOnlyDictionary<string, string> SelectedStackedPaneIds,
-    IReadOnlyList<ZellijSampleShellPaneState> Panes);
+    IReadOnlyList<ZellijSampleShellPaneState> Panes,
+    ZellijSampleModelDefaultState? ModelDefault = null);
 
 public sealed record ZellijSampleShellPaneState(
     string Id,
     string Title,
     string? WorkspaceOverride,
-    string? ExistingSessionId);
+    string? ExistingSessionId,
+    ZellijSampleModelDefaultState? ModelDefault = null);

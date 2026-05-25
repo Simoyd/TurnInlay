@@ -28,6 +28,8 @@ public sealed class ZellijSamplePane
 
     public string? WorkspaceOverride { get; set; }
 
+    public ZellijSampleModelDefaultState? ModelDefault { get; set; }
+
     public OpenCodeControl Control { get; }
 
     public bool IsStarted { get; set; }

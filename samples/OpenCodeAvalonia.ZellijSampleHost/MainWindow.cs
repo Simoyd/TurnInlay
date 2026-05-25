@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -168,6 +169,8 @@ public sealed class MainWindow : Window
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+
+    internal Func<string, CancellationToken, Task<ZellijSampleModelDefaultState?>>? ModelDefaultBootstrapForTesting { get; set; }
 
     public void SelectTab(int index)
     {
@@ -330,6 +333,7 @@ public sealed class MainWindow : Window
         var tab = new ZellijSampleTab(id, normalizedTitle, normalizedWorkspacePath, new[] { pane })
         {
             SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name,
+            ModelDefault = ActiveTab.ModelDefault,
         };
 
         _tabs.Add(tab);
@@ -711,6 +715,7 @@ public sealed class MainWindow : Window
                 return;
             }
 
+            await SeedMissingWorkspaceModelDefaultsAsync(_defaultStartupCts.Token).ConfigureAwait(true);
             await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
@@ -1466,13 +1471,7 @@ public sealed class MainWindow : Window
 
         var ownerTab = FindPaneOwner(pane);
         var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ownerTab, pane));
-        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
-        {
-            WorkspacePath = workspacePath,
-            ServerEndpoint = null,
-            ExistingSessionId = pane.RestoredSessionId,
-            RestoreLatestAutosaveOnStart = false,
-        };
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(ownerTab, pane, workspacePath);
         pane.AppliedWorkspacePath = workspacePath;
     }
 
@@ -1485,13 +1484,7 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
-        {
-            WorkspacePath = normalizedWorkspacePath,
-            ServerEndpoint = null,
-            ExistingSessionId = pane.RestoredSessionId,
-            RestoreLatestAutosaveOnStart = false,
-        };
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(ownerTab, pane, normalizedWorkspacePath);
         pane.AppliedWorkspacePath = normalizedWorkspacePath;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
@@ -1501,16 +1494,95 @@ public sealed class MainWindow : Window
 
     private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
     {
-        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(FindPaneOwner(pane), pane, normalizedWorkspacePath);
+        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
+        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+    }
+
+    private OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(ZellijSampleTab ownerTab, ZellijSamplePane pane, string normalizedWorkspacePath)
+    {
+        var modelDefault = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
+            ? pane.ModelDefault ?? ownerTab.ModelDefault
+            : null;
+        return new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = normalizedWorkspacePath,
             ServerEndpoint = null,
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
+            PreferredModel = ToModelSelection(modelDefault),
+            PreferredAgent = modelDefault?.PreferredAgent,
         };
-        pane.AppliedWorkspacePath = normalizedWorkspacePath;
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
-        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+    }
+
+    private async Task SeedMissingWorkspaceModelDefaultsAsync(CancellationToken cancellationToken)
+    {
+        if (_suppressShellStateSave
+            || _settings.ResetShellState
+            || !_settings.ShellStateEnabled
+            || !_settings.IsDefaultShellStatePath
+            || _tabs.All(tab => tab.ModelDefault is not null))
+        {
+            return;
+        }
+
+        var seedWorkspacePath = ActiveTab.WorkspacePath;
+        if (!TryNormalizeExistingWorkspacePath(seedWorkspacePath, out var normalizedWorkspacePath, out _))
+        {
+            return;
+        }
+
+        var bootstrap = ModelDefaultBootstrapForTesting ?? BootstrapModelDefaultAsync;
+        var modelDefault = await bootstrap(normalizedWorkspacePath, cancellationToken).ConfigureAwait(true);
+        if (modelDefault is null)
+        {
+            return;
+        }
+
+        foreach (var tab in _tabs.Where(tab => tab.ModelDefault is null))
+        {
+            tab.ModelDefault = modelDefault;
+        }
+    }
+
+    private static async Task<ZellijSampleModelDefaultState?> BootstrapModelDefaultAsync(string workspacePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspacePath,
+                    CreateSessionOnStart = false,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var capabilities = session.Capabilities;
+            var model = capabilities.CurrentModel
+                ?? capabilities.AvailableModels.Select(static option => new OpenCodeModelSelection(
+                    option.ProviderId,
+                    option.ModelId,
+                    option.Variants.FirstOrDefault())).FirstOrDefault();
+            if (model is null)
+            {
+                return null;
+            }
+
+            var preferredAgent = string.IsNullOrWhiteSpace(capabilities.CurrentAgent) ? null : capabilities.CurrentAgent;
+            return new ZellijSampleModelDefaultState(model.ProviderId, model.ModelId, model.Variant, preferredAgent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static OpenCodeModelSelection? ToModelSelection(ZellijSampleModelDefaultState? modelDefault)
+    {
+        return modelDefault is null
+            ? null
+            : new OpenCodeModelSelection(modelDefault.ProviderId, modelDefault.ModelId, modelDefault.Variant);
     }
 
     private async Task StartSeededPanesAsync(CancellationToken cancellationToken)
@@ -2716,6 +2788,7 @@ public sealed class MainWindow : Window
                 string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
             {
                 RestoredSessionId = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.ExistingSessionId,
+                ModelDefault = paneState.ModelDefault,
             }).ToArray();
             var tab = new ZellijSampleTab(
                 tabState.Id,
@@ -2724,6 +2797,7 @@ public sealed class MainWindow : Window
                 panes)
             {
                 SelectedLayoutName = tabState.SelectedLayoutName,
+                ModelDefault = tabState.ModelDefault,
             };
             tab.RestoreNextPaneOrdinal(tabState.NextPaneOrdinal);
             foreach (var selection in tabState.SelectedStackedPaneIds)
@@ -2759,7 +2833,9 @@ public sealed class MainWindow : Window
                     pane.Id,
                     pane.Title,
                     pane.WorkspaceOverride,
-                    pane.Control.ActiveSessionId ?? pane.RestoredSessionId)).ToArray())).ToArray());
+                    pane.Control.ActiveSessionId ?? pane.RestoredSessionId,
+                    pane.ModelDefault)).ToArray(),
+                tab.ModelDefault)).ToArray());
     }
 
     private async Task<bool> TrySaveConfiguredShellStateAsync()
