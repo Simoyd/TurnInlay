@@ -2903,7 +2903,14 @@ public sealed class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(workspacePath))
         {
-            return Directory.GetCurrentDirectory();
+            try
+            {
+                workspacePath = ZellijSampleHostSettings.ResolveDefaultWorkspacePath(Directory.GetCurrentDirectory());
+            }
+            catch (InvalidOperationException)
+            {
+                return string.Empty;
+            }
         }
 
         try

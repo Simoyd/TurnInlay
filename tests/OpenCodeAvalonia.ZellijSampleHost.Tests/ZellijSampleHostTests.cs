@@ -46,6 +46,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public void SettingsResolveDefaultWorkspaceFromUserProfileInsteadOfCurrentDirectory()
+    {
+        Assert.Equal("C:\\Users\\sample", ZellijSampleHostSettings.ResolveDefaultWorkspacePath("C:\\Windows", "C:\\Users\\sample"));
+        Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.ResolveDefaultWorkspacePath("C:\\Windows\\System32", string.Empty));
+        Assert.Equal("/tmp/current", ZellijSampleHostSettings.ResolveDefaultWorkspacePath("/tmp/current", string.Empty));
+    }
+
+    [Fact]
     public void SettingsRejectMissingValuesAndUnknownOptions()
     {
         using var appData = TemporaryDirectory.Create();
@@ -161,7 +169,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultShellStatePersistsAndRecoveredStateWinsOverLaterCurrentDirectory()
+    public async Task DefaultShellStatePersistsAndRecoveredStateWinsOverLaterDefaultWorkspace()
     {
         using var firstWorkspace = TemporaryDirectory.Create();
         using var laterWorkspace = TemporaryDirectory.Create();
