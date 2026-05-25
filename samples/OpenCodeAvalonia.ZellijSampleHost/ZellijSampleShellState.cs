@@ -24,11 +24,13 @@ public sealed record ZellijSampleShellTabState(
     int NextPaneOrdinal,
     IReadOnlyDictionary<string, string> SelectedStackedPaneIds,
     IReadOnlyList<ZellijSampleShellPaneState> Panes,
-    ZellijSampleModelDefaultState? ModelDefault = null);
+    ZellijSampleModelDefaultState? ModelDefault = null,
+    bool ModelDefaultCleared = false);
 
 public sealed record ZellijSampleShellPaneState(
     string Id,
     string Title,
     string? WorkspaceOverride,
     string? ExistingSessionId,
-    ZellijSampleModelDefaultState? ModelDefault = null);
+    ZellijSampleModelDefaultState? ModelDefault = null,
+    bool ModelDefaultCleared = false);

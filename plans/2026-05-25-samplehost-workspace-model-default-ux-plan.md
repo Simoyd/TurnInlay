@@ -4,11 +4,11 @@ Date: 2026-05-25
 
 ## Status
 
-- Phase: reviewed planning; no product code is implemented by this plan.
-- Last updated: 2026-05-25 after max-confidence review.
-- Current confidence: high for the sample-local workspace context-menu UX shape; medium for reading the active pane's exact current run target because the current public control surface does not expose it.
+- Phase: implemented in the assigned worktree; awaiting coordinator review/validation/handoff.
+- Last updated: 2026-05-25 after implementation.
+- Current confidence: high for the sample-local workspace context-menu UX shape and public read seam; focused SampleHost tests, solution build, fast suite, and diff hygiene checks pass in this implementation lane.
 - Branch/worktree: `ai/samplehost-model-defaults-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-samplehost-model-defaults-plan`.
-- Next action: decide the current-run-target source, then implement in a separate prompt.
+- Next action: coordinator review plus broader validation/handoff.
 
 ## Human Decisions
 
@@ -140,14 +140,24 @@ Synthesis:
 - Workspace context menus target the clicked workspace without selecting it, so set-from-current-pane should not silently copy from the active workspace into an inactive clicked workspace.
 - The plan needs tests for disabled/ambiguous action states, explicit cleared-default restart behavior, existing-open-pane non-retargeting, and docs/control-contract updates if any reusable read seam is introduced.
 
+## Implementation Record
+
+- Current run-target source: no reliable existing SampleHost-local path was available for built-in `OpenCodeControl` sessions because the public `Session` property only exposes host-assigned sessions, while built-in sessions are private active control state. A narrow policy-neutral reusable read seam was added as `OpenCodeControl.CurrentRunTarget`, backed by a new normalized `OpenCodeRunTarget` record containing current `OpenCodeModelSelection` plus optional current agent. Workspace/default policy remains entirely in `ZellijSampleHost`.
+- Source-pane rule: SampleHost uses the last pointer/key-interacted visible pane in the active workspace as the source. Programmatic focus was not used because existing startup/render focus behavior was not a provable operator source; if no interacted visible source pane exists, or the source has no observable current run target, the set action is disabled/no-op with help/status text.
+- Workspace/tab context menus now include a disabled status row, `Set workspace default from current pane`, `Clear workspace default`, rename, and path actions. Labels/tooltips/automation help distinguish workspace defaults for future panes from the active pane current model.
+- Persistence shape now distinguishes legacy absence, concrete default, and explicit cleared state with `modelDefaultCleared` on workspace/tab and pane state. Explicit clears survive restart and are skipped by default startup seeding.
+- Existing panes are frozen before workspace-default set/clear so workspace-default changes do not silently retarget open panes or their future persisted pane metadata. New panes created after the change inherit the new workspace default or cleared state. Exact restored sessions continue to receive no preferred model/agent overrides.
+- Existing schema-1 state without model/default/cleared fields still loads; malformed optional model/default metadata continues to be dropped without quarantining otherwise valid shell state.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
 | Exact OpenCode CLI/global-recent default parity | Out of scope | This UX plan can use existing SampleHost/runtime model metadata; exact default acquisition remains separate. |
-| User-facing workspace settings surface | Required for this follow-up | The missing piece is an explicit SampleHost-owned UI/action path, likely in the workspace/tab context menu. |
-| Current run-target read seam | Human decision needed before implementation if exact current picker/session state is required | Current public control outputs do not expose model/variant/agent; choose a narrow reusable read seam or narrow the UX claim to SampleHost-known pane metadata. |
-| Manual UI validation | Not run | This is a plan-only change; no app launch was authorized or run. |
+| User-facing workspace settings surface | Resolved | Implemented in the workspace/tab context menu with status, set-from-current-pane, and clear actions. |
+| Current run-target read seam | Resolved | Implemented as narrow read-only `OpenCodeControl.CurrentRunTarget`/`OpenCodeRunTarget`; no workspace policy was added to the reusable control. |
+| Manual UI validation | Not run | No SampleHost GUI launch was authorized or run in this implementation lane. |
+| Broader validation/handoff | Partially resolved | Focused SampleHost tests, solution build, fast suite, `git diff --check`, and anchored conflict-marker scan passed locally; review and commit/handoff remain for coordinator or later lane. |
 
 ## Done Ledger
 
@@ -156,3 +166,11 @@ Synthesis:
 | UX gap captured | This plan records that persistence plumbing alone is not enough without an explicit workspace-default UI. |
 | Restored-session model preservation captured | Acceptance criteria require existing/restored sessions to resume with their prior model/variant/agent and not be overwritten by workspace defaults. |
 | Max-confidence review completed | Four read-only investigate lanes reviewed UX/product boundary, code seams, state/session semantics, and validation/docs/workflow; synthesis and the current-run-target decision are recorded above. |
+| Workspace default context-menu UX implemented | `MainWindow.cs` now exposes status/set/clear actions on workspace tab context menus and disables set when the clicked workspace is inactive, no source pane is known, or no current run target is observable. |
+| Explicit cleared sentinel implemented | `ZellijSampleShellState.cs`, `ZellijSampleShellStateStore.cs`, and `MainWindow.cs` persist and honor `modelDefaultCleared` instead of representing clear as only `ModelDefault = null`. |
+| Public read seam implemented and documented | `OpenCodeControl.CurrentRunTarget` and `OpenCodeRunTarget` expose the current control/session run target without adding workspace policy; `docs/reference/control-contract.md` records the contract. |
+| Focused SampleHost validation run | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1` passed with 89 passed, 0 failed. |
+| Solution build validation run | `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors. |
+| Fast-suite validation run | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 347, Controls 233, DebugHost 22, ZellijSampleHost 114, LspBroker 13. |
+| Diff whitespace validation run | `git diff --check` passed. |
+| Conflict-marker scan | Anchored `^(<<<<<<<|=======|>>>>>>>)` scan over `*.cs` and `*.md` returned no files. |

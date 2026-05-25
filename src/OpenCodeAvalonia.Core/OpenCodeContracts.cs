@@ -162,6 +162,8 @@ public sealed record OpenCodeModelSelection(string ProviderId, string ModelId, s
     }
 }
 
+public sealed record OpenCodeRunTarget(OpenCodeModelSelection Model, string? Agent = null);
+
 public sealed record OpenCodeModelOption(
     string ProviderId,
     string ModelId,

@@ -21,6 +21,8 @@ public sealed class ZellijSampleTab
 
     public ZellijSampleModelDefaultState? ModelDefault { get; set; }
 
+    public bool IsModelDefaultCleared { get; set; }
+
     public List<ZellijSamplePane> Panes { get; }
 
     internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);

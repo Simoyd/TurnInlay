@@ -189,7 +189,8 @@ internal static class ZellijSampleShellStateStore
                 nextPaneOrdinal,
                 selectedStackedPaneIds,
                 panes,
-                ReadModelDefault(tabElement)));
+                ReadModelDefault(tabElement),
+                ReadOptionalBoolean(tabElement, "modelDefaultCleared")));
         }
 
         return new ZellijSampleShellState(
@@ -223,7 +224,8 @@ internal static class ZellijSampleShellStateStore
                 title,
                 TryReadOptionalString(paneElement, "workspaceOverride"),
                 TryReadOptionalString(paneElement, "existingSessionId"),
-                ReadModelDefault(paneElement)));
+                ReadModelDefault(paneElement),
+                ReadOptionalBoolean(paneElement, "modelDefaultCleared")));
         }
 
         panes = results;
@@ -313,6 +315,13 @@ internal static class ZellijSampleShellStateStore
 
         value = property.GetBoolean();
         return true;
+    }
+
+    private static bool ReadOptionalBoolean(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var property)
+            && property.ValueKind is JsonValueKind.True or JsonValueKind.False
+            && property.GetBoolean();
     }
 
     private static bool TryReadInt32(JsonElement element, string propertyName, out int value)

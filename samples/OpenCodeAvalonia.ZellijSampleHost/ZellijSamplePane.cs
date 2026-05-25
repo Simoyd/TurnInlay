@@ -30,6 +30,8 @@ public sealed class ZellijSamplePane
 
     public ZellijSampleModelDefaultState? ModelDefault { get; set; }
 
+    public bool IsModelDefaultCleared { get; set; }
+
     public OpenCodeControl Control { get; }
 
     public bool IsStarted { get; set; }
