@@ -53,6 +53,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Transcript scroll-area top inset | `plans/2026-05-24-transcript-scroll-top-inset-plan.md` |
 | Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
+| Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
 | Submitted prompt stable identity/root-cause fix | `plans/2026-05-20-prompt-submission-stable-identity-plan.md`; earlier `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` and `plans/2026-05-20-prompt-boundary-stability-plan.md` are historical evidence only |
 | Submitting prompt inline status placement | `plans/2026-05-20-submitting-prompt-position-plan.md` |
 | Submitting status continuity | `plans/2026-05-20-submitting-status-continuity-plan.md` |
