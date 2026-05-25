@@ -1,62 +1,86 @@
-# SampleHost Model Defaults And Persistence Follow-Up Plan
+# SampleHost Model Defaults Follow-Up Plan
 
 Date: 2026-05-24
+Last updated: 2026-05-24 after merging `origin/dev` at `88b4ec1` and running max-confidence review.
 
-Status: Deferred follow-up plan. Do not implement from this plan until the active pre-manual-validation RC work lands and the user explicitly promotes this plan for max-confidence review and implementation.
+Status: Deferred follow-up plan, reviewed and ready for a separate explicit implementation prompt. The earlier pre-manual-validation/default shell-state persistence dependency has landed on `origin/dev`; do not reimplement that foundation from this plan.
+
+## Scope Note
+
+This plan now covers only `ZellijSampleHost` model/variant/agent default persistence and inheritance.
+
+Default SampleHost shell-state persistence/recovery is already implemented separately by `origin/dev` commit `88b4ec1` and tracked by `plans/2026-05-25-zellij-samplehost-default-persistence-plan.md`. That landed work persists tabs, workspaces, panes, layout, and exact session bindings, but it does not persist workspace or pane model/default metadata and SampleHost pane startup still does not set `OpenCodeRuntimeConfiguration.PreferredModel` or `PreferredAgent`.
 
 ## Purpose
 
-Capture the desired `ZellijSampleHost` model/default behavior without colliding with the active prevalidation RC persistence/recovery work.
+Capture the desired `ZellijSampleHost` model/default behavior without expanding the supported product boundary or making SampleHost a canonical ADE shell.
 
 The user intent is:
 
-- On the first-ever SampleHost/app workspace, seed the app/workspace default from what OpenCode itself would choose by default if possible.
-- Persist that app/workspace default in SampleHost-owned state after first launch so later starts do not depend on OpenCode global recent state.
+- On first-ever SampleHost startup, seed SampleHost-owned workspace defaults from what OpenCode itself would choose by default if possible.
+- Persist SampleHost-owned model/default state so later starts do not depend on OpenCode global recent state.
 - New workspaces inherit the current workspace's default model/variant/agent because the app should always have at least one workspace.
 - New panes inherit their owning workspace default.
 - Reopened persisted panes/sessions keep their own model/variant/agent and must not be overwritten by workspace defaults.
 
-## Current Facts From Read-Only Investigation
+## Current Facts After Latest Merge
 
-- `ZellijSampleHost` workspace state currently lives in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs` with title, workspace path, selected layout, panes, stacked selections, and pane ordinal.
-- Pane state currently lives in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs` with pane identity/title, optional workspace override, control instance, started/in-progress flags, prompt-recording flag, and applied workspace path.
-- Runtime configuration is currently applied in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` without `PreferredModel`; the startup path sets `WorkspacePath` and `ServerEndpoint = null` only.
-- Last-workspace removal is already blocked in `MainWindow.cs` by `_tabs.Count == 1` guards before and after pending shutdown work, and the UI disables/remarks final-workspace removal.
-- The active prevalidation RC plan currently owns SampleHost shell persistence/recovery sequencing under `plans/2026-05-21-pre-manual-validation-rc-sequence-plan.md`, including tab/workspace/layout/pane/session-id binding and conservative route-backed recovery. That work does not explicitly include per-workspace model/default persistence today.
-- OpenCode's exact internal default model choice is `config.model`, then global state `model.json` recent models, then first available provider/model in `upstream/opencode/packages/opencode/src/provider/provider.ts`.
-- The current OpenCode HTTP provider route returns per-provider default ids, not the exact `Provider.defaultModel()` result that includes config and recent-state precedence.
-- `OpenCodeAvalonia.Runtime` currently derives `Capabilities.CurrentModel` from host `PreferredModel` or provider defaults/first model and then sends an explicit prompt `model` when submitting, so OpenCode's own default chooser usually does not run for OpenCodeAvalonia prompts.
+- Default SampleHost shell-state persistence/recovery is landed and sample-local. It is exact-binding only and remains under `samples/OpenCodeAvalonia.ZellijSampleHost`.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellState.cs` persists active tab/header/ordinals, tabs, panes, workspace paths, layout, and `ExistingSessionId`, but no model/variant/agent/default fields.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellStateStore.cs` validates an exact schema version today; future default fields need explicit compatibility/backfill behavior so valid schema-1 state is not quarantined only because model/default fields are absent.
+- SampleHost currently creates two no-state workspaces, `Workspace A` and `Workspace B`, so first-run seeding must handle both default workspaces rather than assuming a single first workspace.
+- SampleHost pane runtime configuration currently sets workspace path, endpoint, exact session id when recovering, and autosave policy, but not `PreferredModel` or `PreferredAgent`.
+- Last-workspace removal remains blocked in `MainWindow.cs` and should remain covered when model/default inheritance tests are added.
+- `OpenCodeRuntimeConfiguration` already supports `PreferredModel` and `PreferredAgent`; these are sufficient for applying SampleHost-owned defaults to fresh panes.
+- `OpenCodeAvalonia.Runtime` currently derives `Capabilities.CurrentModel` from host `PreferredModel` or provider defaults/first model and then sends an explicit prompt `model`/`variant` when submitting, so OpenCode's own default chooser usually does not run for OpenCodeAvalonia prompts.
+- OpenCode's exact internal prompt target can involve explicit input model, default/selected agent model, configured model, global recent model state, and provider fallback. Current OpenCodeAvalonia provider bootstrap is only an approximation of exact OpenCode CLI behavior.
 
 ## Desired Model
 
-Use a three-layer default model:
+Use a narrow three-layer default model:
 
-1. **App default**
-   - Created once for a fresh SampleHost profile.
-   - Prefer the selected sidecar's exact OpenCode default model if a runtime route/seam exists.
-   - If exact default is unavailable, use an explicit documented fallback strategy rather than reading OpenCode state files directly.
+1. **First-run app seed**
+   - Used only to initialize SampleHost-owned workspace defaults when no persisted SampleHost default exists.
+   - Prefer the selected sidecar's exact OpenCode default run target if a runtime/upstream seam exists.
+   - If exact default is unavailable, require explicit fallback acceptance before claiming parity with OpenCode's default.
+   - Do not persist null, stale, or failed bootstrap output as the durable app default.
 
 2. **Workspace default**
    - Stored with SampleHost workspace metadata, next to workspace title/path/layout state.
+   - Both built-in first-run workspaces receive the first-run app seed.
    - New workspaces copy the currently active workspace default.
-   - Users can later change it through whatever SampleHost workspace settings UI exists at that time.
+   - Users can later change it through a SampleHost-owned settings/action surface only if that UI is explicitly scoped into the implementation.
 
 3. **Pane/session current selection**
-   - Stored with trusted pane/session binding or discovered from the exact reopened session when safe.
-   - Exact session reopen wins over workspace defaults.
-   - Workspace defaults apply only to fresh pane/session startup, not to an already-bound session.
+   - Stored separately when a fresh pane has a user/current selection that should survive close/reopen.
+   - Fresh panes use pane selection if present, otherwise workspace default.
+   - Exact persisted session binding wins over workspace and pane defaults.
+   - Workspace defaults apply only to fresh/unbound pane startup, not to an already-bound session.
+
+## Defaults And Decisions From Max-Confidence Review
+
+- Human decisions needed for this plan update: none.
+- Conservative implementation default: keep the first implementation SampleHost-local, using existing runtime `PreferredModel`/`PreferredAgent` inputs for fresh panes.
+- Do not read or depend on OpenCode global `model.json` directly from SampleHost.
+- If exact OpenCode default parity is required, add a narrow selected-custom-sidecar/runtime seam that returns a computed default run target; do not expose built-in endpoint/auth/process internals.
+- If exact parity is not implemented, stop for explicit user acceptance before using approximate provider bootstrap defaults as the durable first-run seed.
+- Treat variant and default-agent behavior explicitly: either the seam returns model, optional variant, and optional agent, or the plan/implementation records variant/agent as fallback/null rather than implying exact support.
+- Do not infer or overwrite workspace defaults from arbitrary pane selections unless an explicit user action/setting defines that behavior.
+- Adding model/default fields must not invalidate or quarantine otherwise valid existing shell-state files.
+- Malformed or unavailable model/default metadata should be dropped/reseeded without discarding valid tabs, panes, layouts, or exact session bindings.
 
 ## OpenCode Default Acquisition Options
 
-Preferred option after RC work lands:
+Preferred option when implementing exact parity:
 
-- Add a runtime/sidecar seam that returns the selected sidecar's computed default model, ideally by calling upstream `Provider.defaultModel()` and returning provider id, model id, optional variant if available, and a source/reason such as config/recent/fallback.
-- Use that seam only for first app/workspace seed when no SampleHost app default has been persisted.
+- Add a runtime/sidecar seam that returns the selected sidecar's computed default run target, ideally covering provider id, model id, optional variant, optional agent, and a source/reason such as explicit config, recent state, agent default, or fallback.
+- Use that seam only for first app/workspace seed when no SampleHost-owned default has been persisted.
+- Validate any such seam with current-RID custom-sidecar proof when it changes runtime route behavior; source-only or fake-server proof is supplemental only.
 
 Fallback options:
 
-- Approximate from current provider bootstrap defaults. This is available today but does not exactly match OpenCode CLI behavior when `config.model` or OpenCode global recent state should win.
-- Omit `model` on the first prompt and let upstream choose. This can discover the model after a prompt is sent, but it does not satisfy the user's requirement to open and close once without a prompt and still persist the first default.
+- Approximate from current provider bootstrap defaults. This is available today but does not exactly match OpenCode CLI behavior when config, agent defaults, or OpenCode global recent state should win.
+- Omit `model` on the first prompt and let upstream choose. This can discover a model after a prompt is sent, but it does not satisfy open/close-without-prompt persistence.
 
 Rejected option:
 
@@ -64,44 +88,81 @@ Rejected option:
 
 ## Implementation Shape To Reconsider Later
 
-When promoted after the prevalidation RC branch lands:
+When promoted by a separate explicit implementation prompt:
 
-1. Rebase/reassess against the landed SampleHost persistence model and runtime/control changes.
-2. Add a SampleHost-owned app/workspace state field for default model selection, likely `OpenCodeModelSelection?` plus optional preferred agent.
-3. Add or reuse a runtime seam for exact selected-sidecar default model acquisition.
-4. Seed the first workspace default from persisted app default, exact sidecar default, or documented fallback in that order.
-5. Copy active workspace defaults when adding a workspace.
-6. Apply workspace defaults to fresh pane startup through `OpenCodeRuntimeConfiguration.PreferredModel` only when there is no trusted persisted session binding/current session model.
-7. Preserve exact-session model/agent on reopen; do not overwrite it with workspace defaults.
-8. Add focused tests for first-run seed, persisted app/workspace default reuse, new workspace inheritance, new pane inheritance, exact session reopen precedence, and last-workspace removal still blocked.
+1. Reassess this plan against then-current `origin/dev`, especially current `ZellijSampleShellState` schema and tests.
+2. Add SampleHost-owned state fields for workspace default model selection, likely `OpenCodeModelSelection?`, optional variant, and optional preferred agent.
+3. Add pane-level current selection fields only if pane selections need to survive close/reopen independently of exact session bindings.
+4. Add schema compatibility/backfill so existing schema-1 shell state survives absent model/default fields.
+5. Seed both built-in first-run workspaces from persisted SampleHost app/default seed, exact sidecar default, or explicitly accepted fallback in that order.
+6. Copy active workspace defaults when adding a workspace.
+7. Apply workspace/pane defaults to fresh pane startup through `OpenCodeRuntimeConfiguration.PreferredModel` and `PreferredAgent` only when there is no trusted persisted session binding/current session model.
+8. Preserve exact-session model/agent on reopen; do not overwrite it with workspace defaults.
+9. Treat invalid or unavailable model/default metadata as reseedable metadata, not corruption of the whole shell state.
 
 ## Expected Overlap And Sequencing
 
-- Do not implement the full plan in parallel with the active `ai/operator-parity-prevalidation` branch. That branch already touches runtime/control contracts and tests, and WU8 owns SampleHost persistence/recovery shape.
-- A non-persistent sample-local default could be implemented in parallel, but it would not satisfy the requested durable behavior and is not recommended.
-- Best sequence: merge/close out the prevalidation RC work, run max-confidence review on this plan against the landed code, then implement as a focused follow-up.
+- The earlier prevalidation/default shell-state persistence blocker is resolved by `origin/dev` commit `88b4ec1`.
+- Do not reimplement SampleHost shell-state persistence/recovery. Build only on the landed sample-local persistence model.
+- The remaining high-risk design choice is exact OpenCode default parity versus an explicitly accepted approximate provider-bootstrap fallback.
+- Best sequence: keep this plan as the handoff, then implement only after a separate prompt that chooses or accepts the default acquisition route.
+
+## Acceptance Criteria When Implemented
+
+- Existing shell-state files without model/default fields continue to load; no schema-1 state is quarantined solely because new fields are absent.
+- Malformed model/default metadata is dropped or reseeded without losing valid tab/pane/session state.
+- Both first-run default workspaces receive the initial SampleHost-owned default.
+- Persisted SampleHost defaults win over later OpenCode/global default changes.
+- New workspaces inherit the active workspace default.
+- New fresh panes inherit their workspace default.
+- Pane-level current selection persists only if explicitly supported and does not silently change workspace defaults.
+- Exact reopened sessions retain their persisted/current run target and are not overwritten by workspace defaults.
+- Existing `--no-shell-state`, `--no-recover-shell-state`, and `--reset-shell-state` behavior remains correct with model/default metadata present.
+- Last-workspace removal remains blocked.
 
 ## Validation Expectations When Implemented
 
 - Focused runtime tests for any new computed-default route/seam.
-- Focused `OpenCodeAvalonia.ZellijSampleHost.Tests` for app/workspace/pane default inheritance and session reopen precedence.
+- Focused `OpenCodeAvalonia.ZellijSampleHost.Tests` for schema compatibility, first-run two-workspace seeding, persisted default reuse, new workspace inheritance, new pane inheritance, invalid default metadata handling, exact session reopen precedence, and state CLI flags.
 - `dotnet build OpenCodeAvalonia.sln`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - Matching slow risk group if the implementation changes selected-sidecar runtime route behavior or recovery/session binding behavior.
 - Manual UI validation remains operator-owned unless explicitly authorized for the exact app launch.
 
+## Max-Confidence Review Record
+
+Review lanes: `4` read-only `investigate` lanes after merging latest `origin/dev`.
+
+| Lane | Task/session | Scope |
+| --- | --- | --- |
+| Product/scope | `session-id-0800` | Product outcome and scope boundary after landed SampleHost default persistence. |
+| Runtime/defaults | `session-id-0799` | Runtime contracts and exact OpenCode default acquisition fit. |
+| State/tests | `session-id-0798` | Persistence state model, edge cases, failure modes, and focused tests. |
+| Docs/workflow | `session-id-0797` | Plan artifact quality, validation strategy, and handoff durability. |
+
+Synthesis:
+
+- The plan remains useful, but only as a model/variant/agent defaults follow-up.
+- No human decision is required to keep the plan current.
+- Future implementation needs a human decision only if exact OpenCode default parity is rejected or too costly and an approximate provider-bootstrap fallback is proposed instead.
+- The most important added implementation guardrails are schema compatibility, two first-run workspaces, exact session precedence, and not treating model/default metadata as whole-state corruption.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Active prevalidation RC work | Blocked for implementation | Wait for the active prevalidation branch to land before implementing or max-confidence-reviewing this plan. |
-| Exact OpenCode default route/seam | Open design item | Current provider bootstrap is approximate; exact first-run default likely needs runtime/upstream support. |
-| Manual UI validation | Not run | This plan was created as documentation only; no SampleHost GUI launch was authorized or run. |
-| Fallback acceptance | Needs later decision | If an exact sidecar default seam is not worth adding, the user should explicitly accept an approximate provider-bootstrap fallback. |
+| Prevalidation/default shell-state persistence work | Resolved for planning | Landed on `origin/dev` at `88b4ec1`; this plan now builds on that foundation. |
+| Exact OpenCode default route/seam | Future design item | Required only if exact OpenCode default parity is in scope; otherwise user must explicitly accept approximate provider-bootstrap fallback. |
+| Fallback acceptance | Future human decision if needed | No decision needed for this plan update; implementation should stop before claiming exact behavior from an approximate fallback. |
+| Workspace-default settings UI | Deferred unless explicitly scoped | Persistence/inheritance can be implemented without adding a new user-facing settings surface. |
+| Manual UI validation | Not run | This plan update is documentation only; no SampleHost GUI launch was authorized or run. |
 
 ## Done Ledger
 
 | Item | Evidence |
 | --- | --- |
-| Read-only investigation completed | Current SampleHost state, OpenCode default behavior, runtime preferred-model behavior, and active RC overlap were inspected before writing this plan. |
-| Deferred plan recorded | This file captures the desired behavior, sequencing, and implementation boundaries without changing product code. |
+| Initial read-only investigation completed | Current SampleHost state, OpenCode default behavior, runtime preferred-model behavior, and active RC overlap were inspected before writing the original plan. |
+| Deferred plan recorded | This file captured the desired behavior, sequencing, and implementation boundaries without changing product code. |
+| Latest `origin/dev` merged into plan branch | Branch `ai/samplehost-model-defaults-plan` contains merge commit `f89e0f3` with `origin/dev` at `88b4ec1`. |
+| Max-confidence review completed | Four read-only `investigate` lanes reviewed product scope, runtime/defaults, state/tests, and docs/workflow. |
+| Plan updated after review | This file now reflects landed shell-state persistence, narrowed scope, defaults/decisions, acceptance criteria, validation expectations, and blockers. |
