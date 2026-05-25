@@ -202,6 +202,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             first.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-default-persisted");
             Assert.All(first.Tabs, tab => Assert.Equal(Path.GetFullPath(firstWorkspace.Path), Path.GetFullPath(tab.WorkspacePath)));
             first.SaveShellStateForTesting(statePath);
+            first.Close();
 
             var second = new MainWindow(ZellijSampleHostSettings.FromArgs([], laterWorkspace.Path, appData.Path));
 
@@ -209,8 +210,6 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(Path.GetFullPath(firstWorkspace.Path), Path.GetFullPath(second.Tabs[0].WorkspacePath));
             Assert.Equal("ses-default-persisted", second.Tabs[0].Panes[0].RestoredSessionId);
             Assert.DoesNotContain(second.Tabs, tab => string.Equals(Path.GetFullPath(laterWorkspace.Path), Path.GetFullPath(tab.WorkspacePath), StringComparison.Ordinal));
-
-            first.Close();
             second.Close();
             return true;
         }, CancellationToken.None);
@@ -232,6 +231,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             persisted.Tabs[0].Panes[0].PreferredModel = modelDefault;
             persisted.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-ignored-existing");
             persisted.SaveShellStateForTesting(statePath);
+            persisted.Close();
 
             var fresh = new MainWindow(ZellijSampleHostSettings.FromArgs(["--no-recover-shell-state"], freshWorkspace.Path, appData.Path));
             StubSeededPaneLifecycle(fresh);
@@ -247,8 +247,6 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(Path.GetFullPath(persistedWorkspace.Path), Path.GetFullPath(state.Tabs[0].WorkspacePath));
             Assert.Equal(modelDefault, state.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(modelDefault, state.Tabs[0].Panes[0].PreferredModel);
-
-            persisted.Close();
             return true;
         }, CancellationToken.None);
     }
@@ -340,6 +338,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             old.Tabs[0].Panes[0].PreferredModel = modelDefault;
             old.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-before-reset");
             old.SaveShellStateForTesting(statePath);
+            old.Close();
 
             var reset = new MainWindow(ZellijSampleHostSettings.FromArgs(["--reset-shell-state"], freshWorkspace.Path, appData.Path))
             {
@@ -369,8 +368,6 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Null(freshState.Tabs[0].Panes[0].ExistingSessionId);
             Assert.Equal(startupDefault, freshState.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(startupDefault, freshState.Tabs[0].Panes[0].PreferredModel);
-
-            old.Close();
             return true;
         }, CancellationToken.None);
     }
@@ -593,6 +590,275 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task DebouncedShellStateAutosavePersistsFinalStateWithoutClose()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "autosave-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.ToggleWorkspaceHeaderPlacement();
+            window.ToggleWorkspaceHeaderPlacement();
+            window.SelectTab(1);
+
+            await window.FlushShellStateAutosaveForTestingAsync();
+
+            var state = await ReadShellStateAsync(statePath);
+            Assert.Equal("tab-b", state.ActiveTabId);
+            Assert.False(state.WorkspaceHeadersOnLeft);
+            Assert.Equal(1, window.ShellStateSaveAttemptCountForTesting);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneStartupAutosavePersistsExactSessionBindingWithoutClose()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "session-autosave-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(window, createVisibleSessions: true);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await window.FlushShellStateAutosaveForTestingAsync();
+
+            var state = await ReadShellStateAsync(statePath);
+            Assert.Equal("fake-a-1", state.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Equal("fake-b-1", state.Tabs[1].Panes[0].ExistingSessionId);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneResetAutosaveClearsRestoredSessionBindingAfterActiveSessionClears()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "reset-session-autosave-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(window, createVisibleSessions: true);
+            foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
+            {
+                pane.ResetControlAsync = static (control, cancellationToken) => control.ResetAsync(cancellationToken);
+            }
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await window.FlushShellStateAutosaveForTestingAsync();
+            Assert.Equal("fake-a-1", (await ReadShellStateAsync(statePath)).Tabs[0].Panes[0].ExistingSessionId);
+
+            await window.ResetPaneAsync("a-1");
+            await window.FlushShellStateAutosaveForTestingAsync();
+
+            var state = await ReadShellStateAsync(statePath);
+            Assert.Null(state.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Null(state.Tabs[0].Panes[0].SessionRunTarget);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BackgroundAutosaveFailureKeepsDirtyStateForRetry()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "autosave-retry-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.SaveShellStateForTesting(statePath);
+            ZellijSampleShellStateStore.FaultInjectorForTesting = point =>
+            {
+                if (point == ZellijSampleShellStateStoreFaultPoint.AfterTempFileFlushed)
+                {
+                    throw new IOException("injected autosave failure");
+                }
+            };
+
+            try
+            {
+                window.ToggleWorkspaceHeaderPlacement();
+                await window.FlushShellStateAutosaveForTestingAsync();
+
+                var failedState = await ReadShellStateAsync(statePath);
+                Assert.False(failedState.WorkspaceHeadersOnLeft);
+                Assert.Contains("Background shell-state save failed", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+                ZellijSampleShellStateStore.FaultInjectorForTesting = null;
+                await window.FlushShellStateAutosaveForTestingAsync();
+
+                var retriedState = await ReadShellStateAsync(statePath);
+                Assert.True(retriedState.WorkspaceHeadersOnLeft);
+                Assert.Equal(2, window.ShellStateSaveAttemptCountForTesting);
+            }
+            finally
+            {
+                ZellijSampleShellStateStore.FaultInjectorForTesting = null;
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupCleansOnlyStaleSampleOwnedTempFilesUnderLock()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "shell-state.json");
+        var staleTemp = Path.Combine(stateDirectory.Path, ".shell-state.json.stale.tmp");
+        var freshTemp = Path.Combine(stateDirectory.Path, ".shell-state.json.fresh.tmp");
+        await File.WriteAllTextAsync(staleTemp, "stale");
+        await File.WriteAllTextAsync(freshTemp, "fresh");
+        File.SetLastWriteTimeUtc(staleTemp, DateTime.UtcNow.AddHours(-8));
+        File.SetLastWriteTimeUtc(freshTemp, DateTime.UtcNow);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+
+            Assert.False(File.Exists(staleTemp));
+            Assert.True(File.Exists(freshTemp));
+
+            window.Close();
+            await Task.CompletedTask;
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SecondInstanceSuppressesShellStateWritesWhenLockIsHeld()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "locked-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            first.SaveShellStateForTesting(statePath);
+            var second = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+
+            second.ToggleWorkspaceHeaderPlacement();
+            await second.FlushShellStateAutosaveForTestingAsync();
+
+            var state = await ReadShellStateAsync(statePath);
+            Assert.False(state.WorkspaceHeadersOnLeft);
+            Assert.Equal(0, second.ShellStateSaveAttemptCountForTesting);
+            Assert.Contains("suppressed", second.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            first.Close();
+            second.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetShellStateDoesNotMoveOrOverwriteStateWhenLockIsHeld()
+    {
+        using var oldWorkspace = TemporaryDirectory.Create();
+        using var freshWorkspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "locked-reset-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(oldWorkspace.Path, statePath));
+            first.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-locked-reset");
+            first.SaveShellStateForTesting(statePath);
+            var originalJson = await File.ReadAllTextAsync(statePath);
+
+            var second = new MainWindow(new ZellijSampleHostSettings(
+                freshWorkspace.Path,
+                statePath,
+                RecoverShellState: false,
+                ResetShellState: true));
+
+            Assert.Equal(originalJson, await File.ReadAllTextAsync(statePath));
+            Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "reset")));
+            Assert.Contains("lock could not be acquired", second.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Single(second.ModalMessagesForTesting);
+
+            first.Close();
+            second.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CorruptShellStateDoesNotQuarantineOrOverwriteStateWhenLockIsHeld()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "locked-corrupt-state.json");
+        await File.WriteAllTextAsync(statePath, "not-json");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            var second = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.True(File.Exists(statePath));
+            Assert.Equal("not-json", await File.ReadAllTextAsync(statePath));
+            Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "corruption")));
+            Assert.Contains("lock could not be acquired", second.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Single(second.ModalMessagesForTesting);
+
+            first.Close();
+            second.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StoreFailureAfterTempFlushPreservesPreviousTarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "store-failure-state.json");
+        var original = CreateSinglePaneState(workspace.Path, headersOnLeft: false);
+        var replacement = CreateSinglePaneState(workspace.Path, headersOnLeft: true);
+        ZellijSampleShellStateStore.Save(statePath, original);
+        ZellijSampleShellStateStore.FaultInjectorForTesting = point =>
+        {
+            if (point == ZellijSampleShellStateStoreFaultPoint.AfterTempFileFlushed)
+            {
+                throw new IOException("injected temp failure");
+            }
+        };
+
+        try
+        {
+            Assert.Throws<IOException>(() => ZellijSampleShellStateStore.Save(statePath, replacement));
+        }
+        finally
+        {
+            ZellijSampleShellStateStore.FaultInjectorForTesting = null;
+        }
+
+        var state = await ReadShellStateAsync(statePath);
+        Assert.False(state.WorkspaceHeadersOnLeft);
+        Assert.Empty(Directory.EnumerateFiles(stateDirectory.Path, ".store-failure-state.json.*.tmp"));
+    }
+
+    [Fact]
     public async Task ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -607,6 +873,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             window.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-restored-primary");
             window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"] = window.Tabs[0].Panes[2].Id;
             window.SaveShellStateForTesting(statePath);
+            window.Close();
 
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             var startupConfigurations = new Dictionary<string, OpenCodeRuntimeConfiguration>();
@@ -635,8 +902,6 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.False(startupConfigurations["a-1"].RestoreLatestAutosaveOnStart);
             Assert.Null(startupConfigurations["a-2"].ExistingSessionId);
             Assert.False(startupConfigurations["a-2"].RestoreLatestAutosaveOnStart);
-
-            window.Close();
             recovered.Close();
             return true;
         }, CancellationToken.None);
@@ -1159,7 +1424,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task WindowCloseCancelsParallelDefaultSeededStartupAndClearsPendingPaneOperations()
+    public async Task WindowCloseBlocksParallelDefaultSeededStartupUntilPaneOperationsFinish()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -1168,10 +1433,17 @@ public sealed class ZellijSampleHostTests : IDisposable
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             var expectedPaneIds = window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id).ToArray();
             var attempts = new List<string>();
+            var releaseStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             StubSeededPaneLifecycle(window, startOverride: (pane, _, cancellationToken) =>
             {
                 attempts.Add(pane.Id);
-                return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return releaseStartup.Task.WaitAsync(cancellationToken);
             });
 
             window.Show();
@@ -1179,7 +1451,14 @@ public sealed class ZellijSampleHostTests : IDisposable
                 && window.Tabs.SelectMany(tab => tab.Panes).All(pane => pane.IsOperationInProgress));
 
             window.Close();
-            await WaitUntilAsync(() => !window.Tabs.SelectMany(tab => tab.Panes).Any(pane => pane.IsOperationInProgress));
+
+            Assert.True(window.IsVisible);
+            Assert.Single(messages);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsOperationInProgress));
+
+            releaseStartup.SetResult();
+            await WaitForDefaultStartupAsync(window);
+            window.Close();
 
             Assert.Equal(expectedPaneIds.Order(StringComparer.Ordinal), attempts.Order(StringComparer.Ordinal));
 
@@ -1775,6 +2054,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             first.Tabs[0].WorkspaceDefaultModel = selectedModel;
             first.Tabs[0].Panes[0].PreferredModel = selectedModel;
             first.SaveShellStateForTesting(statePath);
+            first.Close();
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
@@ -1905,15 +2185,18 @@ public sealed class ZellijSampleHostTests : IDisposable
             first.Tabs[0].WorkspaceDefaultModel = selectedModel;
             first.Tabs[0].Panes[0].PreferredModel = selectedModel;
             first.SaveShellStateForTesting(statePath);
+            first.Close();
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(selectedModel, restored.Tabs[0].Panes[0].PreferredModel);
             restored.Tabs[0].WorkspaceDefaultModel = null;
             restored.SaveShellStateForTesting(statePath);
+            restored.Close();
 
             var cleared = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Null(cleared.Tabs[0].WorkspaceDefaultModel);
+            cleared.Close();
 
             File.WriteAllText(statePath,
                 $$"""
@@ -1949,10 +2232,6 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Empty(tolerated.ModalMessagesForTesting);
             Assert.Null(tolerated.Tabs[0].WorkspaceDefaultModel);
             Assert.Null(tolerated.Tabs[0].Panes[0].PreferredModel);
-
-            first.Close();
-            restored.Close();
-            cleared.Close();
             tolerated.Close();
             return true;
         }, CancellationToken.None);
@@ -3759,7 +4038,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task WindowCloseShutsDownStartedAndPendingPanesIncludingHiddenPanes()
+    public async Task WindowCloseBlocksPendingPanesAndThenShutsDownStartedHiddenPanes()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -3781,6 +4060,12 @@ public sealed class ZellijSampleHostTests : IDisposable
             var hiddenPane = window.Tabs[1].Panes[0];
             var untouchedPane = window.Tabs[1].Panes[1];
             var shutdowns = new List<string>();
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
 
             foreach (var pane in new[] { visibleStartedPane, pendingPane, hiddenPane, untouchedPane })
             {
@@ -3798,13 +4083,21 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.DoesNotContain(hiddenPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
 
             window.Close();
-            await Task.Delay(50);
+            await WaitUntilAsync(() => messages.Count == 1);
+
+            Assert.Empty(shutdowns);
+            Assert.Single(messages);
+            Assert.True(pendingPane.IsOperationInProgress);
+
+            pendingPane.IsOperationInProgress = false;
+            window.Close();
+            await WaitUntilAsync(() => shutdowns.Contains("a-1") && shutdowns.Contains(hiddenPane.Id));
 
             Assert.Contains("a-1", shutdowns);
-            Assert.Contains("a-2", shutdowns);
             Assert.Contains(hiddenPane.Id, shutdowns);
+            Assert.DoesNotContain("a-2", shutdowns);
             Assert.DoesNotContain(untouchedPane.Id, shutdowns);
-            Assert.All(new[] { visibleStartedPane, pendingPane, hiddenPane }, pane =>
+            Assert.All(new[] { visibleStartedPane, hiddenPane }, pane =>
             {
                 Assert.False(pane.IsStarted);
                 Assert.False(pane.IsOperationInProgress);
@@ -3894,6 +4187,33 @@ public sealed class ZellijSampleHostTests : IDisposable
             AvailableAgents = agents,
             CurrentAgent = agent,
         };
+    }
+
+    private static async Task<ZellijSampleShellState> ReadShellStateAsync(string statePath)
+    {
+        var state = JsonSerializer.Deserialize<ZellijSampleShellState>(
+            await File.ReadAllTextAsync(statePath),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        return Assert.IsType<ZellijSampleShellState>(state);
+    }
+
+    private static ZellijSampleShellState CreateSinglePaneState(string workspacePath, bool headersOnLeft)
+    {
+        return new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: headersOnLeft,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Workspace A",
+                    workspacePath,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null)]),
+            ]);
     }
 
     private static Task WaitForDefaultStartupAsync(MainWindow window)

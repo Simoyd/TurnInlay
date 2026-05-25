@@ -1,21 +1,21 @@
 # Zellij SampleHost Persistence And Recovery Investigation
 
 Date: 2026-05-25
-Status: Max-confidence review complete; ready for conservative P0 implementation under a separate prompt; no implementation changes in this plan.
+Status: Conservative P0 implementation review fixes completed in the assigned implementation lane; validation passed; no handoff commit/stage/push by request.
 Branch: `ai/persistence-recovery-investigation`
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-persistence-recovery`
 
 ## User Outcome
 
-Investigate whether the Zellij SampleHost loses too much state when the app, sidecar, or active work crashes, and plan professional recovery behavior that saves progress as the user works without corrupting or excessively rewriting the shell-state file. The user explicitly requested multiple read-only xhigh investigation lanes and no implementation.
+Investigate whether the Zellij SampleHost loses too much state when the app, sidecar, or active work crashes, plan professional recovery behavior, and implement the conservative P0 sample-local persistence/recovery slice plus review/validation fixes without corrupting or excessively rewriting the shell-state file.
 
 ## Scope
 
 - Inspect current SampleHost shell-state persistence timing, file format, quarantine/reset behavior, and close-time save semantics.
 - Inspect runtime/session/autosave/session-runner behavior relevant to host crash, sidecar crash, mid-execution shutdown, and exact-session recovery.
 - Identify crash windows, corruption risks, data-loss risks, and recovery options.
-- Recommend an implementation plan that keeps persistence sample-local unless a real reusable runtime/control gap is found.
-- Do not implement code changes in this work item.
+- Recommend and implement a conservative P0 plan that keeps persistence sample-local unless a real reusable runtime/control gap is found.
+- Fix review/validation findings around lock ordering, visible lock warnings, locked reset/corrupt startup coverage, deterministic waits, and focused headless UI-thread stability.
 
 ## Investigation Lanes
 
@@ -49,6 +49,15 @@ Investigate whether the Zellij SampleHost loses too much state when the app, sid
 - [x] Prepared the investigation docs handoff for local task-branch commit with no product implementation changes.
 - [x] Ran six additional read-only max-confidence review lanes.
 - [x] Synthesized max-confidence findings into P0 defaults, deferred decisions, proof boundaries, and implementation handoff refinements.
+- [x] Implemented a sample-local shell-state dirty scheduler with debounced/background saves, immediate identity saves, fingerprint deduplication, and close flush preservation under `samples/OpenCodeAvalonia.ZellijSampleHost`.
+- [x] Hardened the SampleHost shell-state store with exclusive lock acquisition, write-through temp-file writes, stale SampleHost-owned temp cleanup, reserved lock/temp backup behavior, and narrow fault-injection seams for tests.
+- [x] Implemented exact-session identity protection for active-session non-null to null clearing without expanding the reusable control API.
+- [x] Implemented conservative close behavior for save failure, busy panes, and shutdown failure using sample-local behavior only.
+- [x] Added focused Zellij SampleHost tests for no-close autosave, exact session persistence/clearing, background failure retry, lock suppression, stale temp cleanup, atomic temp failure preservation, and conservative close behavior.
+- [x] Ran focused SampleHost validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow" -m:1` passed with 127 tests.
+- [x] Fixed review findings for lock-gated reset/quarantine/temp cleanup/save ordering and visible lock warning preservation.
+- [x] Added focused locked reset/corrupt startup no-mutation tests and replaced changed close-test timing sleeps with deterministic waits.
+- [x] Re-ran required validation after review fixes: `git diff --check`, focused SampleHost fast tests with `-m:1`, and full fast suite all passed.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -57,6 +66,9 @@ Investigate whether the Zellij SampleHost loses too much state when the app, sid
 | Manual crash/Windows UI smoke | Not run for investigation | Real crash behavior still needs later operator validation because agents must not launch GUI SampleHost by default. | Record as required validation for implementation follow-up, not as proof in this plan. |
 | Live sidecar crash proof | Not run for investigation | Current plan can reason from code, tests, and docs only. | Recommend explicit later current-RID sidecar validation scenarios. |
 | Product decisions about retention/destructive recovery | Not needed for conservative P0; needed only to exceed defaults | Some recovery policies affect retention, orphan placement, automatic sidecar restart, and destructive close behavior. | Default P0 blocks busy close, blocks concurrent writers, keeps backups, cleans only stale temp files, and uses fail-closed sidecar faulting. Surface decisions only if the user wants to deviate. |
+| Manual crash/Windows UI smoke after implementation | Not run by implementation lane | Real process-kill/window behavior still needs operator validation; the lane proved autosave/reload through headless tests only. | Remains a later manual validation item; no GUI launch was authorized. |
+| Full fast suite | Passed after review fixes | Broader product fast-test coverage is proven for this slice. | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed. |
+| Review-fix validation | Passed | Lock-order and headless-stability fixes have focused validation. | `git diff --check` and `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow" -m:1` passed. |
 
 ## Current Observations
 

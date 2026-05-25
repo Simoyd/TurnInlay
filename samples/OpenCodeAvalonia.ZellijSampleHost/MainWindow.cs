@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -41,6 +42,8 @@ public sealed class MainWindow : Window
     private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
+    private readonly DispatcherTimer _shellStateAutosaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private readonly SemaphoreSlim _shellStateSaveGate = new(1, 1);
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
     private IReadOnlyList<ComboBoxItem> _layoutSelectorItems = Array.Empty<ComboBoxItem>();
     private readonly CancellationTokenSource _defaultStartupCts = new();
@@ -69,6 +72,11 @@ public sealed class MainWindow : Window
     private bool _defaultStartupStarted;
     private bool _startupFatal;
     private bool _suppressShellStateSave;
+    private bool _shellStateDirty;
+    private string? _lastSavedShellStateFingerprint;
+    private string? _shellStateSaveSuppressedWarning;
+    private bool _allowUnlockedSaveFailureForInvalidPath;
+    private ZellijSampleShellStateLock? _shellStateLock;
     private string? _lastInteractedPaneId;
     private string _primaryWorkspaceId = string.Empty;
     private int _nextWorkspaceOrdinal;
@@ -82,6 +90,12 @@ public sealed class MainWindow : Window
 
     private sealed record CatalogVariantItem(string? Variant, string DisplayText);
 
+    private enum ShellStateSaveUrgency
+    {
+        Debounced,
+        Immediate,
+    }
+
     public MainWindow()
         : this(ZellijSampleHostSettings.CreateDefault())
     {
@@ -90,9 +104,10 @@ public sealed class MainWindow : Window
     public MainWindow(ZellijSampleHostSettings settings)
     {
         _settings = settings;
+        _shellStateAutosaveTimer.Tick += OnShellStateAutosaveTimerTick;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
-        var startupState = ZellijSampleShellStateStore.PrepareStartup(settings);
+        var startupState = PrepareShellStateStartup(settings);
         if (!string.IsNullOrWhiteSpace(startupState.NoticeTitle) && !string.IsNullOrWhiteSpace(startupState.NoticeMessage))
         {
             _startupModalMessages.Add(new ZellijSampleModalMessage(startupState.NoticeTitle, startupState.NoticeMessage));
@@ -101,6 +116,7 @@ public sealed class MainWindow : Window
         _startupFatal = startupState.Fatal;
         _suppressShellStateSave = startupState.SuppressSave;
         var restoredState = startupState.State;
+        _lastSavedShellStateFingerprint = restoredState is null ? null : ZellijSampleShellStateStore.CreateFingerprint(restoredState);
         _tabs = restoredState is null
             ? CreateTabs(settings.WorkspacePath)
             : CreateTabs(restoredState, settings.WorkspacePath);
@@ -142,6 +158,11 @@ public sealed class MainWindow : Window
         Content = BuildShell();
         Opened += OnOpened;
         Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _shellStateAutosaveTimer.Stop();
+            _shellStateLock?.Dispose();
+        };
         RenderActiveTab();
     }
 
@@ -164,6 +185,19 @@ public sealed class MainWindow : Window
     internal IReadOnlyList<ZellijSampleModalMessage> ModalMessagesForTesting => _startupModalMessages;
 
     internal Func<Window, ZellijSampleModalMessage, Task>? ModalDialogForTesting { get; set; }
+
+    internal int ShellStateSaveAttemptCountForTesting { get; private set; }
+
+    internal TimeSpan ShellStateAutosaveDelayForTesting
+    {
+        get => _shellStateAutosaveTimer.Interval;
+        set => _shellStateAutosaveTimer.Interval = value;
+    }
+
+    internal Task FlushShellStateAutosaveForTestingAsync()
+    {
+        return FlushPendingShellStateSaveAsync(showModalOnFailure: false);
+    }
 
     internal ZellijSampleShellState ExportShellStateForTesting()
     {
@@ -212,6 +246,7 @@ public sealed class MainWindow : Window
 
         _activeTabIndex = index;
         RenderActiveTab();
+        MarkShellStateDirty("active workspace changed");
     }
 
     private void SelectTabById(string tabId)
@@ -249,6 +284,7 @@ public sealed class MainWindow : Window
 
         ActiveTab.SelectedLayoutName = layoutName;
         RenderActiveTab();
+        MarkShellStateDirty("layout changed");
     }
 
     public void CycleLayout(int delta)
@@ -281,6 +317,7 @@ public sealed class MainWindow : Window
 
         ActiveTab.SelectedLayoutName = names[nextIndex];
         RenderActiveTab();
+        MarkShellStateDirty("layout cycled");
     }
 
     public bool ConfigurePaneForStart(string paneId, out string? errorMessage)
@@ -329,6 +366,7 @@ public sealed class MainWindow : Window
         }
 
         _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
+        MarkShellStateDirty("pane added", ShellStateSaveUrgency.Immediate);
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
     }
@@ -370,6 +408,7 @@ public sealed class MainWindow : Window
         _activeTabIndex = _tabs.Count - 1;
         RenderActiveTab();
         _statusText = $"Added workspace {tab.Title}; starting initial pane...";
+        MarkShellStateDirty("workspace added", ShellStateSaveUrgency.Immediate);
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return tab;
     }
@@ -398,6 +437,7 @@ public sealed class MainWindow : Window
         tab.Title = normalizedTitle;
         RenderActiveTab();
         _statusText = $"Renamed workspace {previousTitle} to {tab.Title}. Pane titles and runtime sessions were not renamed.";
+        MarkShellStateDirty("workspace renamed");
         return true;
     }
 
@@ -424,6 +464,7 @@ public sealed class MainWindow : Window
         tab.WorkspacePath = normalizedWorkspacePath;
         RenderActiveTab();
         _statusText = $"Workspace path for {tab.Title} updated. Started panes keep their current workspace until an empty pane is switched or restarted.";
+        MarkShellStateDirty("workspace path changed");
         return true;
     }
 
@@ -548,6 +589,7 @@ public sealed class MainWindow : Window
             _workspacesPendingRemoval.Remove(tab.Id);
             RenderActiveTab();
             _statusText = $"Removed workspace {removedTitle} after shutting down {startedPanes.Length} started pane(s). No archive, delete, or runtime kill was performed.";
+            MarkShellStateDirty("workspace removed", ShellStateSaveUrgency.Immediate);
             return true;
         }
         finally
@@ -610,6 +652,7 @@ public sealed class MainWindow : Window
         _workspaceHeadersOnLeft = !_workspaceHeadersOnLeft;
         ApplyWorkspaceHeaderPlacement();
         RenderActiveTab();
+        MarkShellStateDirty("workspace header placement changed");
     }
 
     internal Task ClosePaneAsync(string paneId)
@@ -703,6 +746,20 @@ public sealed class MainWindow : Window
             return;
         }
 
+        var busyPanes = _tabs
+            .SelectMany(tab => tab.Panes)
+            .Where(IsPaneBusyForConservativeClose)
+            .Select(pane => pane.Title)
+            .ToArray();
+        if (busyPanes.Length > 0)
+        {
+            _statusText = $"Close blocked while pane work is in progress: {string.Join(", ", busyPanes)}.";
+            await ShowModalMessageAsync(new ZellijSampleModalMessage(
+                "Zellij SampleHost close blocked",
+                $"Close is blocked while pane work is in progress: {string.Join(", ", busyPanes)}. Wait for the pane operation to finish before closing.")).ConfigureAwait(true);
+            return;
+        }
+
         if (!_suppressShellStateSave && !await TrySaveConfiguredShellStateAsync().ConfigureAwait(true))
         {
             return;
@@ -719,12 +776,15 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             _statusText = $"Sample host close cleanup failed: {ex.Message}";
+            _shutdownStarted = false;
+            await ShowModalMessageAsync(new ZellijSampleModalMessage(
+                "Zellij SampleHost close cleanup failed",
+                $"The shell state was saved, but pane shutdown failed and the window was kept open. No force close, archive, delete, or runtime kill was performed. {ex.Message}")).ConfigureAwait(true);
+            return;
         }
-        finally
-        {
-            _closeAfterShutdown = true;
-            Close();
-        }
+
+        _closeAfterShutdown = true;
+        Close();
     }
 
     private async void OnOpened(object? sender, EventArgs e)
@@ -950,6 +1010,12 @@ public sealed class MainWindow : Window
 
     private void RenderActiveTab()
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.InvokeAsync(RenderActiveTab).GetAwaiter().GetResult();
+            return;
+        }
+
         if (_rendering)
         {
             return;
@@ -978,12 +1044,19 @@ public sealed class MainWindow : Window
                 _layoutDocument,
                 ActiveTab.SelectedLayoutName,
                 paneDescriptors);
+            var previousLayoutName = ActiveTab.SelectedLayoutName;
+            var previousStackSelections = CreateStackSelectionFingerprint(ActiveTab);
             if (ShouldSyncSelectedLayout(CurrentArrangement, paneDescriptors))
             {
                 ActiveTab.SelectedLayoutName = CurrentArrangement.LayoutName;
             }
 
             PruneStackSelections(ActiveTab, CurrentArrangement.Root);
+            if (!string.Equals(previousLayoutName, ActiveTab.SelectedLayoutName, StringComparison.Ordinal)
+                || !string.Equals(previousStackSelections, CreateStackSelectionFingerprint(ActiveTab), StringComparison.Ordinal))
+            {
+                MarkShellStateDirty("render repaired persisted layout state");
+            }
             SetLayoutSelectorSelection(ActiveTab.SelectedLayoutName);
 
             DetachPaneControls();
@@ -994,7 +1067,10 @@ public sealed class MainWindow : Window
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
-            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
+            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
+            _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
+                ? renderStatus
+                : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
             RestoreFocus(focusedTarget);
         }
         finally
@@ -1287,6 +1363,7 @@ public sealed class MainWindow : Window
         {
             ActiveTab.SelectedStackedPaneIds[stackGroupId] = assignment.Pane.Id;
             RenderActiveTab();
+            MarkShellStateDirty("stacked pane selection changed");
         };
         AutomationProperties.SetName(selectButton, $"Select stacked pane {title}");
         AutomationProperties.SetHelpText(selectButton, isSelected ? "Current stacked pane" : "Inactive stacked pane");
@@ -1678,7 +1755,13 @@ public sealed class MainWindow : Window
             foreach (var pane in tab.Panes.Where(pane => pane.RestoredSessionId is null && pane.PreferredModel is null))
             {
                 pane.PreferredModel = tab.WorkspaceDefaultModel;
+                repaired++;
             }
+        }
+
+        if (repaired > 0)
+        {
+            MarkShellStateDirty("model catalog repaired workspace defaults");
         }
 
         _statusText = usedFirstRowFallback
@@ -1821,6 +1904,8 @@ public sealed class MainWindow : Window
             await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             pane.IsStarted = true;
             pane.StartupFailed = false;
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
             return true;
         }
@@ -1865,8 +1950,11 @@ public sealed class MainWindow : Window
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
+            pane.ObservedActiveSessionInCurrentRun = false;
+            pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
+            MarkShellStateDirty($"pane reset {pane.Id}", ShellStateSaveUrgency.Immediate);
         }
         catch (Exception ex)
         {
@@ -1901,6 +1989,7 @@ public sealed class MainWindow : Window
             ApplyStackSelection(tab, fallbackStackSelection);
             RenderActiveTab();
             _statusText = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
+            MarkShellStateDirty($"not-started pane closed {pane.Id}", ShellStateSaveUrgency.Immediate);
             return;
         }
 
@@ -1916,6 +2005,7 @@ public sealed class MainWindow : Window
             ApplyStackSelection(tab, fallbackStackSelection);
             RenderActiveTab();
             _statusText = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
+            MarkShellStateDirty($"pane closed {pane.Id}", ShellStateSaveUrgency.Immediate);
         }
         catch (Exception ex)
         {
@@ -2232,13 +2322,17 @@ public sealed class MainWindow : Window
                 : normalizedWorkspacePath;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
+            pane.ObservedActiveSessionInCurrentRun = false;
+            pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
             pane.StartupFailed = false;
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
+            TrackPaneSessionIdentity(pane);
             _statusText = $"Switched {pane.Title} to workspace '{pane.AppliedWorkspacePath}'.";
+            MarkShellStateDirty($"pane workspace changed {pane.Id}", ShellStateSaveUrgency.Immediate);
             return true;
         }
         catch (Exception ex)
@@ -2519,6 +2613,7 @@ public sealed class MainWindow : Window
 
         tab.WorkspaceDefaultModel = result.Selection;
         _statusText = $"Workspace default model for {tab.Title} set to {result.Selection}. Existing panes were not changed.";
+        MarkShellStateDirty("workspace default model changed");
     }
 
     internal Window CreateAddWorkspaceDialogForTesting()
@@ -3077,6 +3172,11 @@ public sealed class MainWindow : Window
         pane.Control.AddHandler(InputElement.PointerPressedEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.AddHandler(InputElement.KeyDownEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
+        pane.Control.PromptSubmitted += (_, _) =>
+        {
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"prompt submitted for {pane.Id}", ShellStateSaveUrgency.Immediate);
+        };
         pane.Control.RecordedUserMessageStateChanged += (_, _) =>
         {
             pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
@@ -3086,7 +3186,43 @@ public sealed class MainWindow : Window
             }
 
             UpdatePaneToolbarDetail(pane);
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"recorded user message state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
         };
+        pane.Control.SessionStateChanged += (_, args) =>
+        {
+            pane.LastKnownSessionState = args.State;
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"session state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+        };
+        pane.Control.ApprovalRequested += (_, _) =>
+        {
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"approval requested for {pane.Id}", ShellStateSaveUrgency.Immediate);
+        };
+        pane.Control.ErrorRaised += (_, _) =>
+        {
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"error raised for {pane.Id}", ShellStateSaveUrgency.Immediate);
+        };
+    }
+
+    private void TrackPaneSessionIdentity(ZellijSamplePane pane)
+    {
+        var activeSessionId = pane.Control.ActiveSessionId;
+        if (!string.IsNullOrWhiteSpace(activeSessionId))
+        {
+            pane.ObservedActiveSessionInCurrentRun = true;
+            pane.RestoredSessionId = activeSessionId;
+            pane.SessionRunTarget = ToRunTargetState(pane.Control.CurrentRunTarget) ?? pane.SessionRunTarget;
+            return;
+        }
+
+        if (pane.ObservedActiveSessionInCurrentRun)
+        {
+            pane.RestoredSessionId = null;
+            pane.SessionRunTarget = null;
+        }
     }
 
     private string ResolvePaneHeaderTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
@@ -3254,7 +3390,8 @@ public sealed class MainWindow : Window
                 new Dictionary<string, string>(tab.SelectedStackedPaneIds, StringComparer.Ordinal),
                 tab.Panes.Select(pane =>
                 {
-                    var existingSessionId = pane.Control.ActiveSessionId ?? pane.RestoredSessionId;
+                    var activeSessionId = pane.Control.ActiveSessionId;
+                    var existingSessionId = activeSessionId ?? (pane.ObservedActiveSessionInCurrentRun ? null : pane.RestoredSessionId);
                     var sessionRunTarget = ResolveExportedSessionRunTarget(pane, existingSessionId);
                     return new ZellijSampleShellPaneState(
                         pane.Id,
@@ -3349,8 +3486,16 @@ public sealed class MainWindow : Window
 
         try
         {
-            SaveShellState(_settings.ShellStatePath);
-            return true;
+            _shellStateAutosaveTimer.Stop();
+            if (TryFlushPendingShellStateSaveSynchronously(out var saveError))
+            {
+                return true;
+            }
+
+            await ShowModalMessageAsync(new ZellijSampleModalMessage(
+                "Zellij SampleHost shell state was not saved",
+                $"Shell-state save failed. The previous shell state was preserved and the app was kept open. {saveError?.Message}")).ConfigureAwait(true);
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -3363,7 +3508,180 @@ public sealed class MainWindow : Window
 
     private void SaveShellState(string filePath)
     {
+        if (IsConfiguredShellStatePath(filePath)
+            && _shellStateLock is not { Acquired: true }
+            && !_allowUnlockedSaveFailureForInvalidPath)
+        {
+            _suppressShellStateSave = true;
+            _shellStateSaveSuppressedWarning = "Shell-state save suppressed because the state-path lock is not held by this SampleHost instance.";
+            _statusText = _shellStateSaveSuppressedWarning;
+            return;
+        }
+
         ZellijSampleShellStateStore.Save(filePath, ExportShellState());
+    }
+
+    private ZellijSampleShellStateStartupResult PrepareShellStateStartup(ZellijSampleHostSettings settings)
+    {
+        if (!settings.ShellStateEnabled || string.IsNullOrWhiteSpace(settings.ShellStatePath))
+        {
+            return ZellijSampleShellStateStore.PrepareStartup(settings);
+        }
+
+        var stateLock = ZellijSampleShellStateStore.TryAcquireLock(settings.ShellStatePath);
+        if (!stateLock.Acquired)
+        {
+            var targetPath = Path.GetFullPath(settings.ShellStatePath);
+            var directory = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
+            {
+                _allowUnlockedSaveFailureForInvalidPath = true;
+                return ZellijSampleShellStateStore.PrepareStartup(settings);
+            }
+
+            _suppressShellStateSave = true;
+            _shellStateSaveSuppressedWarning = $"Shell-state lock could not be acquired, so shell-state saving is suppressed for this window. {stateLock.FailureMessage}";
+            _statusText = _shellStateSaveSuppressedWarning;
+            return ZellijSampleShellStateStartupResult.Fresh(
+                NoticeTitle: "Zellij SampleHost shell state lock unavailable",
+                NoticeMessage: _shellStateSaveSuppressedWarning,
+                SuppressSave: true);
+        }
+
+        _shellStateLock = stateLock;
+        var startupState = ZellijSampleShellStateStore.PrepareStartup(settings);
+        if (startupState.Fatal || startupState.SuppressSave)
+        {
+            return startupState;
+        }
+
+        var deletedTempFiles = ZellijSampleShellStateStore.CleanupStaleTempFiles(settings.ShellStatePath, DateTimeOffset.UtcNow);
+        if (deletedTempFiles > 0)
+        {
+            _statusText = $"Cleaned {deletedTempFiles} stale SampleHost shell-state temp file(s).";
+        }
+
+        return startupState;
+    }
+
+    private bool IsConfiguredShellStatePath(string filePath)
+    {
+        return !string.IsNullOrWhiteSpace(_settings.ShellStatePath)
+            && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(_settings.ShellStatePath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async void OnShellStateAutosaveTimerTick(object? sender, EventArgs e)
+    {
+        _shellStateAutosaveTimer.Stop();
+        await FlushPendingShellStateSaveAsync(showModalOnFailure: false).ConfigureAwait(true);
+    }
+
+    private void MarkShellStateDirty(string reason, ShellStateSaveUrgency urgency = ShellStateSaveUrgency.Debounced)
+    {
+        if (_shutdownStarted || !_settings.ShellStateEnabled || string.IsNullOrWhiteSpace(_settings.ShellStatePath))
+        {
+            return;
+        }
+
+        if (_suppressShellStateSave)
+        {
+            _statusText = _shellStateSaveSuppressedWarning ?? "Shell-state save is suppressed for this SampleHost instance.";
+            return;
+        }
+
+        _shellStateDirty = true;
+        if (urgency == ShellStateSaveUrgency.Immediate)
+        {
+            _shellStateAutosaveTimer.Stop();
+            _ = FlushPendingShellStateSaveAsync(showModalOnFailure: false);
+            return;
+        }
+
+        if (!_shellStateAutosaveTimer.IsEnabled)
+        {
+            _shellStateAutosaveTimer.Start();
+        }
+    }
+
+    private async Task<bool> FlushPendingShellStateSaveAsync(bool showModalOnFailure)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return await Dispatcher.UIThread.InvokeAsync(async () => await FlushPendingShellStateSaveAsync(showModalOnFailure).ConfigureAwait(true));
+        }
+
+        if (TryFlushPendingShellStateSaveSynchronously(out var error))
+        {
+            return true;
+        }
+
+        if (showModalOnFailure)
+        {
+            await ShowModalMessageAsync(new ZellijSampleModalMessage(
+                "Zellij SampleHost shell state was not saved",
+                $"Shell-state save failed. The previous shell state was preserved and the app was kept open. {error?.Message}")).ConfigureAwait(true);
+        }
+        else
+        {
+            _statusText = $"Background shell-state save failed; changes remain pending and will retry on the next save. {error?.Message}";
+        }
+
+        return false;
+    }
+
+    private bool TryFlushPendingShellStateSaveSynchronously(out Exception? error)
+    {
+        error = null;
+        if (!_settings.ShellStateEnabled || string.IsNullOrWhiteSpace(_settings.ShellStatePath) || _suppressShellStateSave)
+        {
+            return true;
+        }
+
+        if (_shellStateLock is not { Acquired: true } && !_allowUnlockedSaveFailureForInvalidPath)
+        {
+            _suppressShellStateSave = true;
+            _shellStateSaveSuppressedWarning = "Shell-state save suppressed because the state-path lock is not held by this SampleHost instance.";
+            _statusText = _shellStateSaveSuppressedWarning;
+            return true;
+        }
+
+        if (!_shellStateSaveGate.Wait(0))
+        {
+            error = new IOException("A shell-state save is already in progress.");
+            return false;
+        }
+
+        try
+        {
+            var state = ExportShellState();
+            var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
+            if (!_shellStateDirty && string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal))
+            {
+                _shellStateDirty = false;
+                return true;
+            }
+
+            ShellStateSaveAttemptCountForTesting++;
+            ZellijSampleShellStateStore.Save(_settings.ShellStatePath, state);
+            _lastSavedShellStateFingerprint = fingerprint;
+            _shellStateDirty = false;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _shellStateDirty = true;
+            error = ex;
+            return false;
+        }
+        finally
+        {
+            _shellStateSaveGate.Release();
+        }
     }
 
     private static string CreateDefaultWorkspaceTitle(int ordinal)
@@ -3434,6 +3752,15 @@ public sealed class MainWindow : Window
         }
 
         return TryBlockWorkspaceRemovalPending(ownerTab, $"{action} {pane.Title}");
+    }
+
+    private static bool IsPaneBusyForConservativeClose(ZellijSamplePane pane)
+    {
+        return pane.IsOperationInProgress
+            || pane.LastKnownSessionState is OpenCodeSessionState.Running
+                or OpenCodeSessionState.WaitingForTool
+                or OpenCodeSessionState.WaitingForApproval
+                or OpenCodeSessionState.Cancelling;
     }
 
     private static bool HasWorkspaceChangedDuringRemoval(
@@ -3521,6 +3848,13 @@ public sealed class MainWindow : Window
         {
             return workspacePath;
         }
+    }
+
+    private static string CreateStackSelectionFingerprint(ZellijSampleTab tab)
+    {
+        return string.Join("|", tab.SelectedStackedPaneIds
+            .OrderBy(selection => selection.Key, StringComparer.Ordinal)
+            .Select(selection => $"{selection.Key}={selection.Value}"));
     }
 
     private static bool WorkspacePathsEqual(string? left, string? right)

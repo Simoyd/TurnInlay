@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -6,11 +7,16 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 internal static class ZellijSampleShellStateStore
 {
     private static readonly JsonSerializerOptions ShellStateJsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly TimeSpan StaleTempCleanupAge = TimeSpan.FromHours(6);
+    private static readonly object HeldLockPathsGate = new();
+    private static readonly HashSet<string> HeldLockPaths = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ReservedDefaultStateBackupDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         "corruption",
         "reset",
     };
+
+    internal static Action<ZellijSampleShellStateStoreFaultPoint>? FaultInjectorForTesting { get; set; }
 
     public static ZellijSampleShellStateStartupResult PrepareStartup(ZellijSampleHostSettings settings)
     {
@@ -85,13 +91,22 @@ internal static class ZellijSampleShellStateStore
         var tempPath = Path.Combine(directory, $".{Path.GetFileName(targetPath)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(tempPath, JsonSerializer.Serialize(state, ShellStateJsonOptions));
+            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(state, ShellStateJsonOptions));
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            FaultInjectorForTesting?.Invoke(ZellijSampleShellStateStoreFaultPoint.AfterTempFileFlushed);
             if (File.Exists(targetPath))
             {
+                FaultInjectorForTesting?.Invoke(ZellijSampleShellStateStoreFaultPoint.BeforeReplaceExistingTarget);
                 File.Replace(tempPath, targetPath, null);
             }
             else
             {
+                FaultInjectorForTesting?.Invoke(ZellijSampleShellStateStoreFaultPoint.BeforeMoveNewTarget);
                 File.Move(tempPath, targetPath, overwrite: false);
             }
         }
@@ -99,6 +114,83 @@ internal static class ZellijSampleShellStateStore
         {
             TryDeleteTempFile(tempPath);
         }
+    }
+
+    internal static string CreateFingerprint(ZellijSampleShellState state)
+    {
+        return JsonSerializer.Serialize(state, ShellStateJsonOptions);
+    }
+
+    internal static ZellijSampleShellStateLock TryAcquireLock(string filePath)
+    {
+        try
+        {
+            var targetPath = Path.GetFullPath(filePath);
+            var directory = Path.GetDirectoryName(targetPath);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return ZellijSampleShellStateLock.Failed("Shell-state path must include a directory.");
+            }
+
+            Directory.CreateDirectory(directory);
+            var lockPath = GetLockPath(targetPath);
+            lock (HeldLockPathsGate)
+            {
+                if (!HeldLockPaths.Add(lockPath))
+                {
+                    return ZellijSampleShellStateLock.Failed("The shell-state lock is already held by this process.");
+                }
+            }
+
+            try
+            {
+                var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return ZellijSampleShellStateLock.CreateAcquired(lockPath, stream);
+            }
+            catch
+            {
+                ReleaseHeldLockPath(lockPath);
+                throw;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return ZellijSampleShellStateLock.Failed(ex.Message);
+        }
+    }
+
+    internal static int CleanupStaleTempFiles(string filePath, DateTimeOffset now)
+    {
+        var targetPath = Path.GetFullPath(filePath);
+        var directory = Path.GetDirectoryName(targetPath);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+        {
+            return 0;
+        }
+
+        var deleted = 0;
+        foreach (var tempPath in Directory.EnumerateFiles(directory, GetTempSearchPattern(targetPath)))
+        {
+            try
+            {
+                var lastWrite = File.GetLastWriteTimeUtc(tempPath);
+                if (now - new DateTimeOffset(lastWrite, TimeSpan.Zero) < StaleTempCleanupAge)
+                {
+                    continue;
+                }
+
+                File.Delete(tempPath);
+                deleted++;
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return deleted;
     }
 
     internal static bool IsValidShellState(ZellijSampleShellState? state)
@@ -424,7 +516,7 @@ internal static class ZellijSampleShellStateStore
         }
 
         var entries = Directory.EnumerateFileSystemEntries(stateRoot)
-            .Where(entry => !ReservedDefaultStateBackupDirectories.Contains(Path.GetFileName(entry)))
+            .Where(entry => !IsReservedDefaultStateEntry(shellStatePath, entry))
             .ToArray();
         if (entries.Length == 0)
         {
@@ -486,6 +578,45 @@ internal static class ZellijSampleShellStateStore
         throw new IOException($"Could not create a unique {backupKind} backup directory.");
     }
 
+    private static bool IsReservedDefaultStateEntry(string shellStatePath, string entry)
+    {
+        var name = Path.GetFileName(entry);
+        return ReservedDefaultStateBackupDirectories.Contains(name)
+            || IsSampleOwnedTransientName(Path.GetFullPath(shellStatePath), name);
+    }
+
+    private static bool IsSampleOwnedTransientName(string targetPath, string name)
+    {
+        return string.Equals(name, Path.GetFileName(GetLockPath(targetPath)), StringComparison.OrdinalIgnoreCase)
+            || MatchesTempPattern(targetPath, name);
+    }
+
+    private static bool MatchesTempPattern(string targetPath, string name)
+    {
+        var prefix = $".{Path.GetFileName(targetPath)}.";
+        return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetTempSearchPattern(string targetPath)
+    {
+        return $".{Path.GetFileName(targetPath)}.*.tmp";
+    }
+
+    private static string GetLockPath(string targetPath)
+    {
+        var directory = Path.GetDirectoryName(targetPath) ?? string.Empty;
+        return Path.Combine(directory, $".{Path.GetFileName(targetPath)}.lock");
+    }
+
+    internal static void ReleaseHeldLockPath(string lockPath)
+    {
+        lock (HeldLockPathsGate)
+        {
+            HeldLockPaths.Remove(lockPath);
+        }
+    }
+
     private static void TryDeleteTempFile(string tempPath)
     {
         try
@@ -520,3 +651,53 @@ internal sealed record ZellijSampleShellStateStartupResult(
 }
 
 internal sealed record ZellijSampleModalMessage(string Title, string Message);
+
+internal enum ZellijSampleShellStateStoreFaultPoint
+{
+    AfterTempFileFlushed,
+    BeforeReplaceExistingTarget,
+    BeforeMoveNewTarget,
+}
+
+internal sealed class ZellijSampleShellStateLock : IDisposable
+{
+    private readonly FileStream? _stream;
+
+    private ZellijSampleShellStateLock(bool acquired, string? lockPath, string? failureMessage, FileStream? stream)
+    {
+        Acquired = acquired;
+        LockPath = lockPath;
+        FailureMessage = failureMessage;
+        _stream = stream;
+    }
+
+    public bool Acquired { get; }
+
+    public string? LockPath { get; }
+
+    public string? FailureMessage { get; }
+
+    public static ZellijSampleShellStateLock CreateAcquired(string lockPath, FileStream stream) => new(true, lockPath, null, stream);
+
+    public static ZellijSampleShellStateLock Failed(string failureMessage) => new(false, null, failureMessage, null);
+
+    public void Dispose()
+    {
+        if (_stream is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _stream.Dispose();
+        }
+        finally
+        {
+            if (LockPath is not null)
+            {
+                ZellijSampleShellStateStore.ReleaseHeldLockPath(LockPath);
+            }
+        }
+    }
+}

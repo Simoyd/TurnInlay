@@ -43,6 +43,10 @@ public sealed class ZellijSamplePane
 
     public bool HasRecordedUserPrompt { get; set; }
 
+    public OpenCodeSessionState LastKnownSessionState { get; set; } = OpenCodeSessionState.Uninitialized;
+
+    public bool ObservedActiveSessionInCurrentRun { get; set; }
+
     public string? AppliedWorkspacePath { get; set; }
 
     public string? RestoredSessionId { get; set; }
