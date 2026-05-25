@@ -1,7 +1,7 @@
 # Prompt Error And Transcript Lockup Investigation Plan
 
 Date: 2026-05-25  
-Status: investigation-only record; no product code implemented.  
+Status: investigation-only record; max-confidence review complete; no product code implemented.
 Task branch: `ai/prompt-error-lockup-investigation`  
 Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-error-lockup-investigation`
 
@@ -37,6 +37,31 @@ The task tool does not expose explicit model/reasoning selectors; per `docs/arch
 | Runtime prompt/error flow | `session-id-0781` | Composer send through runtime submit, HTTP, SSE, cancellation, busy state | `session.error` is refresh-only; accepted prompt failures and ignored result errors can leave `HasUnfinishedLatestUserTurn()` true indefinitely; direct pre-accept POST failures set `LastError` but do not create transcript errors. |
 | Transcript projection/rendering | `session-id-0780` | Transcript rows, projection, `LastError`, snapshots/autosaves | No transcript error block exists; `ErrorCard` is composer-area only; projection can hide intermediate messages in `Working` spans; restart cannot reconstruct transcript errors from `LastError` alone. |
 | Zellij restart/recovery | `session-id-0779` | Shell-state `ExistingSessionId`, control startup, Stop/Send enablement | Reattach loses local submitted/cancelled prompt ids; a restored transcript ending in a user prompt with no terminal assistant can become permanently Running; Stop cannot clear it when `_latestSubmittedPromptMessageId` is null. |
+
+## Max-Confidence Review Synthesis
+
+Five additional read-only `investigate`/xhigh review lanes stress-tested this plan. The task tool does not expose explicit model/reasoning selectors; each prompt carried the requested xhigh intent and a hard read-only boundary.
+
+| Lane | Task/session id | Lens | Material synthesis |
+| --- | --- | --- | --- |
+| Runtime state machine | `session-id-0778` | Runtime state, accepted errors, cancellation, reattach | No human-needed decision. Treat this as a runtime normalization bug first; add explicit failed/interrupted-turn classification, not just `_cancelledPromptMessageId`; keep Zellij thin. |
+| Transcript UX/control contract | `session-id-0777` | Transcript rendering, density, accessibility, public surface | No human-needed decision. Default to an existing-contract synthetic error/interrupted row with internal rendering; terminal error rows must not be hidden in `Working`/compaction projection; docs should update when behavior changes. |
+| Protocol/security | `session-id-0776` | Sidecar payloads, HTTP/SSE normalization, redaction | No implementation blocker. Use one safe redacted normalization path; sanitize runtime-owned error text before inserting transcript content because text-part content is not generally snapshot-sanitized. Exact sidecar payload shape remains unproven. |
+| Zellij recovery/sample boundary | `session-id-0775` | SampleHost restart, pane binding, host/runtime split | No human-needed decision. Runtime/control owns recovery; Zellij may only add status/log visibility. Merely assigning `_statusText` is not operator-visible in current Zellij UI, so do not claim that as a full sample UX fix. |
+| Validation/proof | `session-id-0774` | Tests, risk groups, fake-server vs live proof | Provider-specific proof remains blocked, but generic implementation can proceed with fake-server/source tests. Add negative stale-turn, redaction, queued-refresh survival, command/shell, and docs acceptance coverage. |
+
+Human decisions: none before a normal implementation pass if the team accepts conservative defaults already recorded here. Provider/account live proof and exact sidecar payload canonicality remain blockers only for stronger provider-specific completion claims, not for implementing generic prompt-result error recovery.
+
+### Defaults Decided By Max-Confidence Review
+
+- Use reusable runtime/control behavior, not a Zellij-only workaround.
+- Preserve accepted user prompts; append or project a terminal error/interrupted row rather than deleting accepted content.
+- Avoid public API expansion by default. Prefer existing `OpenCodeTextMessagePart` plus safe internal metadata/rendering unless implementation proves a host-facing contract need.
+- Accepted prompt-result errors should set `LastError` and raise `OpenCodeSessionChangeKind.Error` for host/event compatibility, while transcript rows carry the durable operator-visible result. Later implementation should avoid stale composer `ErrorCard` UX by clearing/deduplicating `LastError` deliberately.
+- Use neutral interrupted wording for idle reattach without explicit error, such as `Previous run did not finish` or `Interrupted`; reserve red provider/model error styling for explicit error payloads.
+- Treat terminal error/interrupted rows as final turn outputs that projection must not collapse into `Working` or compaction detail.
+- Sanitize/redact runtime-owned error text before storing it in `LastError`, transcript messages, diagnostics, snapshots, or autosaves.
+- Do not infer terminal failure from ordinary idle plus no assistant in same-process live submission; require explicit error, cancellation/abort result, or scoped reattach-stale classification.
 
 ## Source Evidence
 
@@ -109,6 +134,7 @@ Add one internal runtime path for accepted prompt/result failures. It should han
 - transition to a recoverable state, normally `Ready`, unless upstream still reports true busy/tool/approval state;
 - capture a recoverable boundary/autosave after the failed turn is terminal;
 - de-duplicate if upstream later supplies a real terminal assistant error message.
+- avoid inventing a prompt failure when a `session.error` is session-matched but no active/latest unfinished prompt context exists; in that case prefer `LastError`/diagnostic visibility.
 
 ### 2. Make terminal errors transcript-visible
 
@@ -120,11 +146,13 @@ The user expects the error in the transcript, not only in the composer error car
 
 Default bias: avoid public contract expansion unless necessary. A synthetic normalized message plus internal renderer styling may satisfy the UX while preserving existing host contracts.
 
+Any runtime-owned error text inserted into transcript content must already be sanitized/redacted. Current snapshot sanitization covers `LastError` and text metadata, but normal user-visible text-part content is treated as workspace-private transcript content rather than OpenCodeAvalonia-owned safe status.
+
 ### 3. Add stale reattach/interrupted-turn recovery
 
 On `ExistingSessionId` attach or any refresh where upstream status is idle and no process-local prompt handoff exists, classify a latest user prompt with no terminal assistant as stale/interrupted instead of live forever. Options:
 
-- mark latest unfinished user turn as `interrupted` and unlock Send;
+- mark latest unfinished user turn as `interrupted`/`Previous run did not finish` and unlock Send;
 - allow Stop to mark the latest unfinished user prompt cancelled/interrupted even when `_latestSubmittedPromptMessageId` is null and upstream is idle;
 - expose Retry/New Conversation clearly while preserving transcript content;
 - avoid a Zellij-only workaround because the issue belongs in runtime/control behavior.
@@ -138,6 +166,8 @@ Zellij should not invent runtime fallbacks. Reasonable sample-local improvements
 - subscribe to `OpenCodeControl.ErrorRaised` only for sample-owned status/log visibility;
 - keep exact session binding recovery but rely on runtime to classify stale prompt turns;
 - add sample tests only around shell-state passing `ExistingSessionId` and not masking runtime failures.
+
+Current Zellij `_statusText` is not enough by itself for operator-visible error feedback; any sample-local visibility pass must either route to an existing visible/log surface or avoid claiming a visible UX fix.
 
 ## Test Plan For Future Fix Work
 
@@ -153,6 +183,12 @@ Add tests before or with implementation. Suggested coverage:
 8. Composer tests: immediate submit failure still restores the draft; accepted terminal failure does not restore already-submitted text unexpectedly.
 9. Command/shell tests: accepted `/command` or `!shell` result errors use the same terminal error normalization or otherwise return to Ready with visible feedback.
 10. Snapshot/autosave/import test: terminal prompt error or stale interrupted-turn classification survives restart enough to avoid re-locking.
+11. Queued refresh/reconciliation test: terminal error row and Ready/unblocked state survive the repair refresh that follows `session.error`.
+12. Negative stale-turn test: a same-process newly submitted prompt with transient idle/no assistant remains in `Starting response` unless there is explicit terminal error, cancellation/abort result, or scoped reattach-stale classification.
+13. Redaction/safety tests: `session.error` payloads with credential-adjacent strings are sanitized before `LastError`, transcript row, diagnostics, snapshot/autosave, or exported metadata.
+14. Docs acceptance: update `docs/reference/transcript-projection.md` and `docs/reference/control-contract.md` when the terminal prompt-error rendering/lifecycle behavior changes.
+
+Later implementation validation should include focused runtime/control tests first, then `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and matching slow risk groups. Likely risk groups to consider are `Risk=RuntimePolling` for SSE/status/idle changes, `Risk=TranscriptRendering` for transcript error rows, and `Risk=RuntimeSidecar` or explicit manual/live proof before claiming real sidecar/provider payload behavior.
 
 ## Acceptance Criteria For A Fix
 
@@ -160,15 +196,18 @@ Add tests before or with implementation. Suggested coverage:
 - The pane does not remain in `Working ...` forever after a terminal prompt-result error.
 - After restart/reattach, a failed or interrupted prior prompt does not permanently block Send, and Stop is either unnecessary or effective.
 - Direct HTTP failures, accepted result failures, command/shell result failures, and projection/restart paths have tests.
+- Runtime-owned error text is redacted/sanitized before it becomes `LastError`, transcript content, diagnostics, snapshot, or autosave data.
+- A same-process transient idle/no-assistant window still preserves the intended `Starting response` behavior unless there is explicit terminal evidence or scoped reattach-stale recovery.
+- Durable docs are updated for any changed transcript/control contract behavior.
 - Product behavior remains fail-closed: no fake success message, no loss of accepted user prompt content, no dynamic sidecar/model compatibility promise.
 
-## Open Questions For Brainstorming
+## Open Questions And Current Defaults For Brainstorming
 
-1. Should a terminal prompt-result error become a public normalized transcript message, or remain an internal synthetic presentation row?
-2. What exact visual treatment should match the expected pink/red error row without bloating transcript density?
-3. For a reattached idle transcript ending in a user prompt with no terminal assistant and no explicit error, should the control show `Interrupted`, `Previous run did not finish`, or simply unlock with a retry affordance?
-4. Should `Retry last turn` be available from recoverable prompt-result errors even when `State` is `Ready` and `LastError` is cleared by later refresh?
-5. Which sidecar event payload shapes are canonical for provider/model failures: `session.error`, status `type=error`, assistant error message, or multiple variants?
+1. Should a terminal prompt-result error become a public normalized transcript message, or remain an internal synthetic presentation row? Current default: internal synthetic presentation/normalized row using existing contracts.
+2. What exact visual treatment should match the expected pink/red error row without bloating transcript density? Current default: compact transcript error row using existing error resources, a short label, copyable safe text, and automation name.
+3. For a reattached idle transcript ending in a user prompt with no terminal assistant and no explicit error, should the control show `Interrupted`, `Previous run did not finish`, or simply unlock with a retry affordance? Current default: neutral `Previous run did not finish`/interrupted row and unlock Send; avoid red provider-error styling without explicit error payload.
+4. Should `Retry last turn` be available from recoverable prompt-result errors even when `State` is `Ready` and `LastError` is cleared by later refresh? Current default: do not add retry chrome to transcript rows; keep retry affordances in existing command/menu/composer surfaces unless implementation exposes a small existing-pattern control hook.
+5. Which sidecar event payload shapes are canonical for provider/model failures: `session.error`, status `type=error`, assistant error message, or multiple variants? Current default: handle common safe shapes defensively; require live/current-sidecar proof before claiming exact provider payload support.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -180,6 +219,8 @@ Add tests before or with implementation. Suggested coverage:
 | Product UX decision | Open for brainstorming | Choose internal synthetic row vs public message part vs protocol notice styling | This plan records options; no implementation decision made. |
 | Implementation | Intentionally not done | User approval for a follow-up fix task | User explicitly requested investigation and records only. |
 
+After max-confidence review, no human-needed product decision blocks implementation if the conservative defaults above are accepted. The remaining blocker entries affect proof strength and later UX polish, not the ability to start a generic fix.
+
 ## Flat Done Ledger
 
 - [x] status: done | owner: @build | scope: workflow | deliverable: task worktree created from `origin/dev` | verification: `git rev-parse --show-toplevel && git branch --show-current && git status --short` in the task worktree | blocker: none
@@ -189,9 +230,18 @@ Add tests before or with implementation. Suggested coverage:
 - [x] status: done | owner: @build | scope: synthesis | deliverable: source/test evidence reviewed and consolidated | verification: this plan's Source Evidence and Blocking Inventory sections | blocker: none
 - [x] status: done | owner: @build | scope: plan artifact | deliverable: Markdown investigation record with blocker ledger | verification: this file | blocker: none
 - [x] status: done | owner: @build | scope: docs-only validation | deliverable: whitespace/conflict-marker checks | verification: `git diff --check`; `rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"` | blocker: none
+- [x] status: done | owner: max-confidence lane 1 | scope: runtime state machine | deliverable: read-only plan review | verification: task/session `session-id-0778` | blocker: none
+- [x] status: done | owner: max-confidence lane 2 | scope: transcript UX/control contract | deliverable: read-only plan review | verification: task/session `session-id-0777` | blocker: none
+- [x] status: done | owner: max-confidence lane 3 | scope: protocol/security | deliverable: read-only plan review | verification: task/session `session-id-0776` | blocker: none
+- [x] status: done | owner: max-confidence lane 4 | scope: Zellij recovery/sample boundary | deliverable: read-only plan review | verification: task/session `session-id-0775` | blocker: none
+- [x] status: done | owner: max-confidence lane 5 | scope: validation/proof | deliverable: read-only plan review | verification: task/session `session-id-0774` | blocker: none
+- [x] status: done | owner: @build | scope: max-confidence synthesis | deliverable: defaults, no-human-decision status, validation refinements, and proof limitations incorporated | verification: this file | blocker: none
 
 ## Validation Log
 
 - passed: `git diff --check`.
 - passed: `rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"` returned no matches.
 - not applicable: product build/tests, because this is an investigation-only documentation change and no product code, contracts, build/test files, runtime behavior, or sidecar expectations were changed.
+
+- passed after max-confidence synthesis update: `git diff --check`.
+- passed after max-confidence synthesis update: `rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"` returned no matches.
