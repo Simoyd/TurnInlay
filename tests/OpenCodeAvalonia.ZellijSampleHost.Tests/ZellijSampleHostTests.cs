@@ -46,6 +46,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public void SettingsResolveDefaultWorkspaceFromUserProfileInsteadOfCurrentDirectory()
+    {
+        Assert.Equal("C:\\Users\\sample", ZellijSampleHostSettings.ResolveDefaultWorkspacePath("C:\\Windows", "C:\\Users\\sample"));
+        Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.ResolveDefaultWorkspacePath("C:\\Windows\\System32", string.Empty));
+        Assert.Equal("/tmp/current", ZellijSampleHostSettings.ResolveDefaultWorkspacePath("/tmp/current", string.Empty));
+    }
+
+    [Fact]
     public void SettingsRejectMissingValuesAndUnknownOptions()
     {
         using var appData = TemporaryDirectory.Create();
@@ -55,6 +63,24 @@ public sealed class ZellijSampleHostTests : IDisposable
         Assert.Throws<ArgumentException>(() => ZellijSampleHostSettings.FromArgs(["--unknown"], "/tmp/current", appData.Path));
         Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.FromArgs([], "/tmp/current", string.Empty));
         Assert.False(Program.StartupSettings.ShellStateEnabled);
+    }
+
+    [Fact]
+    public async Task MainWindowDefaultsToEightyPercentOfHardCoded1080pWorkAreaAndCenteredStartup()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+
+            Assert.Equal(1536, window.Width);
+            Assert.Equal(832, window.Height);
+            Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -161,7 +187,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultShellStatePersistsAndRecoveredStateWinsOverLaterCurrentDirectory()
+    public async Task DefaultShellStatePersistsAndRecoveredStateWinsOverLaterDefaultWorkspace()
     {
         using var firstWorkspace = TemporaryDirectory.Create();
         using var laterWorkspace = TemporaryDirectory.Create();
@@ -197,13 +223,13 @@ public sealed class ZellijSampleHostTests : IDisposable
         using var freshWorkspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
         var statePath = ZellijSampleHostSettings.FromArgs([], persistedWorkspace.Path, appData.Path).ShellStatePath!;
-        var modelDefault = new ZellijSampleModelDefaultState("persisted-provider", "persisted-model", "slow", "persisted-agent");
+        var modelDefault = new OpenCodeModelSelection("persisted-provider", "persisted-model", "slow");
 
         await _session.Dispatch(async () =>
         {
             var persisted = new MainWindow(new ZellijSampleHostSettings(persistedWorkspace.Path, statePath));
-            persisted.Tabs[0].ModelDefault = modelDefault;
-            persisted.Tabs[0].Panes[0].ModelDefault = modelDefault;
+            persisted.Tabs[0].WorkspaceDefaultModel = modelDefault;
+            persisted.Tabs[0].Panes[0].PreferredModel = modelDefault;
             persisted.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-ignored-existing");
             persisted.SaveShellStateForTesting(statePath);
 
@@ -219,8 +245,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(state);
             Assert.Equal("ses-ignored-existing", state!.Tabs[0].Panes[0].ExistingSessionId);
             Assert.Equal(Path.GetFullPath(persistedWorkspace.Path), Path.GetFullPath(state.Tabs[0].WorkspacePath));
-            Assert.Equal(modelDefault, state.Tabs[0].ModelDefault);
-            Assert.Equal(modelDefault, state.Tabs[0].Panes[0].ModelDefault);
+            Assert.Equal(modelDefault, state.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(modelDefault, state.Tabs[0].Panes[0].PreferredModel);
 
             persisted.Close();
             return true;
@@ -254,12 +280,12 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task NoShellStateLeavesExistingModelDefaultStateUntouched()
+    public async Task NoShellStateLeavesExistingWorkspaceDefaultStateUntouched()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
         var statePath = Path.Combine(stateDirectory.Path, "disabled-model-state.json");
-        var modelDefault = new ZellijSampleModelDefaultState("disabled-provider", "disabled-model", "max", "disabled-agent");
+        var modelDefault = new OpenCodeModelSelection("disabled-provider", "disabled-model", "max");
         var existingState = new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
             "tab-a",
@@ -273,8 +299,10 @@ public sealed class ZellijSampleHostTests : IDisposable
                     "test1",
                     2,
                     new Dictionary<string, string>(),
-                    [new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-disabled", modelDefault)],
-                    modelDefault),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-disabled") { PreferredModel = modelDefault }])
+                {
+                    WorkspaceDefaultModel = modelDefault,
+                },
             ]);
         var originalJson = JsonSerializer.Serialize(existingState, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await File.WriteAllTextAsync(statePath, originalJson);
@@ -303,13 +331,13 @@ public sealed class ZellijSampleHostTests : IDisposable
         using var freshWorkspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
         var statePath = ZellijSampleHostSettings.FromArgs([], oldWorkspace.Path, appData.Path).ShellStatePath!;
-        var modelDefault = new ZellijSampleModelDefaultState("reset-provider", "reset-model", null, "reset-agent");
+        var modelDefault = new OpenCodeModelSelection("reset-provider", "reset-model");
 
         await _session.Dispatch(async () =>
         {
             var old = new MainWindow(new ZellijSampleHostSettings(oldWorkspace.Path, statePath));
-            old.Tabs[0].ModelDefault = modelDefault;
-            old.Tabs[0].Panes[0].ModelDefault = modelDefault;
+            old.Tabs[0].WorkspaceDefaultModel = modelDefault;
+            old.Tabs[0].Panes[0].PreferredModel = modelDefault;
             old.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-before-reset");
             old.SaveShellStateForTesting(statePath);
 
@@ -329,8 +357,8 @@ public sealed class ZellijSampleHostTests : IDisposable
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
             Assert.NotNull(movedState);
             Assert.Equal("ses-before-reset", movedState!.Tabs[0].Panes[0].ExistingSessionId);
-            Assert.Equal(modelDefault, movedState.Tabs[0].ModelDefault);
-            Assert.Equal(modelDefault, movedState.Tabs[0].Panes[0].ModelDefault);
+            Assert.Equal(modelDefault, movedState.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(modelDefault, movedState.Tabs[0].Panes[0].PreferredModel);
 
             var freshState = JsonSerializer.Deserialize<ZellijSampleShellState>(
                 await File.ReadAllTextAsync(statePath),
@@ -338,8 +366,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(freshState);
             Assert.Equal(Path.GetFullPath(freshWorkspace.Path), Path.GetFullPath(freshState!.Tabs[0].WorkspacePath));
             Assert.Null(freshState.Tabs[0].Panes[0].ExistingSessionId);
-            Assert.Null(freshState.Tabs[0].ModelDefault);
-            Assert.Null(freshState.Tabs[0].Panes[0].ModelDefault);
+            Assert.Null(freshState.Tabs[0].WorkspaceDefaultModel);
+            Assert.Null(freshState.Tabs[0].Panes[0].PreferredModel);
 
             old.Close();
             return true;
@@ -570,8 +598,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(File.Exists(statePath));
             Assert.Equal("Recovered A", recovered.ActiveTab.Title);
             Assert.Equal("ses-a", recovered.Tabs[0].Panes[0].RestoredSessionId);
-            Assert.Null(recovered.Tabs[0].ModelDefault);
-            Assert.Null(recovered.Tabs[0].Panes[0].ModelDefault);
+            Assert.Null(recovered.Tabs[0].WorkspaceDefaultModel);
+            Assert.Null(recovered.Tabs[0].Panes[0].PreferredModel);
             Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
 
             recovered.Close();
@@ -580,7 +608,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MalformedModelDefaultMetadataIsDroppedWithoutQuarantiningValidShellState()
+    public async Task MalformedWorkspaceDefaultMetadataIsDroppedWithoutQuarantiningValidShellState()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
@@ -600,14 +628,14 @@ public sealed class ZellijSampleHostTests : IDisposable
                   "selectedLayoutName": "test1",
                   "nextPaneOrdinal": 2,
                   "selectedStackedPaneIds": {},
-                  "modelDefault": 42,
+                  "workspaceDefaultModel": 42,
                   "panes": [
                     {
                       "id": "a-1",
                       "title": "Operator",
                       "workspaceOverride": null,
                       "existingSessionId": null,
-                      "modelDefault": { "providerId": " ", "modelId": "gpt-test", "variant": 5 },
+                      "preferredModel": { "providerId": " ", "modelId": "gpt-test", "variant": 5 },
                       "sessionRunTarget": { "providerId": "provider-restored", "modelId": " ", "variant": 5 }
                     }
                   ]
@@ -624,8 +652,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(File.Exists(statePath));
             Assert.False(Directory.Exists(Path.Combine(stateDirectory.Path, "corruption")));
             Assert.True(recovered.WorkspaceHeadersOnLeft);
-            Assert.Null(recovered.Tabs[0].ModelDefault);
-            Assert.Null(recovered.Tabs[0].Panes[0].ModelDefault);
+            Assert.Null(recovered.Tabs[0].WorkspaceDefaultModel);
+            Assert.Null(recovered.Tabs[0].Panes[0].PreferredModel);
             Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
 
             recovered.Close();
@@ -639,17 +667,17 @@ public sealed class ZellijSampleHostTests : IDisposable
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
         var statePath = Path.Combine(stateDirectory.Path, "session-target-state.json");
-        var workspaceDefault = new ZellijSampleModelDefaultState("workspace-provider", "workspace-model", "high", "workspace-agent");
-        var paneDefault = new ZellijSampleModelDefaultState("pane-provider", "pane-model", "medium", "pane-agent");
-        var currentTarget = new ZellijSampleModelDefaultState("current-provider", "current-model", "low", "current-agent");
+        var workspaceDefault = new OpenCodeModelSelection("workspace-provider", "workspace-model", "high");
+        var paneDefault = new OpenCodeModelSelection("pane-provider", "pane-model", "medium");
+        var currentTarget = new OpenCodeModelSelection("current-provider", "current-model", "low");
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
             var pane = window.Tabs[0].Panes[0];
-            window.Tabs[0].ModelDefault = workspaceDefault;
-            pane.ModelDefault = paneDefault;
-            pane.Control.Session = new ZellijTestSession("ses-current", CreateCapabilities(currentTarget));
+            window.Tabs[0].WorkspaceDefaultModel = workspaceDefault;
+            pane.PreferredModel = paneDefault;
+            pane.Control.Session = new ZellijTestSession("ses-current", CreateCapabilities(currentTarget, "current-agent"));
 
             window.SaveShellStateForTesting(statePath);
 
@@ -659,8 +687,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(state);
             var savedPane = state!.Tabs[0].Panes[0];
             Assert.Equal("ses-current", savedPane.ExistingSessionId);
-            Assert.Equal(workspaceDefault, state.Tabs[0].ModelDefault);
-            Assert.Equal(paneDefault, savedPane.ModelDefault);
+            Assert.Equal(workspaceDefault, state.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(paneDefault, savedPane.PreferredModel);
             Assert.Equal(new ZellijSampleRunTargetState("current-provider", "current-model", "low", "current-agent"), savedPane.SessionRunTarget);
 
             window.Close();
@@ -674,8 +702,8 @@ public sealed class ZellijSampleHostTests : IDisposable
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
         var statePath = Path.Combine(stateDirectory.Path, "exact-session-target-state.json");
-        var workspaceDefault = new ZellijSampleModelDefaultState("workspace-provider", "workspace-model", null, "workspace-agent");
-        var paneDefault = new ZellijSampleModelDefaultState("pane-provider", "pane-model", "max", "pane-agent");
+        var workspaceDefault = new OpenCodeModelSelection("workspace-provider", "workspace-model");
+        var paneDefault = new OpenCodeModelSelection("pane-provider", "pane-model", "max");
         var sessionRunTarget = new ZellijSampleRunTargetState("session-provider", "session-model", "low", "session-agent");
 
         await _session.Dispatch(async () =>
@@ -694,10 +722,12 @@ public sealed class ZellijSampleHostTests : IDisposable
                         3,
                         new Dictionary<string, string>(),
                         [
-                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact", paneDefault, SessionRunTarget: sessionRunTarget),
-                            new ZellijSampleShellPaneState("a-2", "Fresh", null, null, paneDefault, SessionRunTarget: sessionRunTarget),
-                        ],
-                        workspaceDefault),
+                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact") { PreferredModel = paneDefault, SessionRunTarget = sessionRunTarget },
+                            new ZellijSampleShellPaneState("a-2", "Fresh", null, null) { PreferredModel = paneDefault, SessionRunTarget = sessionRunTarget },
+                        ])
+                    {
+                        WorkspaceDefaultModel = workspaceDefault,
+                    },
                 ]);
             await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
@@ -717,7 +747,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Null(recovered.Tabs[0].Panes[1].SessionRunTarget);
             Assert.Null(configurations["a-2"].ExistingSessionId);
             Assert.Equal(new OpenCodeModelSelection("pane-provider", "pane-model", "max"), configurations["a-2"].PreferredModel);
-            Assert.Equal("pane-agent", configurations["a-2"].PreferredAgent);
+            Assert.Null(configurations["a-2"].PreferredAgent);
 
             recovered.Close();
             return true;
@@ -747,7 +777,7 @@ public sealed class ZellijSampleHostTests : IDisposable
                         "test1",
                         2,
                         new Dictionary<string, string>(),
-                        [new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact", SessionRunTarget: sessionRunTarget)]),
+                        [new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact") { SessionRunTarget = sessionRunTarget }]),
                 ]);
             await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
@@ -767,373 +797,13 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task FirstRunBootstrapSeedsBothWorkspacesAndFreshPanesUseWorkspaceDefault()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var appData = TemporaryDirectory.Create();
-        var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
-        var defaultModel = new ZellijSampleModelDefaultState("provider-a", "model-a", "high", "build");
-
-        await _session.Dispatch(async () =>
-        {
-            var window = new MainWindow(settings)
-            {
-                ModelDefaultBootstrapForTesting = (_, _) => Task.FromResult<ZellijSampleModelDefaultState?>(defaultModel),
-            };
-            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
-            StubSeededPaneLifecycle(window, startOverride: (pane, control, _) =>
-            {
-                configurations[pane.Id] = control.RuntimeConfiguration!;
-                return Task.CompletedTask;
-            });
-
-            window.Show();
-            await WaitForDefaultStartupAsync(window);
-
-            Assert.All(window.Tabs, tab => Assert.Equal(defaultModel, tab.ModelDefault));
-            var activeMenuItems = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A"));
-            Assert.Contains("Workspace default: provider-a/model-a (high) with agent build", activeMenuItems.Select(item => item.Header as string));
-            Assert.True(activeMenuItems.Single(item => string.Equals(item.Header as string, "Clear workspace default", StringComparison.Ordinal)).IsEnabled);
-            var inactiveMenuItems = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace B"));
-            Assert.Contains("Workspace default: provider-a/model-a (high) with agent build", inactiveMenuItems.Select(item => item.Header as string));
-            Assert.False(inactiveMenuItems.Single(item => string.Equals(item.Header as string, "Clear workspace default", StringComparison.Ordinal)).IsEnabled);
-            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id).Order(StringComparer.Ordinal), configurations.Keys.Order(StringComparer.Ordinal));
-            Assert.All(configurations.Values, configuration =>
-            {
-                Assert.Equal(new OpenCodeModelSelection("provider-a", "model-a", "high"), configuration.PreferredModel);
-                Assert.Equal("build", configuration.PreferredAgent);
-                Assert.Null(configuration.ExistingSessionId);
-            });
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task PersistedWorkspaceDefaultWinsOverLaterBootstrapAndNewWorkspaceInheritsActiveDefault()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var newWorkspace = TemporaryDirectory.Create();
-        using var appData = TemporaryDirectory.Create();
-        var recoveredSettings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
-        var statePath = recoveredSettings.ShellStatePath!;
-        var persistedDefault = new ZellijSampleModelDefaultState("persisted-provider", "persisted-model", null, "plan");
-
-        await _session.Dispatch(async () =>
-        {
-            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
-            first.Tabs[0].ModelDefault = persistedDefault;
-            first.Tabs[1].ModelDefault = persistedDefault;
-            first.SaveShellStateForTesting(statePath);
-
-            var recovered = new MainWindow(recoveredSettings)
-            {
-                ModelDefaultBootstrapForTesting = (_, _) => throw new InvalidOperationException("Persisted defaults should not be replaced by bootstrap."),
-            };
-            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
-            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
-            {
-                configurations[pane.Id] = control.RuntimeConfiguration!;
-                return Task.CompletedTask;
-            });
-
-            recovered.Show();
-            await WaitForDefaultStartupAsync(recovered);
-            var addedPane = recovered.AddPaneToActiveTab();
-            Assert.NotNull(addedPane);
-            StubPaneLifecycle(addedPane);
-            await WaitUntilAsync(() => addedPane.Control.RuntimeConfiguration is not null);
-            var inherited = recovered.AddWorkspace("Workspace 3", newWorkspace.Path);
-            Assert.NotNull(inherited);
-            StubPaneLifecycle(inherited.Panes[0]);
-            await WaitUntilAsync(() => inherited.Panes[0].Control.RuntimeConfiguration is not null);
-
-            Assert.All(recovered.Tabs, tab => Assert.Equal(persistedDefault, tab.ModelDefault));
-            Assert.All(configurations.Values, configuration =>
-            {
-                Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), configuration.PreferredModel);
-                Assert.Equal("plan", configuration.PreferredAgent);
-            });
-            Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), addedPane.Control.RuntimeConfiguration!.PreferredModel);
-            Assert.Equal("plan", addedPane.Control.RuntimeConfiguration!.PreferredAgent);
-            Assert.Equal(new OpenCodeModelSelection("persisted-provider", "persisted-model"), inherited.Panes[0].Control.RuntimeConfiguration!.PreferredModel);
-            Assert.Equal("plan", inherited.Panes[0].Control.RuntimeConfiguration!.PreferredAgent);
-
-            first.Close();
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task PaneModelDefaultOverridesWorkspaceDefaultForFreshPaneButNotExactSessionRecovery()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "pane-default-state.json");
-        var workspaceDefault = new ZellijSampleModelDefaultState("workspace-provider", "workspace-model", null, "workspace-agent");
-        var paneDefault = new ZellijSampleModelDefaultState("pane-provider", "pane-model", "max", "pane-agent");
-
-        await _session.Dispatch(async () =>
-        {
-            var state = new ZellijSampleShellState(
-                ZellijSampleShellState.CurrentSchemaVersion,
-                "tab-a",
-                WorkspaceHeadersOnLeft: false,
-                NextWorkspaceOrdinal: 3,
-                [
-                    new ZellijSampleShellTabState(
-                        "tab-a",
-                        "Recovered A",
-                        workspace.Path,
-                        "test1",
-                        3,
-                        new Dictionary<string, string>(),
-                        [
-                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact", paneDefault),
-                            new ZellijSampleShellPaneState("a-2", "Fresh", null, null, paneDefault),
-                        ],
-                        workspaceDefault),
-                ]);
-            await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
-            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
-            {
-                configurations[pane.Id] = control.RuntimeConfiguration!;
-                return Task.CompletedTask;
-            });
-
-            recovered.Show();
-            await WaitForDefaultStartupAsync(recovered);
-
-            Assert.Equal("ses-exact", configurations["a-1"].ExistingSessionId);
-            Assert.Null(configurations["a-1"].PreferredModel);
-            Assert.Null(configurations["a-1"].PreferredAgent);
-            Assert.Null(configurations["a-2"].ExistingSessionId);
-            Assert.Equal(new OpenCodeModelSelection("pane-provider", "pane-model", "max"), configurations["a-2"].PreferredModel);
-            Assert.Equal("pane-agent", configurations["a-2"].PreferredAgent);
-
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task WorkspaceContextMenuSetsDefaultFromLastInteractedVisiblePaneAndNewPanesInherit()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        var runTarget = new ZellijSampleModelDefaultState("provider-current", "model-current", "max", "agent-current");
-
-        await _session.Dispatch(async () =>
-        {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            StubSeededPaneLifecycle(window);
-            window.Show();
-            await WaitForDefaultStartupAsync(window);
-
-            var sourcePane = window.Tabs[0].Panes[0];
-            sourcePane.Control.Session = new ZellijTestSession("ses-source", CreateCapabilities(runTarget));
-            window.MarkPaneAsCurrentForTesting(sourcePane.Id);
-            var setItem = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A"))
-                .Single(item => string.Equals(item.Header as string, "Set workspace default from current pane", StringComparison.Ordinal));
-            Assert.True(setItem.IsEnabled);
-            Assert.Equal(new OpenCodeRunTarget(new OpenCodeModelSelection("provider-current", "model-current", "max"), "agent-current"), sourcePane.Control.CurrentRunTarget);
-
-            InvokeWorkspaceMenuItem(window, "Workspace A", "Set workspace default from current pane");
-
-            Assert.Equal(runTarget, window.Tabs[0].ModelDefault);
-            Assert.False(window.Tabs[0].IsModelDefaultCleared);
-            Assert.Contains("Existing panes were not retargeted", window.StatusText, StringComparison.Ordinal);
-            Assert.Contains("Workspace default: provider-current/model-current (max) with agent agent-current", GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A")).Select(item => item.Header as string));
-
-            var addedPane = window.AddPaneToActiveTab();
-            Assert.NotNull(addedPane);
-            StubPaneLifecycle(addedPane);
-            await WaitUntilAsync(() => addedPane.Control.RuntimeConfiguration is not null);
-            Assert.Equal(new OpenCodeModelSelection("provider-current", "model-current", "max"), addedPane.Control.RuntimeConfiguration!.PreferredModel);
-            Assert.Equal("agent-current", addedPane.Control.RuntimeConfiguration!.PreferredAgent);
-            Assert.Equal(runTarget, addedPane.ModelDefault);
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task WorkspaceDefaultSetActionIsDisabledWhenTargetIsInactiveOrSourcePaneIsUnknown()
-    {
-        using var workspace = TemporaryDirectory.Create();
-
-        await _session.Dispatch(async () =>
-        {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            StubSeededPaneLifecycle(window);
-            window.Show();
-            await WaitForDefaultStartupAsync(window);
-
-            var activeSet = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A"))
-                .Single(item => string.Equals(item.Header as string, "Set workspace default from current pane", StringComparison.Ordinal));
-            var inactiveSet = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace B"))
-                .Single(item => string.Equals(item.Header as string, "Set workspace default from current pane", StringComparison.Ordinal));
-            Assert.False(activeSet.IsEnabled);
-            Assert.Contains("No current source pane is known", AutomationProperties.GetHelpText(activeSet), StringComparison.Ordinal);
-            Assert.False(inactiveSet.IsEnabled);
-            Assert.Contains("inactive", AutomationProperties.GetHelpText(inactiveSet), StringComparison.OrdinalIgnoreCase);
-
-            var sourcePane = window.Tabs[0].Panes[0];
-            window.MarkPaneAsCurrentForTesting(sourcePane.Id);
-
-            activeSet = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A"))
-                .Single(item => string.Equals(item.Header as string, "Set workspace default from current pane", StringComparison.Ordinal));
-            Assert.False(activeSet.IsEnabled);
-            Assert.Contains("no observable current run target", AutomationProperties.GetHelpText(activeSet), StringComparison.OrdinalIgnoreCase);
-
-            sourcePane.Control.Session = new ZellijTestSession("ses-source", CreateCapabilities(new ZellijSampleModelDefaultState("provider-ready", "model-ready")));
-            window.MarkPaneAsCurrentForTesting(sourcePane.Id);
-
-            activeSet = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace A"))
-                .Single(item => string.Equals(item.Header as string, "Set workspace default from current pane", StringComparison.Ordinal));
-            Assert.True(activeSet.IsEnabled);
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task InactiveWorkspaceClearDefaultActionIsDisabledWithInactiveHelp()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        var inactiveDefault = new ZellijSampleModelDefaultState("provider-inactive", "model-inactive");
-
-        await _session.Dispatch(async () =>
-        {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.Tabs[1].ModelDefault = inactiveDefault;
-            StubSeededPaneLifecycle(window);
-            window.Show();
-            await WaitForDefaultStartupAsync(window);
-            window.SelectLayout(window.ActiveTab.SelectedLayoutName!);
-
-            var inactiveClear = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace B"))
-                .Single(item => string.Equals(item.Header as string, "Clear workspace default", StringComparison.Ordinal));
-            Assert.False(inactiveClear.IsEnabled);
-            Assert.Contains("active workspace", AutomationProperties.GetHelpText(inactiveClear), StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("inactive", AutomationProperties.GetHelpText(inactiveClear), StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("active workspace", Assert.IsType<string>(ToolTip.GetTip(inactiveClear)), StringComparison.OrdinalIgnoreCase);
-
-            window.Tabs[1].ModelDefault = null;
-            window.Tabs[1].IsModelDefaultCleared = true;
-            window.SelectLayout(window.ActiveTab.SelectedLayoutName!);
-
-            inactiveClear = GetWorkspaceMenuItems(FindButton(window, "Select workspace Workspace B"))
-                .Single(item => string.Equals(item.Header as string, "Clear workspace default", StringComparison.Ordinal));
-            Assert.False(inactiveClear.IsEnabled);
-            Assert.Contains("active workspace", AutomationProperties.GetHelpText(inactiveClear), StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("inactive", AutomationProperties.GetHelpText(inactiveClear), StringComparison.OrdinalIgnoreCase);
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task ClearWorkspaceDefaultPersistsExplicitClearedStateAndAvoidsStartupReseed()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var appData = TemporaryDirectory.Create();
-        var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
-        var statePath = settings.ShellStatePath!;
-        var initialDefault = new ZellijSampleModelDefaultState("provider-initial", "model-initial", null, "agent-initial");
-        var bootstrapDefault = new ZellijSampleModelDefaultState("provider-bootstrap", "model-bootstrap", null, "agent-bootstrap");
-
-        await _session.Dispatch(async () =>
-        {
-            var first = new MainWindow(settings);
-            first.Tabs[0].ModelDefault = initialDefault;
-            StubSeededPaneLifecycle(first);
-            first.Show();
-            await WaitForDefaultStartupAsync(first);
-
-            Assert.True(GetWorkspaceMenuItems(FindButton(first, "Select workspace Workspace A"))
-                .Single(item => string.Equals(item.Header as string, "Clear workspace default", StringComparison.Ordinal))
-                .IsEnabled);
-            InvokeWorkspaceMenuItem(first, "Workspace A", "Clear workspace default");
-            Assert.Null(first.Tabs[0].ModelDefault);
-            Assert.True(first.Tabs[0].IsModelDefaultCleared);
-            first.SaveShellStateForTesting(statePath);
-
-            var persisted = first.ExportShellStateForTesting();
-            Assert.Null(persisted.Tabs[0].ModelDefault);
-            Assert.True(persisted.Tabs[0].ModelDefaultCleared);
-
-            var recovered = new MainWindow(settings)
-            {
-                ModelDefaultBootstrapForTesting = (_, _) => Task.FromResult<ZellijSampleModelDefaultState?>(bootstrapDefault),
-            };
-            StubSeededPaneLifecycle(recovered);
-            recovered.Show();
-            await WaitForDefaultStartupAsync(recovered);
-
-            Assert.Null(recovered.Tabs[0].ModelDefault);
-            Assert.True(recovered.Tabs[0].IsModelDefaultCleared);
-            Assert.Equal(bootstrapDefault, recovered.Tabs[1].ModelDefault);
-
-            first.Close();
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task ExistingOpenPanesAreNotRetargetedWhenWorkspaceDefaultChanges()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        var oldDefault = new ZellijSampleModelDefaultState("provider-old", "model-old", "low", "agent-old");
-        var newDefault = new ZellijSampleModelDefaultState("provider-new", "model-new", "high", "agent-new");
-
-        await _session.Dispatch(async () =>
-        {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.Tabs[0].ModelDefault = oldDefault;
-            StubSeededPaneLifecycle(window);
-            window.Show();
-            await WaitForDefaultStartupAsync(window);
-
-            var existingPanes = window.Tabs[0].Panes.ToArray();
-            Assert.All(existingPanes, pane => Assert.Equal(new OpenCodeModelSelection("provider-old", "model-old", "low"), pane.Control.RuntimeConfiguration!.PreferredModel));
-
-            var sourcePane = existingPanes[0];
-            sourcePane.Control.Session = new ZellijTestSession("ses-source", CreateCapabilities(newDefault));
-            window.MarkPaneAsCurrentForTesting(sourcePane.Id);
-
-            InvokeWorkspaceMenuItem(window, "Workspace A", "Set workspace default from current pane");
-
-            Assert.Equal(newDefault, window.Tabs[0].ModelDefault);
-            Assert.All(existingPanes, pane => Assert.Equal(new OpenCodeModelSelection("provider-old", "model-old", "low"), pane.Control.RuntimeConfiguration!.PreferredModel));
-
-            var addedPane = window.AddPaneToActiveTab();
-            Assert.NotNull(addedPane);
-            StubPaneLifecycle(addedPane);
-            await WaitUntilAsync(() => addedPane.Control.RuntimeConfiguration is not null);
-            Assert.Equal(new OpenCodeModelSelection("provider-new", "model-new", "high"), addedPane.Control.RuntimeConfiguration!.PreferredModel);
-            Assert.Equal("agent-new", addedPane.Control.RuntimeConfiguration!.PreferredAgent);
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
     public async Task WorkspaceDefaultMutationDoesNotOverwriteExactSessionRunTarget()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
         var statePath = Path.Combine(stateDirectory.Path, "workspace-default-session-target-state.json");
         var oldSessionRunTarget = new ZellijSampleRunTargetState("session-provider", "session-model", "low", "session-agent");
-        var newDefault = new ZellijSampleModelDefaultState("provider-new", "model-new", "high", "agent-new");
+        var newDefault = new OpenCodeModelSelection("provider-new", "model-new", "high");
 
         await _session.Dispatch(async () =>
         {
@@ -1151,7 +821,7 @@ public sealed class ZellijSampleHostTests : IDisposable
                         3,
                         new Dictionary<string, string>(),
                         [
-                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact", SessionRunTarget: oldSessionRunTarget),
+                            new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact") { SessionRunTarget = oldSessionRunTarget },
                             new ZellijSampleShellPaneState("a-2", "Source", null, null),
                         ]),
                 ]);
@@ -1161,14 +831,10 @@ public sealed class ZellijSampleHostTests : IDisposable
             window.Show();
             await WaitForDefaultStartupAsync(window);
 
-            var sourcePane = window.Tabs[0].Panes[1];
-            sourcePane.Control.Session = new ZellijTestSession("ses-source", CreateCapabilities(newDefault));
-            window.MarkPaneAsCurrentForTesting(sourcePane.Id);
-
-            InvokeWorkspaceMenuItem(window, "Recovered A", "Set workspace default from current pane");
+            window.Tabs[0].WorkspaceDefaultModel = newDefault;
 
             var exported = window.ExportShellStateForTesting();
-            Assert.Equal(newDefault, exported.Tabs[0].ModelDefault);
+            Assert.Equal(newDefault, exported.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(oldSessionRunTarget, exported.Tabs[0].Panes[0].SessionRunTarget);
 
             window.Close();
@@ -1521,8 +1187,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.DoesNotContain("zellijChromeActive", selectWorkspaceB.Classes);
             Assert.Equal(FontWeight.Normal, selectWorkspaceB.FontWeight);
             Assert.Equal(26, selectWorkspaceB.MinHeight);
-            Assert.Equal(new[] { "Workspace default: not seeded yet; future panes use runtime startup defaults until a default is available", "Set workspace default from current pane", "Clear workspace default", "Rename workspace", "Change workspace path" }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
-            Assert.Equal(new[] { "Workspace default: not seeded yet; future panes use runtime startup defaults until a default is available", "Set workspace default from current pane", "Clear workspace default", "Rename workspace", "Change workspace path" }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
+            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
+            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Contains("zellijWorkspaceHoldClose", removeWorkspaceA.Classes);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Height);
@@ -1926,7 +1592,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task WorkspaceSelectSurfaceContextMenuExposesRenameAndPathActionsInOrder()
+    public async Task WorkspaceSelectSurfaceContextMenuExposesWorkspaceActionsInOrderWithoutRejectedRows()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -1943,12 +1609,254 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             selectButton.RaiseEvent(contextKey);
 
-            Assert.Equal(new[] { "Workspace default: not seeded yet; future panes use runtime startup defaults until a default is available", "Set workspace default from current pane", "Clear workspace default", "Rename workspace", "Change workspace path" }, menuItems.Select(item => item.Header).Cast<string>().ToArray());
+            var headers = menuItems.Select(item => item.Header).Cast<string>().ToArray();
+            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, headers);
+            Assert.DoesNotContain(headers, header => header.StartsWith("Workspace default:", StringComparison.Ordinal));
+            Assert.DoesNotContain("Set workspace default from current pane", headers);
+            Assert.DoesNotContain("Clear workspace default", headers);
             Assert.True(contextKey.Handled);
             Assert.Equal("Workspace A", window.ActiveTab.Title);
             Assert.Empty(FindButtons(window, "Open workspace menu for Workspace B"));
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceDefaultModelDialogUsesSessionCapabilityCatalogAndExposesRuntimeDefaultsInsideDialog()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var capabilities = new OpenCodeSessionCapabilities
+        {
+            AvailableModels =
+            [
+                new OpenCodeModelOption("anthropic", "claude-3-5-sonnet", "Claude 3.5 Sonnet", ["standard", "thinking"], SupportsReasoning: true)
+                {
+                    ProviderName = "Anthropic",
+                },
+            ],
+        };
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-model-catalog", capabilities);
+
+            var dialog = window.CreateWorkspaceDefaultModelDialogForTesting(0);
+            dialog.Show();
+
+            var selector = FindControl<ComboBox>(dialog, "Workspace default model selector for Workspace A");
+            var items = Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource).ToArray();
+            Assert.Equal(new[] { "Anthropic / Claude 3.5 Sonnet / standard", "Anthropic / Claude 3.5 Sonnet / thinking" }, items.Select(item => item.Content).Cast<string>().ToArray());
+            Assert.Equal("Current default: runtime startup defaults", FindControl<TextBlock>(dialog, "Workspace default model status for Workspace A").Text);
+            Assert.Contains("future fresh panes", FindControl<TextBlock>(dialog, "Workspace default model help for Workspace A").Text, StringComparison.Ordinal);
+            Assert.NotNull(FindButton(dialog, "Use runtime defaults for Workspace A"));
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceDefaultModelNoVariantRestoresAsNullAndPreselectsCatalogOption()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "no-variant-model-default-state.json");
+        var selectedModel = new OpenCodeModelSelection("openai", "gpt-5", null);
+        var capabilities = new OpenCodeSessionCapabilities
+        {
+            AvailableModels =
+            [
+                new OpenCodeModelOption("openai", "gpt-5", "GPT-5", [], SupportsReasoning: true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            ],
+        };
+
+        await _session.Dispatch(() =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            first.Tabs[0].WorkspaceDefaultModel = selectedModel;
+            first.Tabs[0].Panes[0].PreferredModel = selectedModel;
+            first.SaveShellStateForTesting(statePath);
+
+            var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
+            Assert.Null(restored.Tabs[0].WorkspaceDefaultModel!.Variant);
+            Assert.Equal(selectedModel, restored.Tabs[0].Panes[0].PreferredModel);
+            Assert.Null(restored.Tabs[0].Panes[0].PreferredModel!.Variant);
+            Assert.Empty(restored.ModalMessagesForTesting);
+
+            restored.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-no-variant-model-catalog", capabilities);
+            var dialog = restored.CreateWorkspaceDefaultModelDialogForTesting(0);
+            dialog.Show();
+
+            var selector = FindControl<ComboBox>(dialog, "Workspace default model selector for Workspace A");
+            Assert.Same(FindModelSelectorItem(selector, selectedModel), selector.SelectedItem);
+
+            dialog.Close();
+            first.Close();
+            restored.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceDefaultModelMenuTargetsClickedWorkspaceWithoutSelecting()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var selectedModel = new OpenCodeModelSelection("anthropic", "claude-3-5-sonnet", "thinking");
+        var capabilities = new OpenCodeSessionCapabilities
+        {
+            AvailableModels = [new OpenCodeModelOption("anthropic", "claude-3-5-sonnet", "Claude 3.5 Sonnet", ["thinking"], SupportsReasoning: true)],
+        };
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-model-catalog", capabilities);
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            window.WorkspaceDefaultModelDialogOpenedForTesting = (dialog, tab) =>
+            {
+                Assert.Equal("Workspace B", tab.Title);
+                var selector = FindControl<ComboBox>(dialog, "Workspace default model selector for Workspace B");
+                selector.SelectedItem = FindModelSelectorItem(selector, selectedModel);
+                FindButton(dialog, "Apply default model for Workspace B").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            InvokeWorkspaceMenuItem(window, "Workspace B", "Change default model...");
+
+            await WaitUntilAsync(() => Equals(selectedModel, window.Tabs[1].WorkspaceDefaultModel));
+            Assert.Equal("Workspace A", window.ActiveTab.Title);
+            Assert.Null(window.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(selectedModel, window.Tabs[1].WorkspaceDefaultModel);
+            Assert.Contains("Existing panes were not changed", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceDefaultModelAppliesOnlyToFutureFreshPanesAndNewWorkspacesUseRuntimeDefaults()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var addedWorkspace = TemporaryDirectory.Create();
+        var firstModel = new OpenCodeModelSelection("anthropic", "claude-3-5-sonnet", "standard");
+        var secondModel = new OpenCodeModelSelection("openai", "gpt-5", null);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+            var existingPane = window.ActiveTab.Panes[0];
+
+            window.ActiveTab.WorkspaceDefaultModel = firstModel;
+            var firstAddedPane = window.AddPaneToActiveTab();
+            Assert.NotNull(firstAddedPane);
+            StubPaneLifecycle(firstAddedPane);
+            await WaitUntilAsync(() => firstAddedPane.IsStarted);
+
+            window.ActiveTab.WorkspaceDefaultModel = secondModel;
+            Assert.Null(existingPane.PreferredModel);
+            Assert.Equal(firstModel, firstAddedPane.PreferredModel);
+            Assert.Equal(firstModel, firstAddedPane.Control.RuntimeConfiguration!.PreferredModel);
+
+            var secondAddedPane = window.AddPaneToActiveTab();
+            Assert.NotNull(secondAddedPane);
+            StubPaneLifecycle(secondAddedPane);
+            await WaitUntilAsync(() => secondAddedPane.IsStarted);
+
+            var addedTab = window.AddWorkspace("Workspace 3", addedWorkspace.Path);
+            Assert.NotNull(addedTab);
+            var addedWorkspacePane = Assert.Single(addedTab.Panes);
+            StubPaneLifecycle(addedWorkspacePane);
+            await WaitUntilAsync(() => addedWorkspacePane.IsStarted);
+
+            Assert.Equal(secondModel, secondAddedPane.PreferredModel);
+            Assert.Equal(secondModel, secondAddedPane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Null(addedTab.WorkspaceDefaultModel);
+            Assert.Null(addedWorkspacePane.PreferredModel);
+            Assert.Null(addedWorkspacePane.Control.RuntimeConfiguration!.PreferredModel);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceDefaultModelPersistsClearsAndToleratesMalformedOptionalState()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "model-default-state.json");
+        var selectedModel = new OpenCodeModelSelection("anthropic", "claude-3-5-sonnet", "thinking");
+
+        await _session.Dispatch(() =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            first.Tabs[0].WorkspaceDefaultModel = selectedModel;
+            first.Tabs[0].Panes[0].PreferredModel = selectedModel;
+            first.SaveShellStateForTesting(statePath);
+
+            var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(selectedModel, restored.Tabs[0].Panes[0].PreferredModel);
+            restored.Tabs[0].WorkspaceDefaultModel = null;
+            restored.SaveShellStateForTesting(statePath);
+
+            var cleared = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            Assert.Null(cleared.Tabs[0].WorkspaceDefaultModel);
+
+            File.WriteAllText(statePath,
+                $$"""
+                {
+                  "schemaVersion": 1,
+                  "activeTabId": "tab-a",
+                  "workspaceHeadersOnLeft": false,
+                  "nextWorkspaceOrdinal": 3,
+                  "tabs": [
+                    {
+                      "id": "tab-a",
+                      "title": "Workspace A",
+                      "workspacePath": {{JsonSerializer.Serialize(workspace.Path)}},
+                      "selectedLayoutName": "test1",
+                      "nextPaneOrdinal": 2,
+                      "selectedStackedPaneIds": {},
+                      "workspaceDefaultModel": { "providerId": "", "modelId": 42 },
+                      "panes": [
+                        {
+                          "id": "a-1",
+                          "title": "Operator",
+                          "workspaceOverride": null,
+                          "existingSessionId": null,
+                          "preferredModel": { "providerId": 42, "modelId": "claude" }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """);
+
+            var tolerated = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            Assert.Empty(tolerated.ModalMessagesForTesting);
+            Assert.Null(tolerated.Tabs[0].WorkspaceDefaultModel);
+            Assert.Null(tolerated.Tabs[0].Panes[0].PreferredModel);
+
+            first.Close();
+            restored.Close();
+            cleared.Close();
+            tolerated.Close();
             return true;
         }, CancellationToken.None);
     }
@@ -3855,14 +3763,14 @@ public sealed class ZellijSampleHostTests : IDisposable
         pane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
     }
 
-    private static OpenCodeSessionCapabilities CreateCapabilities(ZellijSampleModelDefaultState modelDefault)
+    private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection model, string? agent = null)
     {
-        var variants = string.IsNullOrWhiteSpace(modelDefault.Variant)
+        var variants = string.IsNullOrWhiteSpace(model.Variant)
             ? Array.Empty<string>()
-            : new[] { modelDefault.Variant };
-        var agents = string.IsNullOrWhiteSpace(modelDefault.PreferredAgent)
+            : new[] { model.Variant };
+        var agents = string.IsNullOrWhiteSpace(agent)
             ? Array.Empty<OpenCodeAgentOption>()
-            : new[] { new OpenCodeAgentOption(modelDefault.PreferredAgent, null, OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false) };
+            : new[] { new OpenCodeAgentOption(agent, null, OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false) };
         return new OpenCodeSessionCapabilities
         {
             SupportsModelSelection = true,
@@ -3870,16 +3778,16 @@ public sealed class ZellijSampleHostTests : IDisposable
             SupportsAgentSelection = agents.Length > 0,
             AvailableModels =
             [
-                new OpenCodeModelOption(modelDefault.ProviderId, modelDefault.ModelId, modelDefault.ModelId, variants, SupportsReasoning: false)
+                new OpenCodeModelOption(model.ProviderId, model.ModelId, model.ModelId, variants, SupportsReasoning: false)
                 {
-                    ProviderName = modelDefault.ProviderId,
+                    ProviderName = model.ProviderId,
                 },
             ],
-            CurrentModel = new OpenCodeModelSelection(modelDefault.ProviderId, modelDefault.ModelId, modelDefault.Variant),
+            CurrentModel = new OpenCodeModelSelection(model.ProviderId, model.ModelId, model.Variant),
             AvailableVariants = variants,
-            CurrentVariant = modelDefault.Variant,
+            CurrentVariant = model.Variant,
             AvailableAgents = agents,
-            CurrentAgent = modelDefault.PreferredAgent,
+            CurrentAgent = agent,
         };
     }
 
@@ -3926,6 +3834,12 @@ public sealed class ZellijSampleHostTests : IDisposable
     {
         return Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
             .Single(item => item.Tag is ZellijLayoutOption option && string.Equals(option.Name, layoutName, StringComparison.Ordinal));
+    }
+
+    private static ComboBoxItem FindModelSelectorItem(ComboBox selector, OpenCodeModelSelection selection)
+    {
+        return Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
+            .Single(item => item.Tag is OpenCodeModelSelection candidate && Equals(candidate, selection));
     }
 
     private static Point GetTopLeft(Control control, Control relativeTo)
@@ -3984,7 +3898,7 @@ public sealed class ZellijSampleHostTests : IDisposable
 
         public OpenCodeQuestionRequest? PendingQuestion => null;
 
-        public OpenCodeSessionCapabilities Capabilities { get; } = capabilities ?? OpenCodeSessionCapabilities.Empty;
+        public OpenCodeSessionCapabilities Capabilities => capabilities ?? OpenCodeSessionCapabilities.Empty;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 

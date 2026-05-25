@@ -6,7 +6,12 @@ if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
 if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\run-windows"
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.ZellijSampleHost\debug"
-set "CALLER_CWD=%CD%"
+set "DEFAULT_WORKSPACE=%USERPROFILE%"
+if not defined DEFAULT_WORKSPACE if defined HOMEDRIVE if defined HOMEPATH set "DEFAULT_WORKSPACE=%HOMEDRIVE%%HOMEPATH%"
+if not defined DEFAULT_WORKSPACE (
+    echo Failed to resolve the Windows user home directory for the default workspace. Pass --workspace explicitly. 1>&2
+    exit /b 1
+)
 
 pushd "%~dp0" >nul
 if errorlevel 1 (
@@ -39,7 +44,7 @@ if errorlevel 1 (
 set "OpenCodeAvaloniaEnsureDevSidecar=false"
 
 if "%~1"=="" (
-    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --workspace "%CALLER_CWD%"
+    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --workspace "%DEFAULT_WORKSPACE%"
 ) else (
     dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- %*
 )

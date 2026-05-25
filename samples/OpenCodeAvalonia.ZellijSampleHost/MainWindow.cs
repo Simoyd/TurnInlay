@@ -10,7 +10,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
-using OpenCodeAvalonia.Runtime;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -31,6 +31,8 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
     private const double StackedPaneTabMaxWidth = 156;
+    private const double DefaultWindowWidth = 1536;
+    private const double DefaultWindowHeight = 832;
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
@@ -69,6 +71,10 @@ public sealed class MainWindow : Window
     private bool _suppressShellStateSave;
     private string? _lastInteractedPaneId;
     private int _nextWorkspaceOrdinal;
+
+    private sealed record ModelDefaultDialogResult(bool Apply, OpenCodeModelSelection? Selection);
+
+    private sealed record ModelDefaultOption(OpenCodeModelSelection Selection, string DisplayText);
 
     public MainWindow()
         : this(ZellijSampleHostSettings.CreateDefault())
@@ -119,8 +125,10 @@ public sealed class MainWindow : Window
         }
 
         Title = "OpenCodeAvalonia Zellij Sample Host";
-        Width = 1600;
-        Height = 980;
+        // Hard-coded to 80% of a 1920x1040 desktop work area: 1080p minus a 40px bottom taskbar.
+        Width = DefaultWindowWidth;
+        Height = DefaultWindowHeight;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         MinWidth = 1180;
         MinHeight = 760;
         Background = Brush.Parse("#070A10");
@@ -173,11 +181,11 @@ public sealed class MainWindow : Window
 
     internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
 
+    internal Func<Window, ZellijSampleTab, Task>? WorkspaceDefaultModelDialogOpenedForTesting { get; set; }
+
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
-
-    internal Func<string, CancellationToken, Task<ZellijSampleModelDefaultState?>>? ModelDefaultBootstrapForTesting { get; set; }
 
     public void SelectTab(int index)
     {
@@ -301,7 +309,6 @@ public sealed class MainWindow : Window
         }
 
         var pane = tab.CreateNextPane();
-        ApplyWorkspaceDefaultToNewPane(tab, pane);
         WirePaneControl(pane);
         tab.Panes.Add(pane);
         RenderActiveTab();
@@ -340,10 +347,7 @@ public sealed class MainWindow : Window
         var tab = new ZellijSampleTab(id, normalizedTitle, normalizedWorkspacePath, new[] { pane })
         {
             SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name,
-            ModelDefault = ActiveTab.ModelDefault,
-            IsModelDefaultCleared = ActiveTab.ModelDefault is null && ActiveTab.IsModelDefaultCleared,
         };
-        ApplyWorkspaceDefaultToNewPane(tab, pane);
         WirePaneControl(pane);
 
         _tabs.Add(tab);
@@ -725,9 +729,6 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            await SeedMissingWorkspaceModelDefaultsAsync(_defaultStartupCts.Token).ConfigureAwait(true);
-            // Startup default seeding runs after the constructor-rendered chrome exists.
-            RenderActiveTab();
             await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
@@ -1082,14 +1083,6 @@ public sealed class MainWindow : Window
     private ContextMenu CreateWorkspaceContextMenu(string workspaceId, string title)
     {
         var removalPending = _workspacesPendingRemoval.Contains(workspaceId);
-        var statusItem = new MenuItem { IsEnabled = false };
-
-        var setDefaultItem = new MenuItem { Header = "Set workspace default from current pane" };
-        setDefaultItem.Click += (_, _) => SetWorkspaceDefaultFromCurrentPane(workspaceId);
-
-        var clearDefaultItem = new MenuItem { Header = "Clear workspace default" };
-        clearDefaultItem.Click += (_, _) => ClearWorkspaceDefault(workspaceId);
-
         var renameItem = new MenuItem { Header = "Rename workspace", IsEnabled = !removalPending };
         renameItem.Click += async (_, _) => await ShowWorkspaceRenameAsync(workspaceId).ConfigureAwait(true);
         AutomationProperties.SetName(renameItem, $"Rename workspace {title}");
@@ -1098,63 +1091,14 @@ public sealed class MainWindow : Window
         pathItem.Click += async (_, _) => await ShowWorkspaceEditorAsync(workspaceId).ConfigureAwait(true);
         AutomationProperties.SetName(pathItem, $"Change workspace path for {title}");
 
-        var contextMenu = new ContextMenu
+        var modelItem = new MenuItem { Header = "Change default model...", IsEnabled = !removalPending };
+        modelItem.Click += async (_, _) => await ShowWorkspaceDefaultModelAsync(workspaceId).ConfigureAwait(true);
+        AutomationProperties.SetName(modelItem, $"Change default model for {title}");
+
+        return new ContextMenu
         {
-            ItemsSource = new[] { statusItem, setDefaultItem, clearDefaultItem, renameItem, pathItem },
+            ItemsSource = new[] { renameItem, pathItem, modelItem },
         };
-        contextMenu.DataContext = new WorkspaceContextMenuState(workspaceId, title, statusItem, setDefaultItem, clearDefaultItem, renameItem, pathItem);
-        RefreshWorkspaceContextMenu(contextMenu);
-        return contextMenu;
-    }
-
-    private void RefreshWorkspaceContextMenus()
-    {
-        foreach (var contextMenu in _tabButtons.GetVisualDescendants()
-            .OfType<Button>()
-            .Select(button => button.ContextMenu)
-            .OfType<ContextMenu>())
-        {
-            RefreshWorkspaceContextMenu(contextMenu);
-        }
-    }
-
-    private void RefreshWorkspaceContextMenu(ContextMenu contextMenu)
-    {
-        if (contextMenu.DataContext is not WorkspaceContextMenuState state)
-        {
-            return;
-        }
-
-        var tab = FindTabByIdOrDefault(state.WorkspaceId);
-        var defaultDescription = tab is null ? "unavailable" : DescribeWorkspaceModelDefault(tab);
-        state.StatusItem.Header = $"Workspace default: {defaultDescription}";
-        AutomationProperties.SetName(state.StatusItem, $"Workspace default for {state.Title}: {defaultDescription}");
-        AutomationProperties.SetHelpText(state.StatusItem, "This default applies only to future fresh panes. It is separate from the active pane current model.");
-        ToolTip.SetTip(state.StatusItem, "Workspace default applies to future fresh panes only; active pane current model is separate.");
-
-        var removalPending = _workspacesPendingRemoval.Contains(state.WorkspaceId);
-        var setState = EvaluateSetWorkspaceDefaultState(state.WorkspaceId);
-        state.SetDefaultItem.IsEnabled = !removalPending && setState.Target is not null;
-        var setHelp = setState.Target is null ? setState.DisabledReason : $"Set {state.Title}'s future-pane default to {FormatModelDefault(setState.Target)}.";
-        AutomationProperties.SetName(state.SetDefaultItem, $"Set workspace default from current pane for {state.Title}");
-        AutomationProperties.SetHelpText(state.SetDefaultItem, setHelp);
-        ToolTip.SetTip(state.SetDefaultItem, setHelp);
-
-        var isActiveWorkspace = tab is not null && string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal);
-        state.ClearDefaultItem.IsEnabled = !removalPending && isActiveWorkspace && (tab!.ModelDefault is not null || tab.IsModelDefaultCleared);
-        var clearHelp = tab is null
-            ? "Workspace is no longer open."
-            : !isActiveWorkspace
-            ? $"Clear workspace default is available only for the active workspace. {state.Title} is inactive."
-            : state.ClearDefaultItem.IsEnabled
-            ? $"Clear {state.Title}'s workspace default for future fresh panes and persist the cleared state."
-            : $"{state.Title} has no workspace default to clear.";
-        AutomationProperties.SetName(state.ClearDefaultItem, $"Clear workspace default for {state.Title}");
-        AutomationProperties.SetHelpText(state.ClearDefaultItem, clearHelp);
-        ToolTip.SetTip(state.ClearDefaultItem, clearHelp);
-
-        state.RenameItem.IsEnabled = !removalPending;
-        state.PathItem.IsEnabled = !removalPending;
     }
 
     private Button CreateAddWorkspaceButton()
@@ -1546,8 +1490,7 @@ public sealed class MainWindow : Window
 
         var ownerTab = FindPaneOwner(pane);
         var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ownerTab, pane));
-        FreezePaneModelDefaultForStart(ownerTab, pane);
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(ownerTab, pane, workspacePath);
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, workspacePath);
         pane.AppliedWorkspacePath = workspacePath;
     }
 
@@ -1560,8 +1503,7 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        FreezePaneModelDefaultForStart(ownerTab, pane);
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(ownerTab, pane, normalizedWorkspacePath);
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspacePath);
         pane.AppliedWorkspacePath = normalizedWorkspacePath;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
@@ -1571,19 +1513,14 @@ public sealed class MainWindow : Window
 
     private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
     {
-        var ownerTab = FindPaneOwner(pane);
-        FreezePaneModelDefaultForStart(ownerTab, pane);
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(ownerTab, pane, normalizedWorkspacePath);
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspacePath);
         pane.AppliedWorkspacePath = normalizedWorkspacePath;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
     }
 
-    private OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(ZellijSampleTab ownerTab, ZellijSamplePane pane, string normalizedWorkspacePath)
+    private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
     {
-        var modelDefault = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
-            ? pane.ModelDefault ?? (pane.IsModelDefaultCleared ? null : ownerTab.ModelDefault)
-            : null;
         var sessionRunTarget = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
             ? null
             : pane.SessionRunTarget;
@@ -1593,94 +1530,9 @@ public sealed class MainWindow : Window
             ServerEndpoint = null,
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
-            PreferredModel = ToModelSelection(sessionRunTarget) ?? ToModelSelection(modelDefault),
-            PreferredAgent = sessionRunTarget?.Agent ?? modelDefault?.PreferredAgent,
+            PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null ? pane.PreferredModel : null),
+            PreferredAgent = sessionRunTarget?.Agent,
         };
-    }
-
-    private bool SetWorkspaceDefaultFromCurrentPane(string workspaceId)
-    {
-        var state = EvaluateSetWorkspaceDefaultState(workspaceId);
-        if (state.Target is null)
-        {
-            _statusText = state.DisabledReason;
-            RefreshWorkspaceContextMenus();
-            return false;
-        }
-
-        var tab = FindTabByIdOrDefault(workspaceId)!;
-        FreezePaneModelDefaultsForWorkspace(tab);
-        tab.ModelDefault = state.Target;
-        tab.IsModelDefaultCleared = false;
-        RenderActiveTab();
-        _statusText = $"Workspace default for {tab.Title} set to {FormatModelDefault(state.Target)}. Existing panes were not retargeted.";
-        return true;
-    }
-
-    private bool ClearWorkspaceDefault(string workspaceId)
-    {
-        var tab = FindTabByIdOrDefault(workspaceId);
-        if (tab is null)
-        {
-            _statusText = "Clear workspace default blocked because the workspace is no longer open.";
-            RefreshWorkspaceContextMenus();
-            return false;
-        }
-
-        if (!string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
-        {
-            _statusText = $"Clear workspace default blocked because {tab.Title} is not the active workspace.";
-            RefreshWorkspaceContextMenus();
-            return false;
-        }
-
-        if (TryBlockWorkspaceRemovalPending(tab, "Clear workspace default"))
-        {
-            RefreshWorkspaceContextMenus();
-            return false;
-        }
-
-        FreezePaneModelDefaultsForWorkspace(tab);
-        tab.ModelDefault = null;
-        tab.IsModelDefaultCleared = true;
-        RenderActiveTab();
-        _statusText = $"Workspace default for {tab.Title} cleared. Future fresh panes will use runtime startup defaults; existing panes were not retargeted.";
-        return true;
-    }
-
-    private SetWorkspaceDefaultState EvaluateSetWorkspaceDefaultState(string workspaceId)
-    {
-        var tab = FindTabByIdOrDefault(workspaceId);
-        if (tab is null)
-        {
-            return new SetWorkspaceDefaultState(null, "Set workspace default blocked because the workspace is no longer open.");
-        }
-
-        if (!string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
-        {
-            return new SetWorkspaceDefaultState(null, $"Set workspace default is available only for the active workspace. {tab.Title} is inactive.");
-        }
-
-        if (IsWorkspaceRemovalPending(tab))
-        {
-            return new SetWorkspaceDefaultState(null, $"Set workspace default blocked because workspace removal is pending for {tab.Title}.");
-        }
-
-        if (string.IsNullOrWhiteSpace(_lastInteractedPaneId))
-        {
-            return new SetWorkspaceDefaultState(null, "No current source pane is known. Interact with a visible pane first.");
-        }
-
-        var sourcePane = tab.Panes.FirstOrDefault(pane => string.Equals(pane.Id, _lastInteractedPaneId, StringComparison.Ordinal));
-        if (sourcePane is null || !IsPaneVisibleInActiveArrangement(sourcePane))
-        {
-            return new SetWorkspaceDefaultState(null, "The last-interacted pane is not visible in the active workspace.");
-        }
-
-        var target = ToModelDefault(sourcePane.Control.CurrentRunTarget);
-        return target is null
-            ? new SetWorkspaceDefaultState(null, $"{sourcePane.Title} has no observable current run target yet.")
-            : new SetWorkspaceDefaultState(target, string.Empty);
     }
 
     private bool IsPaneVisibleInActiveArrangement(ZellijSamplePane pane)
@@ -1695,76 +1547,7 @@ public sealed class MainWindow : Window
             && IsPaneVisibleInActiveArrangement(pane))
         {
             _lastInteractedPaneId = pane.Id;
-            RefreshWorkspaceContextMenus();
         }
-    }
-
-    private static void ApplyWorkspaceDefaultToNewPane(ZellijSampleTab tab, ZellijSamplePane pane)
-    {
-        pane.ModelDefault = tab.ModelDefault;
-        pane.IsModelDefaultCleared = tab.ModelDefault is null && tab.IsModelDefaultCleared;
-    }
-
-    private static void FreezePaneModelDefaultForStart(ZellijSampleTab ownerTab, ZellijSamplePane pane)
-    {
-        if (!string.IsNullOrWhiteSpace(pane.RestoredSessionId)
-            || pane.ModelDefault is not null
-            || pane.IsModelDefaultCleared)
-        {
-            return;
-        }
-
-        if (ownerTab.ModelDefault is not null)
-        {
-            pane.ModelDefault = ownerTab.ModelDefault;
-        }
-        else if (ownerTab.IsModelDefaultCleared)
-        {
-            pane.IsModelDefaultCleared = true;
-        }
-    }
-
-    private void FreezePaneModelDefaultsForWorkspace(ZellijSampleTab tab)
-    {
-        foreach (var pane in tab.Panes)
-        {
-            if (!string.IsNullOrWhiteSpace(pane.RestoredSessionId)
-                || pane.ModelDefault is not null
-                || pane.IsModelDefaultCleared)
-            {
-                continue;
-            }
-
-            var currentTarget = ToModelDefault(pane.Control.CurrentRunTarget);
-            if (currentTarget is not null)
-            {
-                pane.ModelDefault = currentTarget;
-            }
-            else if (tab.ModelDefault is not null)
-            {
-                pane.ModelDefault = tab.ModelDefault;
-            }
-            else
-            {
-                pane.IsModelDefaultCleared = true;
-            }
-        }
-    }
-
-    private static ZellijSampleModelDefaultState? ToModelDefault(OpenCodeRunTarget? target)
-    {
-        if (target?.Model is not { } model
-            || string.IsNullOrWhiteSpace(model.ProviderId)
-            || string.IsNullOrWhiteSpace(model.ModelId))
-        {
-            return null;
-        }
-
-        return new ZellijSampleModelDefaultState(
-            model.ProviderId,
-            model.ModelId,
-            string.IsNullOrWhiteSpace(model.Variant) ? null : model.Variant,
-            string.IsNullOrWhiteSpace(target.Agent) ? null : target.Agent);
     }
 
     private static ZellijSampleRunTargetState? ToRunTargetState(OpenCodeRunTarget? target)
@@ -1785,93 +1568,9 @@ public sealed class MainWindow : Window
 
     private static string DescribeWorkspaceModelDefault(ZellijSampleTab tab)
     {
-        if (tab.ModelDefault is not null)
-        {
-            return FormatModelDefault(tab.ModelDefault);
-        }
-
-        return tab.IsModelDefaultCleared
-            ? "cleared; future panes use runtime startup defaults"
-            : "not seeded yet; future panes use runtime startup defaults until a default is available";
-    }
-
-    private static string FormatModelDefault(ZellijSampleModelDefaultState modelDefault)
-    {
-        var model = string.IsNullOrWhiteSpace(modelDefault.Variant)
-            ? $"{modelDefault.ProviderId}/{modelDefault.ModelId}"
-            : $"{modelDefault.ProviderId}/{modelDefault.ModelId} ({modelDefault.Variant})";
-        return string.IsNullOrWhiteSpace(modelDefault.PreferredAgent)
-            ? model
-            : $"{model} with agent {modelDefault.PreferredAgent}";
-    }
-
-    private async Task SeedMissingWorkspaceModelDefaultsAsync(CancellationToken cancellationToken)
-    {
-        if (_suppressShellStateSave
-            || _settings.ResetShellState
-            || !_settings.ShellStateEnabled
-            || !_settings.IsDefaultShellStatePath
-            || _tabs.All(tab => tab.ModelDefault is not null || tab.IsModelDefaultCleared))
-        {
-            return;
-        }
-
-        var seedWorkspacePath = ActiveTab.WorkspacePath;
-        if (!TryNormalizeExistingWorkspacePath(seedWorkspacePath, out var normalizedWorkspacePath, out _))
-        {
-            return;
-        }
-
-        var bootstrap = ModelDefaultBootstrapForTesting ?? BootstrapModelDefaultAsync;
-        var modelDefault = await bootstrap(normalizedWorkspacePath, cancellationToken).ConfigureAwait(true);
-        if (modelDefault is null)
-        {
-            return;
-        }
-
-        foreach (var tab in _tabs.Where(tab => tab.ModelDefault is null && !tab.IsModelDefaultCleared))
-        {
-            tab.ModelDefault = modelDefault;
-        }
-    }
-
-    private static async Task<ZellijSampleModelDefaultState?> BootstrapModelDefaultAsync(string workspacePath, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var session = await OpenCodeRuntime.StartSessionAsync(
-                new OpenCodeRuntimeConfiguration
-                {
-                    WorkspacePath = workspacePath,
-                    CreateSessionOnStart = false,
-                    RestoreLatestAutosaveOnStart = false,
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            var capabilities = session.Capabilities;
-            var model = capabilities.CurrentModel
-                ?? capabilities.AvailableModels.Select(static option => new OpenCodeModelSelection(
-                    option.ProviderId,
-                    option.ModelId,
-                    option.Variants.FirstOrDefault())).FirstOrDefault();
-            if (model is null)
-            {
-                return null;
-            }
-
-            var preferredAgent = string.IsNullOrWhiteSpace(capabilities.CurrentAgent) ? null : capabilities.CurrentAgent;
-            return new ZellijSampleModelDefaultState(model.ProviderId, model.ModelId, model.Variant, preferredAgent);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            return null;
-        }
-    }
-
-    private static OpenCodeModelSelection? ToModelSelection(ZellijSampleModelDefaultState? modelDefault)
-    {
-        return modelDefault is null
-            ? null
-            : new OpenCodeModelSelection(modelDefault.ProviderId, modelDefault.ModelId, modelDefault.Variant);
+        return tab.WorkspaceDefaultModel is null
+            ? "runtime startup defaults"
+            : tab.WorkspaceDefaultModel.ToString();
     }
 
     private static OpenCodeModelSelection? ToModelSelection(ZellijSampleRunTargetState? runTarget)
@@ -2567,17 +2266,6 @@ public sealed class MainWindow : Window
 
     private sealed record FocusRestoreTarget(FocusRestoreTargetKind Kind, string ScopeId, string? ItemId);
 
-    private sealed record SetWorkspaceDefaultState(ZellijSampleModelDefaultState? Target, string DisabledReason);
-
-    private sealed record WorkspaceContextMenuState(
-        string WorkspaceId,
-        string Title,
-        MenuItem StatusItem,
-        MenuItem SetDefaultItem,
-        MenuItem ClearDefaultItem,
-        MenuItem RenameItem,
-        MenuItem PathItem);
-
     private async Task ShowAddWorkspaceAsync()
     {
         if (TryBlockAnyWorkspaceRemovalPending("Add workspace"))
@@ -2657,6 +2345,38 @@ public sealed class MainWindow : Window
         }
 
         ChangeWorkspacePath(workspaceId, selectedWorkspace);
+    }
+
+    private async Task ShowWorkspaceDefaultModelAsync(string workspaceId)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Default model change blocked because the workspace is no longer open.";
+            return;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Default model change"))
+        {
+            return;
+        }
+
+        var dialog = CreateWorkspaceDefaultModelDialog(tab);
+        if (WorkspaceDefaultModelDialogOpenedForTesting is { } dialogOpened)
+        {
+            dialog.Opened += async (_, _) => await dialogOpened(dialog, tab).ConfigureAwait(true);
+        }
+
+        var result = await dialog.ShowDialog<ModelDefaultDialogResult?>(this).ConfigureAwait(true);
+        if (result is null || !result.Apply)
+        {
+            return;
+        }
+
+        tab.WorkspaceDefaultModel = result.Selection;
+        _statusText = result.Selection is null
+            ? $"Workspace default model for {tab.Title} now uses runtime startup defaults. Existing panes were not changed."
+            : $"Workspace default model for {tab.Title} set to {result.Selection}. Existing panes were not changed.";
     }
 
     internal Window CreateAddWorkspaceDialogForTesting()
@@ -2786,6 +2506,142 @@ public sealed class MainWindow : Window
     internal Window CreateWorkspaceEditorDialogForTesting(int tabIndex)
     {
         return CreateWorkspaceEditorDialog(_tabs[tabIndex]);
+    }
+
+    internal Window CreateWorkspaceDefaultModelDialogForTesting(int tabIndex)
+    {
+        return CreateWorkspaceDefaultModelDialog(_tabs[tabIndex]);
+    }
+
+    private Window CreateWorkspaceDefaultModelDialog(ZellijSampleTab tab)
+    {
+        var options = GetWorkspaceModelDefaultOptions().ToArray();
+        var selectorItems = options
+            .Select(option => new ComboBoxItem
+            {
+                Content = option.DisplayText,
+                Tag = option.Selection,
+            })
+            .ToArray();
+
+        var selector = new ComboBox
+        {
+            ItemsSource = selectorItems,
+            MinWidth = 520,
+        };
+        AutomationProperties.SetName(selector, $"Workspace default model selector for {tab.Title}");
+
+        var currentText = new TextBlock
+        {
+            Text = tab.WorkspaceDefaultModel is null
+                ? "Current default: runtime startup defaults"
+                : $"Current default: {tab.WorkspaceDefaultModel}",
+            Foreground = Brush.Parse("#B8C2D0"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(currentText, $"Workspace default model status for {tab.Title}");
+
+        var statusText = new TextBlock
+        {
+            Text = options.Length == 0
+                ? "No provider/model catalog is available yet. Start a pane with runtime capabilities, or use runtime startup defaults."
+                : "This default applies only to future fresh panes in this workspace. Existing panes and restored sessions are not retargeted.",
+            Foreground = options.Length == 0 ? Brush.Parse("#FBBF24") : Brush.Parse("#B8C2D0"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(statusText, $"Workspace default model help for {tab.Title}");
+
+        if (tab.WorkspaceDefaultModel is not null)
+        {
+            selector.SelectedItem = selectorItems.FirstOrDefault(item => ModelSelectionsEqual((OpenCodeModelSelection)item.Tag!, tab.WorkspaceDefaultModel));
+        }
+
+        var dialog = CreateWorkspaceDialogShell($"Default model - {tab.Title}");
+        var applyButton = new Button { Content = "Apply", IsEnabled = options.Length > 0 };
+        applyButton.Click += (_, _) =>
+        {
+            if (selector.SelectedItem is not ComboBoxItem { Tag: OpenCodeModelSelection selection })
+            {
+                statusText.Text = "Choose a provider/model/variant, or use runtime startup defaults.";
+                statusText.Foreground = Brush.Parse("#FCA5A5");
+                return;
+            }
+
+            dialog.Close(new ModelDefaultDialogResult(true, selection));
+        };
+        AutomationProperties.SetName(applyButton, $"Apply default model for {tab.Title}");
+
+        var runtimeDefaultsButton = new Button { Content = "Use runtime defaults" };
+        runtimeDefaultsButton.Click += (_, _) => dialog.Close(new ModelDefaultDialogResult(true, null));
+        AutomationProperties.SetName(runtimeDefaultsButton, $"Use runtime defaults for {tab.Title}");
+
+        var cancelButton = new Button { Content = "Cancel" };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+        AutomationProperties.SetName(cancelButton, $"Cancel default model for {tab.Title}");
+
+        dialog.Content = CreateWorkspaceDialogContent(
+            new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
+            currentText,
+            new TextBlock { Text = "Provider / model / variant" },
+            selector,
+            statusText,
+            CreateDialogButtonRow(cancelButton, runtimeDefaultsButton, applyButton));
+        AutomationProperties.SetName(dialog, $"Workspace default model dialog for {tab.Title}");
+        return dialog;
+    }
+
+    private IEnumerable<ModelDefaultOption> GetWorkspaceModelDefaultOptions()
+    {
+        var options = new Dictionary<string, ModelDefaultOption>(StringComparer.Ordinal);
+        foreach (var capabilities in _tabs
+            .SelectMany(tab => tab.Panes)
+            .Select(pane => pane.Control.Session?.Capabilities)
+            .Where(capabilities => capabilities is not null))
+        {
+            foreach (var model in capabilities!.AvailableModels)
+            {
+                var variants = model.Variants.Count == 0 ? new string?[] { null } : model.Variants.Cast<string?>();
+                foreach (var variant in variants)
+                {
+                    AddModelDefaultOption(options, new OpenCodeModelSelection(model.ProviderId, model.ModelId, variant), FormatModelOption(model, variant));
+                }
+            }
+
+            if (capabilities.CurrentModel is { } currentModel)
+            {
+                var currentVariant = string.IsNullOrWhiteSpace(currentModel.Variant) ? capabilities.CurrentVariant : currentModel.Variant;
+                AddModelDefaultOption(options, currentModel with { Variant = currentVariant }, $"{currentModel.ProviderId} / {currentModel.ModelId}{FormatVariantSuffix(currentVariant)}");
+                foreach (var variant in capabilities.AvailableVariants)
+                {
+                    AddModelDefaultOption(options, currentModel with { Variant = variant }, $"{currentModel.ProviderId} / {currentModel.ModelId}{FormatVariantSuffix(variant)}");
+                }
+            }
+        }
+
+        return options.Values.OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void AddModelDefaultOption(Dictionary<string, ModelDefaultOption> options, OpenCodeModelSelection selection, string displayText)
+    {
+        var key = $"{selection.ProviderId}\u001f{selection.ModelId}\u001f{selection.Variant}";
+        options.TryAdd(key, new ModelDefaultOption(selection, displayText));
+    }
+
+    private static string FormatModelOption(OpenCodeModelOption model, string? variant)
+    {
+        return $"{model.ProviderDisplayName} / {model.DisplayName}{FormatVariantSuffix(variant)}";
+    }
+
+    private static string FormatVariantSuffix(string? variant)
+    {
+        return string.IsNullOrWhiteSpace(variant) ? string.Empty : $" / {variant}";
+    }
+
+    private static bool ModelSelectionsEqual(OpenCodeModelSelection left, OpenCodeModelSelection right)
+    {
+        return string.Equals(left.ProviderId, right.ProviderId, StringComparison.Ordinal)
+            && string.Equals(left.ModelId, right.ModelId, StringComparison.Ordinal)
+            && string.Equals(left.Variant, right.Variant, StringComparison.Ordinal);
     }
 
     private Window CreateWorkspaceEditorDialog(ZellijSampleTab tab)
@@ -3098,9 +2954,8 @@ public sealed class MainWindow : Window
                 paneState.Title,
                 string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
             {
+                PreferredModel = TryReadModelSelection(paneState.PreferredModel),
                 RestoredSessionId = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.ExistingSessionId,
-                ModelDefault = paneState.ModelDefault,
-                IsModelDefaultCleared = paneState.ModelDefault is null && paneState.ModelDefaultCleared,
                 SessionRunTarget = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.SessionRunTarget,
             }).ToArray();
             var tab = new ZellijSampleTab(
@@ -3110,8 +2965,7 @@ public sealed class MainWindow : Window
                 panes)
             {
                 SelectedLayoutName = tabState.SelectedLayoutName,
-                ModelDefault = tabState.ModelDefault,
-                IsModelDefaultCleared = tabState.ModelDefault is null && tabState.ModelDefaultCleared,
+                WorkspaceDefaultModel = TryReadModelSelection(tabState.WorkspaceDefaultModel),
             };
             tab.RestoreNextPaneOrdinal(tabState.NextPaneOrdinal);
             foreach (var selection in tabState.SelectedStackedPaneIds)
@@ -3151,13 +3005,15 @@ public sealed class MainWindow : Window
                         pane.Id,
                         pane.Title,
                         pane.WorkspaceOverride,
-                        existingSessionId,
-                        pane.ModelDefault,
-                        pane.ModelDefault is null && pane.IsModelDefaultCleared,
-                        sessionRunTarget);
-                }).ToArray(),
-                tab.ModelDefault,
-                tab.ModelDefault is null && tab.IsModelDefaultCleared)).ToArray());
+                        existingSessionId)
+                    {
+                        PreferredModel = pane.PreferredModel,
+                        SessionRunTarget = sessionRunTarget,
+                    };
+                }).ToArray())
+            {
+                WorkspaceDefaultModel = tab.WorkspaceDefaultModel,
+            }).ToArray());
     }
 
     private static ZellijSampleRunTargetState? ResolveExportedSessionRunTarget(ZellijSamplePane pane, string? existingSessionId)
@@ -3176,6 +3032,57 @@ public sealed class MainWindow : Window
         return string.Equals(existingSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
             ? pane.SessionRunTarget
             : null;
+    }
+
+    private static OpenCodeModelSelection? TryReadModelSelection(object? value)
+    {
+        if (value is OpenCodeModelSelection selection
+            && !string.IsNullOrWhiteSpace(selection.ProviderId)
+            && !string.IsNullOrWhiteSpace(selection.ModelId))
+        {
+            return new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, NormalizeOptionalModelVariant(selection.Variant));
+        }
+
+        if (value is not JsonElement element || element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object
+            || !TryGetJsonString(element, "providerId", out var providerId)
+            || !TryGetJsonString(element, "modelId", out var modelId))
+        {
+            return null;
+        }
+
+        var variant = TryGetJsonString(element, "variant", out var rawVariant)
+            ? NormalizeOptionalModelVariant(rawVariant)
+            : null;
+        return new OpenCodeModelSelection(providerId, modelId, variant);
+    }
+
+    private static string? NormalizeOptionalModelVariant(string? variant)
+    {
+        return string.IsNullOrWhiteSpace(variant) ? null : variant;
+    }
+
+    private static bool TryGetJsonString(JsonElement element, string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!element.TryGetProperty(propertyName, out var property)
+            || property.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        var text = property.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        value = text;
+        return true;
     }
 
     private async Task<bool> TrySaveConfiguredShellStateAsync()
@@ -3319,7 +3226,14 @@ public sealed class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(workspacePath))
         {
-            return Directory.GetCurrentDirectory();
+            try
+            {
+                workspacePath = ZellijSampleHostSettings.ResolveDefaultWorkspacePath(Directory.GetCurrentDirectory());
+            }
+            catch (InvalidOperationException)
+            {
+                return string.Empty;
+            }
         }
 
         try

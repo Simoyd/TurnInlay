@@ -16,13 +16,13 @@ public sealed record ZellijSampleHostSettings(
 
     public static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args)
     {
-        return FromArgs(args, Directory.GetCurrentDirectory(), null);
+        return FromArgs(args, ResolveDefaultWorkspacePath(Directory.GetCurrentDirectory()), null);
     }
 
-    internal static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args, string currentDirectory, string? localAppDataRoot)
+    internal static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args, string defaultWorkspacePath, string? localAppDataRoot)
     {
         var settings = new ZellijSampleHostSettings(
-            currentDirectory,
+            defaultWorkspacePath,
             ResolveDefaultShellStatePath(localAppDataRoot),
             RecoverShellState: true,
             ShellStateEnabled: true,
@@ -82,6 +82,29 @@ public sealed record ZellijSampleHostSettings(
         return settings;
     }
 
+    internal static string ResolveDefaultWorkspacePath(string currentDirectory, string? userProfileRoot = null)
+    {
+        var home = userProfileRoot is null
+            ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            : userProfileRoot;
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            return home;
+        }
+
+        if (IsWindowsDirectoryFallback(currentDirectory))
+        {
+            throw new InvalidOperationException("User home directory could not be resolved for the Zellij SampleHost default workspace.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(currentDirectory))
+        {
+            return currentDirectory;
+        }
+
+        throw new InvalidOperationException("Default workspace directory could not be resolved for Zellij SampleHost.");
+    }
+
     internal static ZellijSampleHostSettings CreateStartupError(string workspacePath, string message)
     {
         return new ZellijSampleHostSettings(
@@ -102,6 +125,13 @@ public sealed record ZellijSampleHostSettings(
         }
 
         return Path.Combine(root, "OpenCodeAvalonia", "ZellijSampleHost", "shell-state.json");
+    }
+
+    private static bool IsWindowsDirectoryFallback(string currentDirectory)
+    {
+        var normalized = currentDirectory.Replace('/', '\\').TrimEnd('\\');
+        return string.Equals(normalized, "C:\\Windows", StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith("C:\\Windows\\", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)

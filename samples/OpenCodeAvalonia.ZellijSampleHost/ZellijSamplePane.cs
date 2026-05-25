@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -28,11 +29,9 @@ public sealed class ZellijSamplePane
 
     public string? WorkspaceOverride { get; set; }
 
-    public ZellijSampleModelDefaultState? ModelDefault { get; set; }
-
-    public bool IsModelDefaultCleared { get; set; }
-
     public ZellijSampleRunTargetState? SessionRunTarget { get; set; }
+
+    public OpenCodeModelSelection? PreferredModel { get; set; }
 
     public OpenCodeControl Control { get; }
 

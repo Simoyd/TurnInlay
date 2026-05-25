@@ -4,7 +4,7 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 
 internal static class Program
 {
-    public static ZellijSampleHostSettings StartupSettings { get; private set; } = new(Directory.GetCurrentDirectory(), ShellStateEnabled: false);
+    public static ZellijSampleHostSettings StartupSettings { get; private set; } = new(string.Empty, ShellStateEnabled: false);
 
     [STAThread]
     public static void Main(string[] args)
@@ -15,7 +15,7 @@ internal static class Program
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            StartupSettings = ZellijSampleHostSettings.CreateStartupError(Directory.GetCurrentDirectory(), ex.Message);
+            StartupSettings = ZellijSampleHostSettings.CreateStartupError(string.Empty, ex.Message);
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

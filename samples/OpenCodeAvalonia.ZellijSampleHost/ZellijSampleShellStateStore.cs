@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -188,9 +189,10 @@ internal static class ZellijSampleShellStateStore
                 TryReadOptionalString(tabElement, "selectedLayoutName"),
                 nextPaneOrdinal,
                 selectedStackedPaneIds,
-                panes,
-                ReadModelDefault(tabElement),
-                ReadOptionalBoolean(tabElement, "modelDefaultCleared")));
+                panes)
+            {
+                WorkspaceDefaultModel = ReadModelSelection(tabElement, "workspaceDefaultModel"),
+            });
         }
 
         return new ZellijSampleShellState(
@@ -223,10 +225,11 @@ internal static class ZellijSampleShellStateStore
                 id,
                 title,
                 TryReadOptionalString(paneElement, "workspaceOverride"),
-                TryReadOptionalString(paneElement, "existingSessionId"),
-                ReadModelDefault(paneElement),
-                ReadOptionalBoolean(paneElement, "modelDefaultCleared"),
-                ReadSessionRunTarget(paneElement)));
+                TryReadOptionalString(paneElement, "existingSessionId"))
+            {
+                PreferredModel = ReadModelSelection(paneElement, "preferredModel"),
+                SessionRunTarget = ReadSessionRunTarget(paneElement),
+            });
         }
 
         panes = results;
@@ -257,12 +260,12 @@ internal static class ZellijSampleShellStateStore
         return true;
     }
 
-    private static ZellijSampleModelDefaultState? ReadModelDefault(JsonElement element)
+    private static OpenCodeModelSelection? ReadModelSelection(JsonElement element, string propertyName)
     {
-        if (!element.TryGetProperty("modelDefault", out var defaultElement)
-            || defaultElement.ValueKind != JsonValueKind.Object
-            || !TryReadString(defaultElement, "providerId", out var providerId)
-            || !TryReadString(defaultElement, "modelId", out var modelId))
+        if (!element.TryGetProperty(propertyName, out var modelElement)
+            || modelElement.ValueKind != JsonValueKind.Object
+            || !TryReadString(modelElement, "providerId", out var providerId)
+            || !TryReadString(modelElement, "modelId", out var modelId))
         {
             return null;
         }
@@ -274,11 +277,10 @@ internal static class ZellijSampleShellStateStore
             return null;
         }
 
-        return new ZellijSampleModelDefaultState(
+        return new OpenCodeModelSelection(
             providerId,
             modelId,
-            NormalizeOptionalString(TryReadOptionalString(defaultElement, "variant")),
-            NormalizeOptionalString(TryReadOptionalString(defaultElement, "preferredAgent")));
+            NormalizeOptionalString(TryReadOptionalString(modelElement, "variant")));
     }
 
     private static ZellijSampleRunTargetState? ReadSessionRunTarget(JsonElement element)
@@ -340,13 +342,6 @@ internal static class ZellijSampleShellStateStore
 
         value = property.GetBoolean();
         return true;
-    }
-
-    private static bool ReadOptionalBoolean(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var property)
-            && property.ValueKind is JsonValueKind.True or JsonValueKind.False
-            && property.GetBoolean();
     }
 
     private static bool TryReadInt32(JsonElement element, string propertyName, out int value)
