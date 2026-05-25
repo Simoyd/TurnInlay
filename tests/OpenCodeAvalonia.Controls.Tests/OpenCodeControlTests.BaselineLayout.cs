@@ -1223,6 +1223,310 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task VariantPickerDisplaysDefaultForNullVariantWithoutSyncChurn()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = null,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · Default");
+
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            Assert.NotNull(variantPicker);
+            var variantItems = ((IEnumerable<object>)variantPicker!.ItemsSource!).ToArray();
+            Assert.Equal(3, variantItems.Length);
+            Assert.Equal("Default", ReadProperty<string>(variantItems[0], "DisplayName"));
+            Assert.Null(ReadProperty<string?>(variantItems[0], "Variant"));
+            Assert.Equal("low", ReadProperty<string>(variantItems[1], "DisplayName"));
+            Assert.Equal("low", ReadProperty<string>(variantItems[1], "Variant"));
+            Assert.Same(variantItems[0], variantPicker.SelectedItem);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(fakeSession.LastSelectedVariant);
+            Assert.DoesNotContain(fakeSession.Capabilities.AvailableVariants, variant => string.Equals(variant, "Default", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VariantPickerFallsBackToDefaultForStaleExplicitVariant()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "deep"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "deep",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · deep");
+
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            Assert.NotNull(variantPicker);
+            Assert.Equal("Default", ReadProperty<string>(variantPicker!.SelectedItem!, "DisplayName"));
+            Assert.Null(ReadProperty<string?>(variantPicker.SelectedItem!, "Variant"));
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VariantPickerSelectingDefaultClearsExplicitVariant()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            Assert.NotNull(variantPicker);
+            var variantItems = ((IEnumerable<object>)variantPicker!.ItemsSource!).ToArray();
+            Assert.Equal("low", ReadProperty<string>(variantPicker.SelectedItem!, "Variant"));
+
+            variantPicker.SelectedItem = variantItems[0];
+            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Null(fakeSession.LastSelectedVariant);
+            Assert.Null(fakeSession.Capabilities.CurrentVariant);
+            Assert.Null(fakeSession.Capabilities.CurrentModel!.Variant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · Default");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VariantPickerSelectingExplicitVariantStillSendsVariant()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = null,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            Assert.NotNull(variantPicker);
+            var lowItem = ((IEnumerable<object>)variantPicker!.ItemsSource!)
+                .Single(item => string.Equals(ReadProperty<string?>(item, "Variant"), "low", StringComparison.Ordinal));
+
+            variantPicker.SelectedItem = lowItem;
+            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "low", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
+            Assert.Equal("low", fakeSession.Capabilities.CurrentModel!.Variant);
+            Assert.Equal("low", control.CurrentRunTarget!.Model.Variant);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VariantPickerDistinguishesExplicitDefaultVariantFromControlDefault()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["Default", "low"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5"),
+                AvailableVariants = ["Default", "low"],
+                CurrentVariant = null,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            Assert.NotNull(variantPicker);
+            var variantItems = ((IEnumerable<object>)variantPicker!.ItemsSource!).ToArray();
+            Assert.Equal(3, variantItems.Length);
+            Assert.Equal("Default", ReadProperty<string>(variantItems[0], "DisplayName"));
+            Assert.Null(ReadProperty<string?>(variantItems[0], "Variant"));
+            Assert.Equal("Default", ReadProperty<string>(variantItems[1], "DisplayName"));
+            Assert.Equal("Default", ReadProperty<string>(variantItems[1], "Variant"));
+            Assert.Same(variantItems[0], variantPicker.SelectedItem);
+
+            variantPicker.SelectedItem = variantItems[1];
+            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "Default", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            Assert.Equal("Default", fakeSession.Capabilities.CurrentVariant);
+            Assert.Equal("Default", fakeSession.Capabilities.CurrentModel!.Variant);
+            Assert.Equal("Default", control.CurrentRunTarget!.Model.Variant);
+            Assert.Equal("OpenAI · GPT-5.5 · Default", ReadProperty<string>(control.DataContext!, "RunTargetSummary"));
+
+            variantPicker.SelectedItem = variantItems[0];
+            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 2, TimeSpan.FromSeconds(2));
+
+            Assert.Null(fakeSession.LastSelectedVariant);
+            Assert.Null(fakeSession.Capabilities.CurrentVariant);
+            Assert.Null(fakeSession.Capabilities.CurrentModel!.Variant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
+            Assert.Equal("OpenAI · GPT-5.5", ReadProperty<string>(control.DataContext!, "RunTargetSummary"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt()
     {
         await _session.Dispatch(async () =>
@@ -1345,7 +1649,7 @@ public sealed partial class OpenCodeControlTests
             AssertBrushColor(runTargetFlyoutBorder.BorderBrush, "#26303D", "Run target flyout border");
             Assert.Equal("openai", ReadProperty<string>(providerPicker!.SelectedItem!, "ProviderId"));
             Assert.Equal("gpt-5.5", ((OpenCodeModelOption)modelPicker!.SelectedItem!).ModelId);
-            Assert.Equal("low", variantPicker!.SelectedItem);
+            Assert.Equal("low", ReadProperty<string>(variantPicker!.SelectedItem!, "Variant"));
 
             FlyoutBase.GetAttachedFlyout(runTargetButton!)?.Hide();
             await WaitForLayoutAsync(2);

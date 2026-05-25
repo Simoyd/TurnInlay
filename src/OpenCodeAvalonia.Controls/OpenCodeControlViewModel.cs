@@ -30,6 +30,13 @@ internal static class OpenCodeControlSubmissionRules
     }
 }
 
+internal sealed record OpenCodeVariantPickerItem(string DisplayName, string? Variant)
+{
+    public static OpenCodeVariantPickerItem Default { get; } = new("Default", null);
+
+    public override string ToString() => DisplayName;
+}
+
 internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 {
     private const string DefaultTitleText = "OpenCode";
@@ -50,6 +57,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeModelOption? _selectedModel;
     private OpenCodeAgentOption? _selectedAgent;
     private string? _selectedVariant;
+    private OpenCodeVariantPickerItem? _selectedVariantItem;
     private bool _showAgentPicker;
     private bool _showModelPicker;
     private bool _showVariantPicker;
@@ -101,6 +109,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeTodoItemViewItem> TodoItems { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
+
+    public ObservableCollection<OpenCodeVariantPickerItem> AvailableVariantItems { get; } = new();
 
     public ObservableCollection<OpenCodeDecisionReviewItem> DecisionReviewItems { get; } = new();
 
@@ -288,11 +298,19 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         get => _selectedVariant;
         set
         {
-            if (SetField(ref _selectedVariant, value))
+            var normalized = NormalizeVariant(value);
+            if (SetField(ref _selectedVariant, normalized))
             {
+                RefreshSelectedVariantItem();
                 OnPropertyChanged(nameof(RunTargetSummary));
             }
         }
+    }
+
+    public OpenCodeVariantPickerItem? SelectedVariantItem
+    {
+        get => _selectedVariantItem;
+        private set => SetField(ref _selectedVariantItem, value);
     }
 
     public string RunTargetSummary => CreateRunTargetSummary();
@@ -1448,8 +1466,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 string.Equals(model.ProviderId, session.Capabilities.CurrentModel.ProviderId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(model.ModelId, session.Capabilities.CurrentModel.ModelId, StringComparison.OrdinalIgnoreCase));
 
-        SyncCollection(AvailableVariants, session.Capabilities.AvailableVariants);
-        SelectedVariant = session.Capabilities.CurrentVariant;
+        SyncVariants(session.Capabilities.AvailableVariants, session.Capabilities.CurrentVariant);
         var primaryAgents = session.Capabilities.AvailableAgents
             .Where(agent => agent.IsPrimarySelectable)
             .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
@@ -1663,6 +1680,45 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 .OrderBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         SyncCollection(AvailableModels, providerModels);
+    }
+
+    private void SyncVariants(IReadOnlyList<string> availableVariants, string? currentVariant)
+    {
+        SyncCollection(AvailableVariants, availableVariants);
+
+        var pickerItems = availableVariants.Count == 0
+            ? Array.Empty<OpenCodeVariantPickerItem>()
+            : availableVariants
+                .Select(static variant => new OpenCodeVariantPickerItem(variant, variant))
+                .Prepend(OpenCodeVariantPickerItem.Default)
+                .ToArray();
+        SyncCollection(AvailableVariantItems, pickerItems);
+
+        SelectedVariant = ResolveAvailableVariant(currentVariant);
+        RefreshSelectedVariantItem();
+    }
+
+    private string? ResolveAvailableVariant(string? variant)
+    {
+        var normalized = NormalizeVariant(variant);
+        if (normalized is null || AvailableVariants.Count == 0)
+        {
+            return normalized;
+        }
+
+        return AvailableVariants.FirstOrDefault(available => string.Equals(available, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void RefreshSelectedVariantItem()
+    {
+        SelectedVariantItem = SelectedVariant is null
+            ? AvailableVariantItems.FirstOrDefault(item => item.Variant is null)
+            : AvailableVariantItems.FirstOrDefault(item => string.Equals(item.Variant, SelectedVariant, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? NormalizeVariant(string? variant)
+    {
+        return string.IsNullOrWhiteSpace(variant) ? null : variant.Trim();
     }
 
 

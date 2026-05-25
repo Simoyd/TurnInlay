@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for separate implementation prompt.
+- Phase: implemented in assigned task worktree; pending coordinator review/handoff.
 - Last updated: 2026-05-25.
 - Current confidence: high for implementation direction; runtime/provider behavior still requires normal implementation validation.
 - Branch/worktree: `ai/samplehost-model-defaults-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-samplehost-model-defaults-plan`.
-- Next action: implement the reviewed control-side display/semantic split in a separate pass.
+- Next action: coordinator review and handoff lane; no commit made by implementation lane per prompt.
 
 ## Goal
 
@@ -127,7 +127,7 @@ Dangerous ambiguity resolved by default: the phrase “prepend a display-only `D
 | Item | Status | Notes |
 | --- | --- | --- |
 | Max-confidence review | Completed | Three read-only investigate lanes completed on 2026-05-25; no human decisions or blockers remain. |
-| Manual UI smoke | Not run | Plan-only change; no GUI launch authorized. |
+| Manual UI smoke | Not run | No GUI launch authorized; validation stayed on headless/build/test routes. |
 
 ## Done Ledger
 
@@ -136,3 +136,10 @@ Dangerous ambiguity resolved by default: the phrase “prepend a display-only `D
 | User decision captured | `Default` should be the visible selected option when no variant is selected. |
 | Initial plan recorded | This file captures scope, semantics, acceptance criteria, and validation expectations. |
 | Max-confidence review completed | Three read-only investigate lanes reviewed control UX, runtime semantics, and validation/handoff; synthesis recorded above. |
+| Control display/semantic split implemented | `OpenCodeVariantPickerItem` keeps the control-only `Default` row separate from nullable semantic variants; XAML binds picker items instead of raw strings. |
+| Default/null behavior covered | `VariantPickerDisplaysDefaultForNullVariantWithoutSyncChurn` verifies null selects `Default`, keeps summaries on null grammar, and does not call `SetVariantAsync(null)` during open/sync. |
+| Clear and explicit behavior covered | `VariantPickerSelectingDefaultClearsExplicitVariant` verifies user-selected `Default` calls `SetVariantAsync(null)`; `VariantPickerSelectingExplicitVariantStillSendsVariant` verifies explicit variant selection still sends the variant. |
+| Explicit `Default` provider variant covered | `VariantPickerDistinguishesExplicitDefaultVariantFromControlDefault` verifies duplicate visible `Default` rows remain semantically distinct: the explicit provider variant preserves/sends `"Default"`, while the control-only default row clears/preserves `null`. |
+| Stale/restore behavior covered | `VariantPickerFallsBackToDefaultForStaleExplicitVariant` verifies stale variants display as `Default`; existing run-target tests continue to cover valid explicit variants and no-op open/close. |
+| Contract docs updated | `docs/reference/control-contract.md` now documents the control-private `Default` display row and null clearing behavior. |
+| Validation completed | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "VariantPicker|RunTargetFlyoutUsesCommittedTargetAndNoOpsOnOpenClose|ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt" -m:1`; `dotnet build OpenCodeAvalonia.sln -m:1`; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1`; `git diff --check`; conflict-marker scans for `src`, `tests`, and `docs` all passed. |

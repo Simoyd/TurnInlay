@@ -911,9 +911,15 @@
                                         Grid.Column="1"
                                         automation:AutomationProperties.Name="Variant selector"
                                         IsVisible="{Binding ShowVariantPicker}"
-                                        ItemsSource="{Binding AvailableVariants}"
-                                        SelectedItem="{Binding SelectedVariant, Mode=OneWay}"
-                                        SelectionChanged="OnVariantSelectionChanged" />
+                                        ItemsSource="{Binding AvailableVariantItems}"
+                                        SelectedItem="{Binding SelectedVariantItem, Mode=OneWay}"
+                                        SelectionChanged="OnVariantSelectionChanged">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="controls:OpenCodeVariantPickerItem">
+                                    <TextBlock Classes="ocaChrome" Text="{Binding DisplayName}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
                             </Grid>
                           </StackPanel>
                         </Border>
