@@ -4,11 +4,11 @@ Date: 2026-05-25
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for a separate implementation task.
-- Last updated: 2026-05-25 after four read-only max-confidence review lanes and parent synthesis.
-- Current confidence: high for the simplified SampleHost UX direction and scope boundaries; implementation still needs normal source validation.
+- Phase: implementation changes drafted; final integrated validation evidence recorded; staging/commit/handoff remain coordinator-owned.
+- Last updated: 2026-05-25 after final validation evidence integration and intermittent focused-test rerun note in the assigned task worktree.
+- Current confidence: high for the simplified SampleHost UX direction and scoped implementation; staging, commit, push/merge, cleanup, and coordinator handoff remain out of this lane.
 - Branch/worktree: `ai/simplify-model-default-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-simplify-model-default-plan`.
-- Next action: implement in a separate explicit implementation task. Stop before implementation in this planning task.
+- Next action: coordinator to review the unstaged implementation and plan-ledger changes, then decide staging/commit/handoff outside this implementation lane.
 
 ## Goal
 
@@ -187,7 +187,10 @@ None. The user already chose top-level menu order and accepted the simplified on
 | --- | --- | --- |
 | Manual UI validation | Not run | Agent must not launch SampleHost UI unless explicitly authorized for that exact launch. |
 | Provider/account credentials/settings | Out of scope | Provider credentials, OAuth/account/config mutation, and provider settings remain OpenCode/provider/host-owned. |
-| Provider/model catalog source | Open implementation detail | Must be proven from source during implementation; safe default is existing runtime/provider capability facts, not config parsing. |
+| Provider/model catalog source | Resolved in implementation | Dialog options are built from existing `IOpenCodeSession.Capabilities` model facts (`AvailableModels`, current model, and available variants); SampleHost does not parse OpenCode config files or add reusable public seams. |
+| Upstream `origin/dev` integration | Completed before edits | `origin/dev` was merged into `ai/simplify-model-default-plan` with a clean merge commit before feature edits because the branch was 1 ahead/1 behind. |
+| Final integrated validation evidence | Recorded | `git diff --check` passed; changed `*.cs`/`*.md` conflict-marker scan passed; focused SampleHost class test initially failed once with an Avalonia Headless dispatcher/setup ownership error, then the exact failed test and full focused class rerun passed; fast suite passed; slow Risk groups were not applicable; staging/commit/push/merge/cleanup remain out of this lane. |
+| Interactive app/UI launch | Not run | Unauthorized/operator-owned; no SampleHost or Windows UI launch was performed. |
 
 ## Done Ledger
 
@@ -198,3 +201,12 @@ None. The user already chose top-level menu order and accepted the simplified on
 | Initial plan artifact created | `plans/2026-05-25-samplehost-simplified-default-model-ux-plan.md` in `ai/simplify-model-default-plan`. |
 | Max-confidence review completed | Four read-only investigate lanes reviewed UX, state/session semantics, implementation seams, and validation/docs/workflow; task/session IDs and synthesis are recorded above. |
 | Parent synthesis applied | This plan now records the conservative defaults: provider/model/variant only, clicked-workspace targeting, no active-default inheritance for new workspaces, runtime capability catalog source, and required dialog tests. |
+| Pre-implementation integration completed | Clean merge of `origin/dev` into `ai/simplify-model-default-plan` before implementation edits. |
+| Workspace context menu implemented | `CreateWorkspaceContextMenu` now orders `Rename workspace`, `Change workspace path`, and `Change default model...`; tests reject top-level status/set/clear rows. |
+| Default model dialog implemented | SampleHost-owned dialog shows current default, provider/model/variant choices from session capabilities, clear/use-runtime-default, and future-fresh-pane scope text. |
+| Scoped state semantics implemented | Workspace defaults and per-pane preferred models are provider/model/variant only; new panes inherit the current workspace default, existing panes keep their prior pane metadata, exact restored sessions do not receive `PreferredModel`, and new workspaces start with no override. |
+| Persistence/tolerance implemented | Shell state persists workspace/pane model metadata and drops malformed optional model metadata without quarantining otherwise valid shell state. |
+| Focused SampleHost proof rerun passed after intermittent setup failure | Initial `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1` failed once: Failed 1, Passed 85, Total 86; `LayoutSelectorSelectionChangesActiveLayoutWithoutRealSidecar` failed with Avalonia Headless dispatcher/setup ownership error at `ZellijSampleHostTests.cs:line 1535`. Exact failed-test rerun passed: Passed 1, Failed 0. Full focused class rerun passed: Passed 86, Failed 0. |
+| Review-blocking no-variant restore fix drafted | `TryReadModelSelection` now normalizes missing, JSON-null, and whitespace optional model variants to `null`; focused no-variant restore/preselection and adjacent malformed-optional persistence tests passed. |
+| Durable docs updated | `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` and `docs/architecture/current-state.md` describe the landed sample-local default-model behavior; no public control-contract doc change was needed because no reusable public seam was added. |
+| Final docs/check validation recorded | `git diff --check` passed. Conflict-marker scan over changed `*.cs`/`*.md` passed. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with 741 passed, 0 failed across reported projects. Slow Risk groups were not applicable because documented groups are TranscriptScroll, TranscriptRendering, RuntimeSidecar, RuntimePolling, and ControlRichSurface, while this change is SampleHost model-default UI/state/docs/tests. |

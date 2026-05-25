@@ -17,10 +17,16 @@ public sealed record ZellijSampleShellTabState(
     string? SelectedLayoutName,
     int NextPaneOrdinal,
     IReadOnlyDictionary<string, string> SelectedStackedPaneIds,
-    IReadOnlyList<ZellijSampleShellPaneState> Panes);
+    IReadOnlyList<ZellijSampleShellPaneState> Panes)
+{
+    public object? WorkspaceDefaultModel { get; init; }
+}
 
 public sealed record ZellijSampleShellPaneState(
     string Id,
     string Title,
     string? WorkspaceOverride,
-    string? ExistingSessionId);
+    string? ExistingSessionId)
+{
+    public object? PreferredModel { get; init; }
+}

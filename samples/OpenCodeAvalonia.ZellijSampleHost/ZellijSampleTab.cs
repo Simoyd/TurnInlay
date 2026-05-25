@@ -1,3 +1,5 @@
+using OpenCodeAvalonia.Core;
+
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed class ZellijSampleTab
@@ -19,6 +21,8 @@ public sealed class ZellijSampleTab
 
     public string? SelectedLayoutName { get; set; }
 
+    public OpenCodeModelSelection? WorkspaceDefaultModel { get; set; }
+
     public List<ZellijSamplePane> Panes { get; }
 
     internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);
@@ -36,6 +40,9 @@ public sealed class ZellijSampleTab
     public ZellijSamplePane CreateNextPane()
     {
         var ordinal = NextPaneOrdinal++;
-        return new ZellijSamplePane($"{Id}-dynamic-{ordinal}", $"Pane {ordinal}");
+        return new ZellijSamplePane($"{Id}-dynamic-{ordinal}", $"Pane {ordinal}")
+        {
+            PreferredModel = WorkspaceDefaultModel,
+        };
     }
 }
