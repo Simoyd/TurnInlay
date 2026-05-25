@@ -2074,16 +2074,156 @@ public sealed class OpenCodeRuntimeSessionTests
             await WaitUntilAsync(
                 () => !string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(3));
-            Assert.Equal(OpenCodeSessionState.Running, session.State);
-            Assert.Equal("Starting response", session.StatusText);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Equal("Ready", session.StatusText);
             Assert.Single(session.Messages.Where(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)));
             Assert.Contains(session.Messages, message =>
                 string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == authoritativeText));
+            Assert.Contains(session.Messages, message =>
+                message.Role == OpenCodeMessageRole.Assistant
+                && string.Equals(message.Metadata.FinishReason, "error", StringComparison.Ordinal)
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)));
         }
         finally
         {
             gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task AcceptedPromptSessionErrorAddsSanitizedTerminalErrorAndUnblocksSubmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var errorChanges = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.Kind.HasFlag(OpenCodeSessionChangeKind.Error))
+            {
+                errorChanges++;
+            }
+        };
+
+        await session.SubmitAsync("use unsupported model");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+        server.SetStatus(session.SessionId, new { type = "idle" });
+
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Bad Request",
+            detail = "The 'gpt-5.5-pro' model is not supported when using Codex with a ChatGPT account. Authorization: Bearer SECRET_token api_key=SECRET_key",
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message => message.Role == OpenCodeMessageRole.Assistant
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                        && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(errorChanges > 0);
+        Assert.Equal("Ready", session.StatusText);
+        Assert.Contains("Bad Request", session.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_token", session.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_key", session.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bearer SECRET", session.LastError, StringComparison.Ordinal);
+        Assert.Contains(session.Messages, message =>
+            string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "use unsupported model"));
+        var terminal = Assert.Single(session.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))));
+        var terminalText = terminal.Parts.OfType<OpenCodeTextMessagePart>().Single().Text;
+        Assert.Contains("gpt-5.5-pro", terminalText, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_token", terminalText, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_key", terminalText, StringComparison.Ordinal);
+        Assert.Equal("error", terminal.Metadata.FinishReason);
+
+        await session.SubmitAsync("next prompt after error");
+        Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "next prompt after error"));
+    }
+
+    [Fact]
+    public async Task ReattachedIdleUnfinishedLatestUserTurnAddsNeutralInterruptedRowAndUnblocksSubmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-stale-user", "unfinished before restart")]);
+        server.SetStatus(server.SessionId, new { type = "idle" });
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message => message.Role == OpenCodeMessageRole.Assistant
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                        && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Null(session.LastError);
+        Assert.Equal("Ready", session.StatusText);
+        Assert.Contains(session.Messages, message =>
+            message.Role == OpenCodeMessageRole.User
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "unfinished before restart"));
+        var interrupted = Assert.Single(session.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal))));
+        Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
+        Assert.Contains("Previous run did not finish", interrupted.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+
+        await session.SubmitAsync("after reattach");
+        Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "after reattach"));
+    }
+
+    [Fact]
+    public async Task CleanReattachDoesNotClassifyLaterIdleUnfinishedTurnAsInterrupted()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-clean-user", "completed before reattach"),
+            server.CreateAssistantMessage("msg-clean-assistant", "complete", "msg-clean-user", "stop"),
+        ]);
+        server.SetStatus(server.SessionId, new { type = "idle" });
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "complete")),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-clean-user", "completed before reattach"),
+            server.CreateAssistantMessage("msg-clean-assistant", "complete", "msg-clean-user", "stop"),
+            server.CreateUserMessage("msg-ordinary-idle-user", "ordinary same-process turn"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "ordinary same-process turn"))
+                && (session.State == OpenCodeSessionState.Running || session.Messages.Any(IsRuntimeTerminalPromptMessage)),
+            TimeSpan.FromSeconds(3));
+
+        Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+        Assert.Equal(OpenCodeSessionState.Running, session.State);
+        Assert.Equal("Starting response", session.StatusText);
+
+        static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message)
+        {
+            return message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && (string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal)
+                        || string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)));
         }
     }
 

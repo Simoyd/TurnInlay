@@ -31,10 +31,19 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task RecoverFromCommandFailureAsync(
         Exception exception,
         OpenCodeSessionChangeKind refreshKind,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool terminalPromptFailure = false)
     {
-        LastError = exception.Message;
-        NotifyChanged(OpenCodeSessionChangeKind.Error);
+        var errorText = NormalizeRuntimeOwnedErrorText(exception.Message);
+        if (terminalPromptFailure)
+        {
+            await ApplyRuntimeTerminalPromptFailureAsync(errorText, RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            LastError = errorText;
+            NotifyChanged(OpenCodeSessionChangeKind.Error);
+        }
 
         try
         {

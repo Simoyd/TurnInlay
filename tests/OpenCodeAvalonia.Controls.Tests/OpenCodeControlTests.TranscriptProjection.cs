@@ -233,6 +233,97 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptProjectionKeepsRuntimeTerminalErrorRowsVisibleOutsideWorkingSpan()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("Start work")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-2),
+                    [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "hidden tool output", null)],
+                    new OpenCodeMessageMetadata(null, "build") { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-terminal-error",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("Bad Request: model unsupported")
+                    {
+                        IsSynthetic = true,
+                        Metadata = new Dictionary<string, string>
+                        {
+                            ["source"] = "opencodeavalonia_runtime_prompt_error",
+                            ["prompt_message_id"] = "msg-start",
+                        },
+                    }],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "error" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(null, "build") { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-start",
+                    ["msg-tool", "msg-terminal-error"],
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(4, messages.Length);
+            Assert.Equal("msg-terminal-error", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("PromptError", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(working, "Messages"), message =>
+                string.Equals(ReadProperty<string>(message, "Id"), "msg-terminal-error", StringComparison.Ordinal));
+
+            var visibleText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Contains("Prompt failed", visibleText);
+            Assert.Contains("Bad Request: model unsupported", visibleText);
+            Assert.DoesNotContain("hidden tool output", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptKeepsPriorWorkingProjectionWhenRuntimeRetainsBoundaryForPendingPrompt()
     {
         await _session.Dispatch(async () =>

@@ -13,6 +13,8 @@ internal enum OpenCodeTranscriptBlockKind
     ChildSession,
     File,
     ProtocolNotice,
+    PromptError,
+    PromptInterrupted,
 }
 internal sealed class OpenCodeTranscriptBlockViewItem
 {
@@ -75,7 +77,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public bool IsChildSession => Kind == OpenCodeTranscriptBlockKind.ChildSession;
     public bool IsFile => Kind == OpenCodeTranscriptBlockKind.File;
     public bool IsProtocolNotice => Kind == OpenCodeTranscriptBlockKind.ProtocolNotice;
+    public bool IsPromptError => Kind == OpenCodeTranscriptBlockKind.PromptError;
+    public bool IsPromptInterrupted => Kind == OpenCodeTranscriptBlockKind.PromptInterrupted;
     public string ProtocolNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
+    public string TerminalNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
     public bool CanCopyText => (IsText || IsGeneratedContext) && !string.IsNullOrWhiteSpace(TextForCopy);
     public OpenCodeTranscriptBlockViewItem WithMessageActionClusterHost()
     {
@@ -128,6 +133,14 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public static OpenCodeTranscriptBlockViewItem CreateProtocolNotice(string messageId, string text)
     {
         return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, null, false);
+    }
+    public static OpenCodeTranscriptBlockViewItem CreatePromptError(string messageId, int ordinal, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-error", messageId, OpenCodeTranscriptBlockKind.PromptError, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, false);
+    }
+    public static OpenCodeTranscriptBlockViewItem CreatePromptInterrupted(string messageId, int ordinal, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-interrupted", messageId, OpenCodeTranscriptBlockKind.PromptInterrupted, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, false);
     }
 }
 internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;

@@ -363,6 +363,20 @@
                           </Border>
                         </StackPanel>
 
+                        <Border x:Name="PromptErrorBlock" IsVisible="{Binding IsPromptError}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Prompt result error">
+                          <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="Prompt failed" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
+
+                        <Border x:Name="PromptInterruptedBlock" IsVisible="{Binding IsPromptInterrupted}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Interrupted prompt result">
+                          <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Interrupted" />
+                            <TextBlock FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
+
                         <StackPanel IsVisible="{Binding IsReasoning}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Button x:Name="ReasoningDetailToggleButton"
                                   Classes="ocaChrome toolDetailToggle"

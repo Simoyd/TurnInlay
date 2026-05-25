@@ -89,6 +89,7 @@ internal sealed partial class OpenCodeControlViewModel
                     : boundary.StartMessageId;
                 var hiddenMessageIds = rawHiddenMessageIds
                     .Where(id => sourceIds.Contains(id)
+                        && !IsRuntimeTerminalPromptMessage(sourceById[id])
                         && !string.Equals(id, anchorMessageId, StringComparison.Ordinal)
                         && !string.Equals(id, boundary.FinalOutputMessageId, StringComparison.Ordinal)
                         && (boundary.CompactionCollapse is { IsComplete: true } || !finalOutputIds.Contains(id))
@@ -550,8 +551,10 @@ internal sealed partial class OpenCodeControlViewModel
             }
         }
 
-        var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
-        if (!context.HasFollowingCompaction && postCompaction.Count > 0)
+        var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById)
+            .Where(message => !IsRuntimeTerminalPromptMessage(message))
+            .ToArray();
+        if (!context.HasFollowingCompaction && postCompaction.Length > 0)
         {
             projected.Add(CreateWorkingSpanMessage(projectionId, OpenCodeTranscriptProjectionKeys.SpanPost, postCompaction, promptCreatedAt));
         }
@@ -575,6 +578,7 @@ internal sealed partial class OpenCodeControlViewModel
 
         var preCompactionIds = compaction.PreCompactionMessageIds.ToHashSet(StringComparer.Ordinal);
         var preCompactionMessages = GetMessagesById(compaction.PreCompactionMessageIds, sourceById)
+            .Where(message => !IsRuntimeTerminalPromptMessage(message))
             .Where(message => !representedPromptMessageIds.Contains(message.Id))
             .ToArray();
         var compacted = new List<OpenCodeMessage>(compactionIndex + 1);
@@ -841,6 +845,15 @@ internal sealed partial class OpenCodeControlViewModel
         var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
         return textParts.Any(part => !string.IsNullOrWhiteSpace(part.Text))
                && textParts.All(part => !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay);
+    }
+
+    private static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message)
+    {
+        return message.Role == OpenCodeMessageRole.Assistant
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
+                part.Metadata.TryGetValue("source", out var source)
+                && (string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)
+                    || string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal)));
     }
 
     private static OpenCodeMessage CreateWorkingSpanMessage(string workId, string spanId, IReadOnlyList<OpenCodeMessage> hiddenMessages, DateTimeOffset promptCreatedAt)

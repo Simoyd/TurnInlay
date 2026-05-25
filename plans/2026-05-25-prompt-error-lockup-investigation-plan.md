@@ -1,7 +1,7 @@
 # Prompt Error And Transcript Lockup Investigation Plan
 
 Date: 2026-05-25  
-Status: investigation-only record; max-confidence review complete; no product code implemented.
+Status: implementation pass validated in the task worktree; runtime/control prompt-result terminal recovery is uncommitted per user instruction.
 Task branch: `ai/prompt-error-lockup-investigation`  
 Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-error-lockup-investigation`
 
@@ -216,8 +216,8 @@ Later implementation validation should include focused runtime/control tests fir
 | Live UI/app repro | Not run | Explicit authorization for Windows/Zellij UI launch and provider/model scenario | Investigation used user screenshots plus source/test evidence; no agent UI launch per repo policy. |
 | Provider/account live proof | Not available in this task | Real provider account/model credentials and accepted manual QA checkpoint | Use fake-server/source tests for implementation; require manual/live proof only before claiming provider-specific runtime proof. |
 | Sidecar payload canonicality | Open research input | Confirm actual upstream custom sidecar payload shape for this failure | Fix should handle common safe shapes and add diagnostics; avoid overfitting to one screenshot string. |
-| Product UX decision | Open for brainstorming | Choose internal synthetic row vs public message part vs protocol notice styling | This plan records options; no implementation decision made. |
-| Implementation | Intentionally not done | User approval for a follow-up fix task | User explicitly requested investigation and records only. |
+| Product UX decision | Resolved for this implementation | None for current scope | Conservative defaults were implemented as internal runtime-owned terminal transcript rows using existing contracts; later UX polish remains out of scope. |
+| Implementation | Validated, uncommitted | User direction before commit/handoff | Runtime/control/docs changes are uncommitted in the task worktree per user instruction not to commit. |
 
 After max-confidence review, no human-needed product decision blocks implementation if the conservative defaults above are accepted. The remaining blocker entries affect proof strength and later UX polish, not the ability to start a generic fix.
 
@@ -236,6 +236,14 @@ After max-confidence review, no human-needed product decision blocks implementat
 - [x] status: done | owner: max-confidence lane 4 | scope: Zellij recovery/sample boundary | deliverable: read-only plan review | verification: task/session `session-id-0775` | blocker: none
 - [x] status: done | owner: max-confidence lane 5 | scope: validation/proof | deliverable: read-only plan review | verification: task/session `session-id-0774` | blocker: none
 - [x] status: done | owner: @build | scope: max-confidence synthesis | deliverable: defaults, no-human-decision status, validation refinements, and proof limitations incorporated | verification: this file | blocker: none
+- [x] status: done | owner: @build | scope: runtime terminal error normalization | deliverable: explicit prompt-result error path sets sanitized `LastError`, raises `Error`, appends terminal transcript error row, clears prompt handoff, and unblocks state | verification: focused runtime tests added; validation log below | blocker: none
+- [x] status: done | owner: @build | scope: stale reattach recovery | deliverable: existing-session idle unfinished latest user turn projects neutral interrupted row and unblocks submission without provider error | verification: focused runtime test added; validation log below | blocker: none
+- [x] status: done | owner: @build | scope: control projection/rendering | deliverable: internal text-part metadata renders prompt error/interrupted rows and projection excludes terminal rows from `Working`/compaction hiding | verification: focused control projection test added; validation log below | blocker: none
+- [x] status: done | owner: @build | scope: durable docs | deliverable: transcript projection, control contract, and current-state docs updated for terminal prompt-result behavior | verification: reviewed diff; validation log below | blocker: none
+- [x] status: done | owner: @build | scope: focused validation | deliverable: runtime and control regression tests for terminal prompt-result recovery | verification: focused runtime/control test commands passed; validation log below | blocker: none
+- [x] status: done | owner: @build | scope: solution validation | deliverable: build plus fast test suite | verification: `dotnet build OpenCodeAvalonia.sln` passed after clearing build-server PDB lock; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed | blocker: none
+- [x] status: done | owner: @build | scope: risk validation | deliverable: touched slow risk groups executed | verification: `Risk=RuntimePolling` and `Risk=TranscriptRendering` passed | blocker: none
+- [x] status: done | owner: @build | scope: blocking review fixes | deliverable: stale reattach classifier made one-shot, clean-reattach negative regression added, and stale product-decision ledger reconciled | verification: focused runtime tests passed; validation log below | blocker: none
 
 ## Validation Log
 
@@ -245,3 +253,15 @@ After max-confidence review, no human-needed product decision blocks implementat
 
 - passed after max-confidence synthesis update: `git diff --check`.
 - passed after max-confidence synthesis update: `rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"` returned no matches.
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~AcceptedPromptSessionErrorAddsSanitizedTerminalErrorAndUnblocksSubmission|FullyQualifiedName~ReattachedIdleUnfinishedLatestUserTurnAddsNeutralInterruptedRowAndUnblocksSubmission|FullyQualifiedName~AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate"`.
+- failed, then passed after `dotnet build-server shutdown`: `dotnet build OpenCodeAvalonia.sln`; initial failure was an Avalonia/generated PDB file lock in `OpenCodeAvalonia.ZellijSampleHost`, not a compile error.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptProjectionKeepsRuntimeTerminalErrorRowsVisibleOutsideWorkingSpan"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed after final plan ledger update: `git diff --check`.
+- passed after final plan ledger update: conflict-marker scan for Markdown files returned no matches.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`.
+- passed after blocking review fixes: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ReattachedIdleUnfinishedLatestUserTurnAddsNeutralInterruptedRowAndUnblocksSubmission|FullyQualifiedName~CleanReattachDoesNotClassifyLaterIdleUnfinishedTurnAsInterrupted"`.
+- passed after blocking review fixes: `git diff --check`.
+- passed after blocking review fixes: conflict-marker scan for `plans/*.md` returned no matches.

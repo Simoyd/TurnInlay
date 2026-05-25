@@ -49,6 +49,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private const int MaxDiagnosticEvents = 500;
     private const int MaxDiagnosticRefreshes = 300;
     private const int MaxStoredRawPayloadChars = 4000;
+    private const int MaxRuntimeOwnedErrorTextChars = 2000;
+    private const string RuntimeTerminalPromptMetadataSourceKey = "source";
+    private const string RuntimeTerminalPromptErrorSource = "opencodeavalonia_runtime_prompt_error";
+    private const string RuntimeTerminalPromptInterruptedSource = "opencodeavalonia_runtime_prompt_interrupted";
+    private const string RuntimeTerminalPromptMessageIdMetadataKey = "prompt_message_id";
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -109,6 +114,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private string? _retryMessage;
     private string? _latestSubmittedPromptMessageId;
     private string? _cancelledPromptMessageId;
+    private bool _classifyIdleUnfinishedLatestUserTurnAsInterrupted;
     private OpenCodeModelSelection? _preferredModel;
     private string? _preferredAgent;
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
@@ -184,6 +190,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         FinalReconcile,
         FullReconcile,
         Coalesced,
+    }
+
+    private enum RuntimePromptTerminalKind
+    {
+        Error,
+        Interrupted,
     }
 
     private readonly record struct RuntimeRefreshPlan(RuntimeRefreshPlanKind Kind, RuntimeRefreshRoute Routes)
@@ -379,6 +391,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 var sessionInfo = await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
                 ApplySessionInfo(sessionInfo);
+                _classifyIdleUnfinishedLatestUserTurnAsInterrupted = true;
                 await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
                 await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
                 return;
@@ -667,7 +680,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                terminalPromptFailure: true).ConfigureAwait(false);
             throw;
         }
     }
@@ -1066,6 +1080,157 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             NotifyChanged(changeKind);
         }
+    }
+
+    private async Task ApplyRuntimeTerminalPromptFailureAsync(
+        string? rawText,
+        RuntimePromptTerminalKind kind,
+        bool setLastError,
+        CancellationToken cancellationToken)
+    {
+        var safeText = kind == RuntimePromptTerminalKind.Interrupted
+            ? NormalizeRuntimeOwnedErrorText(rawText ?? "Previous run did not finish.")
+            : NormalizeRuntimeOwnedErrorText(rawText);
+        var changeKind = OpenCodeSessionChangeKind.None;
+        var transcriptChanged = false;
+
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (setLastError)
+            {
+                LastError = safeText;
+                changeKind |= OpenCodeSessionChangeKind.Error;
+            }
+
+            _upstreamBusy = false;
+            _retryAttempt = null;
+            _retryMessage = null;
+
+            if (TryAppendRuntimeTerminalPromptMessage(safeText, kind))
+            {
+                transcriptChanged = true;
+                ApplyLiveTranscriptMutation();
+                changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+            }
+
+            changeKind |= ApplyStatus(IdleStatus);
+            changeKind |= OpenCodeSessionChangeKind.State;
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        if (changeKind != OpenCodeSessionChangeKind.None)
+        {
+            NotifyChanged(changeKind);
+        }
+
+        if (transcriptChanged)
+        {
+            try
+            {
+                await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private bool TryAppendRuntimeTerminalPromptMessage(string text, RuntimePromptTerminalKind kind)
+    {
+        var latestUserIndex = FindLatestAssistantReplyExpectedUserIndex(_liveMessages);
+        if (latestUserIndex < 0)
+        {
+            return false;
+        }
+
+        var latestUser = _liveMessages[latestUserIndex];
+        var turnMessages = _liveMessages.Skip(latestUserIndex + 1).ToArray();
+        if (turnMessages.Any(message => message.Role == OpenCodeMessageRole.Assistant && IsTerminalAssistantTurnMessage(message)))
+        {
+            return false;
+        }
+
+        var messageId = CreateRuntimeTerminalPromptMessageId(kind, latestUser.Id);
+        if (_liveMessages.Any(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        var source = kind == RuntimePromptTerminalKind.Error
+            ? RuntimeTerminalPromptErrorSource
+            : RuntimeTerminalPromptInterruptedSource;
+        var createdAt = _liveMessages.Count == 0
+            ? DateTimeOffset.UtcNow
+            : _liveMessages[^1].CreatedAt.AddTicks(1);
+        if (createdAt <= DateTimeOffset.UtcNow.AddYears(-1))
+        {
+            createdAt = DateTimeOffset.UtcNow;
+        }
+
+        var message = new OpenCodeMessage(
+            messageId,
+            OpenCodeMessageRole.Assistant,
+            createdAt,
+            [new OpenCodeTextMessagePart(text)
+            {
+                IsSynthetic = true,
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [RuntimeTerminalPromptMetadataSourceKey] = source,
+                    [RuntimeTerminalPromptMessageIdMetadataKey] = latestUser.Id,
+                },
+            }],
+            new OpenCodeMessageMetadata(null, null)
+            {
+                FinishReason = kind == RuntimePromptTerminalKind.Error ? "error" : "interrupted",
+            },
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.Copy);
+
+        _liveMessages = UpsertLiveMessage(_liveMessages, message);
+        _livePartIdsByMessageId[message.Id] = ["0"];
+        var terminalMatchesTrackedPrompt = string.Equals(_latestSubmittedPromptMessageId, latestUser.Id, StringComparison.Ordinal)
+            || _activeSubmittedPromptTurn?.MatchesMessageId(latestUser.Id) == true;
+        _optimisticRollbackMessageIds.Remove(latestUser.Id);
+        ClearPendingLiveMessage(latestUser.Id);
+        _activePendingSubmittedPromptPreexistingMessageIds.Clear();
+        ClearActiveSubmittedPromptTurn(latestUser.Id);
+        ClearActivePendingSubmittedPromptProvisionalAlias();
+        if (terminalMatchesTrackedPrompt)
+        {
+            _latestSubmittedPromptMessageId = null;
+        }
+
+        _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
+        return true;
+    }
+
+    private string NormalizeRuntimeOwnedErrorText(string? value)
+    {
+        var sanitized = SanitizeSnapshotOwnedText(value) ?? string.Empty;
+        sanitized = sanitized.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
+        if (string.IsNullOrWhiteSpace(sanitized))
+        {
+            sanitized = "OpenCode reported an error.";
+        }
+
+        if (sanitized.Length > MaxRuntimeOwnedErrorTextChars)
+        {
+            sanitized = sanitized[..MaxRuntimeOwnedErrorTextChars].TrimEnd() + "...";
+        }
+
+        return sanitized;
+    }
+
+    private static string CreateRuntimeTerminalPromptMessageId(RuntimePromptTerminalKind kind, string promptMessageId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{kind}:{promptMessageId}"));
+        var hash = Convert.ToHexString(bytes, 0, 8).ToLowerInvariant();
+        return $"oca-runtime-terminal-{kind.ToString().ToLowerInvariant()}-{hash}";
     }
 
     private DateTimeOffset GetNextOptimisticMessageCreatedAtUtc()
@@ -1842,7 +2007,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     : _upstreamBusy
                         ? new UpstreamSessionStatus("busy")
                         : IdleStatus;
-                ApplyStatus(currentStatus);
+                changedKind |= ApplyStatus(currentStatus);
             }
         }
         finally
@@ -2611,6 +2776,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     return;
                 }
 
+                if (IsTerminalPromptErrorStatus(status))
+                {
+                    await ApplyRuntimeTerminalPromptFailureAsync(status.RetryMessage, RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error, "sse-event", CreateTranscriptBoundaryRepairPlan());
+                    return;
+                }
+
                 await ApplyUpstreamStatusAsync(status, cancellationToken).ConfigureAwait(false);
                 var statusPlan = string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase)
                     ? CreateTranscriptBoundaryRepairPlan()
@@ -2715,8 +2887,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile));
                 return;
             case "session.compacted":
-            case "session.error":
                 QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State, "sse-event", CreateTranscriptBoundaryRepairPlan());
+                return;
+            case "session.error":
+                await ApplyRuntimeTerminalPromptFailureAsync(ExtractPromptErrorText(properties), RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error, "sse-event", CreateTranscriptBoundaryRepairPlan());
                 return;
             default:
                 return;
@@ -2866,6 +3041,99 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         _retryAttempt = null;
         _retryMessage = null;
+    }
+
+    private static bool IsTerminalPromptErrorStatus(UpstreamSessionStatus status)
+    {
+        var type = NormalizeToken(status.Type);
+        return type is "error" or "failed" or "failure"
+            && !string.IsNullOrWhiteSpace(status.RetryMessage);
+    }
+
+    private static string? ExtractPromptErrorText(JsonElement properties)
+    {
+        var prefix = TryExtractPromptErrorText(properties, "error")
+            ?? TryExtractPromptErrorText(properties, "message")
+            ?? TryExtractPromptErrorText(properties, "reason");
+        var detail = TryExtractPromptErrorText(properties, "detail")
+            ?? TryExtractPromptErrorText(properties, "details")
+            ?? TryExtractPromptErrorText(properties, "cause");
+
+        if (!string.IsNullOrWhiteSpace(prefix) && !string.IsNullOrWhiteSpace(detail))
+        {
+            return string.Equals(prefix, detail, StringComparison.Ordinal) ? prefix : $"{prefix}: {detail}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(prefix))
+        {
+            return prefix;
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            return detail;
+        }
+
+        foreach (var propertyName in new[] { "status", "data", "body", "response" })
+        {
+            if (properties.TryGetProperty(propertyName, out var nested)
+                && TryExtractPromptErrorText(nested, out var nestedText))
+            {
+                return nestedText;
+            }
+        }
+
+        return properties.GetRawText();
+    }
+
+    private static string? TryExtractPromptErrorText(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return TryExtractPromptErrorText(value, out var text) ? text : null;
+    }
+
+    private static bool TryExtractPromptErrorText(JsonElement element, out string text)
+    {
+        text = string.Empty;
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                text = element.GetString() ?? string.Empty;
+                return !string.IsNullOrWhiteSpace(text);
+            case JsonValueKind.Object:
+                foreach (var propertyName in new[] { "detail", "message", "error", "reason", "cause" })
+                {
+                    if (TryExtractPromptErrorText(element, propertyName) is { } nested
+                        && !string.IsNullOrWhiteSpace(nested))
+                    {
+                        text = nested;
+                        return true;
+                    }
+                }
+
+                text = element.GetRawText();
+                return true;
+            case JsonValueKind.Array:
+                var values = element.EnumerateArray()
+                    .Select(item => TryExtractPromptErrorText(item, out var itemText) ? itemText : null)
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Select(value => value!)
+                    .ToArray();
+                if (values.Length > 0)
+                {
+                    text = string.Join(Environment.NewLine, values);
+                    return true;
+                }
+
+                break;
+        }
+
+        return false;
     }
 
     private async Task ApplyUpstreamStatusAsync(UpstreamSessionStatus status, CancellationToken cancellationToken)
@@ -5390,7 +5658,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         if (statusTask is not null)
                         {
                             changedKind |= OpenCodeSessionChangeKind.State;
-                            ApplyStatus(statusTask.Result);
+                            changedKind |= ApplyStatus(statusTask.Result);
                         }
 
                         if (workBoundaryDocumentTask is not null)
@@ -5631,14 +5899,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void ApplyStatus(UpstreamSessionStatus status)
+    private OpenCodeSessionChangeKind ApplyStatus(UpstreamSessionStatus status)
     {
+        var changeKind = OpenCodeSessionChangeKind.None;
         UpdateUpstreamStatus(status);
 
         if (State == OpenCodeSessionState.Cancelling && !_upstreamBusy)
         {
             _retryAttempt = null;
             _retryMessage = null;
+        }
+
+        if (ShouldEvaluateIdleUnfinishedLatestUserTurnInterruption(status))
+        {
+            _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
+            if (HasUnfinishedLatestUserTurn()
+                && TryAppendRuntimeTerminalPromptMessage("Previous run did not finish.", RuntimePromptTerminalKind.Interrupted))
+            {
+                ApplyLiveTranscriptMutation();
+                changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+            }
         }
 
         var nextState = OpenCodeSessionState.Ready;
@@ -5683,6 +5963,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         SetState(nextState, statusText);
+        return changeKind | OpenCodeSessionChangeKind.State;
+    }
+
+    private bool ShouldEvaluateIdleUnfinishedLatestUserTurnInterruption(UpstreamSessionStatus status)
+    {
+        return _classifyIdleUnfinishedLatestUserTurnAsInterrupted
+            && string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase)
+            && !_upstreamBusy
+            && _activeSubmittedPromptTurn is null
+            && !HasPendingSubmittedPromptSubmitHandoff();
     }
 
     private async Task TryApplyOperatorSafetyRoutesImmediatelyAsync(CancellationToken cancellationToken)
@@ -5702,6 +5992,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await Task.WhenAll(statusTask, approvalTask, questionTask).ConfigureAwait(false);
 
             var shouldCaptureOperatorState = false;
+            var statusChangeKind = OpenCodeSessionChangeKind.None;
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -5715,7 +6006,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _operatorStateRevision++;
                 shouldCaptureOperatorState = _livePendingApproval is not null || _livePendingQuestion is not null;
                 RebuildCombinedState();
-                ApplyStatus(statusTask.Result);
+                statusChangeKind = ApplyStatus(statusTask.Result);
             }
             finally
             {
@@ -5727,7 +6018,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            NotifyChanged(OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State);
+            NotifyChanged(OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State | statusChangeKind);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -6086,7 +6377,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static bool IsTerminalAssistantTurnMessage(OpenCodeMessage message)
     {
         var finishReason = NormalizeToken(message.Metadata.FinishReason);
-        if (finishReason is "stop" or "endturn" or "end_turn" or "complete" or "completed" or "done")
+        if (finishReason is "stop" or "endturn" or "end_turn" or "complete" or "completed" or "done" or "error" or "failed" or "interrupted" or "cancelled" or "canceled")
         {
             return true;
         }
@@ -6211,7 +6502,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     }
                 }
 
-                if (!preserveGeneralLiveState && !hasPendingLiveMessage)
+                if (!preserveGeneralLiveState
+                    && !hasPendingLiveMessage
+                    && !IsRuntimeTerminalPromptMessage(liveMessage)
+                    && !IsPromptForRuntimeTerminalPromptMessage(liveMessage.Id))
                 {
                     continue;
                 }
@@ -6621,7 +6915,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool ShouldPreserveLiveStateOnRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
     {
         return ShouldPreserveLiveStreamingTextOnRefresh()
-            || HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(refreshedMessages);
+            || HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(refreshedMessages)
+            || HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(refreshedMessages);
     }
 
     private bool ShouldPreserveLiveStreamingTextOnRefresh()
@@ -6665,6 +6960,55 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return false;
+    }
+
+    private bool HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
+    {
+        foreach (var terminalMessage in _liveMessages.Where(IsRuntimeTerminalPromptMessage))
+        {
+            if (FindMessageIndex(refreshedMessages, terminalMessage.Id) < 0)
+            {
+                return true;
+            }
+
+            if (TryGetRuntimeTerminalPromptMessageId(terminalMessage, out var promptMessageId)
+                && FindMessageIndex(refreshedMessages, promptMessageId) < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsPromptForRuntimeTerminalPromptMessage(string messageId)
+    {
+        return _liveMessages.Any(message =>
+            IsRuntimeTerminalPromptMessage(message)
+            && TryGetRuntimeTerminalPromptMessageId(message, out var promptMessageId)
+            && string.Equals(promptMessageId, messageId, StringComparison.Ordinal));
+    }
+
+    private static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message)
+    {
+        return message.Role == OpenCodeMessageRole.Assistant
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(IsRuntimeTerminalPromptTextPart);
+    }
+
+    private static bool TryGetRuntimeTerminalPromptMessageId(OpenCodeMessage message, out string promptMessageId)
+    {
+        promptMessageId = message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Select(part => part.Metadata.TryGetValue(RuntimeTerminalPromptMessageIdMetadataKey, out var value) ? value : null)
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
+        return !string.IsNullOrWhiteSpace(promptMessageId);
+    }
+
+    private static bool IsRuntimeTerminalPromptTextPart(OpenCodeTextMessagePart part)
+    {
+        return part.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source)
+            && (string.Equals(source, RuntimeTerminalPromptErrorSource, StringComparison.Ordinal)
+                || string.Equals(source, RuntimeTerminalPromptInterruptedSource, StringComparison.Ordinal));
     }
 
     private static int FindLatestAssistantReplyExpectedUserIndex(IReadOnlyList<OpenCodeMessage> messages)
@@ -8624,6 +8968,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _retryMessage = null;
         _latestSubmittedPromptMessageId = null;
         _cancelledPromptMessageId = null;
+        _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
         _liveMessages = Array.Empty<OpenCodeMessage>();
         _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         _pendingLiveMessageIds.Clear();

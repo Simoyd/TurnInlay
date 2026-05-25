@@ -27,6 +27,8 @@ This reference is the current agent route for transcript rendering, work-boundar
 - Malformed, inconsistent, missing, stale, or unsupported route facts fail closed for that refresh. During pending-submit/current-turn instability, the runtime may carry forward previously valid completed boundaries after revalidating their referenced messages still exist, remain ordered, remain terminal, and do not point into the current pending prompt or turn. This instability window includes the active optimistic submitted prompt, upstream-busy/live transcript states, and the latest user turn before a terminal assistant output is visible; diagnostics mark any carry-forward as `carry-forward:pending-turn` rather than fresh `/turns` proof. The control renders raw message groups instead of guessing from static transcript shape when no valid or revalidated boundary exists.
 - Snapshot restore may reuse validated imported work-boundary facts as local restored projection data, but those facts do not mark the current selected artifact's `/turns` route as supported. Malformed, stale, or inconsistent imported facts are dropped with the existing restore-notice/raw-transcript fallback.
 - The control hides only message ids represented by valid collapse facts or explicit runtime machinery rules. It must not hide unrelated same-text user content.
+- Runtime-owned terminal prompt-result rows are never hidden inside `Working` or compaction projection. Explicit prompt-result failures render as compact error rows after the accepted prompt; restored idle sessions whose latest user turn has no terminal assistant output render a neutral interrupted row such as `Previous run did not finish` instead of a provider-error row.
+- Terminal prompt-result rows are represented internally with existing text message parts plus runtime-owned metadata. They are projection/rendering facts, not a new public message-part contract, and runtime-owned text is sanitized and bounded before it is stored or rendered.
 
 ## Compaction Projection
 
@@ -43,6 +45,7 @@ This reference is the current agent route for transcript rendering, work-boundar
 - Each non-latest compaction's real summary and replay/fallback prompt are carried into the following archive when one exists.
 - The latest compaction keeps its real summary and replay/fallback prompt as top-level rows before optional post-compaction `Working` and final output rows because no following archive can absorb them yet.
 - Final assistant output for the current turn stays visible unless a valid later boundary explicitly represents it.
+- Prompt-result error and interrupted rows stay top-level even when their ids appear in route-backed compaction or work-span hidden ids; archive/working details may still include surrounding non-terminal operational messages.
 
 ## Live Compaction
 

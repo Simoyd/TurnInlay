@@ -36,6 +36,9 @@ internal sealed class OpenCodeMessageRenderState
 {
     private const string EmptyProtocolAssistantNoticeText = "Response opened. No visible Content.";
     private const string HostVisibleContextMetadataSource = "host_visible_context";
+    private const string RuntimeTerminalPromptMetadataSourceKey = "source";
+    private const string RuntimeTerminalPromptErrorSource = "opencodeavalonia_runtime_prompt_error";
+    private const string RuntimeTerminalPromptInterruptedSource = "opencodeavalonia_runtime_prompt_interrupted";
     private const int LargeGeneratedContextCollapseThreshold = 16 * 1024;
     private const int GeneratedContextPreviewLength = 640;
 
@@ -286,6 +289,16 @@ internal sealed class OpenCodeMessageRenderState
             switch (part)
             {
                 case OpenCodeTextMessagePart textPart when !string.IsNullOrWhiteSpace(textPart.Text):
+                    if (TryGetRuntimeTerminalPromptKind(textPart, out var terminalKind))
+                    {
+                        FlushPendingTextParts();
+                        textBlocks.Add(OpenCodeTextBlockViewItem.CreateParagraph(message.Id, textPart.Text));
+                        blocks.Add(terminalKind == RuntimePromptTerminalKind.Error
+                            ? OpenCodeTranscriptBlockViewItem.CreatePromptError(message.Id, textBlockOrdinal++, textPart.Text)
+                            : OpenCodeTranscriptBlockViewItem.CreatePromptInterrupted(message.Id, textBlockOrdinal++, textPart.Text));
+                        break;
+                    }
+
                     if (ShouldCollapseGeneratedContext(textPart))
                     {
                         FlushPendingTextParts();
@@ -524,7 +537,9 @@ internal sealed class OpenCodeMessageRenderState
             || block.IsChildSession
             || block.IsFile
             || block.IsCompaction
-            || block.IsProtocolNotice;
+            || block.IsProtocolNotice
+            || block.IsPromptError
+            || block.IsPromptInterrupted;
     }
 
     private static int FindLastMessageActionHost(IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks, Func<OpenCodeTranscriptBlockViewItem, bool> predicate)
@@ -738,6 +753,35 @@ internal sealed class OpenCodeMessageRenderState
     private static bool IsSyntheticOriginalPromptMessage(OpenCodeMessage message)
     {
         return OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id);
+    }
+
+    private static bool TryGetRuntimeTerminalPromptKind(OpenCodeTextMessagePart part, out RuntimePromptTerminalKind kind)
+    {
+        kind = RuntimePromptTerminalKind.Error;
+        if (!part.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source))
+        {
+            return false;
+        }
+
+        if (string.Equals(source, RuntimeTerminalPromptErrorSource, StringComparison.Ordinal))
+        {
+            kind = RuntimePromptTerminalKind.Error;
+            return true;
+        }
+
+        if (string.Equals(source, RuntimeTerminalPromptInterruptedSource, StringComparison.Ordinal))
+        {
+            kind = RuntimePromptTerminalKind.Interrupted;
+            return true;
+        }
+
+        return false;
+    }
+
+    private enum RuntimePromptTerminalKind
+    {
+        Error,
+        Interrupted,
     }
 
     private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(
