@@ -32,6 +32,8 @@ public sealed class ZellijSamplePane
 
     public bool IsModelDefaultCleared { get; set; }
 
+    public ZellijSampleRunTargetState? SessionRunTarget { get; set; }
+
     public OpenCodeControl Control { get; }
 
     public bool IsStarted { get; set; }

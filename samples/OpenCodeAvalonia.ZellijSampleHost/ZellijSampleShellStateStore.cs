@@ -225,7 +225,8 @@ internal static class ZellijSampleShellStateStore
                 TryReadOptionalString(paneElement, "workspaceOverride"),
                 TryReadOptionalString(paneElement, "existingSessionId"),
                 ReadModelDefault(paneElement),
-                ReadOptionalBoolean(paneElement, "modelDefaultCleared")));
+                ReadOptionalBoolean(paneElement, "modelDefaultCleared"),
+                ReadSessionRunTarget(paneElement)));
         }
 
         panes = results;
@@ -278,6 +279,30 @@ internal static class ZellijSampleShellStateStore
             modelId,
             NormalizeOptionalString(TryReadOptionalString(defaultElement, "variant")),
             NormalizeOptionalString(TryReadOptionalString(defaultElement, "preferredAgent")));
+    }
+
+    private static ZellijSampleRunTargetState? ReadSessionRunTarget(JsonElement element)
+    {
+        if (!element.TryGetProperty("sessionRunTarget", out var targetElement)
+            || targetElement.ValueKind != JsonValueKind.Object
+            || !TryReadString(targetElement, "providerId", out var providerId)
+            || !TryReadString(targetElement, "modelId", out var modelId))
+        {
+            return null;
+        }
+
+        providerId = providerId.Trim();
+        modelId = modelId.Trim();
+        if (providerId.Length == 0 || modelId.Length == 0)
+        {
+            return null;
+        }
+
+        return new ZellijSampleRunTargetState(
+            providerId,
+            modelId,
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "variant")),
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "agent")));
     }
 
     private static bool TryReadString(JsonElement element, string propertyName, out string value)

@@ -2,12 +2,12 @@
 
 ## Status
 
-- Phase: max-confidence root-cause plan; no implementation in this plan.
-- Last updated: 2026-05-25.
-- Current confidence: high for the root cause and default fix shape after four read-only investigate lanes plus coordinator source cross-check.
+- Phase: implemented in the assigned worktree; awaiting coordinator review/validation/handoff.
+- Last updated: 2026-05-25 after implementation.
+- Current confidence: high for the implemented root-cause fix after focused runtime and SampleHost tests passed locally.
 - Branch/worktree: `ai/samplehost-model-defaults-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-samplehost-model-defaults-plan`.
 - Trigger: user manual smoke after `fbb4091` showed a restored transcript footer for `build - openai - gpt-5.5 - low`, while the restarted picker/footer current target showed `OpenAI · GPT-5.5 Pro` with no variant.
-- Next action: implement the runtime hydration and SampleHost pane/session run-target persistence fixes in a separate implementation pass.
+- Next action: coordinator review plus broader validation/handoff.
 
 ## Goal
 
@@ -144,6 +144,16 @@ Broader validation:
 
 Manual GUI validation remains not run unless explicitly authorized.
 
+## Implementation Record
+
+- Runtime model/agent source tracking now distinguishes explicit host/user preference from automatic startup fallback. `OpenCodeRuntimeConfiguration.PreferredModel`/`PreferredAgent`, `SetModelAsync`, `SetVariantAsync`, and `SetAgentAsync` are explicit when available. Automatic provider/agent fallback populates capabilities but does not mask later valid restored/live message metadata.
+- Built-in runtime current-target precedence is explicit preferred model/variant and agent, then latest valid restored/live message metadata, then existing current capabilities, then provider/agent default fallback. Stale unavailable message metadata and stale explicit selections are dropped before executable prompt/command/shell payloads are built.
+- Prompt, command, and shell execution now resolve the current executable agent from explicit preference or hydrated current capabilities, matching the `CurrentRunTarget` projection instead of using automatic default state as a hidden preference.
+- SampleHost shell state adds optional pane-level `sessionRunTarget` with `{ providerId, modelId, variant?, agent? }`, distinct from workspace/pane `modelDefault` and `modelDefaultCleared`.
+- SampleHost exports `sessionRunTarget` from `pane.Control.CurrentRunTarget` when a pane exports an exact session id. If an exact restored pane is quick-closed before the control exposes a new target, export preserves the previously restored `sessionRunTarget` for the same exact binding.
+- Exact-session restore applies `sessionRunTarget` only to panes with a restored `ExistingSessionId`; fresh panes ignore it and continue to use pane/workspace defaults. Reset and pane workspace switching clear restored session/run-target state.
+- Existing schema-1 state without `sessionRunTarget` remains valid. Malformed optional `sessionRunTarget` metadata is dropped without quarantining otherwise valid shell state.
+
 ## Docs To Update When Implemented
 
 - `docs/architecture/current-state.md`: exact restored sessions hydrate observable run target from current route facts and valid restored message/session metadata; SampleHost persists pane/session run-target metadata sample-locally.
@@ -177,7 +187,7 @@ Synthesis:
 | --- | --- | --- |
 | Live user app-data state inspection | Not run | Avoided reading private app-data/transcript state; source analysis was sufficient to identify root cause. |
 | Manual Windows UI smoke | Not run | User provided screenshots; agents are not authorized to launch GUI/app commands for validation. |
-| Exact upstream current-session model route | Uncertain but not blocking | Default implementation can use latest valid restored message metadata plus current bootstrap facts; investigate stronger upstream route only if needed during implementation. |
+| Exact upstream current-session model route | Not needed for this scope | Implementation uses explicit preference, valid restored/live message metadata, current capabilities, and provider defaults; no new upstream route or sidecar artifact claim was added. |
 
 ## Done Ledger
 
@@ -187,3 +197,11 @@ Synthesis:
 | Root-cause lanes completed | Four read-only investigate lanes reviewed runtime hydration, SampleHost state, UX boundary, and validation/docs. |
 | Coordinator source cross-check completed | Key code paths in `MainWindow`, `OpenCodeRuntimeSession`, `OpenCodeControl`, settings, and shell-state store were read directly. |
 | Plan recorded | This file captures root cause, default fix shape, acceptance criteria, validation strategy, and manual blockers. |
+| Runtime hydration implemented | `OpenCodeRuntimeSession` separates explicit preferences from automatic fallback and hydrates current model/agent from valid restored/live message metadata when no explicit preference exists. |
+| SampleHost `sessionRunTarget` implemented | `ZellijSampleShellPaneState`, state-store parsing, pane bookkeeping, restore configuration, and export now keep exact-session run target separate from workspace defaults. |
+| Docs updated | `docs/architecture/current-state.md`, `docs/reference/control-contract.md`, `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`, this plan, and workspace-default UX plan were updated for the implemented semantics. |
+| Focused runtime validation passed | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ExactSessionRestoreHydratesCurrentModelFromLatestValidMessageMetadata|FullyQualifiedName~ExplicitPreferredModelWinsOverExactSessionMessageMetadata|FullyQualifiedName~StaleExactSessionMessageMetadataFallsBackToAvailableDefaultTarget|FullyQualifiedName~PreferredLowVariantSurvivesModelReapplicationAndPromptSubmission|FullyQualifiedName~SetVariantAlignsCurrentModelAndPromptSubmission|FullyQualifiedName~UnavailablePreferredModelFallsBackBeforePromptSubmission" -m:1` passed: 6/6. |
+| Focused SampleHost validation passed | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ShellStatePersistsSessionRunTargetSeparatelyFromWorkspaceDefaults|FullyQualifiedName~ExactSessionRestoreUsesSessionRunTargetAndFreshPanesIgnoreIt|FullyQualifiedName~QuickCloseAfterExactRestorePreservesSessionRunTargetBeforeControlTargetIsAvailable|FullyQualifiedName~MalformedModelDefaultMetadataIsDroppedWithoutQuarantiningValidShellState|FullyQualifiedName~ShellStateWithoutModelDefaultsLoadsWithoutQuarantine|FullyQualifiedName~WorkspaceDefaultMutationDoesNotOverwriteExactSessionRunTarget|FullyQualifiedName~PaneModelDefaultOverridesWorkspaceDefaultForFreshPaneButNotExactSessionRecovery" -m:1` passed: 7/7. |
+| Solution build passed | `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors. |
+| Fast suite passed | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15/15, Runtime 350/350, Controls 233/233, DebugHost 22/22, ZellijSampleHost 119/119, LspBroker 13/13. |
+| Diff hygiene passed | `git diff --check` passed with no output; changed-file conflict-marker scan `git diff --name-only | xargs -r rg -n '^(<<<<<<<|>>>>>>>|=======$)'` passed with no output. |

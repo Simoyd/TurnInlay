@@ -6992,6 +6992,170 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ExactSessionRestoreHydratesCurrentModelFromLatestValidMessageMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        server.SetMessages(server.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-restored", "plan", "openai", "gpt-5.5", "low"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId, createSessionOnStart: false);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), session.Capabilities.CurrentModel);
+        Assert.Equal("low", session.Capabilities.CurrentVariant);
+        Assert.Equal("plan", session.Capabilities.CurrentAgent);
+
+        await session.SubmitAsync("continue restored target");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.Equal("low", prompt.RootElement.GetProperty("variant").GetString());
+        Assert.Equal("plan", prompt.RootElement.GetProperty("agent").GetString());
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreUsesEarlierValidModelWhenLaterMetadataHasStaleVariant()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        server.SetMessages(server.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-valid-target", "plan", "openai", "gpt-5.5", "low"),
+            CreateAssistantMessageWithRunTarget("msg-stale-variant", "plan", "openai", "gpt-5.5", "retired"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId, createSessionOnStart: false);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), session.Capabilities.CurrentModel);
+        Assert.Equal("low", session.Capabilities.CurrentVariant);
+
+        await session.SubmitAsync("continue earlier valid model target");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.Equal("low", prompt.RootElement.GetProperty("variant").GetString());
+        Assert.DoesNotContain("retired", server.LastPromptBodyJson!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SnapshotRoundTripUsesEarlierValidModelWhenLaterMetadataHasStaleVariant()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        exportServer.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        exportServer.SetMessages(exportServer.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-valid-target", "plan", "openai", "gpt-5.5", "low"),
+            CreateAssistantMessageWithRunTarget("msg-stale-variant", "plan", "openai", "gpt-5.5", "retired"),
+        ]);
+        await using var exportSession = await exportServer.CreateSessionAsync(existingSessionId: exportServer.SessionId, createSessionOnStart: false);
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Null(snapshot.PreferredModel);
+        Assert.Null(snapshot.PreferredVariant);
+
+        using var importServer = new FakeOpenCodeServer();
+        importServer.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        await using var importSession = await importServer.CreateSessionAsync();
+
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), importSession.Capabilities.CurrentModel);
+        Assert.Equal("low", importSession.Capabilities.CurrentVariant);
+
+        await importSession.SubmitAsync("continue earlier valid snapshot target");
+
+        Assert.NotNull(importServer.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(importServer.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.Equal("low", prompt.RootElement.GetProperty("variant").GetString());
+        Assert.DoesNotContain("retired", importServer.LastPromptBodyJson!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreUsesEarlierValidAgentWhenLaterMetadataHasStaleAgent()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        server.SetMessages(server.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-valid-agent", "plan", "openai", "gpt-5.5", "low"),
+            CreateAssistantMessageWithRunTarget("msg-stale-agent", "missing-agent", "openai", "gpt-5.5", "low"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId, createSessionOnStart: false);
+
+        Assert.Equal("plan", session.Capabilities.CurrentAgent);
+
+        await session.SubmitAsync("continue earlier valid agent target");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("plan", prompt.RootElement.GetProperty("agent").GetString());
+        Assert.DoesNotContain("missing-agent", server.LastPromptBodyJson!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExplicitPreferredModelWinsOverExactSessionMessageMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        server.SetMessages(server.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-restored", "plan", "openai", "gpt-5.5", "low"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync(
+            preferredModel: new OpenCodeModelSelection("openai", "gpt-5.5-pro", "high"),
+            existingSessionId: server.SessionId,
+            createSessionOnStart: false);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5-pro", "high"), session.Capabilities.CurrentModel);
+        Assert.Equal("high", session.Capabilities.CurrentVariant);
+
+        await session.SubmitAsync("continue preferred target");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5-pro", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.Equal("high", prompt.RootElement.GetProperty("variant").GetString());
+    }
+
+    [Fact]
+    public async Task StaleExactSessionMessageMetadataFallsBackToAvailableDefaultTarget()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        server.SetMessages(server.SessionId,
+        [
+            CreateAssistantMessageWithRunTarget("msg-restored", "missing-agent", "stale-provider", "stale-model", "stale-variant"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId, createSessionOnStart: false);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5-pro"), session.Capabilities.CurrentModel);
+        Assert.Null(session.Capabilities.CurrentVariant);
+        Assert.Equal("build", session.Capabilities.CurrentAgent);
+
+        await session.SubmitAsync("continue fallback target");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5-pro", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.False(prompt.RootElement.TryGetProperty("variant", out _));
+        Assert.DoesNotContain("stale", server.LastPromptBodyJson!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SetVariantAlignsCurrentModelAndPromptSubmission()
     {
         using var server = new FakeOpenCodeServer();
@@ -7344,6 +7508,42 @@ public sealed class OpenCodeRuntimeSessionTests
         using var shell = JsonDocument.Parse(server.LastShellBodyJson!);
         Assert.Equal("dotnet test", shell.RootElement.GetProperty("command").GetString());
         Assert.Equal("plan", shell.RootElement.GetProperty("agent").GetString());
+    }
+
+    [Fact]
+    public async Task ShellCommandFallsBackToSelectableAgentWhenCurrentAgentIsStale()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodeAgentSession)session).SetAgentAsync("retired-agent");
+        Assert.Equal("retired-agent", session.Capabilities.CurrentAgent);
+
+        await ((IOpenCodeShellCommandSession)session).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("dotnet test"));
+
+        Assert.NotNull(server.LastShellBodyJson);
+        using var shell = JsonDocument.Parse(server.LastShellBodyJson!);
+        Assert.Equal("dotnet test", shell.RootElement.GetProperty("command").GetString());
+        Assert.Equal("build", shell.RootElement.GetProperty("agent").GetString());
+        Assert.DoesNotContain("retired-agent", server.LastShellBodyJson!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ShellCommandRejectsWhenNoSelectableAgentWithoutLeavingRunningState()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetAgentsPayload(new object[]
+        {
+            new { name = "explore", description = "Explore", mode = "subagent", native = true },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeShellCommandSession)session).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("dotnet test")));
+
+        Assert.Contains("available primary agent", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(server.LastShellBodyJson);
     }
 
     [Fact]
@@ -10194,6 +10394,71 @@ public sealed class OpenCodeRuntimeSessionTests
             .Replace("%2B", "%2b", StringComparison.Ordinal)
             .Replace("%2F", "%2f", StringComparison.Ordinal)
             .Replace("%3D", "%3d", StringComparison.Ordinal);
+    }
+
+    private static object CreateOpenAiRunTargetProviderPayload()
+    {
+        return new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-5.5-pro" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5.5-pro"] = new
+                        {
+                            id = "gpt-5.5-pro",
+                            providerID = "openai",
+                            name = "GPT-5.5 Pro",
+                            capabilities = new { reasoning = true, toolcall = true },
+                            variants = new Dictionary<string, object> { ["high"] = new { } },
+                        },
+                        ["gpt-5.5"] = new
+                        {
+                            id = "gpt-5.5",
+                            providerID = "openai",
+                            name = "GPT-5.5",
+                            capabilities = new { reasoning = true, toolcall = true },
+                            variants = new Dictionary<string, object> { ["low"] = new { }, ["high"] = new { } },
+                        },
+                    },
+                },
+            },
+        };
+    }
+
+    private static object CreateAssistantMessageWithRunTarget(string id, string agent, string providerId, string modelId, string? variant)
+    {
+        return new
+        {
+            info = new
+            {
+                id,
+                role = "assistant",
+                finish = "stop",
+                agent,
+                providerID = providerId,
+                modelID = modelId,
+                variant,
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+            },
+            parts = new object[]
+            {
+                new
+                {
+                    type = "text",
+                    text = "done",
+                },
+            },
+        };
     }
 
     private sealed class FixedResponseHandler(HttpResponseMessage response) : HttpMessageHandler

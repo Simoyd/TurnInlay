@@ -16,6 +16,12 @@ public sealed record ZellijSampleModelDefaultState(
     string? Variant = null,
     string? PreferredAgent = null);
 
+public sealed record ZellijSampleRunTargetState(
+    string ProviderId,
+    string ModelId,
+    string? Variant = null,
+    string? Agent = null);
+
 public sealed record ZellijSampleShellTabState(
     string Id,
     string Title,
@@ -33,4 +39,5 @@ public sealed record ZellijSampleShellPaneState(
     string? WorkspaceOverride,
     string? ExistingSessionId,
     ZellijSampleModelDefaultState? ModelDefault = null,
-    bool ModelDefaultCleared = false);
+    bool ModelDefaultCleared = false,
+    ZellijSampleRunTargetState? SessionRunTarget = null);

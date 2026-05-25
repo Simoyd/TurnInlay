@@ -1584,14 +1584,17 @@ public sealed class MainWindow : Window
         var modelDefault = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
             ? pane.ModelDefault ?? (pane.IsModelDefaultCleared ? null : ownerTab.ModelDefault)
             : null;
+        var sessionRunTarget = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
+            ? null
+            : pane.SessionRunTarget;
         return new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = normalizedWorkspacePath,
             ServerEndpoint = null,
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
-            PreferredModel = ToModelSelection(modelDefault),
-            PreferredAgent = modelDefault?.PreferredAgent,
+            PreferredModel = ToModelSelection(sessionRunTarget) ?? ToModelSelection(modelDefault),
+            PreferredAgent = sessionRunTarget?.Agent ?? modelDefault?.PreferredAgent,
         };
     }
 
@@ -1764,6 +1767,22 @@ public sealed class MainWindow : Window
             string.IsNullOrWhiteSpace(target.Agent) ? null : target.Agent);
     }
 
+    private static ZellijSampleRunTargetState? ToRunTargetState(OpenCodeRunTarget? target)
+    {
+        if (target?.Model is not { } model
+            || string.IsNullOrWhiteSpace(model.ProviderId)
+            || string.IsNullOrWhiteSpace(model.ModelId))
+        {
+            return null;
+        }
+
+        return new ZellijSampleRunTargetState(
+            model.ProviderId,
+            model.ModelId,
+            string.IsNullOrWhiteSpace(model.Variant) ? null : model.Variant,
+            string.IsNullOrWhiteSpace(target.Agent) ? null : target.Agent);
+    }
+
     private static string DescribeWorkspaceModelDefault(ZellijSampleTab tab)
     {
         if (tab.ModelDefault is not null)
@@ -1853,6 +1872,13 @@ public sealed class MainWindow : Window
         return modelDefault is null
             ? null
             : new OpenCodeModelSelection(modelDefault.ProviderId, modelDefault.ModelId, modelDefault.Variant);
+    }
+
+    private static OpenCodeModelSelection? ToModelSelection(ZellijSampleRunTargetState? runTarget)
+    {
+        return runTarget is null
+            ? null
+            : new OpenCodeModelSelection(runTarget.ProviderId, runTarget.ModelId, runTarget.Variant);
     }
 
     private async Task StartSeededPanesAsync(CancellationToken cancellationToken)
@@ -1995,6 +2021,7 @@ public sealed class MainWindow : Window
             pane.StartupFailed = false;
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
+            pane.SessionRunTarget = null;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
         }
@@ -2361,6 +2388,7 @@ public sealed class MainWindow : Window
                 ? null
                 : normalizedWorkspacePath;
             pane.RestoredSessionId = null;
+            pane.SessionRunTarget = null;
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
@@ -3073,6 +3101,7 @@ public sealed class MainWindow : Window
                 RestoredSessionId = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.ExistingSessionId,
                 ModelDefault = paneState.ModelDefault,
                 IsModelDefaultCleared = paneState.ModelDefault is null && paneState.ModelDefaultCleared,
+                SessionRunTarget = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.SessionRunTarget,
             }).ToArray();
             var tab = new ZellijSampleTab(
                 tabState.Id,
@@ -3114,15 +3143,39 @@ public sealed class MainWindow : Window
                 tab.SelectedLayoutName,
                 tab.NextPaneOrdinal,
                 new Dictionary<string, string>(tab.SelectedStackedPaneIds, StringComparer.Ordinal),
-                tab.Panes.Select(pane => new ZellijSampleShellPaneState(
-                    pane.Id,
-                    pane.Title,
-                    pane.WorkspaceOverride,
-                    pane.Control.ActiveSessionId ?? pane.RestoredSessionId,
-                    pane.ModelDefault,
-                    pane.ModelDefault is null && pane.IsModelDefaultCleared)).ToArray(),
+                tab.Panes.Select(pane =>
+                {
+                    var existingSessionId = pane.Control.ActiveSessionId ?? pane.RestoredSessionId;
+                    var sessionRunTarget = ResolveExportedSessionRunTarget(pane, existingSessionId);
+                    return new ZellijSampleShellPaneState(
+                        pane.Id,
+                        pane.Title,
+                        pane.WorkspaceOverride,
+                        existingSessionId,
+                        pane.ModelDefault,
+                        pane.ModelDefault is null && pane.IsModelDefaultCleared,
+                        sessionRunTarget);
+                }).ToArray(),
                 tab.ModelDefault,
                 tab.ModelDefault is null && tab.IsModelDefaultCleared)).ToArray());
+    }
+
+    private static ZellijSampleRunTargetState? ResolveExportedSessionRunTarget(ZellijSamplePane pane, string? existingSessionId)
+    {
+        if (string.IsNullOrWhiteSpace(existingSessionId))
+        {
+            return null;
+        }
+
+        var currentTarget = ToRunTargetState(pane.Control.CurrentRunTarget);
+        if (currentTarget is not null)
+        {
+            return currentTarget;
+        }
+
+        return string.Equals(existingSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
+            ? pane.SessionRunTarget
+            : null;
     }
 
     private async Task<bool> TrySaveConfiguredShellStateAsync()
