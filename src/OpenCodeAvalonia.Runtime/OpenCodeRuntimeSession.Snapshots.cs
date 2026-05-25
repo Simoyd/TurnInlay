@@ -70,7 +70,9 @@ public sealed partial class OpenCodeRuntimeSession
                 snapshot.PreferredModel.ProviderId,
                 snapshot.PreferredModel.ModelId,
                 NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
-        _preferredAgent = snapshot.PreferredAgent;
+        _hasExplicitPreferredModel = _preferredModel is not null;
+        _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
+        _hasExplicitPreferredAgent = _preferredAgent is not null;
         WorkBoundaries = prepared.WorkBoundaries;
         _hasImportedWorkBoundaryFacts = prepared.WorkBoundaries.Count > 0;
         UpdateTitle(snapshot.Title);
@@ -638,10 +640,8 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeQuestionRequest? pendingQuestion,
         IReadOnlyList<OpenCodeSnapshotNotice> restoreNotices)
     {
-        var model = _preferredModel
-            ?? Messages.LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
-            ?? Capabilities.CurrentModel;
-        var variant = model?.Variant ?? Capabilities.CurrentVariant;
+        var model = _hasExplicitPreferredModel ? _preferredModel : null;
+        var variant = model?.Variant;
 
         return new OpenCodeSessionSnapshot(
             OpenCodeSessionSnapshot.CurrentSchemaVersion,

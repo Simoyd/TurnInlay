@@ -394,11 +394,12 @@ public partial class OpenCodeControl
             return;
         }
 
-        if (_variantPicker.SelectedItem is not string selectedVariant || string.IsNullOrWhiteSpace(selectedVariant))
+        if (_variantPicker.SelectedItem is not OpenCodeVariantPickerItem selectedItem)
         {
             return;
         }
 
+        var selectedVariant = selectedItem.Variant;
         if (string.Equals(selectedVariant, _viewModel.SelectedVariant, StringComparison.OrdinalIgnoreCase))
         {
             return;

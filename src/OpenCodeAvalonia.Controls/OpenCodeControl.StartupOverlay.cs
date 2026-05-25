@@ -31,7 +31,7 @@ public partial class OpenCodeControl
             _agentPicker.SelectedItem = _viewModel.SelectedAgent;
             _providerPicker.SelectedItem = _viewModel.SelectedModelProvider;
             _modelPicker.SelectedItem = _viewModel.SelectedModel;
-            _variantPicker.SelectedItem = _viewModel.SelectedVariant;
+            _variantPicker.SelectedItem = _viewModel.SelectedVariantItem;
         }
         finally
         {

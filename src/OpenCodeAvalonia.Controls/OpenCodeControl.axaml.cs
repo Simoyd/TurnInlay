@@ -425,6 +425,8 @@ public partial class OpenCodeControl : UserControl
 
     public bool HasRecordedUserMessage => _hasRecordedUserMessage;
 
+    public OpenCodeRunTarget? CurrentRunTarget => CreateCurrentRunTarget(_activeSession?.Capabilities);
+
     public string? PlaceholderText
     {
         get => _placeholderText;
@@ -1009,6 +1011,19 @@ public partial class OpenCodeControl : UserControl
     }
 
     public string? ActiveSessionId => string.IsNullOrWhiteSpace(_activeSession?.SessionId) ? null : _activeSession.SessionId;
+
+    private static OpenCodeRunTarget? CreateCurrentRunTarget(OpenCodeSessionCapabilities? capabilities)
+    {
+        if (capabilities?.CurrentModel is not { } model)
+        {
+            return null;
+        }
+
+        var agent = string.IsNullOrWhiteSpace(capabilities.CurrentAgent)
+            ? null
+            : capabilities.CurrentAgent;
+        return new OpenCodeRunTarget(model, agent);
+    }
 
     public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
     {

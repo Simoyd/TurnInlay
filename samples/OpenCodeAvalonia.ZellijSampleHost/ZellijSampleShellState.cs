@@ -1,3 +1,5 @@
+using OpenCodeAvalonia.Core;
+
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed record ZellijSampleShellState(
@@ -10,6 +12,12 @@ public sealed record ZellijSampleShellState(
     public const int CurrentSchemaVersion = 1;
 }
 
+public sealed record ZellijSampleRunTargetState(
+    string ProviderId,
+    string ModelId,
+    string? Variant = null,
+    string? Agent = null);
+
 public sealed record ZellijSampleShellTabState(
     string Id,
     string Title,
@@ -17,10 +25,18 @@ public sealed record ZellijSampleShellTabState(
     string? SelectedLayoutName,
     int NextPaneOrdinal,
     IReadOnlyDictionary<string, string> SelectedStackedPaneIds,
-    IReadOnlyList<ZellijSampleShellPaneState> Panes);
+    IReadOnlyList<ZellijSampleShellPaneState> Panes)
+{
+    public OpenCodeModelSelection? WorkspaceDefaultModel { get; init; }
+}
 
 public sealed record ZellijSampleShellPaneState(
     string Id,
     string Title,
     string? WorkspaceOverride,
-    string? ExistingSessionId);
+    string? ExistingSessionId)
+{
+    public OpenCodeModelSelection? PreferredModel { get; init; }
+
+    public ZellijSampleRunTargetState? SessionRunTarget { get; init; }
+}

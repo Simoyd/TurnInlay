@@ -116,7 +116,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private string? _cancelledPromptMessageId;
     private bool _classifyIdleUnfinishedLatestUserTurnAsInterrupted;
     private OpenCodeModelSelection? _preferredModel;
+    private bool _hasExplicitPreferredModel;
     private string? _preferredAgent;
+    private bool _hasExplicitPreferredAgent;
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
     private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingLiveMessageIds = new(StringComparer.Ordinal);
@@ -258,7 +260,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _httpClientFactory = httpClientFactory;
         _httpClient = httpClient;
         _preferredModel = configuration.PreferredModel;
-        _preferredAgent = configuration.PreferredAgent;
+        _hasExplicitPreferredModel = _preferredModel is not null;
+        _preferredAgent = string.IsNullOrWhiteSpace(configuration.PreferredAgent) ? null : configuration.PreferredAgent.Trim();
+        _hasExplicitPreferredAgent = _preferredAgent is not null;
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
@@ -564,7 +568,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var model = submission.Model ?? GetExecutableCurrentModel();
-        var agent = string.IsNullOrWhiteSpace(submission.Agent) ? _preferredAgent : submission.Agent;
+        var agent = string.IsNullOrWhiteSpace(submission.Agent) ? GetExecutableCurrentAgent() : submission.Agent;
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
@@ -1393,6 +1397,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         ThrowIfDisposed();
         var variant = ResolveSelectedModelVariant(selection, _preferredModel?.Variant ?? Capabilities.CurrentModel?.Variant);
         _preferredModel = new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, variant);
+        _hasExplicitPreferredModel = true;
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -1408,6 +1413,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 model.ProviderId,
                 model.ModelId,
                 ResolveSelectedModelVariant(new OpenCodeModelSelection(model.ProviderId, model.ModelId, variant), null));
+        _hasExplicitPreferredModel = _preferredModel is not null;
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -1422,6 +1428,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         _preferredAgent = agentName.Trim();
+        _hasExplicitPreferredAgent = true;
         Capabilities = Capabilities with { CurrentAgent = _preferredAgent };
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -1448,7 +1455,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ["arguments"] = invocation.Arguments ?? string.Empty,
         };
 
-        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? _preferredAgent : invocation.Agent;
+        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? GetExecutableCurrentAgent() : invocation.Agent;
         if (!string.IsNullOrWhiteSpace(agent))
         {
             body["agent"] = agent;
@@ -1485,11 +1492,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Shell command is required.", nameof(invocation));
         }
 
+        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? GetExecutableCurrentAgent() : invocation.Agent.Trim();
+        agent = string.IsNullOrWhiteSpace(agent) ? GetDefaultExecutableAgent() : agent;
+        if (string.IsNullOrWhiteSpace(agent))
+        {
+            throw new InvalidOperationException("Shell command execution requires an available primary agent.");
+        }
+
         SetState(OpenCodeSessionState.Running, "Running shell command...");
-        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? _preferredAgent : invocation.Agent;
         var body = new Dictionary<string, object?>
         {
-            ["agent"] = string.IsNullOrWhiteSpace(agent) ? Capabilities.CurrentAgent ?? "build" : agent,
+            ["agent"] = agent,
             ["command"] = invocation.Command,
         };
 
@@ -1730,7 +1743,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        if (_preferredModel is not null)
+        if (_hasExplicitPreferredModel && _preferredModel is not null)
         {
             var preferred = Capabilities.AvailableModels.FirstOrDefault(model => IsSameModel(model, _preferredModel));
             return preferred is null
@@ -1755,7 +1768,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        var model = _preferredModel ?? Capabilities.CurrentModel;
+        var model = (_hasExplicitPreferredModel ? _preferredModel : null) ?? Capabilities.CurrentModel;
         if (model is null)
         {
             return null;
@@ -1765,6 +1778,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return selected is null
             ? null
             : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, model.Variant));
+    }
+
+    private string? GetExecutableCurrentAgent()
+    {
+        var agent = _hasExplicitPreferredAgent ? _preferredAgent : Capabilities.CurrentAgent;
+        if (string.IsNullOrWhiteSpace(agent))
+        {
+            return null;
+        }
+
+        return Capabilities.AvailableAgents.Any(option => option.IsPrimarySelectable && string.Equals(option.Name, agent, StringComparison.OrdinalIgnoreCase))
+            ? agent
+            : null;
+    }
+
+    private string? GetDefaultExecutableAgent()
+    {
+        return Capabilities.AvailableAgents.FirstOrDefault(option => option.IsPrimarySelectable)?.Name;
     }
 
     private static bool IsSameModel(OpenCodeModelOption option, OpenCodeModelSelection selection)
@@ -8147,26 +8178,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var commands = bootstrapFacts.CommandRouteState == OpenCodeRuntimeRouteSupport.Supported
             ? bootstrapFacts.Commands
             : Array.Empty<OpenCodeCommandOption>();
-        var current = _preferredModel ?? ResolveDefaultModel(models, bootstrapFacts.ProviderDefaults);
-        var selected = current is null
-            ? null
-            : models.FirstOrDefault(option =>
-                string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
-        if (selected is null && current is not null && models.Count > 0)
+        var currentSelection = ResolveCurrentModelSelection(Array.Empty<OpenCodeMessage>(), Capabilities with
         {
-            current = ResolveDefaultModel(models, bootstrapFacts.ProviderDefaults);
-            selected = current is null
-                ? null
-                : models.FirstOrDefault(option =>
-                    string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var currentSelection = selected is null
+            AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models.ToList()),
+        });
+        var selected = currentSelection is null
             ? null
-            : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, current?.Variant));
-        _preferredModel = currentSelection;
+            : models.FirstOrDefault(option => IsSameModel(option, currentSelection));
 
         var loadedCapabilities = new OpenCodeSessionCapabilities
         {
@@ -8200,7 +8218,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentSelection?.Variant,
             AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
-            CurrentAgent = ResolveCurrentAgent(agents),
+            CurrentAgent = ResolveCurrentAgent(agents, Array.Empty<OpenCodeMessage>()),
             AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(_liveMessages) : Array.Empty<OpenCodeRuntimeActionOption>(),
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
@@ -8856,20 +8874,44 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .ToReadOnly();
     }
 
-    private string? ResolveCurrentAgent(IReadOnlyList<OpenCodeAgentOption> agents)
+    private string? ResolveCurrentAgent(IReadOnlyList<OpenCodeAgentOption> agents, IReadOnlyList<OpenCodeMessage> messages)
     {
-        if (!string.IsNullOrWhiteSpace(_preferredAgent))
+        var selectableAgents = agents.Where(agent => agent.IsPrimarySelectable).ToArray();
+        if (selectableAgents.Length == 0)
         {
-            if (agents.Any(agent => agent.IsPrimarySelectable && string.Equals(agent.Name, _preferredAgent, StringComparison.OrdinalIgnoreCase)))
+            _preferredAgent = null;
+            _hasExplicitPreferredAgent = false;
+            return null;
+        }
+
+        if (_hasExplicitPreferredAgent && !string.IsNullOrWhiteSpace(_preferredAgent))
+        {
+            if (selectableAgents.Any(agent => string.Equals(agent.Name, _preferredAgent, StringComparison.OrdinalIgnoreCase)))
             {
                 return _preferredAgent;
             }
 
             _preferredAgent = null;
+            _hasExplicitPreferredAgent = false;
         }
 
-        _preferredAgent = agents.FirstOrDefault(agent => agent.IsPrimarySelectable)?.Name;
-        return _preferredAgent;
+        for (var index = messages.Count - 1; index >= 0; index--)
+        {
+            var messageAgent = messages[index].Metadata.Agent;
+            if (!string.IsNullOrWhiteSpace(messageAgent)
+                && selectableAgents.Any(agent => string.Equals(agent.Name, messageAgent, StringComparison.OrdinalIgnoreCase)))
+            {
+                return messageAgent;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(Capabilities.CurrentAgent)
+            && selectableAgents.Any(agent => string.Equals(agent.Name, Capabilities.CurrentAgent, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Capabilities.CurrentAgent;
+        }
+
+        return selectableAgents[0].Name;
     }
 
     private static OpenCodeModelSelection? ResolveDefaultModel(
@@ -8885,36 +8927,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        OpenCodeModelSelection? model = Capabilities.AvailableModels.Count == 0
+        var currentModel = ResolveCurrentModelSelection(messages, Capabilities);
+        var selected = currentModel is null
             ? null
-            : _preferredModel ?? messages
-            .LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
-            ?? Capabilities.CurrentModel;
-
-        var selected = model is null
-            ? null
-            : Capabilities.AvailableModels.FirstOrDefault(option =>
-                string.Equals(option.ProviderId, model.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(option.ModelId, model.ModelId, StringComparison.OrdinalIgnoreCase));
-        if (selected is null && model is not null && Capabilities.AvailableModels.Count > 0)
-        {
-            model = Capabilities.CurrentModel ?? ResolveDefaultModel(Capabilities.AvailableModels, _runtimeBootstrapFacts.ProviderDefaults);
-            selected = model is null
-                ? null
-                : Capabilities.AvailableModels.FirstOrDefault(option =>
-                    string.Equals(option.ProviderId, model.ProviderId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(option.ModelId, model.ModelId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var currentModel = model is null
-            ? null
-            : selected is null
-                ? Capabilities.AvailableModels.Count == 0 ? model : null
-                : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, model.Variant));
-        if (_preferredModel is not null)
-        {
-            _preferredModel = currentModel;
-        }
+            : Capabilities.AvailableModels.FirstOrDefault(option => IsSameModel(option, currentModel));
 
         Capabilities = Capabilities with
         {
@@ -8926,7 +8942,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentModel?.Variant,
-            CurrentAgent = ResolveCurrentAgent(Capabilities.AvailableAgents),
+            CurrentAgent = ResolveCurrentAgent(Capabilities.AvailableAgents, messages),
             SupportsVariantSelection = selected?.Variants.Count > 0,
             SupportsRuntimeActions = HasActiveSession,
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(_liveMessages) : Array.Empty<OpenCodeRuntimeActionOption>(),
@@ -8942,6 +8958,87 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         };
 
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
+    }
+
+    private OpenCodeModelSelection? ResolveCurrentModelSelection(IReadOnlyList<OpenCodeMessage> messages, OpenCodeSessionCapabilities capabilities)
+    {
+        if (capabilities.AvailableModels.Count == 0)
+        {
+            _preferredModel = null;
+            _hasExplicitPreferredModel = false;
+            return null;
+        }
+
+        if (_hasExplicitPreferredModel && _preferredModel is not null)
+        {
+            var preferred = ResolveAvailableModelSelection(_preferredModel, capabilities.AvailableModels);
+            if (preferred is not null)
+            {
+                _preferredModel = preferred;
+                return preferred;
+            }
+
+            _preferredModel = null;
+            _hasExplicitPreferredModel = false;
+        }
+
+        for (var index = messages.Count - 1; index >= 0; index--)
+        {
+            var restoredOrLiveModel = ResolveAvailableMessageModelSelection(messages[index].Metadata.Model, capabilities.AvailableModels);
+            if (restoredOrLiveModel is not null)
+            {
+                return restoredOrLiveModel;
+            }
+        }
+
+        var currentModel = ResolveAvailableModelSelection(capabilities.CurrentModel, capabilities.AvailableModels);
+        if (currentModel is not null)
+        {
+            return currentModel;
+        }
+
+        return ResolveAvailableModelSelection(
+            ResolveDefaultModel(capabilities.AvailableModels, _runtimeBootstrapFacts.ProviderDefaults),
+            capabilities.AvailableModels);
+    }
+
+    private static OpenCodeModelSelection? ResolveAvailableModelSelection(
+        OpenCodeModelSelection? selection,
+        IReadOnlyList<OpenCodeModelOption> availableModels)
+    {
+        if (selection is null)
+        {
+            return null;
+        }
+
+        var selected = availableModels.FirstOrDefault(option => IsSameModel(option, selection));
+        return selected is null
+            ? null
+            : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, selection.Variant));
+    }
+
+    private static OpenCodeModelSelection? ResolveAvailableMessageModelSelection(
+        OpenCodeModelSelection? selection,
+        IReadOnlyList<OpenCodeModelOption> availableModels)
+    {
+        if (selection is null)
+        {
+            return null;
+        }
+
+        var selected = availableModels.FirstOrDefault(option => IsSameModel(option, selection));
+        if (selected is null)
+        {
+            return null;
+        }
+
+        var variant = ResolveAvailableVariant(selected, selection.Variant);
+        if (!string.IsNullOrWhiteSpace(selection.Variant) && selected.Variants.Count > 0 && string.IsNullOrWhiteSpace(variant))
+        {
+            return null;
+        }
+
+        return new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, variant);
     }
 
     private void RebuildCombinedState()

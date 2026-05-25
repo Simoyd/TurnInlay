@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -57,7 +58,7 @@ internal static class ZellijSampleShellStateStore
         try
         {
             var json = File.ReadAllText(shellStatePath);
-            var state = JsonSerializer.Deserialize<ZellijSampleShellState>(json, ShellStateJsonOptions);
+            var state = DeserializeShellState(json);
             if (IsValidShellState(state))
             {
                 return ZellijSampleShellStateStartupResult.Restored(state!);
@@ -150,6 +151,210 @@ internal static class ZellijSampleShellStateStore
         }
 
         return tabIds.Contains(state.ActiveTabId);
+    }
+
+    private static ZellijSampleShellState? DeserializeShellState(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !TryReadInt32(root, "schemaVersion", out var schemaVersion)
+            || !TryReadString(root, "activeTabId", out var activeTabId)
+            || !TryReadBoolean(root, "workspaceHeadersOnLeft", out var workspaceHeadersOnLeft)
+            || !TryReadInt32(root, "nextWorkspaceOrdinal", out var nextWorkspaceOrdinal)
+            || !root.TryGetProperty("tabs", out var tabsElement)
+            || tabsElement.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var tabs = new List<ZellijSampleShellTabState>();
+        foreach (var tabElement in tabsElement.EnumerateArray())
+        {
+            if (tabElement.ValueKind != JsonValueKind.Object
+                || !TryReadString(tabElement, "id", out var id)
+                || !TryReadString(tabElement, "title", out var title)
+                || !TryReadString(tabElement, "workspacePath", out var workspacePath)
+                || !TryReadInt32(tabElement, "nextPaneOrdinal", out var nextPaneOrdinal)
+                || !TryReadSelectedStackedPaneIds(tabElement, out var selectedStackedPaneIds)
+                || !TryReadPanes(tabElement, out var panes))
+            {
+                return null;
+            }
+
+            tabs.Add(new ZellijSampleShellTabState(
+                id,
+                title,
+                workspacePath,
+                TryReadOptionalString(tabElement, "selectedLayoutName"),
+                nextPaneOrdinal,
+                selectedStackedPaneIds,
+                panes)
+            {
+                WorkspaceDefaultModel = ReadModelSelection(tabElement, "workspaceDefaultModel"),
+            });
+        }
+
+        return new ZellijSampleShellState(
+            schemaVersion,
+            activeTabId,
+            workspaceHeadersOnLeft,
+            nextWorkspaceOrdinal,
+            tabs);
+    }
+
+    private static bool TryReadPanes(JsonElement tabElement, out IReadOnlyList<ZellijSampleShellPaneState> panes)
+    {
+        panes = Array.Empty<ZellijSampleShellPaneState>();
+        if (!tabElement.TryGetProperty("panes", out var panesElement) || panesElement.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        var results = new List<ZellijSampleShellPaneState>();
+        foreach (var paneElement in panesElement.EnumerateArray())
+        {
+            if (paneElement.ValueKind != JsonValueKind.Object
+                || !TryReadString(paneElement, "id", out var id)
+                || !TryReadString(paneElement, "title", out var title))
+            {
+                return false;
+            }
+
+            results.Add(new ZellijSampleShellPaneState(
+                id,
+                title,
+                TryReadOptionalString(paneElement, "workspaceOverride"),
+                TryReadOptionalString(paneElement, "existingSessionId"))
+            {
+                PreferredModel = ReadModelSelection(paneElement, "preferredModel"),
+                SessionRunTarget = ReadSessionRunTarget(paneElement),
+            });
+        }
+
+        panes = results;
+        return true;
+    }
+
+    private static bool TryReadSelectedStackedPaneIds(JsonElement tabElement, out IReadOnlyDictionary<string, string> selectedStackedPaneIds)
+    {
+        selectedStackedPaneIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!tabElement.TryGetProperty("selectedStackedPaneIds", out var selectionsElement)
+            || selectionsElement.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var selection in selectionsElement.EnumerateObject())
+        {
+            if (selection.Value.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            results[selection.Name] = selection.Value.GetString() ?? string.Empty;
+        }
+
+        selectedStackedPaneIds = results;
+        return true;
+    }
+
+    private static OpenCodeModelSelection? ReadModelSelection(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var modelElement)
+            || modelElement.ValueKind != JsonValueKind.Object
+            || !TryReadString(modelElement, "providerId", out var providerId)
+            || !TryReadString(modelElement, "modelId", out var modelId))
+        {
+            return null;
+        }
+
+        providerId = providerId.Trim();
+        modelId = modelId.Trim();
+        if (providerId.Length == 0 || modelId.Length == 0)
+        {
+            return null;
+        }
+
+        return new OpenCodeModelSelection(
+            providerId,
+            modelId,
+            NormalizeOptionalString(TryReadOptionalString(modelElement, "variant")));
+    }
+
+    private static ZellijSampleRunTargetState? ReadSessionRunTarget(JsonElement element)
+    {
+        if (!element.TryGetProperty("sessionRunTarget", out var targetElement)
+            || targetElement.ValueKind != JsonValueKind.Object
+            || !TryReadString(targetElement, "providerId", out var providerId)
+            || !TryReadString(targetElement, "modelId", out var modelId))
+        {
+            return null;
+        }
+
+        providerId = providerId.Trim();
+        modelId = modelId.Trim();
+        if (providerId.Length == 0 || modelId.Length == 0)
+        {
+            return null;
+        }
+
+        return new ZellijSampleRunTargetState(
+            providerId,
+            modelId,
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "variant")),
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "agent")));
+    }
+
+    private static bool TryReadString(JsonElement element, string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!element.TryGetProperty(propertyName, out var property) || property.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        value = property.GetString() ?? string.Empty;
+        return true;
+    }
+
+    private static string? TryReadOptionalString(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var property)
+            || property.ValueKind == JsonValueKind.Null
+            || property.ValueKind == JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        return property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+    }
+
+    private static bool TryReadBoolean(JsonElement element, string propertyName, out bool value)
+    {
+        value = false;
+        if (!element.TryGetProperty(propertyName, out var property)
+            || property.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
+        {
+            return false;
+        }
+
+        value = property.GetBoolean();
+        return true;
+    }
+
+    private static bool TryReadInt32(JsonElement element, string propertyName, out int value)
+    {
+        value = 0;
+        return element.TryGetProperty(propertyName, out var property)
+            && property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt32(out value);
+    }
+
+    private static string? NormalizeOptionalString(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static bool TryEnsureStateRoot(string shellStatePath, out string? error)
