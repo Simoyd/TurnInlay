@@ -4,10 +4,10 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: WU7/WU10 and WU9 are locally committed on `ai/operator-parity-prevalidation`; WU8 persistence/snapshot/autosave/import/export/recovery implementation is now in the same stacked local worktree awaiting final validation/handoff review.
-- Last refreshed: 2026-05-24 during WU8 implementation on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` after WU9 commit `462b971`.
-- Current confidence: high for product runtime/control WU8 truth after focused tests; medium for SampleHost shell recovery because this slice intentionally implements exact persisted pane/session bindings only and rejects ambiguous state rather than adding route-backed orphan auto-placement.
-- Next action: run remaining requested validation for WU8, then stop before WU11/manual validation, RC packaging/release identity, archive/reopen, provider UI/config/credentials, final Zellij parity, and other later/original RC work.
+- Phase: WU7/WU10 and WU9 are locally committed on `ai/operator-parity-prevalidation`; WU8 persistence/snapshot/autosave/import/export/recovery implementation and final WU8/cumulative automated validation evidence are now recorded in the same stacked local worktree.
+- Last refreshed: 2026-05-24 during WU8 validation-evidence correction on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` at local branch tip `b011076`.
+- Current confidence: high for product runtime/control WU8 truth after focused tests plus cumulative build/fast/risk validation; medium for SampleHost shell recovery because this slice intentionally implements exact persisted pane/session bindings only and rejects ambiguous state rather than adding route-backed orphan auto-placement.
+- Next action: coordinator handoff/review before any next manual phase; stop before WU11/manual validation, RC packaging/release identity, archive/reopen, provider UI/config/credentials, final Zellij parity, and other later/original RC work.
 
 ## Goal
 
@@ -392,11 +392,12 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Validate WU9 focused test and docs | Complete | Focused runtime test passed; `git diff --check` passed; Markdown conflict-marker scans over edited docs/plans returned no matches; targeted provider/account/config/OAuth/credential stale-overclaim scans were reviewed as expected boundary/exclusion wording, WU8 dependency wording, or historical-plan/future-scope references. |
 | Implement WU8 runtime/control persistence truth | Complete | Runtime snapshot import prevalidates before session creation/mutation, autosave retention preserves latest per session directory, snapshot owned-metadata safety is tested/sanitized, control presentation import is transactional, and shared-manager persistence tests cover independent autosaves plus `ExistingSessionId` precedence. |
 | Implement WU8 conservative SampleHost shell recovery | Complete with narrowed scope | SampleHost persists and recovers explicit shell/tab/layout/pane/session-binding state with exact `ExistingSessionId` and latest-autosave recovery disabled for panes; ambiguous persisted state is rejected. Route-backed orphan auto-placement is not implemented in this slice. |
-| Validate WU8 focused tests | Complete for focused scope | Focused runtime, shared runtime, control, and Zellij SampleHost tests passed as recorded below; `git diff --check` passed and conflict-marker scan found no matches. Broader build/fast/risk validation remains not run in this lane. |
+| Validate WU8 focused tests | Complete | Focused runtime, shared runtime, control, and Zellij SampleHost tests passed as recorded below; `git diff --check` passed and conflict-marker scan found no matches. Later final WU8/cumulative validation also passed build, fast suite, and matching risk groups as recorded below. |
 | Apply WU8 review fixes | Complete for re-review scope | Added atomic autosave publication, temp-file exclusion, malformed/safety-rejected autosave fallback, broader owned-metadata safety validation/tests, imported child-session historical-only behavior, and stale docs/plan wording reconciliation. |
 | Validate WU8 review fixes | Complete for focused scope | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~AutosaveEnabledWritesAtRecoverableBoundariesOnly|FullyQualifiedName~CorruptedLatestAutosaveFallsBackToOlderValidSnapshot|FullyQualifiedName~LatestAutosaveSkipsMalformedAndUnsafeCurrentSchemaSnapshots|FullyQualifiedName~SnapshotImportRejectsUnsafeOwnedMetadataBeforeMutatingRuntimeState|FullyQualifiedName~SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields|FullyQualifiedName~ImportedSnapshotChildSessionPartsRemainHistoricalOnly|FullyQualifiedName~RuntimeDiscoversChildSessionsFromSubtaskParts|FullyQualifiedName~RuntimeMergesRouteChildrenWithTranscriptChildReferences|FullyQualifiedName~AutosaveRetentionPreservesLatestSnapshotPerSessionDirectoryWhenLimitIsLow"` passed 19 tests; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot|FullyQualifiedName~SharedManagedExistingSessionIdWinsOverLatestAutosaveRecovery"` passed 2 tests; `git diff --check` passed; anchored conflict-marker scans over edited WU8 docs/plan files found no matches. |
 | Apply second WU8 review fixes | Implemented for local re-review scope | Export/autosave now sanitizes owned title/preferred/model/message-metadata/capability fields and covers bracketed/bare IPv6 loopback endpoints; SampleHost close saves configured shell state only on the first cancellable close before pane shutdown so the shutdown re-close cannot overwrite exact session bindings; docs/plan now distinguish unbound shell-pane restore from ambiguous/orphan rejection and keep snapshots/autosaves workspace-private rather than share-safe. |
 | Validate second WU8 review fixes | Complete for focused scope | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SnapshotExportAndAutosaveRedactOwnedMetadataButKeepsTranscriptToolContentWorkspacePrivate|FullyQualifiedName~SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields"` passed 14 tests; initial parallel SampleHost run failed with a transient runtime PDB write lock, then `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ClosePathSavesShellStateBeforeShutdownWithoutOverwritingExactSessionBindings|FullyQualifiedName~ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively|FullyQualifiedName~AmbiguousShellStateIsRejectedWithoutRecoveringOrphanPanes"` passed 3 tests; `git diff --check` passed. |
+| Record final WU8/cumulative validation evidence | Complete | Final WU8/cumulative evidence now records the focused WU8 runtime/control/SampleHost passes, build rerun success, fast suite, matching risk groups, docs validation, and GUI/manual validation as not run/not authorized/out of scope before WU11. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -441,4 +442,20 @@ WU8 implementation validation on 2026-05-24:
 - Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively|FullyQualifiedName~AmbiguousShellStateIsRejectedWithoutRecoveringOrphanPanes|FullyQualifiedName~SettingsAcceptWorkspaceFlagAndFirstPositionalWorkspace"`.
 - Passed: `git diff --check`.
 - Passed: conflict-marker scan over edited code/docs/test file types returned no matches.
-- Not run in this lane: broader build, fast suite, and slow/risk groups.
+
+Final WU8/cumulative validation on 2026-05-24:
+
+- Passed: focused WU8 runtime tests, 26 passed.
+- Passed: focused control import rollback, 1 passed.
+- Passed: focused Zellij shell recovery, 4 passed.
+- Passed on rerun: `dotnet build OpenCodeAvalonia.sln`, 0 warnings and 0 errors; the first run hit a transient PDB lock.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, 721 passed and 0 failed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`, 2 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`, 7 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`, 9 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`, 15 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"`, 17 passed using the current-RID artifact root with dev-source launch disabled.
+- Passed: `git diff --check`.
+- Passed: conflict-marker scan returned no matches.
+- Reviewed: stale-overclaim scans matched expected boundary wording only.
+- Not run/not authorized/out of scope before WU11: GUI/manual validation.
