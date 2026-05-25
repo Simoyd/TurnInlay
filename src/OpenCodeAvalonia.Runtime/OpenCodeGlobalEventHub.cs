@@ -415,7 +415,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         var dispatchStarted = Stopwatch.GetTimestamp();
         Subscriber[] subscribers;
-        var directoryMismatch = delivery.DirectoryMatched == false;
+        var sessionIdDirectoryMismatchTolerated = false;
+        var directoryMismatchDrop = false;
         lock (_sync)
         {
             if (_disposed)
@@ -423,11 +424,30 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 return;
             }
 
-            subscribers = delivery.SessionId is null
-                ? _subscribersBySessionId.Values.SelectMany(static group => group).Where(subscriber => SubscriberMatchesDirectory(subscriber, delivery.Directory)).ToArray()
-                : _subscribersBySessionId.TryGetValue(delivery.SessionId, out var group)
-                    ? group.Where(subscriber => SubscriberMatchesDirectory(subscriber, delivery.Directory)).ToArray()
-                    : [];
+            if (delivery.SessionId is null)
+            {
+                var candidates = _subscribersBySessionId.Values.SelectMany(static group => group).ToArray();
+                subscribers = candidates.Where(subscriber => SubscriberMatchesDirectory(subscriber, delivery.Directory)).ToArray();
+                directoryMismatchDrop = subscribers.Length == 0 && candidates.Length > 0 && delivery.Directory is not null;
+            }
+            else if (_subscribersBySessionId.TryGetValue(delivery.SessionId, out var group))
+            {
+                var candidates = group.ToArray();
+                subscribers = candidates.Where(subscriber => SubscriberMatchesDirectory(subscriber, delivery.Directory)).ToArray();
+                if (subscribers.Length == 0 && candidates.Length > 0 && HasAuthoritativeSessionId(delivery))
+                {
+                    subscribers = candidates;
+                    sessionIdDirectoryMismatchTolerated = delivery.Directory is not null;
+                }
+                else
+                {
+                    directoryMismatchDrop = subscribers.Length == 0 && candidates.Length > 0 && delivery.Directory is not null;
+                }
+            }
+            else
+            {
+                subscribers = [];
+            }
         }
 
         foreach (var subscriber in subscribers)
@@ -437,26 +457,82 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 continue;
             }
 
-            await subscriber.Handler(delivery, cancellationToken).ConfigureAwait(false);
+            await subscriber.Handler(CreateSubscriberDelivery(delivery, subscriber, sessionIdDirectoryMismatchTolerated), cancellationToken).ConfigureAwait(false);
         }
+
+        var dispatchAction = subscribers.Length == 0
+            ? (directoryMismatchDrop ? "drop-directory-mismatch" : "drop-no-subscriber")
+            : sessionIdDirectoryMismatchTolerated ? "delivered-session-id-directory-mismatch" : "delivered";
+        var dispatchReceiveState = subscribers.Length == 0
+            ? (directoryMismatchDrop ? "directory-mismatch" : "no-subscriber")
+            : sessionIdDirectoryMismatchTolerated ? "session-id-directory-mismatch-tolerated" : "delivered";
+        var dispatchDirectoryMatched = ResolveDispatchDirectoryMatched(delivery, subscribers.Length, sessionIdDirectoryMismatchTolerated, directoryMismatchDrop);
 
         EmitDiagnostic(
             "dispatch",
             delivery.EventType,
-            subscribers.Length == 0 ? (directoryMismatch ? "drop-directory-mismatch" : "drop-no-subscriber") : "delivered",
+            dispatchAction,
             DirectoryHeaderPresent,
             delivery.SessionMatched,
             delivery.SessionIdSource,
             delivery.PropertiesSessionUpperFieldPresent,
             delivery.PropertiesSessionLowerFieldPresent,
-            delivery.DirectoryMatched,
+            dispatchDirectoryMatched,
             subscribers.Length > 0,
             delivery.DiagnosticOnly,
-            subscribers.Length == 0 ? (directoryMismatch ? "directory-mismatch" : "no-subscriber") : "delivered",
+            dispatchReceiveState,
             Stopwatch.GetElapsedTime(dispatchStarted, Stopwatch.GetTimestamp()).TotalMilliseconds,
             subscribers.Length,
             delivery.Directory,
             delivery.SessionId);
+    }
+
+    private static bool HasAuthoritativeSessionId(OpenCodeGlobalEventDelivery delivery)
+    {
+        return string.Equals(delivery.SessionIdSource, "properties.sessionID", StringComparison.Ordinal)
+               && delivery.PropertiesSessionUpperFieldPresent == true
+               && !string.IsNullOrWhiteSpace(delivery.SessionId);
+    }
+
+    private static OpenCodeGlobalEventDelivery CreateSubscriberDelivery(
+        OpenCodeGlobalEventDelivery delivery,
+        Subscriber subscriber,
+        bool sessionIdDirectoryMismatchTolerated)
+    {
+        if (sessionIdDirectoryMismatchTolerated)
+        {
+            return delivery with
+            {
+                DirectoryMatched = false,
+                ReceiveState = "session-id-directory-mismatch-tolerated",
+            };
+        }
+
+        if (delivery.Directory is null)
+        {
+            return delivery;
+        }
+
+        return delivery with { DirectoryMatched = SubscriberMatchesDirectory(subscriber, delivery.Directory) };
+    }
+
+    private static bool? ResolveDispatchDirectoryMatched(
+        OpenCodeGlobalEventDelivery delivery,
+        int subscriberCount,
+        bool sessionIdDirectoryMismatchTolerated,
+        bool directoryMismatchDrop)
+    {
+        if (sessionIdDirectoryMismatchTolerated || directoryMismatchDrop)
+        {
+            return false;
+        }
+
+        if (delivery.Directory is not null && subscriberCount > 0)
+        {
+            return true;
+        }
+
+        return delivery.DirectoryMatched;
     }
 
     private static bool SubscriberMatchesDirectory(Subscriber subscriber, string? deliveryDirectory)
@@ -702,11 +778,6 @@ internal sealed record OpenCodeGlobalEventHubDiagnosticEvent(
     public RuntimeRelevance GetRuntimeRelevance(string runtimeDirectory, string? runtimeSessionId)
     {
         var directoryMatches = DeliveryDirectory is null || DirectoriesEqualForDiagnostics(runtimeDirectory, DeliveryDirectory);
-        if (!directoryMatches)
-        {
-            return new RuntimeRelevance(true, false, false, false, "directory-mismatch");
-        }
-
         if (!string.IsNullOrWhiteSpace(DeliverySessionId) && !string.IsNullOrWhiteSpace(runtimeSessionId))
         {
             if (!string.Equals(DeliverySessionId, runtimeSessionId, StringComparison.Ordinal))
@@ -714,7 +785,24 @@ internal sealed record OpenCodeGlobalEventHubDiagnosticEvent(
                 return new RuntimeRelevance(true, false, false, false, "session-mismatch");
             }
 
+            if (!directoryMatches)
+            {
+                var tolerated = Action == "delivered-session-id-directory-mismatch"
+                    || ReceiveState == "session-id-directory-mismatch-tolerated";
+                return new RuntimeRelevance(
+                    true,
+                    tolerated || Phase is "raw" or "first-event",
+                    true,
+                    ActiveSubscriptionMatched,
+                    tolerated ? ReceiveState : "directory-mismatch");
+            }
+
             return new RuntimeRelevance(true, true, true, ActiveSubscriptionMatched, ReceiveState);
+        }
+
+        if (!directoryMatches)
+        {
+            return new RuntimeRelevance(true, false, false, false, "directory-mismatch");
         }
 
         var includeInTrace = DeliverySessionId is null || ActiveSubscriptionMatched == true || SessionMatched == true;

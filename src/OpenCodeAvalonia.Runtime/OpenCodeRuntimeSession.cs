@@ -2712,7 +2712,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RecordDiagnosticEvent("sse", "event.filtered-fallback", null, reason, null, null, null, null);
     }
 
-    private async Task HandleServerSentEventAsync(string payload, string eventLoopSessionId, long generation, CancellationToken cancellationToken)
+    private async Task HandleServerSentEventAsync(
+        string payload,
+        string eventLoopSessionId,
+        long generation,
+        CancellationToken cancellationToken,
+        bool? managedGlobalDirectoryMatched = null)
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
@@ -2773,7 +2778,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             propertiesSessionIdPresent,
             activeSubscriptionMatched: IsCurrentEventLoopSession(eventLoopSessionId, generation),
             directoryHeaderPresent: true,
-            directoryMatched: true,
+            directoryMatched: _serverLease?.GlobalEventHub is null ? true : managedGlobalDirectoryMatched,
             receiveState: receiveState);
 
         if (type == "server.connected")
@@ -2987,7 +2992,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         NotifySessionCatalogInvalidatedFromGlobalEvent(delivery.PayloadJson);
-        await HandleServerSentEventAsync(delivery.PayloadJson, eventLoopSessionId, generation, cancellationToken).ConfigureAwait(false);
+        await HandleServerSentEventAsync(delivery.PayloadJson, eventLoopSessionId, generation, cancellationToken, delivery.DirectoryMatched).ConfigureAwait(false);
     }
 
     private Task HandleCatalogGlobalEventDeliveryAsync(
