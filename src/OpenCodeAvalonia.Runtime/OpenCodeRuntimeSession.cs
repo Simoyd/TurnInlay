@@ -7541,6 +7541,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             RecordDiagnosticEvent("turns", null, true, "invalid-json", null, null, null, null);
             return new AuthoritativeWorkBoundaryDocumentLoadResult(null, OpenCodeRuntimeRouteSupport.Unknown);
         }
+        catch (HttpRequestException ex)
+        {
+            RecordDiagnosticEvent("turns", null, true, $"request-failed:{ex.GetType().Name}", null, null, null, null);
+            return new AuthoritativeWorkBoundaryDocumentLoadResult(null, OpenCodeRuntimeRouteSupport.Unknown);
+        }
+        catch (InvalidOperationException ex)
+        {
+            RecordDiagnosticEvent("turns", null, true, $"request-failed:{ex.GetType().Name}", null, null, null, null);
+            return new AuthoritativeWorkBoundaryDocumentLoadResult(null, OpenCodeRuntimeRouteSupport.Unknown);
+        }
     }
 
     private async Task<JsonDocument?> LoadAuthoritativeWorkBoundaryDocumentAsync(CancellationToken cancellationToken)
