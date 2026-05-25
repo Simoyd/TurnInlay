@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-awaiting-coordinator-review
 - Last updated: 2026-05-25
 - Current confidence: high after max-confidence review
 - Branch/worktree: `ai/operator-parity-prevalidation` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation`
-- Next action: wait for a separate implementation instruction.
+- Next action: coordinator review, broader validation, and handoff decision; this implementation agent was instructed not to commit, push, merge, or clean up.
 
 ## Goal
 
@@ -255,7 +255,7 @@ None. Reviewers found no non-defaultable human decisions before implementation.
 
 ## Implementation Handoff
 
-Implementation should start from this plan after a separate implementation prompt. Keep changes sample-local unless a real reusable runtime/control gap is discovered. Do not introduce a shared sample orchestration layer. Preserve host-owned/sample-owned boundary language in docs.
+Implementation was performed sample-locally after a separate implementation prompt. No reusable `src/` gap was found, and no shared sample orchestration layer was introduced. Preserve host-owned/sample-owned boundary language in docs.
 
 Likely first implementation areas:
 
@@ -265,14 +265,40 @@ Likely first implementation areas:
 - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` for headless coverage.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/architecture/repo-map.md`, `docs/README.md`, and `plans/README.md` for docs/routing updates if touched truth changes.
 
+## Implementation Evidence
+
+Changed implementation areas:
+
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleHostSettings.cs`: default app-data state path, default recovery, strict option parsing, `--no-shell-state`, `--no-recover-shell-state`, and `--reset-shell-state` semantics.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleHostSettings.cs`: reviewed fix removed the default-path resolver from `Program` static initialization by keeping `Program.StartupSettings` on a no-state placeholder until `Main` can catch parser/path errors; injected empty app-data roots now simulate unresolved app-data path failures in tests.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellStateStore.cs`: sample-local state load/save/quarantine/reset helper with same-directory temp writes, no-overwrite moves, default state-root scoped backups, and custom file-scoped backups; reviewed fix now creates/validates the default state root during startup and converts failure into a fatal modal result before any load/save.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellStateStore.cs`: reviewed fix now rejects selected stacked-pane state that restore would drop, including blank stack-slot keys and selected pane ids outside the owning tab.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`: startup recovery/quarantine/reset sequencing, modal startup/fatal/save-failure reporting, close-save suppression on fatal/no-state/no-recover ignored targets, close-time save failure keep-open behavior, and preserved recovered `ExistingSessionId` export when no new `ActiveSessionId` exists.
+- `run-windows.cmd`: no-argument wrapper launch now passes the caller current directory as the fresh/no-state workspace seed while still running from the repo root for sidecar ensure/build.
+
+Changed verification/docs areas:
+
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`: added coverage for default path/settings parsing, missing/unknown option errors, startup placeholder/no-static-app-data resolution, default root creation before fresh startup, default root creation failure fatal modal handling, no-arg save/recover with later CWD ignored, no-recover no-overwrite, no-shell-state disabling load/save/quarantine/reset, reset backups, default-root corruption quarantine preserving reserved backup directories, custom file-scoped quarantine, quarantine move-failure fatal/no-overwrite behavior, close-save modal keep-open behavior, ambiguous selected stacked-pane quarantine, and quick-close preservation of recovered exact session binding.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/architecture/repo-map.md`, `docs/README.md`, and `plans/README.md`: updated default SampleHost persistence truth while preserving non-authoritative sample-shell wording.
+
+Validation evidence recorded during implementation:
+
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests"`: first attempt failed during build with an Avalonia/MSBuild file-lock on `src/OpenCodeAvalonia.Controls/obj/Debug/net10.0/OpenCodeAvalonia.Controls.pdb`; retry compiled and exposed implementation compile errors, then targeted tests passed after fixes with `75` passed, `0` failed, `0` skipped.
+- After the read-only review fixes, `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests"`: passed with `79` passed, `0` failed, `0` skipped.
+- `dotnet build OpenCodeAvalonia.sln`: passed with `0` warnings and `0` errors after the final code change.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed on the post-review-fix rerun across fast test projects; reported project totals included `13` LspBroker, `15` Core, `347` Runtime, `233` Controls, `22` DebugHost, and `104` ZellijSampleHost tests. Earlier implementation reruns exposed transient unrelated failures in `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.SubmitPromptAsyncRejectsBlockedSessionStates(state: Faulted)` during `HeadlessUnitTestSession.Dispose()` and `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.LatestAutosaveSkipsNestedNullCurrentSchemaSnapshots`; both exact failed tests passed on exact rerun before a full fast-suite pass.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`: passed; only `OpenCodeAvalonia.Controls.Tests` contained matching tests (`7` passed), and other projects reported no matching tests.
+- `git diff --check`: passed with no output.
+- Conflict-marker scan over changed source/docs areas: passed with no matches for `<<<<<<<`, `>>>>>>>`, or exact `=======` conflict separators.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass/Resolution |
 | --- | --- | --- |
-| GUI/manual smoke | Not run during planning | Out of scope until implementation/manual validation is explicitly authorized. |
-| Local app-data path proof | Pending implementation | Use .NET local-app-data resolution and headless tests with injected/temp paths; no real user app-data writes in tests. |
-| Quarantine move failure proof | Pending implementation | Add injectable filesystem or test hook so fatal no-overwrite behavior is automated without destructive real-state setup. |
-| Modal UX visual acceptance | Pending implementation/manual validation | Headless tests should prove sequencing/notification hooks; manual visual acceptance remains operator-owned unless explicitly delegated. |
+| GUI/manual smoke | Not run during implementation | Out of scope by user instruction; no interactive UI/app launch commands were run. |
+| Local app-data path proof | Implemented with automated proof | Default path uses .NET local app-data resolution; tests inject a temp app-data root and do not write real user app data. |
+| Quarantine move failure proof | Implemented with automated proof | Headless test blocks the custom backup path and verifies fatal modal/no-overwrite behavior without destructive real-state setup. |
+| Modal UX visual acceptance | Automated sequencing only; manual visual acceptance not run | Modal messages are tested through a dialog hook; manual visual acceptance remains operator-owned unless explicitly delegated. |
 
 ## Lifecycle Ledger
 
@@ -280,5 +306,8 @@ Likely first implementation areas:
 | --- | --- | --- |
 | Initial user decisions captured | Complete | This plan records default persistence, quarantine, modal, and fail-closed decisions from the conversation. |
 | Max-confidence review | Complete | Five read-only investigate lanes reviewed product/UX, data safety, architecture, validation, and docs/workflow. Findings are synthesized above. |
-| Implementation | Not started | User explicitly requested planning/max-confidence only. |
-| Validation | Not started | No implementation yet. |
+| Implementation | Complete for assigned scope | Sample-local code, tests, docs, and plan ledgers updated in the assigned task worktree. |
+| Focused validation | Passed after fixes | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests"` passed with 79 tests after the reviewed defect fixes. |
+| Broader validation | Passed for automated scope | Full solution build, fast suite, `Risk=ControlRichSurface`, `git diff --check`, and changed-area conflict-marker scan passed. |
+| Manual/UI validation | Not run | User explicitly prohibited interactive UI/app launch commands. |
+| Handoff commit/push/merge/cleanup | Not run | User explicitly instructed not to commit, push, merge, or clean up; coordinator owns handoff. |

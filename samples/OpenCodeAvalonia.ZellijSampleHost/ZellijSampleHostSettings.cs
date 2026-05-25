@@ -1,31 +1,76 @@
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
-public sealed record ZellijSampleHostSettings(string WorkspacePath, string? ShellStatePath = null, bool RecoverShellState = false)
+public sealed record ZellijSampleHostSettings(
+    string WorkspacePath,
+    string? ShellStatePath = null,
+    bool RecoverShellState = false,
+    bool ShellStateEnabled = true,
+    bool ResetShellState = false,
+    bool IsDefaultShellStatePath = false,
+    string? StartupErrorMessage = null)
 {
     public static ZellijSampleHostSettings CreateDefault()
     {
-        return new ZellijSampleHostSettings(Directory.GetCurrentDirectory());
+        return FromArgs(Array.Empty<string>());
     }
 
     public static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args)
     {
-        var settings = CreateDefault();
+        return FromArgs(args, Directory.GetCurrentDirectory(), null);
+    }
+
+    internal static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args, string currentDirectory, string? localAppDataRoot)
+    {
+        var settings = new ZellijSampleHostSettings(
+            currentDirectory,
+            ResolveDefaultShellStatePath(localAppDataRoot),
+            RecoverShellState: true,
+            ShellStateEnabled: true,
+            IsDefaultShellStatePath: true);
         var workspaceSet = false;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
-            if (string.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            if (string.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase))
             {
-                settings = settings with { WorkspacePath = args[++i] };
+                settings = settings with { WorkspacePath = ReadRequiredValue(args, ref i, "--workspace") };
                 workspaceSet = true;
             }
-            else if (string.Equals(arg, "--shell-state", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            else if (string.Equals(arg, "--shell-state", StringComparison.OrdinalIgnoreCase))
             {
-                settings = settings with { ShellStatePath = args[++i] };
+                settings = settings with
+                {
+                    ShellStatePath = ReadRequiredValue(args, ref i, "--shell-state"),
+                    ShellStateEnabled = true,
+                    IsDefaultShellStatePath = false,
+                };
             }
             else if (string.Equals(arg, "--recover-shell-state", StringComparison.OrdinalIgnoreCase))
             {
                 settings = settings with { RecoverShellState = true };
+            }
+            else if (string.Equals(arg, "--no-recover-shell-state", StringComparison.OrdinalIgnoreCase))
+            {
+                settings = settings with { RecoverShellState = false };
+            }
+            else if (string.Equals(arg, "--no-shell-state", StringComparison.OrdinalIgnoreCase))
+            {
+                settings = settings with
+                {
+                    ShellStatePath = null,
+                    ShellStateEnabled = false,
+                    RecoverShellState = false,
+                    ResetShellState = false,
+                    IsDefaultShellStatePath = false,
+                };
+            }
+            else if (string.Equals(arg, "--reset-shell-state", StringComparison.OrdinalIgnoreCase))
+            {
+                settings = settings with { ResetShellState = true, RecoverShellState = false };
+            }
+            else if (arg.StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Unknown Zellij SampleHost option '{arg}'.", nameof(args));
             }
             else if (!arg.StartsWith("--", StringComparison.Ordinal) && !workspaceSet)
             {
@@ -35,5 +80,37 @@ public sealed record ZellijSampleHostSettings(string WorkspacePath, string? Shel
         }
 
         return settings;
+    }
+
+    internal static ZellijSampleHostSettings CreateStartupError(string workspacePath, string message)
+    {
+        return new ZellijSampleHostSettings(
+            workspacePath,
+            ShellStateEnabled: false,
+            RecoverShellState: false,
+            StartupErrorMessage: message);
+    }
+
+    internal static string ResolveDefaultShellStatePath(string? localAppDataRoot)
+    {
+        var root = localAppDataRoot is null
+            ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            : localAppDataRoot;
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            throw new InvalidOperationException("Local app-data directory could not be resolved for Zellij SampleHost shell state.");
+        }
+
+        return Path.Combine(root, "OpenCodeAvalonia", "ZellijSampleHost", "shell-state.json");
+    }
+
+    private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
+    {
+        if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"{optionName} requires a value.", nameof(args));
+        }
+
+        return args[++index];
     }
 }

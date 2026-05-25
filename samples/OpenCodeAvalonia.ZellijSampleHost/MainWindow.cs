@@ -9,7 +9,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
-using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -35,6 +34,7 @@ public sealed class MainWindow : Window
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
     private readonly List<ZellijSampleTab> _tabs;
     private readonly ZellijSampleHostSettings _settings;
+    private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
@@ -63,6 +63,8 @@ public sealed class MainWindow : Window
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
     private bool _defaultStartupStarted;
+    private bool _startupFatal;
+    private bool _suppressShellStateSave;
     private int _nextWorkspaceOrdinal;
 
     public MainWindow()
@@ -75,7 +77,15 @@ public sealed class MainWindow : Window
         _settings = settings;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
-        var restoredState = TryLoadTrustedShellState(settings);
+        var startupState = ZellijSampleShellStateStore.PrepareStartup(settings);
+        if (!string.IsNullOrWhiteSpace(startupState.NoticeTitle) && !string.IsNullOrWhiteSpace(startupState.NoticeMessage))
+        {
+            _startupModalMessages.Add(new ZellijSampleModalMessage(startupState.NoticeTitle, startupState.NoticeMessage));
+        }
+
+        _startupFatal = startupState.Fatal;
+        _suppressShellStateSave = startupState.SuppressSave;
+        var restoredState = startupState.State;
         _tabs = restoredState is null
             ? CreateTabs(settings.WorkspacePath)
             : CreateTabs(restoredState, settings.WorkspacePath);
@@ -132,6 +142,10 @@ public sealed class MainWindow : Window
     internal IReadOnlyList<ZellijLayoutOption> CurrentLayoutOptions => _layoutOptions;
 
     internal bool WorkspaceHeadersOnLeft => _workspaceHeadersOnLeft;
+
+    internal IReadOnlyList<ZellijSampleModalMessage> ModalMessagesForTesting => _startupModalMessages;
+
+    internal Func<Window, ZellijSampleModalMessage, Task>? ModalDialogForTesting { get; set; }
 
     internal ZellijSampleShellState ExportShellStateForTesting()
     {
@@ -635,9 +649,9 @@ public sealed class MainWindow : Window
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        _defaultStartupCts.Cancel();
         if (_closeAfterShutdown)
         {
+            _defaultStartupCts.Cancel();
             Closing -= OnClosing;
             return;
         }
@@ -648,7 +662,12 @@ public sealed class MainWindow : Window
             return;
         }
 
-        TrySaveConfiguredShellState();
+        if (!_suppressShellStateSave && !await TrySaveConfiguredShellStateAsync().ConfigureAwait(true))
+        {
+            return;
+        }
+
+        _defaultStartupCts.Cancel();
         _shutdownStarted = true;
         _statusText = "Shutting down started or pending sample panes...";
         try
@@ -678,12 +697,80 @@ public sealed class MainWindow : Window
         Opened -= OnOpened;
         try
         {
+            foreach (var message in _startupModalMessages)
+            {
+                await ShowModalMessageAsync(message).ConfigureAwait(true);
+            }
+
+            if (_startupFatal)
+            {
+                _suppressShellStateSave = true;
+                _shutdownStarted = true;
+                _closeAfterShutdown = true;
+                Close();
+                return;
+            }
+
             await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
         {
             _statusText = "Default pane startup canceled during sample host shutdown.";
         }
+    }
+
+    private async Task ShowModalMessageAsync(ZellijSampleModalMessage message)
+    {
+        if (ModalDialogForTesting is { } showForTesting)
+        {
+            await showForTesting(this, message).ConfigureAwait(true);
+            return;
+        }
+
+        var dialog = new Window
+        {
+            Title = message.Title,
+            Width = 560,
+            Height = 260,
+            MinWidth = 460,
+            MinHeight = 220,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        dialog.Content = BuildModalMessageContent(message, dialog);
+        await dialog.ShowDialog(this).ConfigureAwait(true);
+    }
+
+    private static Control BuildModalMessageContent(ZellijSampleModalMessage message, Window dialog)
+    {
+        var closeButton = new Button
+        {
+            Content = "OK",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MinWidth = 84,
+        };
+        var panel = new StackPanel
+        {
+            Spacing = 14,
+            Margin = new Thickness(18),
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = message.Title,
+                    FontWeight = FontWeight.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new TextBlock
+                {
+                    Text = message.Message,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                closeButton,
+            },
+        };
+        closeButton.Click += (_, _) => dialog.Close();
+        return panel;
     }
 
     private Control BuildWorkspaceControls()
@@ -1565,6 +1652,7 @@ public sealed class MainWindow : Window
             pane.IsStarted = false;
             pane.StartupFailed = false;
             pane.HasRecordedUserPrompt = false;
+            pane.RestoredSessionId = null;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
         }
@@ -1930,6 +2018,7 @@ public sealed class MainWindow : Window
             pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, ownerWorkspacePath)
                 ? null
                 : normalizedWorkspacePath;
+            pane.RestoredSessionId = null;
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
@@ -2670,96 +2759,33 @@ public sealed class MainWindow : Window
                     pane.Id,
                     pane.Title,
                     pane.WorkspaceOverride,
-                    pane.Control.ActiveSessionId)).ToArray())).ToArray());
+                    pane.Control.ActiveSessionId ?? pane.RestoredSessionId)).ToArray())).ToArray());
     }
 
-    private void TrySaveConfiguredShellState()
+    private async Task<bool> TrySaveConfiguredShellStateAsync()
     {
-        if (string.IsNullOrWhiteSpace(_settings.ShellStatePath))
+        if (!_settings.ShellStateEnabled || string.IsNullOrWhiteSpace(_settings.ShellStatePath))
         {
-            return;
+            return true;
         }
 
         try
         {
             SaveShellState(_settings.ShellStatePath);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            _statusText = $"Sample shell state was not saved: {ex.Message}";
+            await ShowModalMessageAsync(new ZellijSampleModalMessage(
+                "Zellij SampleHost shell state was not saved",
+                $"Shell-state save failed. The previous shell state was preserved and the app was kept open. {ex.Message}")).ConfigureAwait(true);
+            return false;
         }
     }
 
     private void SaveShellState(string filePath)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
-        if (!string.IsNullOrWhiteSpace(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(filePath, JsonSerializer.Serialize(ExportShellState(), new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
-    }
-
-    private static ZellijSampleShellState? TryLoadTrustedShellState(ZellijSampleHostSettings settings)
-    {
-        if (!settings.RecoverShellState
-            || string.IsNullOrWhiteSpace(settings.ShellStatePath)
-            || !File.Exists(settings.ShellStatePath))
-        {
-            return null;
-        }
-
-        try
-        {
-            var json = File.ReadAllText(settings.ShellStatePath);
-            var state = JsonSerializer.Deserialize<ZellijSampleShellState>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            return IsTrustedShellState(state) ? state : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
-        {
-            return null;
-        }
-    }
-
-    private static bool IsTrustedShellState(ZellijSampleShellState? state)
-    {
-        if (state is null
-            || state.SchemaVersion != ZellijSampleShellState.CurrentSchemaVersion
-            || state.Tabs is null
-            || state.Tabs.Count == 0
-            || string.IsNullOrWhiteSpace(state.ActiveTabId))
-        {
-            return false;
-        }
-
-        var tabIds = new HashSet<string>(StringComparer.Ordinal);
-        var paneIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var tab in state.Tabs)
-        {
-            if (string.IsNullOrWhiteSpace(tab.Id)
-                || string.IsNullOrWhiteSpace(tab.Title)
-                || string.IsNullOrWhiteSpace(tab.WorkspacePath)
-                || tab.SelectedStackedPaneIds is null
-                || tab.Panes is null
-                || tab.Panes.Count == 0
-                || !tabIds.Add(tab.Id))
-            {
-                return false;
-            }
-
-            foreach (var pane in tab.Panes)
-            {
-                if (string.IsNullOrWhiteSpace(pane.Id)
-                    || string.IsNullOrWhiteSpace(pane.Title)
-                    || !paneIds.Add(pane.Id))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return tabIds.Contains(state.ActiveTabId);
+        ZellijSampleShellStateStore.Save(filePath, ExportShellState());
     }
 
     private static string CreateDefaultWorkspaceTitle(int ordinal)
