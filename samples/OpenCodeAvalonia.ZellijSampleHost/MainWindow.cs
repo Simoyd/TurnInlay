@@ -121,6 +121,7 @@ public sealed class MainWindow : Window
         // Hard-coded to 80% of a 1920x1040 desktop work area: 1080p minus a 40px bottom taskbar.
         Width = DefaultWindowWidth;
         Height = DefaultWindowHeight;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         MinWidth = 1180;
         MinHeight = 760;
         Background = Brush.Parse("#070A10");

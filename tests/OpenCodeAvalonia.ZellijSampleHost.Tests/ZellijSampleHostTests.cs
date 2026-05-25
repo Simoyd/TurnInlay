@@ -66,7 +66,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowDefaultsToEightyPercentOfHardCoded1080pWorkArea()
+    public async Task MainWindowDefaultsToEightyPercentOfHardCoded1080pWorkAreaAndCenteredStartup()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -76,6 +76,7 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Equal(1536, window.Width);
             Assert.Equal(832, window.Height);
+            Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
 
             window.Close();
             return true;
