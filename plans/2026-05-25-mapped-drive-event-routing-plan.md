@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implementation-validated-uncommitted
 - Last updated: 2026-05-25
-- Current confidence: high for the planned code route; live mapped-drive proof confirms the failure mode, while final correctness still requires implementation validation
-- Next action: separate implementation prompt to update global-event routing, diagnostics, tests, and docs
+- Current confidence: high for the implemented code route and DebugHost diagnostic sanitizer follow-up; automated runtime/global-event validation passed, while manual mapped-drive UI proof remains not authorized in this turn
+- Next action: coordinator review and handoff decision after sanitizer/plan cleanup; no push, merge, rebase, cleanup, or commit was authorized for this implementation turn
 
 ## Goal
 
@@ -95,10 +95,11 @@ None. The user has already confirmed the intended direction: receive the event p
 
 ## Gaps, Concerns, And Blockers
 
-- Existing docs and tests currently encode the old behavior that non-matching directories are ignored even for same-session events; implementation must update them deliberately rather than accidentally weakening a guard.
-- Need implementation-time review of diagnostic sanitizer allowlists if new diagnostic labels are added.
-- Need implementation-time search for every test asserting same-session wrong-directory drops; reviewers identified several likely locations but did not run tests.
-- No implementation is authorized in this planning turn.
+- Resolved in the uncommitted implementation: docs and runtime tests were updated to supersede the old same-session wrong-directory drop invariant with directory-first authoritative `properties.sessionID` fallback while preserving different-session and non-session isolation.
+- Resolved in this follow-up: the DebugHost diagnostic-window sanitizer allowlists `delivered-session-id-directory-mismatch` as a trace `Status`, not only as an `Action`, and the DebugHost diagnostics test fixture proves the status is not redacted.
+- Resolved in the uncommitted implementation: focused shared-sidecar/global-event tests were updated for same-session directory-mismatch fallback, runtime prompt-error recovery, different-session isolation, and directory-scoped non-session isolation.
+- Superseded: `No implementation is authorized in this planning turn` was true for the initial planning pass only. The later implementation prompt authorized changes in this existing task worktree while still forbidding commit, push, merge, cleanup, and GUI/app launch.
+- Remaining manual blocker: mapped-drive DebugHost UI/provider proof for the fixed route was not authorized and has not been run; automated tests are the implementation proof route for this turn.
 
 ## Acceptance Criteria
 
@@ -113,7 +114,7 @@ None. The user has already confirmed the intended direction: receive the event p
 - Planning/docs validation for this plan:
   - `git diff --check`
   - Markdown conflict-marker scan under `AGENTS.md README.md docs plans samples`
-- Later implementation validation should include:
+- Implementation validation includes:
   - focused shared-sidecar/global-event tests in `OpenCodeRuntimeSessionSharedSidecarTests`, updating old same-session wrong-directory expectations and preserving different-session/non-session isolation
   - focused prompt-error recovery test proving managed `/global/event` `session.error` with mismatched directory reaches runtime recovery
   - existing prompt-error recovery tests, including `AcceptedPromptSessionErrorAddsSanitizedTerminalErrorAndUnblocksSubmission`
@@ -121,7 +122,22 @@ None. The user has already confirmed the intended direction: receive the event p
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
   - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` for live sidecar route/event confidence when prerequisites are available
   - `Risk=RuntimePolling` only if implementation touches reconnect, fallback polling, or active-run settling code
+  - focused DebugHost diagnostic-window sanitizer test proving tolerated-mismatch trace status is not redacted
   - optional/manual DebugHost repro using mapped drive workspace if operator authorizes UI launch or provides evidence
+
+## Implementation Validation Results
+
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch|FullyQualifiedName~ManagedSessionErrorWithAuthoritativeSessionIdAndDirectoryMismatchUnblocksPrompt|FullyQualifiedName~CrossWorkspaceManagedSessionsShareOneGlobalStreamAndKeepDifferentSessionEventsIsolated|FullyQualifiedName~CrossWorkspaceManagedApprovalsStaySessionScoped|FullyQualifiedName~CrossWorkspaceManagedQuestionsStaySessionScoped|FullyQualifiedName~GlobalSessionEventsInvalidateWorkspaceCatalogWithoutReplayCursorClaim|FullyQualifiedName~AcceptedPromptSessionErrorAddsSanitizedTerminalErrorAndUnblocksSubmission"` - passed, 7 tests.
+- `dotnet build OpenCodeAvalonia.sln` - failed on first attempt with Avalonia `obj/Debug/net10.0/OpenCodeAvalonia.Controls.dll` file lock during parallel build; no code failure identified.
+- `dotnet build OpenCodeAvalonia.sln -m:1` - passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` - passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` - failed first because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was unset.
+- `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT="/home/operator/source/repos/worktrees/OpenCodeAvalonia-mapped-drive-event-routing-plan/samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native" dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` - passed, 17 runtime tests; non-runtime projects reported no matching tests.
+- `git diff --check` - passed.
+- Markdown/code conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` - passed.
+- `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"` - passed, 1 DebugHost diagnostics sanitizer test.
+- `git diff --check` - passed after DebugHost sanitizer and plan cleanup follow-up.
+- Conflict-marker scan for touched follow-up files (`plans/2026-05-25-mapped-drive-event-routing-plan.md`, `samples/OpenCodeAvalonia.DebugHost/DebugHostDiagnostics.cs`, `tests/OpenCodeAvalonia.DebugHost.Tests/DebugHostTests.cs`) - passed.
 
 ## Implementation Handoff
 
@@ -143,9 +159,9 @@ None. The user has already confirmed the intended direction: receive the event p
 | Item | Status | Notes |
 | --- | --- | --- |
 | Live mapped-drive DebugHost evidence | Available | User launched `debug-windows.cmd`; diagnostics confirmed `session.error` dropped as directory mismatch. |
-| Manual UI validation for the eventual fix | Not available in this planning turn | Requires later user/operator authorization or evidence. Not required to write this plan. |
+| Manual UI validation for the eventual fix | Not authorized for this implementation turn | User explicitly did not authorize GUI/sample host launches; automated runtime tests are the implementation proof route for this turn. |
 | Upstream change | Not needed | User confirmed OpenCodeAvalonia should receive upstream's already-emitted event properly. |
-| Implementation authorization | Blocked by current prompt | User asked for plan and max-confidence only; do not implement. |
+| Implementation authorization | Available | User authorized implementation in the existing task worktree without push, merge, rebase, cleanup, or commit. |
 
 ## Flat Done Ledger
 
@@ -155,4 +171,14 @@ None. The user has already confirmed the intended direction: receive the event p
 - [x] Ran max-confidence read-only review lanes.
 - [x] Synthesized review findings into this plan.
 - [x] Ran docs-only validation (`git diff --check`; Markdown conflict-marker scan).
-- [ ] Committed planning artifact to task branch.
+- [x] Committed planning artifact to task branch (`0d01984`).
+- [x] Implemented directory-first authoritative `properties.sessionID` fallback for managed global-event dispatch.
+- [x] Updated runtime/global-hub diagnostics to expose `delivered-session-id-directory-mismatch` and `session-id-directory-mismatch-tolerated` instead of ordinary delivered/directory-matched state.
+- [x] Updated focused runtime tests for same-session mismatched-directory prompt error recovery, diagnostics, and cross-session/directory-scoped isolation.
+- [x] Updated current docs for managed global-event routing truth.
+- [x] Ran focused runtime, solution build, fast-suite, RuntimeSidecar risk, whitespace, and conflict-marker validation.
+- [x] Fixed DebugHost diagnostic-window status sanitizer allowlist for `delivered-session-id-directory-mismatch`.
+- [x] Added DebugHost diagnostics sanitizer test coverage proving tolerated-mismatch trace status is not redacted.
+- [x] Reconciled stale implementation-time gaps and blockers in this plan while keeping manual UI/provider proof not run.
+- [x] Ran focused DebugHost sanitizer test plus follow-up diff/conflict-marker validation.
+- [x] Handoff lane verified expected file scope, no unresolved conflicts, and commit readiness for local task-branch handoff.

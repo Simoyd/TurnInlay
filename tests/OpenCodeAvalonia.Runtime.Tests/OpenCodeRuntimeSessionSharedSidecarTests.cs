@@ -880,7 +880,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalEventFanoutRoutesOnlySameDirectoryMatchingSessionEvents()
+    public async Task GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -916,8 +916,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             sessionID = first.SessionId,
             info = new { id = "msg_other_dir", sessionID = first.SessionId },
         });
-        await Task.Delay(300);
-        Assert.DoesNotContain(first.Messages, message => HasText(message, "OTHER DIRECTORY"));
+        await WaitUntilAsync(() => HasText(first, "OTHER DIRECTORY"), TimeSpan.FromSeconds(3));
+        Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "sse"
+            && entry.EventType == "message.updated"
+            && entry.Action == "received"
+            && entry.DirectoryMatched == false);
 
         server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_second", "SECOND")]);
         server.PushGlobalEvent(workspace, "message.updated", new
@@ -935,7 +939,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task CrossWorkspaceManagedSessionsShareOneGlobalStreamButRouteEventsByDirectory()
+    public async Task CrossWorkspaceManagedSessionsShareOneGlobalStreamAndKeepDifferentSessionEventsIsolated()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -967,14 +971,107 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_wrong_dir", "WRONG DIRECTORY")]);
         server.PushGlobalEvent(secondWorkspace, "message.updated", new { sessionID = first.SessionId });
+        await WaitUntilAsync(() => HasText(first, "WRONG DIRECTORY"), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(second.Messages, message => HasText(message, "WRONG DIRECTORY"));
+
+        server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_wrong_session", "WRONG SESSION")]);
+        server.PushGlobalEvent(firstWorkspace, "message.updated", new { sessionID = second.SessionId });
         await Task.Delay(300);
-        Assert.DoesNotContain(first.Messages, message => HasText(message, "WRONG DIRECTORY"));
+        Assert.DoesNotContain(first.Messages, message => HasText(message, "WRONG SESSION"));
 
         server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_second_cross", "SECOND CROSS")]);
         server.PushGlobalEvent(secondWorkspace, "message.updated", new { sessionID = second.SessionId });
         await WaitUntilAsync(() => HasText(second, "SECOND CROSS"), TimeSpan.FromSeconds(3));
         Assert.DoesNotContain(first.Messages, message => HasText(message, "SECOND CROSS"));
         Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task ManagedSessionErrorWithAuthoritativeSessionIdAndDirectoryMismatchUnblocksPrompt()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-prompt-error-a");
+        var equivalentDirectory = Path.Combine(Path.GetTempPath(), "opencode-avalonia-prompt-error-alias");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        var errorChanges = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.Kind.HasFlag(OpenCodeSessionChangeKind.Error))
+            {
+                errorChanges++;
+            }
+        };
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await session.SubmitAsync("use unsupported model through mapped path");
+
+        server.PushGlobalEvent(equivalentDirectory, "session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Bad Request",
+            detail = "The 'gpt-5.5-pro' model is not supported. Authorization: Bearer SECRET_token api_key=SECRET_key",
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message => message.Role == OpenCodeMessageRole.Assistant
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                        && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.EventType == "session.error"
+                && entry.Action == "delivered-session-id-directory-mismatch"
+                && entry.ReceiveState == "session-id-directory-mismatch-tolerated"
+                && entry.DirectoryMatched == false
+                && entry.ActiveSubscriptionMatched == true),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(errorChanges > 0);
+        Assert.Equal("Ready", session.StatusText);
+        Assert.Contains("Bad Request", session.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_token", session.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_key", session.LastError, StringComparison.Ordinal);
+        var terminal = Assert.Single(session.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))));
+        var terminalText = terminal.Parts.OfType<OpenCodeTextMessagePart>().Single().Text;
+        Assert.Contains("gpt-5.5-pro", terminalText, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_token", terminalText, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_key", terminalText, StringComparison.Ordinal);
+        Assert.Equal("error", terminal.Metadata.FinishReason);
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "sse"
+            && entry.EventType == "session.error"
+            && entry.Action == "received"
+            && entry.DirectoryMatched == false);
+        var trace = session.ExportDiagnosticTraceWindows();
+        Assert.True(TraceContainsToleratedMismatch(trace), "Expected trace window to include the tolerated session-id directory mismatch.");
+
+        await session.SubmitAsync("next prompt after mapped-path error");
+        Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "next prompt after mapped-path error"));
+
+        static bool TraceContainsToleratedMismatch(OpenCodeRuntimeDiagnosticTraceSnapshot trace)
+        {
+            return (trace.Current?.Events.Any(IsToleratedMismatch) ?? false)
+                   || trace.Completed.Any(window => window.Events.Any(IsToleratedMismatch));
+        }
+
+        static bool IsToleratedMismatch(OpenCodeRuntimeDiagnosticTraceEvent entry)
+        {
+            return entry.Phase == "global-hub"
+                   && entry.EventType == "session.error"
+                   && entry.Status == "delivered-session-id-directory-mismatch"
+                   && entry.ReceiveState == "session-id-directory-mismatch-tolerated"
+                   && entry.DirectoryMatched == false;
+        }
     }
 
     [Fact]
@@ -1032,13 +1129,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         server.SetPermissions(first.SessionId, [server.CreateApproval(first.SessionId, "perm-first", "read")]);
         server.SetPermissions(second.SessionId, [server.CreateApproval(second.SessionId, "perm-second", "write")]);
-        server.PushGlobalEvent(secondWorkspace, "permission.asked", new { sessionID = first.SessionId });
+        server.PushGlobalEvent(secondWorkspace, "permission.asked", new { sessionID = second.SessionId });
         await Task.Delay(300);
         Assert.Null(first.PendingApproval);
+        Assert.Equal("perm-second", second.PendingApproval?.RequestId);
 
         server.PushGlobalEvent(firstWorkspace, "permission.asked", new { sessionID = first.SessionId });
         await WaitUntilAsync(() => first.PendingApproval?.RequestId == "perm-first", TimeSpan.FromSeconds(3));
-        Assert.Null(second.PendingApproval);
+        Assert.Equal("perm-second", second.PendingApproval?.RequestId);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             first.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-second", OpenCodeApprovalReply.Once)));
@@ -1075,13 +1173,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         server.SetQuestions(first.SessionId, [server.CreateQuestion(first.SessionId, "question-first")]);
         server.SetQuestions(second.SessionId, [server.CreateQuestion(second.SessionId, "question-second")]);
-        server.PushGlobalEvent(secondWorkspace, "question.asked", new { sessionID = first.SessionId });
+        server.PushGlobalEvent(secondWorkspace, "question.asked", new { sessionID = second.SessionId });
         await Task.Delay(300);
         Assert.Null(first.PendingQuestion);
+        Assert.Equal("question-second", second.PendingQuestion?.RequestId);
 
         server.PushGlobalEvent(firstWorkspace, "question.asked", new { sessionID = first.SessionId });
         await WaitUntilAsync(() => first.PendingQuestion?.RequestId == "question-first", TimeSpan.FromSeconds(3));
-        Assert.Null(second.PendingQuestion);
+        Assert.Equal("question-second", second.PendingQuestion?.RequestId);
 
         var replyError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             first.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-second", [["continue"]])));

@@ -522,6 +522,7 @@ public sealed class DebugHostTests : IDisposable
         Assert.Contains("SECRET_DELTA_TRACE_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_EVENT_TYPE_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_ACTION_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("delivered-session-id-directory-mismatch", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_MESSAGE_ID_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_PART_ID_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_TRIGGER_CANARY", fixtureJson, StringComparison.Ordinal);
@@ -565,6 +566,8 @@ public sealed class DebugHostTests : IDisposable
             Assert.True(latestBody.RootElement.GetProperty("textGrowth").GetProperty("assistantAnswerTextGrew").GetBoolean());
             Assert.True(latestBody.RootElement.GetProperty("sseReceive").GetProperty("rawEventsRead").GetInt32() >= 1);
             Assert.True(latestBody.RootElement.GetProperty("refreshSummaries").GetArrayLength() >= 1);
+            Assert.Contains(latestBody.RootElement.GetProperty("events").EnumerateArray(), entry =>
+                entry.GetProperty("status").GetString() == "delivered-session-id-directory-mismatch");
             Assert.StartsWith("local:", latestBody.RootElement.GetProperty("runtimeInstanceId").GetString(), StringComparison.Ordinal);
             Assert.StartsWith("local:", latestBody.RootElement.GetProperty("sessionId").GetString(), StringComparison.Ordinal);
         }
@@ -591,6 +594,7 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_TRIGGER_CANARY", latestJson, StringComparison.Ordinal);
         Assert.Contains("bus.global", latestJson, StringComparison.Ordinal);
         Assert.Contains("global.bus", latestJson, StringComparison.Ordinal);
+        Assert.Contains("delivered-session-id-directory-mismatch", latestJson, StringComparison.Ordinal);
         Assert.Contains("emit-attempt", latestJson, StringComparison.Ordinal);
         Assert.Contains("emit-returned", latestJson, StringComparison.Ordinal);
         Assert.Contains("observed", latestJson, StringComparison.Ordinal);
@@ -654,6 +658,7 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_TRIGGER_CANARY", exportJson, StringComparison.Ordinal);
         Assert.Contains("bus.global", exportJson, StringComparison.Ordinal);
         Assert.Contains("global.bus", exportJson, StringComparison.Ordinal);
+        Assert.Contains("delivered-session-id-directory-mismatch", exportJson, StringComparison.Ordinal);
         Assert.DoesNotContain("route.SECRET_STAGE_CANARY", exportJson, StringComparison.Ordinal);
 
         var missing = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/missing");
@@ -1231,7 +1236,7 @@ public sealed class DebugHostTests : IDisposable
                 true,
                 "SECRET_PROMPT_TRACE_CANARY SECRET_DELTA_TRACE_CANARY C:\\repo\\secret.txt C%3A%5Crepo%5Csecret.txt gpt-5.5 providerID modelID provider%2FID model%3Asecret agent%23secret hash%23value",
                 null,
-                null,
+                "delivered-session-id-directory-mismatch",
                 null,
                 null,
                 null,

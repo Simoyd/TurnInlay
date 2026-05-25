@@ -2116,7 +2116,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         private int CountHubDirectoryMismatches()
         {
-            return Events.Count(static entry => entry.Phase == "global-hub" && entry.ReceiveState == "directory-mismatch");
+            return Events.Count(static entry => entry.Phase == "global-hub" && entry.ReceiveState is "directory-mismatch" or "session-id-directory-mismatch-tolerated");
         }
 
         private int CountSessionReceiveEvents()

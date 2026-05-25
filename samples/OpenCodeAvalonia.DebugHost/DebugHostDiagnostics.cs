@@ -396,7 +396,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         return value switch
         {
-            "start" or "complete" or "failed" or "cancelled" or "queued" or "received" or "unsupported-event" or "ignored-session-mismatch" or "ignored-sync" or "applied" or "rejected" or "parsed" or "ignored" or "connected" or "delivered" or "drop-no-subscriber" or "drop-directory-mismatch" or "retry-delay" or "authorization-failed" or "envelope-error" or "shape" or "superseded" or "new-window-started" or "refresh-complete" or "refresh-failed" or "refresh-cancelled" or "header-sent" or "snapshot" or "disabled" or "snapshot-failed" or "accepted" or "dispatched" or "returned" or "error" or "provider-stream-start" or "chunk" or "publish" or "emit" or "write" or "attempt" or "published" or "emit-attempt" or "emit-returned" or "observed" or "updated" or "skipped" or "end" or "connect" or "queue" or "disconnect" or "fault" or "envelope" => value,
+            "start" or "complete" or "failed" or "cancelled" or "queued" or "received" or "unsupported-event" or "ignored-session-mismatch" or "ignored-sync" or "applied" or "rejected" or "parsed" or "ignored" or "connected" or "delivered" or "delivered-session-id-directory-mismatch" or "drop-no-subscriber" or "drop-directory-mismatch" or "retry-delay" or "authorization-failed" or "envelope-error" or "shape" or "superseded" or "new-window-started" or "refresh-complete" or "refresh-failed" or "refresh-cancelled" or "header-sent" or "snapshot" or "disabled" or "snapshot-failed" or "accepted" or "dispatched" or "returned" or "error" or "provider-stream-start" or "chunk" or "publish" or "emit" or "write" or "attempt" or "published" or "emit-attempt" or "emit-returned" or "observed" or "updated" or "skipped" or "end" or "connect" or "queue" or "disconnect" or "fault" or "envelope" => value,
             null or "" => "unknown",
             _ => "redacted",
         };
@@ -420,7 +420,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return value switch
         {
             null => null,
-            "current" or "completed" or "failed" or "cancelled" or "superseded" or "error" or "complete" or "no-active" or "unknown" or "opencode.avalonia.stream.diagnostics.v1" => value,
+            "current" or "completed" or "failed" or "cancelled" or "superseded" or "error" or "complete" or "no-active" or "unknown" or "delivered-session-id-directory-mismatch" or "opencode.avalonia.stream.diagnostics.v1" => value,
             _ when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) => value,
             _ => "redacted",
         };
@@ -431,7 +431,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return value switch
         {
             null => null,
-            "parsed" or "session-mismatch" or "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber" or "parse-or-envelope-error" or "diagnostic-only-sync" or "heartbeat" or "delivered" or "reconnect" or "fail-closed" or "ready" or "not-started" or "insufficient/subscription-race" or "connected" or "failed" or "ended" or "active" or "cancelled" or "faulted" or "blocked" or "insufficient" or "classified" or "text-delta" or "reasoning-delta" or "tool-control" or "final" or "error" or "control" => value,
+            "parsed" or "session-mismatch" or "directory-mismatch" or "session-id-directory-mismatch-tolerated" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber" or "parse-or-envelope-error" or "diagnostic-only-sync" or "heartbeat" or "delivered" or "reconnect" or "fail-closed" or "ready" or "not-started" or "insufficient/subscription-race" or "connected" or "failed" or "ended" or "active" or "cancelled" or "faulted" or "blocked" or "insufficient" or "classified" or "text-delta" or "reasoning-delta" or "tool-control" or "final" or "error" or "control" => value,
             _ => "redacted",
         };
     }

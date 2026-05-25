@@ -31,7 +31,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 - Each shared lease entry owns a synchronized manager-created global-event hub so concurrent compatible acquires cannot race into duplicate `/global/event` stream owners for the same lease key/process.
 - Session state, approvals, questions, cancellation, capabilities, polling, diagnostics, and errors must remain session-scoped even when the process is shared.
 - Duplicate controls attached to the same upstream session must have an explicit policy before being advertised as supported, either blocked as conflicting writable sessions or serialized as a deliberate mirrored-session mode.
-- Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now implemented for the built-in runtime path by excluding workspace path from process lease identity while keeping normal request-scoped directory routing, per-workspace lease/bootstrap state, manager-owned global-event directory demux, explicit workspace filtering for route-backed catalog/get/children rows, and active-session request scoping for approvals/questions/cancellation.
+- Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now implemented for the built-in runtime path by excluding workspace path from process lease identity while keeping normal request-scoped directory routing, per-workspace lease/bootstrap state, manager-owned global-event directory-first demux with same-session authoritative-session-id mismatch tolerance, explicit workspace filtering for route-backed catalog/get/children rows, and active-session request scoping for approvals/questions/cancellation.
 - Shared topology is orthogonal to first-RC current-RID scope: it does not authorize multi-RID sidecar publication, package-managed sidecar acquisition, or release-grade sidecar distribution claims.
 
 ## Validation Before Claiming Implemented
@@ -44,7 +44,7 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - failed built-in startup after lease acquisition releases the partial session's lease and does not strand a shared sidecar reference;
 - fixed-port and random-port behavior does not race into duplicate processes;
 - event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace and cross-workspace managed sessions;
-- cross-workspace event delivery remains correct through manager-owned `/global/event` directory filtering, with no event, approval, question, cancellation, catalog, child-session, shell, or file-operation leakage between different working directories;
+- cross-workspace event delivery remains correct through manager-owned `/global/event` directory-first filtering plus same-session authoritative-session-id mismatch tolerance, with no event, approval, question, cancellation, catalog, child-session, shell, or file-operation leakage between different working directories;
 - local current-RID live custom-sidecar proof covers the multi-session behavior.
 
 ## Consequences
