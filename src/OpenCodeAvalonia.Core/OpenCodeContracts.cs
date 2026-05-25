@@ -351,6 +351,11 @@ public sealed record OpenCodeRuntimeActionResult(OpenCodeRuntimeActionKind Kind,
     public Uri? ShareUri { get; init; }
 }
 
+public sealed record OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind Kind)
+{
+    public string? SourceMessageId { get; init; }
+}
+
 public sealed record OpenCodeDiagnosticItem(string Key, string Value);
 
 public sealed record OpenCodeToolActivity(
@@ -950,6 +955,14 @@ public interface IOpenCodeRuntimeActionSession
     Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(
         OpenCodeRuntimeActionKind action,
         CancellationToken cancellationToken = default);
+
+    Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(
+        OpenCodeRuntimeActionInvocation invocation,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        return ExecuteRuntimeActionAsync(invocation.Kind, cancellationToken);
+    }
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

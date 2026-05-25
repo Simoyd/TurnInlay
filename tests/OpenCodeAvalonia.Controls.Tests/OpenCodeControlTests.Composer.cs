@@ -1549,7 +1549,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerClearsExactRuntimeActionSlashCommandBeforeActionCompletes()
+    public async Task ComposerKeepsExactRuntimeActionSlashCommandUntilActionCompletes()
     {
         await _session.Dispatch(async () =>
         {
@@ -1572,9 +1572,55 @@ public sealed partial class OpenCodeControlTests
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
 
-            Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal("/compact", composer.Text);
+            Assert.Equal("/compact".Length, composer.CaretIndex);
+            Assert.Equal("/compact", control.GetDraftText());
+
             fakeSession.RuntimeActionRelease.SetResult(true);
+            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerExactRuntimeActionSlashFailurePreservesDraftAndAttachments()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.RuntimeActionException = new InvalidOperationException("action failed");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+
+            window.Show();
             await Task.Delay(75);
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitForLayoutAsync(1);
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
+            Assert.Equal("/compact", composer.Text);
+            Assert.Equal("/compact", control.GetDraftText());
+            Assert.True(attachments!.IsVisible);
+
+            fakeSession.RuntimeActionException = null;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments.IsVisible);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2522,6 +2568,36 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DirectRuntimeActionInvocationForwardsSourceMessageContext()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork")],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+
+            await control.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+            {
+                SourceMessageId = "msg-selected",
+            });
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
+            Assert.Equal("msg-selected", fakeSession.LastRuntimeActionSourceMessageId);
+            Assert.NotNull(request);
+            Assert.Equal("ses-fork", request!.Target.SessionId);
+
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);

@@ -864,6 +864,63 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptStartPaddingLivesInsideScrollContentOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateShortAssistantResponse();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 420,
+                Height = 320,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var toolbarPanel = control.FindControl<Border>("ToolbarPanel");
+            var transcript = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            var paddingHost = control.FindControl<Border>("TranscriptScrollContentPaddingHost");
+            var transcriptItems = control.FindControl<ItemsRepeater>("TranscriptItems");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(toolbarPanel);
+            Assert.NotNull(transcript);
+            Assert.NotNull(paddingHost);
+            Assert.NotNull(transcriptItems);
+            var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
+            var startPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptStartPadding");
+            Assert.Equal(0, chromeSpacing);
+            Assert.Equal(new Thickness(0, 8, 0, 0), startPadding);
+            Assert.Equal(startPadding, paddingHost!.Padding);
+            Assert.Contains(transcript!, paddingHost.GetVisualAncestors());
+            Assert.Contains(paddingHost, transcriptItems!.GetVisualAncestors());
+
+            var toolbarBounds = GetBoundsRelativeTo(toolbarPanel!, chromeRoot!);
+            var transcriptBounds = GetBoundsRelativeTo(transcript!, chromeRoot);
+            Assert.InRange(transcriptBounds.Top - toolbarBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
+
+            var topLevelMessageGroup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && grid.DataContext is OpenCodeMessageViewItem));
+            var paddingHostBounds = GetBoundsRelativeTo(paddingHost, transcript);
+            var messageBounds = GetBoundsRelativeTo(topLevelMessageGroup, transcript);
+            Assert.InRange(Math.Abs(paddingHostBounds.Top), 0, 1);
+            Assert.InRange(messageBounds.Top - paddingHostBounds.Top, startPadding.Top - 1, startPadding.Top + 1);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows()
     {
         await _session.Dispatch(async () =>

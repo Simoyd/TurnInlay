@@ -580,15 +580,19 @@
              </StackPanel>
           </DataTemplate>
         </ScrollViewer.Resources>
-        <ItemsRepeater x:Name="TranscriptItems"
-                       Classes="ocaChrome"
-                       ItemsSource="{Binding Messages}"
-                       ItemTemplate="{StaticResource TranscriptMessageTemplate}"
-                       HorizontalAlignment="Stretch">
-          <ItemsRepeater.Layout>
-            <NonVirtualizingStackLayout Orientation="Vertical" />
-          </ItemsRepeater.Layout>
-        </ItemsRepeater>
+        <Border x:Name="TranscriptScrollContentPaddingHost"
+                Padding="{DynamicResource OpenCodeControlTranscriptStartPadding}"
+                HorizontalAlignment="Stretch">
+          <ItemsRepeater x:Name="TranscriptItems"
+                         Classes="ocaChrome"
+                         ItemsSource="{Binding Messages}"
+                         ItemTemplate="{StaticResource TranscriptMessageTemplate}"
+                         HorizontalAlignment="Stretch">
+            <ItemsRepeater.Layout>
+              <NonVirtualizingStackLayout Orientation="Vertical" />
+            </ItemsRepeater.Layout>
+          </ItemsRepeater>
+        </Border>
       </ScrollViewer>
 
       <StackPanel x:Name="ComposerRoot" Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">

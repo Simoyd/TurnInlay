@@ -145,6 +145,8 @@ console.log("markdown");
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
 
+        public string? LastRuntimeActionSourceMessageId { get; private set; }
+
         public Uri? RuntimeActionShareUri { get; set; }
 
         public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
@@ -178,6 +180,8 @@ console.log("markdown");
         public Exception? RuntimeActionException { get; set; }
 
         public Exception? RetryException { get; set; }
+
+        public Exception? ImportSnapshotException { get; set; }
 
         public static FakeSession CreateBaseline()
         {
@@ -1121,6 +1125,11 @@ var value = {index};
 
         public Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
         {
+            if (ImportSnapshotException is not null)
+            {
+                return Task.FromException(ImportSnapshotException);
+            }
+
             SessionId = snapshot.SessionId;
             Title = snapshot.Title;
             State = snapshot.RestoredState;
@@ -1243,7 +1252,15 @@ var value = {index};
 
         public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {
+            return await ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action), cancellationToken);
+        }
+
+        public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(invocation);
+            var action = invocation.Kind;
             LastRuntimeAction = action;
+            LastRuntimeActionSourceMessageId = invocation.SourceMessageId;
             if (RuntimeActionRelease is not null)
             {
                 await RuntimeActionRelease.Task.WaitAsync(cancellationToken);

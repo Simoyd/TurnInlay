@@ -77,6 +77,17 @@ public sealed class OpenCodeRuntimeSmokeTests
                 () => session.State == OpenCodeSessionState.Ready,
                 TimeSpan.FromSeconds(30));
 
+            var forkSourceMessage = session.Messages.Last(message => message.Role == OpenCodeMessageRole.User);
+            var forkResult = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+                new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+                {
+                    SourceMessageId = forkSourceMessage.Id,
+                });
+            Assert.NotNull(forkResult.SessionReference);
+            Assert.False(string.IsNullOrWhiteSpace(forkResult.SessionReference.SessionId));
+            Assert.Equal(session.SessionId, forkResult.SessionReference.ParentSessionId);
+            Assert.Equal(forkSourceMessage.Id, forkResult.SessionReference.SourceMessageId);
+
             var cancelPrompt = $"OCA fake provider cancel proof {Guid.NewGuid():N}";
             provider.DelayChatCompletionForBodyContaining(cancelPrompt, TimeSpan.FromSeconds(5));
 

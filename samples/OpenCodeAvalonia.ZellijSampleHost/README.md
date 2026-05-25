@@ -22,6 +22,8 @@ Current first pass:
 - built-in runtime configuration with `WorkspacePath` and `ServerEndpoint == null`
 - Debug builds ensure and copy the repo-selected current-RID dev sidecar into the app-local `runtimes/<rid>/native` layout before launch, matching DebugHost behavior
 - window close shuts down started or pending panes through a sample-local delegate seam that defaults to `OpenCodeControl.ShutdownAsync`, including panes that are not visible in the active shell view
+- no-argument/manual-smoke launches persist sample shell state by default under local app data at `OpenCodeAvalonia/ZellijSampleHost/shell-state.json`; first run seeds workspaces from the process current directory or `--workspace`, later launches restore persisted tabs/panes/workspaces/layout/session bindings, and corrupt/default state is moved under `corruption/<timestamp>/` before a clean state starts
+- shell-state switches: `--shell-state <path>` uses a custom state file with file-scoped corruption/reset backups, `--no-shell-state` disables load/save/quarantine/reset, `--no-recover-shell-state` starts fresh without overwriting an ignored existing state file, and `--reset-shell-state` moves existing state under `reset/<timestamp>/` before starting fresh
 - re-rendered close/workspace toolbar buttons stay disabled while a pane operation is pending and update when that operation completes without replacing the final operation status text
 
 Agent mode note: launching this sample host is side-effecting in Debug builds because it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar, and copy app-local runtime assets. Do not run it in read-only investigation mode.
@@ -29,15 +31,16 @@ Agent mode note: launching this sample host is side-effecting in Debug builds be
 From Windows PowerShell against the WSL checkout, launch this sample with the repo-local UNC-safe command wrapper:
 
 ```powershell
-& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"
 ```
+
+When the wrapper is launched without arguments, it passes the caller's current directory as the first-run workspace seed so wrapper no-arg behavior matches direct EXE no-arg behavior. Use `--workspace "<path-to-workspace>"` to choose a different fresh/no-state/reset seed; persisted state wins on later launches unless reset or no-recover is requested.
 
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior
 - no persisted archived-pane list or retention cleanup
 - no provider/account UI
-- no persistence/recovery proof
 - no host tool mediation
 - no embedded editor, browser, viewer, or terminal
 - no WU11 Windows/current-RID live-validation claim

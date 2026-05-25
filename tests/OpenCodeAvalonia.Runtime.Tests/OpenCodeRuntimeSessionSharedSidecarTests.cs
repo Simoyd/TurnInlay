@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -284,6 +285,102 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => second.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled),
             TimeSpan.FromSeconds(3));
         Assert.Contains(first.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+    }
+
+    [Fact]
+    public async Task SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        var workspace = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new MultiSessionOpenCodeServer();
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+            await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+            }, storageRoot, CreateEnabledPersistenceOptions(1));
+            await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+            }, storageRoot, CreateEnabledPersistenceOptions(1));
+
+            await first.InitializeAsync();
+            await second.InitializeAsync();
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+            server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg-first", "FIRST AUTOSAVE")]);
+            server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg-second", "SECOND AUTOSAVE")]);
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = first.SessionId });
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = second.SessionId });
+
+            await WaitUntilAsync(() => HasText(first, "FIRST AUTOSAVE") && HasText(second, "SECOND AUTOSAVE"), TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(
+                () => ReadLatestAutosaveJson(storageRoot, workspace, first.SessionId)?.Contains("FIRST AUTOSAVE", StringComparison.Ordinal) == true
+                    && ReadLatestAutosaveJson(storageRoot, workspace, second.SessionId)?.Contains("SECOND AUTOSAVE", StringComparison.Ordinal) == true,
+                TimeSpan.FromSeconds(3));
+
+            var firstJson = Assert.Single(Directory.GetFiles(GetSessionAutosaveDirectory(storageRoot, workspace, first.SessionId), "snapshot-*.json"));
+            var secondJson = Assert.Single(Directory.GetFiles(GetSessionAutosaveDirectory(storageRoot, workspace, second.SessionId), "snapshot-*.json"));
+            Assert.Contains("FIRST AUTOSAVE", File.ReadAllText(firstJson), StringComparison.Ordinal);
+            Assert.DoesNotContain("SECOND AUTOSAVE", File.ReadAllText(firstJson), StringComparison.Ordinal);
+            Assert.Contains("SECOND AUTOSAVE", File.ReadAllText(secondJson), StringComparison.Ordinal);
+            Assert.DoesNotContain("FIRST AUTOSAVE", File.ReadAllText(secondJson), StringComparison.Ordinal);
+            Assert.Equal(2, leaseProvider.ActiveLeaseCount);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+            Directory.Delete(workspace, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SharedManagedExistingSessionIdWinsOverLatestAutosaveRecovery()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        var workspace = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var autosaveServer = new MultiSessionOpenCodeServer())
+            {
+                var autosaveLeaseProvider = new FakeSidecarLeaseProvider(autosaveServer.Endpoint, autosaveServer.CreateClient);
+                await using var autosaveSession = CreateSession(autosaveServer, autosaveLeaseProvider, new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    CreateSessionOnStart = true,
+                }, storageRoot, CreateEnabledPersistenceOptions(4));
+                await autosaveSession.InitializeAsync();
+                autosaveServer.SetMessages(autosaveSession.SessionId, [autosaveServer.CreateAssistantMessage("msg-other", "OTHER AUTOSAVE")]);
+                autosaveServer.PushGlobalEvent(workspace, "message.updated", new { sessionID = autosaveSession.SessionId });
+                await WaitUntilAsync(() => HasText(autosaveSession, "OTHER AUTOSAVE"), TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => Directory.GetFiles(storageRoot, "snapshot-*.json", SearchOption.AllDirectories).Length > 0, TimeSpan.FromSeconds(3));
+            }
+
+            using var attachServer = new MultiSessionOpenCodeServer();
+            var attachLeaseProvider = new FakeSidecarLeaseProvider(attachServer.Endpoint, attachServer.CreateClient);
+            await using var attached = CreateSession(attachServer, attachLeaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                ExistingSessionId = "ses-explicit",
+                CreateSessionOnStart = false,
+            }, storageRoot, CreateEnabledPersistenceOptions(4));
+
+            await attached.InitializeAsync();
+
+            Assert.Equal("ses-explicit", attached.SessionId);
+            Assert.Equal(0, attachServer.CreateSessionRequestCount);
+            Assert.DoesNotContain(attached.Messages, message => HasText(message, "OTHER AUTOSAVE"));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+            Directory.Delete(workspace, recursive: true);
+        }
     }
 
     [Fact]
@@ -1684,13 +1781,57 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     private static OpenCodeRuntimeSession CreateSession(
         MultiSessionOpenCodeServer server,
         IOpenCodeSidecarLeaseProvider leaseProvider,
-        OpenCodeRuntimeConfiguration configuration)
+        OpenCodeRuntimeConfiguration configuration,
+        string? storageRoot = null,
+        OpenCodePersistenceOptions? persistenceOptions = null)
     {
         return new OpenCodeRuntimeSession(
             configuration,
             httpClient: null,
+            storageRoot: storageRoot,
+            persistenceOptions: persistenceOptions,
             sidecarLeaseProvider: leaseProvider,
             httpClientFactory: server.CreateClient);
+    }
+
+    private static OpenCodePersistenceOptions CreateEnabledPersistenceOptions(int maxSnapshots)
+    {
+        return new OpenCodePersistenceOptions
+        {
+            Enabled = true,
+            AutosaveEnabled = true,
+            MaxAutosaveSnapshots = maxSnapshots,
+        };
+    }
+
+    private static string CreateTemporaryDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"opencode-avalonia-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string GetSessionAutosaveDirectory(string storageRoot, string workspacePath, string sessionId)
+    {
+        var normalizedWorkspace = Path.GetFullPath(workspacePath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
+        return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
+    }
+
+    private static string? ReadLatestAutosaveJson(string storageRoot, string workspacePath, string sessionId)
+    {
+        var directory = GetSessionAutosaveDirectory(storageRoot, workspacePath, sessionId);
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        var latest = Directory
+            .GetFiles(directory, "snapshot-*.json")
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
+            .FirstOrDefault();
+        return latest is null ? null : File.ReadAllText(latest);
     }
 
     private static Task InvokeRefreshAllAsync(OpenCodeRuntimeSession session, OpenCodeSessionChangeKind kind, string source, bool direct)

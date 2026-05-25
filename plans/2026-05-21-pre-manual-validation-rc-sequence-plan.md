@@ -4,10 +4,10 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: max-confidence reviewed, refreshed after latest `origin/dev` merge, and ready-for-implementation planning only.
-- Last refreshed: 2026-05-24 after merging `origin/dev` through `642c674` into `ai/prevalidation-rc-plan`.
-- Current confidence: high for sequence and boundaries after initial, follow-up, and post-merge read-only review lanes.
-- Next action: make this plan available to the implementation owner, preferably by closing out this plan branch into `origin/dev`, then start WU7/WU10 operator parity in a separate write task; do not implement from this plan-writing task.
+- Phase: WU7/WU10 and WU9 are locally committed on `ai/operator-parity-prevalidation`; WU8 persistence/snapshot/autosave/import/export/recovery implementation and final WU8/cumulative automated validation evidence are now recorded in the same stacked local worktree.
+- Last refreshed: 2026-05-24 during WU8 validation-evidence correction on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` after local handoff commit `9d6d30e`; later docs-only metadata commits may move the branch tip.
+- Current confidence: high for product runtime/control WU8 truth after focused tests plus cumulative build/fast/risk validation; medium for SampleHost shell recovery because this slice intentionally implements exact persisted pane/session bindings only and rejects ambiguous state rather than adding route-backed orphan auto-placement.
+- Next action: coordinator handoff/review before any next manual phase; stop before WU11/manual validation, RC packaging/release identity, archive/reopen, provider UI/config/credentials, final Zellij parity, and other later/original RC work.
 
 ## Goal
 
@@ -220,10 +220,10 @@ Implementation shape:
 5. SampleHost shell persistence/recovery:
     - Keep sample shell state under `samples/OpenCodeAvalonia.ZellijSampleHost`.
     - Persist only tab/workspace/layout/pane/session-id binding and sample-owned UI state, including active tab, selected layout, stacked selected pane ids, workspace header side, workspace paths, pane overrides, pane/session binding, and monotonic pane/workspace ordinals when those sample facts are needed for faithful recovery.
-    - Use route-backed catalog/session facts for recovered orphan sessions, not autosave files.
+    - Recover exact trusted persisted pane/session bindings only; this WU8 slice does not implement route-backed orphan session discovery or auto-placement.
     - Disable latest-autosave recovery for panes without a trusted persisted session binding; do not let newest autosave file selection bind the wrong pane.
-    - Place recovered orphan sessions in one mixed-workspace `Recovered` tab only when route-backed metadata is sufficient; ambiguous no-directory catalog rows must not auto-place panes.
-    - Default recovered orphan panes to conservative off/not-auto-started behavior unless exact attach safety is proven and documented.
+    - Reject ambiguous or orphan persisted state instead of synthesizing panes from autosaves, fake catalog rows, or insufficient route metadata; persisted panes without an exact session binding may be restored only as unbound shell panes with latest-autosave recovery disabled.
+    - Default any later promoted orphan recovery design to conservative off/not-auto-started behavior unless exact attach safety is proven and documented.
     - Do not implement destructive archive/delete/kill/retention in this unit.
 
 Acceptance criteria:
@@ -236,7 +236,7 @@ Acceptance criteria:
 - Same-workspace multi-session autosave retention does not delete another session's only current recovery point under low retention settings.
 - Failed or rejected imports do not create/replace a live runtime session and do not leave changed expansion, scroll, or presentation state behind.
 - SampleHost persistence/recovery is sample-owned and does not become product shell doctrine or sample orchestration.
-- Recovered/orphan behavior is route-backed, conservative, and explicitly excludes destructive archive/delete semantics.
+- WU8 SampleHost recovery is exact persisted state only, conservative/off by default for anything ambiguous, and explicitly excludes route-backed orphan recovery plus destructive archive/delete semantics.
 
 Validation expectations:
 
@@ -273,15 +273,15 @@ Before asking the user to manually validate again, the implementation owner shou
 - Latest merged implementation sidecar truth is OpenCode `1.15.10-avalonia.dev`; use the selected current-RID dev artifact for these implementation work units. Release identity/provenance evidence for `1.15.10-avalonia.20260524.1` is deferred to RC packaging/release-readiness work and must not drive extra implementation abstraction.
 - WU7 stays visibility/runtime-owned and does not add host tool mediation.
 - WU10 keeps the current C# composer resolver unless a future explicit promotion changes composer semantics.
-- WU9 defaults to audit/status/pass-through only; provider credentials stay OpenCode/provider/host-owned.
+- WU9 closed conservatively as audit/classification plus one focused parser/snapshot test; optional provider/account/config status pass-through was not promoted, and provider credentials stay OpenCode/provider/host-owned.
 - WU8 uses route-backed runtime truth and normalized snapshots, not autosave-derived fake catalog/session facts.
 - WU8 should preserve at least one latest recoverable autosave per active/recoverable session before applying any additional workspace-wide retention limit.
 - WU8 snapshot/export no-leak claims apply to OpenCodeAvalonia-owned metadata and diagnostics, not a share-safe scrub of user-visible transcript/tool output; snapshots/autosaves remain workspace-private unless a later scrubbed-sharing mode is promoted.
 - Imported runtime-action rows are historical, and imported message ids must not become executable action targets without current sidecar/session proof; current implementation/tests may still need alignment on imported message targeting.
 - Exact runtime-action slash failure should restore draft/attachment state by default; keeping immediate-clear behavior is allowed only as an explicit tested parity limitation.
-- Selected-turn fork remains unclaimed until the runtime can send/prove a selected source-message boundary or records a narrowed fail-closed claim.
-- Provider/account/config status, if added at all, must be classified before WU8 decides persistence behavior.
-- Existing provider/model/message-model metadata that is already serialized must be privacy-classified before WU8 relies on snapshot/autosave semantics.
+- Selected-turn fork is implemented for current live source-message boundaries in the WU7/WU10 branch: the built-in runtime posts a fork `messageID` and fails closed for unknown, imported, or reverted source ids. Selected-sidecar live proof is still required before claiming artifact parity.
+- Provider/account/config status was not added in WU9; if a later plan promotes it, it must be classified before WU8 or later persistence behavior relies on it.
+- Existing provider/model/message-model metadata that is already serialized is classified as workspace-private snapshot/autosave metadata before WU8 relies on snapshot/autosave semantics.
 - Manual validation needs one named cumulative ref/commit, not a set of unrelated local task branches.
 - SampleHost persistence/recovery is illustrative sample shell behavior, not product shell doctrine.
 - Destructive archive/delete/kill/retention remains deferred.
@@ -289,6 +289,38 @@ Before asking the user to manually validate again, the implementation owner shou
 - The latest merged `origin/dev` adds `tools/OpenCodeAvalonia.UiSnapshots` plus `docs/playbooks/ui-snapshot-vision.md`; use it as optional write-mode visual evidence for UI-sensitive implementation slices, not as a new completion requirement for non-visual runtime/provider/persistence work.
 - The latest merged model-selector style parity slice narrows selector chrome styling risk, but it is not WU7/WU10 operator-parity implementation evidence for tool/action visibility, runtime actions, fork/select-turn behavior, or composer transactional reproof.
 - The latest merged Avalonia hardening and no-DevTools decision are guardrails for implementation: preserve control-scoped compiled bindings, `ocaChrome` style isolation, current direct-property rationale, resource hygiene, and do not add Avalonia DevTools support as a validation/debug shortcut.
+
+## WU7/WU10 Implementation Notes
+
+- Branch `ai/operator-parity-prevalidation` implements the first WU7/WU10 slice only. It adds normalized runtime-action invocation context with optional `SourceMessageId`, uses it for fork `messageID` payloads, and fails closed for unknown/imported/reverted source ids before posting.
+- Current live action visibility now uses `_liveMessages` as executable evidence. Imported snapshot messages remain rendered historical transcript content, but imported message ids no longer enable compact/undo/fork targets.
+- Composer runtime-action slash submissions now share the prompt/command/shell transaction rule: draft text, attachments, and suggestions clear after successful acceptance and remain intact on runtime-action failure.
+- `1.15.10-avalonia.dev` route proof for this slice is the `Risk=RuntimeSidecar` run against the app-local linux-x64 DebugHost native sidecar directory. The live smoke posts a fork with an explicit source id after a fake-provider prompt and asserts the returned child session reference preserves parent and selected source-message metadata; fake-server runtime-action tests cover the JSON `messageID` payload-body shape.
+- Existing command and shell payload behavior was not expanded in this slice; focused control tests reprove command attachments and shell attachment isolation through existing paths, and no provider/account/config or persistence/recovery behavior was promoted.
+
+## WU9 Implementation Notes
+
+- Branch/worktree: WU9 is implemented on the existing stacked local worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` and branch `ai/operator-parity-prevalidation`; no new worktree, push, merge, cleanup, rebase, reset, amend, or GUI/sample-host launch was performed.
+- Scope outcome: WU9 stayed conservative and did not change product runtime/core code. The only code-adjacent change is a focused runtime test proving raw auth/config-adjacent fields in the `/provider` payload are ignored by normalized provider/model capability parsing and do not serialize into an exported runtime snapshot.
+- Source/route audit classification: existing OpenCode-owned `GET /provider` provider/model facts remain the first-RC provider surface. Upstream `/provider/auth`, OAuth authorize/callback behavior, `/config`, `PATCH /config`, and `/config/providers` exist but are credential/config-mutation adjacent and remain out of OpenCodeAvalonia first-RC product support.
+- Current-truth classification: executable provider/model facts are recomputed from current bootstrap/route truth. Imported provider/model/message-model rows remain historical snapshot metadata and cannot become current executable run-target truth without current provider bootstrap rows.
+- Privacy classification before WU8: provider/model/message-model metadata may persist provider ids/names, model ids/names/display names, variants, context-window, reasoning/current/preferred facts, route states, status/error/restore notices, transcript/tool content, and snapshot presentation state as workspace-private metadata. Snapshots and autosaves are not share-safe exports.
+- Exclusions: do not persist or expose OpenCodeAvalonia-owned provider API keys, auth headers, OAuth URLs/codes, access/refresh tokens, `auth.json`, raw provider config/options/headers/base URLs, account/org identifiers, token-refresh state, sidecar endpoint/auth/process internals, or raw diagnostic payloads.
+- Manual proof classification: basic LLM responses through already-configured OpenCode provider state are not provider-login/account parity proof. Real OAuth/account/provider behavior remains manual-QA-gated and out of scope until explicitly promoted.
+- WU8 dependency outcome: the JSON-level snapshot safety proof now covers OpenCodeAvalonia-owned `LastError`, `StatusText`, title, preferred model/variant/agent, message metadata, restore notices, and route/capability/catalog/provider rows before stronger persistence claims. Arbitrary user-visible transcript/tool output remains workspace-private and not share-safe.
+
+## WU8 Implementation Notes
+
+- Branch/worktree: WU8 is implemented on the existing stacked local worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` and branch `ai/operator-parity-prevalidation`; no new worktree, push, merge, cleanup, rebase, reset, amend, or GUI/sample-host launch was performed.
+- Runtime import now prevalidates schema, required structure, and OpenCodeAvalonia-owned metadata safety before ensuring/creating an active upstream session. Unsupported schema, malformed current-schema snapshots, and unsafe sidecar/auth/process/provider-adjacent metadata fail before upstream session creation or restored-state mutation.
+- Review fix: latest-autosave recovery now skips malformed or safety-rejected current-schema autosaves and falls back to an older valid autosave; autosave writes publish through same-directory flushed temp files plus atomic move, and temp files are ignored by recovery/retention.
+- Runtime import remains historical for stale provider/model/agent/command/action/todo/child/session/route facts. Existing WU7 live-message targeting hardening is preserved; imported runtime-action rows and imported message ids do not become executable action targets without current live session proof.
+- Autosave retention now preserves the latest recoverable autosave in every session directory before applying any additional workspace-wide retention limit, so low `MaxAutosaveSnapshots` values no longer delete another active/recoverable session's only latest recovery point.
+- Snapshot export/import safety sanitizes or rejects OpenCodeAvalonia-owned status/title/error/restore/preferred/model/agent/message-metadata/capability/todo/child-reference metadata for sidecar endpoint, generated auth/header, process path/PID, and credential-adjacent patterns while continuing to serialize user-visible transcript/tool content as workspace-private data. WU8 does not create a share-safe/scrubbed export mode.
+- Control import now applies transcript presentation state only after the runtime import succeeds, so rejected runtime imports preserve prior tool/detail expansion state and other control presentation state.
+- Shared managed sessions now have focused proof that two compatible built-in sessions sharing one lease and storage root autosave independently without cross-session JSON leakage, and that exact `ExistingSessionId` attach wins over latest-autosave recovery.
+- Zellij SampleHost adds sample-owned shell-state save/recover support behind explicit `--shell-state` plus `--recover-shell-state`. It persists active tab, workspace header placement, workspace/tab/layout/pane data, selected stacked pane ids, monotonic ordinals, pane workspace overrides, and pane/session bindings when present. Recovered bound panes use exact `ExistingSessionId`; recovered unbound panes stay unbound with latest-autosave recovery disabled so they cannot attach the newest unrelated autosave.
+- SampleHost recovery is conservative: ambiguous persisted state is rejected and falls back to the constructor defaults; no route-backed orphan catalog discovery, mixed-workspace `Recovered` tab, archive/reopen, delete/kill, retention, provider/account UI, or sample orchestration layer was added.
 
 ## Human-Needed Decisions
 
@@ -312,23 +344,21 @@ Future decisions become necessary only if implementation tries to claim or add:
 - Any new upstream runtime route required by WU7, WU9, or WU10 is blocked until upstream/source/artifact intake and selected-sidecar proof are complete.
 - Missing current-RID custom sidecar artifact blocks runtime support claims; fake-server/source tests are supplemental only. For current implementation, the default proof target is the local stamped `1.15.10-avalonia.dev` artifact.
 - Release identity/provenance for `1.15.10-avalonia.20260524.1` is explicitly deferred to RC packaging/release-readiness work. It is not a blocker, gap, or design input for WU7/WU10, WU9, or WU8 implementation, and it must not cause compatibility layers, dynamic sidecar negotiation, or other code knots.
-- Runtime-action live proof remains a WU7/WU10 gap; the latest sidecar update and fake-server action tests do not prove selected-sidecar runtime-action routes, selected-turn fork boundary, or per-session runtime-action behavior.
+- The validated first-slice sidecar proof covers the selected-fork route/source-id boundary described above; remaining WU7/WU10 gaps are broader operator/tool/display/manual/UI coverage and any runtime-action behaviors outside that selected-fork source-id path, not a lack of proof for the selected-sidecar fork route itself.
 - Real provider/OAuth/account claims are blocked until the user explicitly accepts a manual QA checkpoint for the named provider/auth scenario.
 - Mixed-workspace recovery must not trust ambiguous catalog rows without explicit workspace metadata.
 - This plan/routing branch is local until merged/pushed; implementation branches created from `origin/dev` will not contain this plan unless it is integrated after user authorization or explicitly supplied as context.
-- Exact runtime-action slash draft behavior is a known WU10 ambiguity that must be resolved or documented during implementation.
-- Imported snapshot message ids may still participate in current runtime-action targeting even though imported runtime-action rows are documented as historical; WU8 must align code/tests or record a deliberate narrowed exception.
-- Same-workspace autosave retention currently risks conflict with independent multi-session recovery when the configured maximum is low; WU8 must define and prove retention that preserves each active/recoverable session's latest recovery point.
-- Control/runtime import currently risks mutating active runtime/control presentation before full schema/safety validation; WU8 must validate before mutation or roll back runtime and presentation state on failure.
-- Snapshot redaction/safety proof must cover status/error/restore/capability/route/action/catalog/provider rows and visible message/tool structures, not only obvious endpoint/auth fields, while still treating transcript/tool output as workspace-private rather than share-safe.
+- Exact runtime-action slash draft behavior is resolved in the WU7/WU10 branch by preserving draft/attachments until runtime action acceptance and preserving them on failure.
+- Imported snapshot message ids no longer enable current compact/undo/fork runtime-action targets; WU8 additionally prevalidates snapshot schema/structure/safety before runtime import can create upstream sessions or mutate restored state.
+- Same-workspace autosave retention now preserves each active/recoverable session directory's latest snapshot before applying additional workspace retention.
+- Route-backed SampleHost orphan auto-placement remains unimplemented in this WU8 slice; exact persisted pane/session bindings are recovered conservatively, unbound persisted panes restore only as unbound shell panes with latest-autosave recovery disabled, and ambiguous/orphan state is rejected instead of synthesized from autosaves or fake catalog rows.
 
 ## Implementation Handoff
 
 Recommended implementation work units:
 
-1. `ai/operator-parity-prevalidation` for WU7/WU10.
-2. `ai/provider-boundary-prevalidation` for WU9, or a docs-only branch if the audit closes with no code changes.
-3. `ai/persistence-truth-prevalidation` for WU8.
+1. `ai/operator-parity-prevalidation` for the WU7/WU10 first slice and conservative WU9 classification, stacked locally as requested.
+2. Continue with WU8 snapshot/recovery truth on the current accepted implementation route unless the coordinator chooses a separate task branch.
 
 Each unit should use its own active dated plan or addendum if the scope is too large for one branch. Keep this sequence plan as the coordination record and update `plans/README.md` if later plans supersede it.
 
@@ -355,6 +385,19 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Update routing docs | Complete | `plans/README.md` and `docs/architecture/current-state.md` route to this plan. |
 | Validate docs-only changes | Complete | `git diff --check` passed after the max-confidence refinements and after the latest-merge refresh; Markdown conflict-marker scans returned no matches; targeted stale completion-claim wording matches were reviewed as proof/condition wording or explicit non-completion caveats, not completion claims. |
 | Commit task-branch handoff | Complete | Local task-branch commit captures this plan/routing update; final response records the exact tip hash. |
+| Start WU7/WU10 implementation worktree | Complete | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` on branch `ai/operator-parity-prevalidation` from fetched `origin/dev` at `15bac25`. |
+| Implement WU7/WU10 first slice | Complete | Product changes add normalized runtime-action invocation source context, post fork `messageID` from current live source facts, stop imported-only messages from enabling action targets, and make exact runtime-action slash submissions preserve draft/attachments until acceptance. |
+| Validate WU7/WU10 first slice | Complete | Focused runtime/control tests, full build rerun, fast suite, `Risk=ControlRichSurface`, and `Risk=RuntimeSidecar` passed as recorded in this task handoff; initial build and initial fast suite failures were rerun after transient lock/test expectation fixes. |
+| Implement WU9 conservative provider/account/config classification | Complete | Updated this plan, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, and `docs/reference/control-contract.md` with workspace-private provider/model metadata classification and no-provider-auth/config boundary. Added `ProviderBootstrapIgnoresRawAuthAndConfigAdjacentFields` in `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`. |
+| Validate WU9 focused test and docs | Complete | Focused runtime test passed; `git diff --check` passed; Markdown conflict-marker scans over edited docs/plans returned no matches; targeted provider/account/config/OAuth/credential stale-overclaim scans were reviewed as expected boundary/exclusion wording, WU8 dependency wording, or historical-plan/future-scope references. |
+| Implement WU8 runtime/control persistence truth | Complete | Runtime snapshot import prevalidates before session creation/mutation, autosave retention preserves latest per session directory, snapshot owned-metadata safety is tested/sanitized, control presentation import is transactional, and shared-manager persistence tests cover independent autosaves plus `ExistingSessionId` precedence. |
+| Implement WU8 conservative SampleHost shell recovery | Complete with narrowed scope | SampleHost persists and recovers explicit shell/tab/layout/pane/session-binding state with exact `ExistingSessionId` and latest-autosave recovery disabled for panes; ambiguous persisted state is rejected. Route-backed orphan auto-placement is not implemented in this slice. |
+| Validate WU8 focused tests | Complete | Focused runtime, shared runtime, control, and Zellij SampleHost tests passed as recorded below; `git diff --check` passed and conflict-marker scan found no matches. Later final WU8/cumulative validation also passed build, fast suite, and matching risk groups as recorded below. |
+| Apply WU8 review fixes | Complete for re-review scope | Added atomic autosave publication, temp-file exclusion, malformed/safety-rejected autosave fallback, broader owned-metadata safety validation/tests, imported child-session historical-only behavior, and stale docs/plan wording reconciliation. |
+| Validate WU8 review fixes | Complete for focused scope | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~AutosaveEnabledWritesAtRecoverableBoundariesOnly|FullyQualifiedName~CorruptedLatestAutosaveFallsBackToOlderValidSnapshot|FullyQualifiedName~LatestAutosaveSkipsMalformedAndUnsafeCurrentSchemaSnapshots|FullyQualifiedName~SnapshotImportRejectsUnsafeOwnedMetadataBeforeMutatingRuntimeState|FullyQualifiedName~SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields|FullyQualifiedName~ImportedSnapshotChildSessionPartsRemainHistoricalOnly|FullyQualifiedName~RuntimeDiscoversChildSessionsFromSubtaskParts|FullyQualifiedName~RuntimeMergesRouteChildrenWithTranscriptChildReferences|FullyQualifiedName~AutosaveRetentionPreservesLatestSnapshotPerSessionDirectoryWhenLimitIsLow"` passed 19 tests; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot|FullyQualifiedName~SharedManagedExistingSessionIdWinsOverLatestAutosaveRecovery"` passed 2 tests; `git diff --check` passed; anchored conflict-marker scans over edited WU8 docs/plan files found no matches. |
+| Apply second WU8 review fixes | Implemented for local re-review scope | Export/autosave now sanitizes owned title/preferred/model/message-metadata/capability fields and covers bracketed/bare IPv6 loopback endpoints; SampleHost close saves configured shell state only on the first cancellable close before pane shutdown so the shutdown re-close cannot overwrite exact session bindings; docs/plan now distinguish unbound shell-pane restore from ambiguous/orphan rejection and keep snapshots/autosaves workspace-private rather than share-safe. |
+| Validate second WU8 review fixes | Complete for focused scope | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SnapshotExportAndAutosaveRedactOwnedMetadataButKeepsTranscriptToolContentWorkspacePrivate|FullyQualifiedName~SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields"` passed 14 tests; initial parallel SampleHost run failed with a transient runtime PDB write lock, then `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ClosePathSavesShellStateBeforeShutdownWithoutOverwritingExactSessionBindings|FullyQualifiedName~ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively|FullyQualifiedName~AmbiguousShellStateIsRejectedWithoutRecoveringOrphanPanes"` passed 3 tests; `git diff --check` passed. |
+| Record final WU8/cumulative validation evidence | Complete | Final WU8/cumulative evidence now records the focused WU8 runtime/control/SampleHost passes, build rerun success, fast suite, matching risk groups, docs validation, and GUI/manual validation as not run/not authorized/out of scope before WU11. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -362,8 +405,10 @@ Implementation owners should start each unit by reading this plan plus the lates
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None for plan creation | None | None | None | None | Not needed | Clear | Proceed to separate implementation task when requested. |
 | Deferred `1.15.10` release identity | Later RC packaging/release-readiness claims | Published/fetchable upstream gitlink and release asset/provenance evidence | Current implementation units only need local dev-artifact proof | Use stamped current-RID `1.15.10-avalonia.dev` local artifact for implementation proof; do not introduce release-identity abstraction or compatibility code | Not requested for this plan | Deferred; not an implementation blocker | Revisit only during RC packaging/release-readiness work. |
-| Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | Keep WU9 audit/status/pass-through only unless promoted; do not claim real OAuth/account behavior | Not requested for this plan | Deferred | Ask checkpoint only if implementation promotes a real provider/account claim. |
+| Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | WU9 keeps real OAuth/account/provider behavior out of scope and does not add provider settings UI, auth/config routes, token refresh, or config mutation | Not requested for WU9 | Deferred; WU9 clear | Ask checkpoint only if a later implementation promotes a real provider/account claim. |
 | Future GUI/manual validation | User's next manual validation phase | Operator-run DebugHost/SampleHost/manual scenarios | Agents must not launch GUI/app commands without exact authorization and cannot observe user's Windows desktop state by default | Prepare checklist after WU7/WU9/WU8 automated proof; report GUI validation as manual | User requested work before next manual phase | Deferred | Do not claim WU11/manual validation until accepted evidence is recorded. |
+| WU7/WU10 current-RID sidecar proof | Runtime route/action/fork claims | Repo-selected `1.15.10-avalonia.dev` current-RID sidecar artifact and runnable `Risk=RuntimeSidecar` setup | Agent can only use existing local artifacts and must not fabricate sidecar proof from fake-server tests | Used app-local DebugHost linux-x64 native sidecar produced by build; no fake-server proof substitution for the live fork smoke | Not needed | Clear for this slice | Preserve exact validation command/result in handoff; broader WU8/WU9/WU11 proof remains separate. |
+| WU8 SampleHost orphan auto-placement | Route-backed orphan recovery beyond exact persisted pane/session bindings | Product/sample decision and route-backed catalog integration for orphan placement policy | Adding catalog-driven orphan discovery would broaden the sample shell beyond the requested conservative WU8 slice and risks creating sample orchestration doctrine | Do not synthesize orphan panes from autosaves or ambiguous catalog rows; recover exact trusted bindings only and reject ambiguous state | Not requested beyond WU8 conservative recovery | Deferred/narrowed | Revisit only if a later SampleHost recovery/parity unit explicitly promotes route-backed orphan placement. |
 
 ## Validation
 
@@ -378,3 +423,39 @@ Docs-only validation for this planning task:
 - Passed after post-merge max-confidence refresh: Markdown conflict-marker scan returned no matches.
 - Reviewed after post-merge max-confidence refresh: targeted stale completion-claim scan matched future scrubbed-sharing wording, upstream proof-complete blocker wording, done-ledger wording for plan-only work, and prior validation-review wording; no WU7/WU8/WU9/WU10/WU11/provider/persistence implementation-complete claim was introduced.
 - Product build/tests: not applicable because this task writes only planning/routing docs and does not change product code, contracts, build/test files, runtime behavior, or sidecar expectations.
+
+WU9 implementation validation on 2026-05-24:
+
+- Passed: `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter ProviderBootstrapIgnoresRawAuthAndConfigAdjacentFields`.
+- Passed: `git diff --check`.
+- Passed: Markdown conflict-marker scans over `docs/architecture`, `docs/reference`, and `plans` returned no matches.
+- Reviewed: targeted provider/account/config/OAuth/credential stale-overclaim scans over `docs` and `plans` matched expected boundary/exclusion wording, WU8 dependency wording, historical investigation/plan routing, and future-scope references. No provider auth/config support, share-safe export, credential ownership, OAuth/account parity, or WU9-still-needed claim was introduced in current authority docs.
+- Product build/fast suite: not run because WU9 changed docs plus one focused runtime test only and did not change product runtime/core code, contracts, build files, sidecar expectations, or GUI/sample behavior.
+
+WU8 implementation validation on 2026-05-24:
+
+- Failed then rerun route: initial parallel focused `dotnet test` attempts hit PDB file locks from concurrent builds in the same worktree; tests were rerun sequentially.
+- Failed then fixed: a rerun of the shared persistence focused test exposed a test wait race where the assertion could read the initial empty autosave before the message autosave landed; the test now waits for the latest autosave JSON to contain the expected transcript text before asserting retained file contents.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~InvalidSnapshotSchemaFailsBeforeCreatingUpstreamSession|FullyQualifiedName~MalformedCurrentSchemaSnapshotFailsAtomicallyWithoutClearingRuntimeState|FullyQualifiedName~SnapshotImportRejectsUnsafeOwnedMetadataBeforeMutatingRuntimeState|FullyQualifiedName~SnapshotExportRedactsOwnedStatusAndErrorMetadataButKeepsTranscriptToolContentWorkspacePrivate|FullyQualifiedName~AutosaveRetentionKeepsLatestRecoverableSnapshotAcrossSessionDirectories|FullyQualifiedName~AutosaveRetentionPreservesLatestSnapshotPerSessionDirectoryWhenLimitIsLow"`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot|FullyQualifiedName~SharedManagedExistingSessionIdWinsOverLatestAutosaveRecovery"`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~FailedSnapshotImportPreservesExistingPresentationExpansionState"`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively|FullyQualifiedName~AmbiguousShellStateIsRejectedWithoutRecoveringOrphanPanes|FullyQualifiedName~SettingsAcceptWorkspaceFlagAndFirstPositionalWorkspace"`.
+- Passed: `git diff --check`.
+- Passed: conflict-marker scan over edited code/docs/test file types returned no matches.
+
+Final WU8/cumulative validation on 2026-05-24:
+
+- Passed: focused WU8 runtime tests, 26 passed.
+- Passed: focused control import rollback, 1 passed.
+- Passed: focused Zellij shell recovery, 4 passed.
+- Passed on rerun: `dotnet build OpenCodeAvalonia.sln`, 0 warnings and 0 errors; the first run hit a transient PDB lock.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, 721 passed and 0 failed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`, 2 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`, 7 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`, 9 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`, 15 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"`, 17 passed using the current-RID artifact root with dev-source launch disabled.
+- Passed: `git diff --check`.
+- Passed: conflict-marker scan returned no matches.
+- Reviewed: stale-overclaim scans matched expected boundary wording only.
+- Not run/not authorized/out of scope before WU11: GUI/manual validation.
