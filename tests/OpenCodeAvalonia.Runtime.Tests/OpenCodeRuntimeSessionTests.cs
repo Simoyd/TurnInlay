@@ -6159,6 +6159,37 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RestoredExistingSessionStartupSurvivesTurnsRouteServerError()
+    {
+        using var server = new FakeOpenCodeServer();
+        var existingSessionId = server.SessionId;
+        server.SetMessages(existingSessionId,
+        [
+            server.CreateUserMessage("msg-restored-user", "restore this conversation"),
+            server.CreateAssistantMessage("msg-restored-assistant", "Restored answer", "msg-restored-user", "stop"),
+        ]);
+        server.SetStatus(existingSessionId, new { type = "idle" });
+        server.FailTurnsRouteWithServerError();
+
+        await using var session = await server.CreateSessionAsync(
+            existingSessionId: existingSessionId,
+            createSessionOnStart: false);
+
+        Assert.Equal(existingSessionId, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.True(server.CountRequests($"/session/{existingSessionId}") > 0);
+        Assert.True(server.CountRequests($"/session/{existingSessionId}/message") > 0);
+        Assert.True(server.CountRequests($"/session/{existingSessionId}/turns") > 0);
+        Assert.Contains(session.Messages, message => message.Id == "msg-restored-user");
+        Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Restored answer"));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(session.LastError);
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.Empty(session.WorkBoundaries);
+    }
+
+    [Fact]
     public async Task RuntimeFailsClosedForUnrelatedUserMessagesInTurnFacts()
     {
         using var server = new FakeOpenCodeServer();
@@ -10644,6 +10675,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextPrompt;
         private int _failNextPermissionReply;
         private int _failNextRuntimeAction;
+        private int _failTurnsRouteWithServerError;
         private int _failNextVisibleContextAppend;
         private int _returnMalformedVisibleContextAppendResponse;
         private bool _todoRouteSupported = true;
@@ -11356,6 +11388,11 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 _turnsRouteSupported = false;
             }
+        }
+
+        public void FailTurnsRouteWithServerError()
+        {
+            Interlocked.Exchange(ref _failTurnsRouteWithServerError, 1);
         }
 
         public void DisableStagedContextRoute()
@@ -12087,6 +12124,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/turns")
             {
+                if (Volatile.Read(ref _failTurnsRouteWithServerError) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("turns transient failure"),
+                    };
+                }
+
                 lock (_sync)
                 {
                     if (!_turnsRouteSupported)
