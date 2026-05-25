@@ -66,6 +66,23 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task MainWindowDefaultsToEightyPercentOfHardCoded1080pWorkArea()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+
+            Assert.Equal(1536, window.Width);
+            Assert.Equal(832, window.Height);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MissingDefaultStateFileCreatesDefaultStateRootBeforeFreshStartup()
     {
         using var workspace = TemporaryDirectory.Create();

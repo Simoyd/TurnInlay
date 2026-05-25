@@ -29,6 +29,8 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
     private const double StackedPaneTabMaxWidth = 156;
+    private const double DefaultWindowWidth = 1536;
+    private const double DefaultWindowHeight = 832;
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
@@ -116,8 +118,9 @@ public sealed class MainWindow : Window
         }
 
         Title = "OpenCodeAvalonia Zellij Sample Host";
-        Width = 1600;
-        Height = 980;
+        // Hard-coded to 80% of a 1920x1040 desktop work area: 1080p minus a 40px bottom taskbar.
+        Width = DefaultWindowWidth;
+        Height = DefaultWindowHeight;
         MinWidth = 1180;
         MinHeight = 760;
         Background = Brush.Parse("#070A10");
