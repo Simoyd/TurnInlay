@@ -198,6 +198,7 @@ internal static class ZellijSampleShellStateStore
         return new ZellijSampleShellState(
             schemaVersion,
             activeTabId,
+            TryReadOptionalString(root, "primaryWorkspaceId"),
             workspaceHeadersOnLeft,
             nextWorkspaceOrdinal,
             tabs);

@@ -4,11 +4,12 @@ Date: 2026-05-25
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for separate implementation.
-- Last updated: 2026-05-25 after four read-only max-confidence review lanes.
-- Current confidence: high for the plan direction; implementation still needs route-call proof that catalog bootstrap does not create or attach chat sessions.
+- Phase: final validation and post-merge review evidence recorded; durable coordinator commit remains pending.
+- Last updated: 2026-05-25 after merging `origin/dev` and passing final validation.
+- Current confidence: high for implemented SampleHost-local catalog/cache route; post-merge review accepted the implementation with no must-fix issues.
 - Branch/worktree: `ai/startup-model-catalog-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-startup-model-catalog-plan`.
-- Next action: commit this plan artifact; implementation requires a separate explicit implementation prompt.
+- Integration point: `origin/dev` at `8df77c9` was merged into this task branch before final validation via merge commit `dac4164`.
+- Next action: coordinator durable commit remains pending; retained temp stash still exists as a backup and should be dropped after that commit. Do not claim push, cleanup, or coordinator completion from this plan update alone.
 
 ## Goal
 
@@ -212,7 +213,7 @@ None. The user has decided automatic startup catalog load, no dialog runtime-def
 
 ## Gaps, Concerns, And Blockers
 
-- Need implementation-time proof that the no-active-session runtime bootstrap path does not create or attach an upstream chat session when `CreateSessionOnStart = false`, `ExistingSessionId = null`, `RestoreLatestAutosaveOnStart = false`, persistence is disabled, and no preferred model/agent is carried into the bootstrap.
+- No-active-session runtime bootstrap proof is now covered by the focused runtime test recorded in the Done Ledger; coordinator still needs the durable task commit.
 - Current public capabilities may not distinguish OpenCode configured default from runtime first-row fallback, or empty catalog from failed catalog. Prefer SampleHost-local service first, but add a narrow runtime catalog/result seam if implementation needs non-secret provenance/error state for honest UI.
 - Catalog scope is intentionally primary-workspace/runtime configuration for this slice; if future OpenCode provider facts prove meaningfully per-workspace-path, that should be a separate promoted behavior change.
 - Provider credentials/configuration may still be missing or invalid; startup catalog failures must be visible and retryable, not papered over with fake model options.
@@ -257,7 +258,7 @@ None. The user has decided automatic startup catalog load, no dialog runtime-def
 
 ## Implementation Handoff
 
-- Stop after this plan/max-confidence review. Implementation requires a separate explicit implementation prompt.
+- Implementation, post-merge review acceptance, and final validation evidence are recorded in this task worktree; coordinator durable commit remains pending.
 - Use the existing task worktree/branch for implementation only if this planning task is not already closed/cleaned; otherwise create a new implementation task worktree from current `origin/dev`.
 - Prefer a narrow SampleHost shell-level service/cache for catalog state, using product runtime startup APIs rather than raw sidecar or config access.
 - Promote a reusable runtime catalog/result API only if implementation investigation shows the SampleHost-local bootstrap cannot honestly expose non-secret default/failure provenance through existing capability facts.
@@ -270,11 +271,12 @@ None. The user has decided automatic startup catalog load, no dialog runtime-def
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Manual UI validation | Not run | Agent must not launch SampleHost UI unless explicitly authorized for that exact launch. |
+| Manual UI validation | Not run | Agent must not launch SampleHost UI unless explicitly authorized for that exact launch; user explicitly kept app/UI/manual smoke out of scope for implementation. |
 | Provider credentials/settings | Out of scope | Catalog load may fail if OpenCode/provider configuration is unavailable; implementation must show failure/retry rather than owning credentials. |
 | Startup catalog live provider proof | Not required for planning | Implementation can use tests/fakes for automation; live provider/manual proof is separate unless user authorizes it. |
 | Ghost chat session | Rejected | Plan uses no-active-session catalog bootstrap only; no hidden upstream chat session should be created. |
 | Manual legacy-state migration choice | Resolved by default | After successful catalog load, null/missing legacy workspace defaults repair from the primary workspace; if catalog load fails, fresh unbound pane startup is blocked/retryable instead of using runtime defaults. |
+| Retained temp stash | Pending cleanup after commit | A retained temporary stash still exists as a backup after post-merge review/validation and should be dropped only after the durable coordinator commit. |
 
 ## Done Ledger
 
@@ -284,3 +286,13 @@ None. The user has decided automatic startup catalog load, no dialog runtime-def
 | Initial plan artifact created | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md` in `ai/startup-model-catalog-plan`. |
 | Max-confidence review completed | Four read-only investigate lanes reviewed runtime bootstrap safety, UX/product behavior, shell-state/workspace semantics, and implementation/validation/docs. |
 | Parent synthesis applied | Plan now requires no-session route-call proof, startup seed before fresh pane auto-start, explicit primary workspace id, copy-primary legacy repair after successful catalog load, and no runtime-default dialog fallback. |
+| SampleHost startup catalog loader/cache implemented | `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleModelCatalog.cs` and `MainWindow.cs` load a shell-level catalog with `ExistingSessionId = null`, `CreateSessionOnStart = false`, `RestoreLatestAutosaveOnStart = false`, disabled persistence, and no preferred model/agent. |
+| Startup default seed/repair implemented | `MainWindow.cs` loads catalog before `StartSeededPanesAsync`, seeds primary explicit default, copies primary default to null/missing workspaces, assigns fresh unbound pane defaults, and blocks unresolved fresh startup. |
+| Dialog selector implemented | `MainWindow.cs` replaces the single combo and runtime-default/clear action with Provider, Model, and Variant selectors; `Default` maps to `Variant = null`; apply requires a valid catalog-backed provider/model. |
+| Primary workspace policy implemented | `ZellijSampleShellState.cs`, `ZellijSampleShellStateStore.cs`, and `MainWindow.cs` persist optional `primaryWorkspaceId`, repair missing/invalid values to the first tab, block primary deletion, and copy primary defaults to new workspaces. |
+| Ghost-session route proof added | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` proves no-active-session catalog bootstrap loads capabilities without `POST /session`, attach `GET /session/{id}`, event/session routes, or autosave restore/import activity. |
+| Focused SampleHost proof updated | `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` covers startup catalog dialog behavior, null variant default mapping, primary deletion protection, and new-workspace copy semantics. |
+| Review-blocking startup catalog fanout fix applied | Initial post-implementation review found startup catalog failed/empty states could cause per-pane automatic force-refresh fanout during seeded startup. `MainWindow.cs` now blocks unresolved fresh seeded panes before `Task.WhenAll`, automatic seeded/added starts pass `allowCatalogRefresh: false`, direct Start/retry remains the explicit refresh path, and `StartupCatalogFailureBlocksFreshPaneStartupWithoutGhostDefaults` asserts startup catalog loader attempts remain exactly `1`. |
+| Origin/dev merged before final validation | `origin/dev` was at `8df77c9` (`fix: fail closed for restored turns route errors`) and was merged into `ai/startup-model-catalog-plan` via merge commit `dac4164` before final validation. |
+| Post-merge review accepted | Post-merge review accepted the implementation with no must-fix issues. Retained temp stash remains only as backup and should be dropped after the durable commit. |
+| Final validation passed | `git diff --check` passed. Conflict-marker scan over changed `*.cs` and `*.md` passed. `dotnet build OpenCodeAvalonia.sln -m:1` passed with Build succeeded, 0 warnings, 0 errors. `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1` passed with 95 passed, 0 failed. `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~NoActiveSessionCatalogBootstrapLoadsCapabilitiesWithoutSessionCreateAttachOrAutosaveRestore" -m:1` passed with 1 passed, 0 failed. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed with observed total 769 passed, 0 failed across Core 15, Runtime 360, Controls 239, DebugHost 22, ZellijSampleHost 120, and LspBroker 13. Slow `Risk=<area>` groups were not applicable because changed scope is SampleHost startup catalog/selector/state behavior plus tests/docs, with no runtime product route/event/sidecar seam changes. UI/app launch was not run and was unauthorized. |

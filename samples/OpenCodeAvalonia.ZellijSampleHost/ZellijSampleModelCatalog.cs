@@ -1,0 +1,156 @@
+using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
+
+namespace OpenCodeAvalonia.ZellijSampleHost;
+
+internal enum ZellijSampleModelCatalogStatus
+{
+    Loading,
+    Loaded,
+    Empty,
+    Failed,
+}
+
+internal sealed record ZellijSampleModelCatalog(
+    ZellijSampleModelCatalogStatus Status,
+    IReadOnlyList<ZellijSampleModelCatalogProvider> Providers,
+    OpenCodeModelSelection? CurrentModel,
+    string? ErrorMessage = null)
+{
+    public static ZellijSampleModelCatalog Loading { get; } = new(ZellijSampleModelCatalogStatus.Loading, Array.Empty<ZellijSampleModelCatalogProvider>(), null);
+
+    public bool HasRows => Providers.Any(provider => provider.Models.Count > 0);
+
+    public IEnumerable<ZellijSampleModelCatalogModel> Models => Providers.SelectMany(provider => provider.Models);
+
+    public static ZellijSampleModelCatalog FromCapabilities(OpenCodeSessionCapabilities capabilities)
+    {
+        var providers = capabilities.AvailableModels
+            .Where(static model => !string.IsNullOrWhiteSpace(model.ProviderId) && !string.IsNullOrWhiteSpace(model.ModelId))
+            .GroupBy(static model => model.ProviderId, StringComparer.Ordinal)
+            .Select(static group => new ZellijSampleModelCatalogProvider(
+                group.Key,
+                group.Select(static model => model.ProviderDisplayName).FirstOrDefault(static name => !string.IsNullOrWhiteSpace(name)) ?? group.Key,
+                group.Select(static model => new ZellijSampleModelCatalogModel(
+                    model.ProviderId,
+                    model.ModelId,
+                    string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName,
+                    model.Variants.Where(static variant => !string.IsNullOrWhiteSpace(variant)).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray()))
+                    .OrderBy(static model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static model => model.ModelId, StringComparer.Ordinal)
+                    .ToArray()))
+            .OrderBy(static provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static provider => provider.ProviderId, StringComparer.Ordinal)
+            .ToArray();
+
+        var currentModel = NormalizeSelection(capabilities.CurrentModel);
+        return providers.Length == 0
+            ? new ZellijSampleModelCatalog(ZellijSampleModelCatalogStatus.Empty, providers, currentModel)
+            : new ZellijSampleModelCatalog(ZellijSampleModelCatalogStatus.Loaded, providers, currentModel);
+    }
+
+    public static ZellijSampleModelCatalog Failed(string errorMessage) =>
+        new(ZellijSampleModelCatalogStatus.Failed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
+
+    public OpenCodeModelSelection? ResolveStartupDefault(out bool usedFirstRowFallback)
+    {
+        usedFirstRowFallback = false;
+        if (CurrentModel is not null && TryResolveSelection(CurrentModel, out var currentSelection))
+        {
+            return currentSelection;
+        }
+
+        var first = Models.FirstOrDefault();
+        if (first is null)
+        {
+            return null;
+        }
+
+        usedFirstRowFallback = true;
+        return new OpenCodeModelSelection(first.ProviderId, first.ModelId);
+    }
+
+    public bool TryResolveSelection(OpenCodeModelSelection selection, out OpenCodeModelSelection resolved)
+    {
+        var candidate = selection with { Variant = NormalizeVariant(selection.Variant) };
+        var model = Models.FirstOrDefault(model =>
+            string.Equals(model.ProviderId, candidate.ProviderId, StringComparison.Ordinal)
+            && string.Equals(model.ModelId, candidate.ModelId, StringComparison.Ordinal));
+        if (model is null)
+        {
+            resolved = candidate;
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(candidate.Variant))
+        {
+            resolved = candidate with { Variant = null };
+            return true;
+        }
+
+        resolved = candidate;
+        return model.Variants.Contains(candidate.Variant, StringComparer.Ordinal);
+    }
+
+    private static OpenCodeModelSelection? NormalizeSelection(OpenCodeModelSelection? selection)
+    {
+        return string.IsNullOrWhiteSpace(selection?.ProviderId) || string.IsNullOrWhiteSpace(selection.ModelId)
+            ? null
+            : new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, NormalizeVariant(selection.Variant));
+    }
+
+    private static string? NormalizeVariant(string? variant) => string.IsNullOrWhiteSpace(variant) ? null : variant;
+}
+
+internal sealed record ZellijSampleModelCatalogProvider(
+    string ProviderId,
+    string DisplayName,
+    IReadOnlyList<ZellijSampleModelCatalogModel> Models);
+
+internal sealed record ZellijSampleModelCatalogModel(
+    string ProviderId,
+    string ModelId,
+    string DisplayName,
+    IReadOnlyList<string> Variants);
+
+internal static class ZellijSampleModelCatalogLoader
+{
+    public static async Task<ZellijSampleModelCatalog> LoadAsync(
+        string workspacePath,
+        Func<OpenCodeRuntimeConfiguration, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
+        CancellationToken cancellationToken)
+    {
+        var configuration = CreateCatalogBootstrapConfiguration(workspacePath);
+        try
+        {
+            var capabilities = capabilityLoader is null
+                ? await LoadCapabilitiesFromRuntimeAsync(configuration, cancellationToken).ConfigureAwait(false)
+                : await capabilityLoader(configuration, cancellationToken).ConfigureAwait(false);
+            return ZellijSampleModelCatalog.FromCapabilities(capabilities);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ZellijSampleModelCatalog.Failed(ex.Message);
+        }
+    }
+
+    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(string workspacePath) => new()
+    {
+        WorkspacePath = workspacePath,
+        ServerEndpoint = null,
+        ExistingSessionId = null,
+        CreateSessionOnStart = false,
+        RestoreLatestAutosaveOnStart = false,
+        PreferredModel = null,
+        PreferredAgent = null,
+    };
+
+    private static async Task<OpenCodeSessionCapabilities> LoadCapabilitiesFromRuntimeAsync(
+        OpenCodeRuntimeConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        await using var session = new OpenCodeRuntimeSession(configuration, null, OpenCodePersistenceOptions.Disabled);
+        await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        return session.Capabilities;
+    }
+}

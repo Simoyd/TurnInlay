@@ -5,11 +5,27 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 public sealed record ZellijSampleShellState(
     int SchemaVersion,
     string ActiveTabId,
+    string? PrimaryWorkspaceId,
     bool WorkspaceHeadersOnLeft,
     int NextWorkspaceOrdinal,
     IReadOnlyList<ZellijSampleShellTabState> Tabs)
 {
     public const int CurrentSchemaVersion = 1;
+
+    public ZellijSampleShellState()
+        : this(0, string.Empty, null, false, 0, Array.Empty<ZellijSampleShellTabState>())
+    {
+    }
+
+    public ZellijSampleShellState(
+        int SchemaVersion,
+        string ActiveTabId,
+        bool WorkspaceHeadersOnLeft,
+        int NextWorkspaceOrdinal,
+        IReadOnlyList<ZellijSampleShellTabState> Tabs)
+        : this(SchemaVersion, ActiveTabId, null, WorkspaceHeadersOnLeft, NextWorkspaceOrdinal, Tabs)
+    {
+    }
 }
 
 public sealed record ZellijSampleRunTargetState(

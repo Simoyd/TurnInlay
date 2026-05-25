@@ -38,6 +38,41 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task NoActiveSessionCatalogBootstrapLoadsCapabilitiesWithoutSessionCreateAttachOrAutosaveRestore()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(CreateOpenAiRunTargetProviderPayload());
+        var workspace = Directory.CreateTempSubdirectory("oca-runtime-workspace-");
+        var storageRoot = Directory.CreateTempSubdirectory("oca-runtime-storage-");
+        try
+        {
+            await using var session = await server.CreateSessionAsync(
+                workspace.FullName,
+                storageRoot.FullName,
+                new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = true },
+                preferredModel: null,
+                existingSessionId: null,
+                createSessionOnStart: false,
+                restoreLatestAutosaveOnStart: false);
+
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Empty(session.SessionId);
+            Assert.NotEmpty(session.Capabilities.AvailableModels);
+            Assert.NotNull(session.Capabilities.CurrentModel);
+            Assert.Empty(session.Messages);
+            Assert.Equal(0, server.CreateSessionRequestCount);
+            Assert.Equal(0, server.CountRequests("/session"));
+            Assert.Equal(0, server.CountRequests($"/session/{server.SessionId}"));
+            Assert.DoesNotContain(server.RequestPaths, path => path.StartsWith("/session/", StringComparison.Ordinal));
+        }
+        finally
+        {
+            workspace.Delete(recursive: true);
+            storageRoot.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MessageEventsUsePropertiesSessionIdForRefresh()
     {
         using var server = new FakeOpenCodeServer();
