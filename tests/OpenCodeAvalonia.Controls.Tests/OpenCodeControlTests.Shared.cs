@@ -181,6 +181,8 @@ console.log("markdown");
 
         public Exception? RetryException { get; set; }
 
+        public Exception? ImportSnapshotException { get; set; }
+
         public static FakeSession CreateBaseline()
         {
             var session = new FakeSession
@@ -1123,6 +1125,11 @@ var value = {index};
 
         public Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
         {
+            if (ImportSnapshotException is not null)
+            {
+                return Task.FromException(ImportSnapshotException);
+            }
+
             SessionId = snapshot.SessionId;
             Title = snapshot.Title;
             State = snapshot.RestoredState;

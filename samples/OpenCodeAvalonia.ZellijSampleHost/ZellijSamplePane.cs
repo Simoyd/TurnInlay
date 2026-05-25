@@ -40,6 +40,8 @@ public sealed class ZellijSamplePane
 
     public string? AppliedWorkspacePath { get; set; }
 
+    public string? RestoredSessionId { get; set; }
+
     internal Button? CurrentCloseButton { get; set; }
 
     internal Button? CurrentWorkspaceButton { get; set; }

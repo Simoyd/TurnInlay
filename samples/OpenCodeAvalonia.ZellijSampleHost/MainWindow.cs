@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -33,6 +34,7 @@ public sealed class MainWindow : Window
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
     private readonly List<ZellijSampleTab> _tabs;
+    private readonly ZellijSampleHostSettings _settings;
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
@@ -70,9 +72,13 @@ public sealed class MainWindow : Window
 
     public MainWindow(ZellijSampleHostSettings settings)
     {
+        _settings = settings;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
-        _tabs = CreateTabs(settings.WorkspacePath);
+        var restoredState = TryLoadTrustedShellState(settings);
+        _tabs = restoredState is null
+            ? CreateTabs(settings.WorkspacePath)
+            : CreateTabs(restoredState, settings.WorkspacePath);
         _workspaceHeaderScroller = new ScrollViewer
         {
             Content = _tabButtons,
@@ -80,7 +86,7 @@ public sealed class MainWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false,
         };
-        _nextWorkspaceOrdinal = _tabs.Count + 1;
+        _nextWorkspaceOrdinal = Math.Max(_tabs.Count + 1, restoredState?.NextWorkspaceOrdinal ?? 0);
         _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
         {
@@ -89,7 +95,14 @@ public sealed class MainWindow : Window
 
         foreach (var tab in _tabs)
         {
-            tab.SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name;
+            tab.SelectedLayoutName ??= _layoutDocument.SwapLayouts.FirstOrDefault()?.Name;
+        }
+
+        _workspaceHeadersOnLeft = restoredState?.WorkspaceHeadersOnLeft ?? false;
+        if (restoredState is not null)
+        {
+            var restoredActiveIndex = _tabs.FindIndex(tab => string.Equals(tab.Id, restoredState.ActiveTabId, StringComparison.Ordinal));
+            _activeTabIndex = restoredActiveIndex >= 0 ? restoredActiveIndex : 0;
         }
 
         Title = "OpenCodeAvalonia Zellij Sample Host";
@@ -119,6 +132,16 @@ public sealed class MainWindow : Window
     internal IReadOnlyList<ZellijLayoutOption> CurrentLayoutOptions => _layoutOptions;
 
     internal bool WorkspaceHeadersOnLeft => _workspaceHeadersOnLeft;
+
+    internal ZellijSampleShellState ExportShellStateForTesting()
+    {
+        return ExportShellState();
+    }
+
+    internal void SaveShellStateForTesting(string filePath)
+    {
+        SaveShellState(filePath);
+    }
 
     internal Func<Window, Task>? WorkspaceEditorOpenedForTesting { get; set; }
 
@@ -625,6 +648,7 @@ public sealed class MainWindow : Window
             return;
         }
 
+        TrySaveConfiguredShellState();
         _shutdownStarted = true;
         _statusText = "Shutting down started or pending sample panes...";
         try
@@ -1359,6 +1383,8 @@ public sealed class MainWindow : Window
         {
             WorkspacePath = workspacePath,
             ServerEndpoint = null,
+            ExistingSessionId = pane.RestoredSessionId,
+            RestoreLatestAutosaveOnStart = false,
         };
         pane.AppliedWorkspacePath = workspacePath;
     }
@@ -1376,6 +1402,8 @@ public sealed class MainWindow : Window
         {
             WorkspacePath = normalizedWorkspacePath,
             ServerEndpoint = null,
+            ExistingSessionId = pane.RestoredSessionId,
+            RestoreLatestAutosaveOnStart = false,
         };
         pane.AppliedWorkspacePath = normalizedWorkspacePath;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
@@ -1390,6 +1418,8 @@ public sealed class MainWindow : Window
         {
             WorkspacePath = normalizedWorkspacePath,
             ServerEndpoint = null,
+            ExistingSessionId = pane.RestoredSessionId,
+            RestoreLatestAutosaveOnStart = false,
         };
         pane.AppliedWorkspacePath = normalizedWorkspacePath;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
@@ -2584,6 +2614,152 @@ public sealed class MainWindow : Window
                     new ZellijSamplePane("b-3", "Follow-up"),
                 }),
         };
+    }
+
+    private List<ZellijSampleTab> CreateTabs(ZellijSampleShellState state, string fallbackWorkspacePath)
+    {
+        var tabs = new List<ZellijSampleTab>();
+        foreach (var tabState in state.Tabs)
+        {
+            var panes = tabState.Panes.Select(paneState => new ZellijSamplePane(
+                paneState.Id,
+                paneState.Title,
+                string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
+            {
+                RestoredSessionId = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.ExistingSessionId,
+            }).ToArray();
+            var tab = new ZellijSampleTab(
+                tabState.Id,
+                tabState.Title,
+                string.IsNullOrWhiteSpace(tabState.WorkspacePath) ? fallbackWorkspacePath : tabState.WorkspacePath,
+                panes)
+            {
+                SelectedLayoutName = tabState.SelectedLayoutName,
+            };
+            tab.RestoreNextPaneOrdinal(tabState.NextPaneOrdinal);
+            foreach (var selection in tabState.SelectedStackedPaneIds)
+            {
+                if (!string.IsNullOrWhiteSpace(selection.Key)
+                    && panes.Any(pane => string.Equals(pane.Id, selection.Value, StringComparison.Ordinal)))
+                {
+                    tab.SelectedStackedPaneIds[selection.Key] = selection.Value;
+                }
+            }
+
+            tabs.Add(tab);
+        }
+
+        return tabs.Count == 0 ? CreateTabs(fallbackWorkspacePath) : tabs;
+    }
+
+    private ZellijSampleShellState ExportShellState()
+    {
+        return new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            ActiveTab.Id,
+            _workspaceHeadersOnLeft,
+            _nextWorkspaceOrdinal,
+            _tabs.Select(tab => new ZellijSampleShellTabState(
+                tab.Id,
+                tab.Title,
+                tab.WorkspacePath,
+                tab.SelectedLayoutName,
+                tab.NextPaneOrdinal,
+                new Dictionary<string, string>(tab.SelectedStackedPaneIds, StringComparer.Ordinal),
+                tab.Panes.Select(pane => new ZellijSampleShellPaneState(
+                    pane.Id,
+                    pane.Title,
+                    pane.WorkspaceOverride,
+                    pane.Control.ActiveSessionId)).ToArray())).ToArray());
+    }
+
+    private void TrySaveConfiguredShellState()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.ShellStatePath))
+        {
+            return;
+        }
+
+        try
+        {
+            SaveShellState(_settings.ShellStatePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            _statusText = $"Sample shell state was not saved: {ex.Message}";
+        }
+    }
+
+    private void SaveShellState(string filePath)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        File.WriteAllText(filePath, JsonSerializer.Serialize(ExportShellState(), new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
+    }
+
+    private static ZellijSampleShellState? TryLoadTrustedShellState(ZellijSampleHostSettings settings)
+    {
+        if (!settings.RecoverShellState
+            || string.IsNullOrWhiteSpace(settings.ShellStatePath)
+            || !File.Exists(settings.ShellStatePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = File.ReadAllText(settings.ShellStatePath);
+            var state = JsonSerializer.Deserialize<ZellijSampleShellState>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            return IsTrustedShellState(state) ? state : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsTrustedShellState(ZellijSampleShellState? state)
+    {
+        if (state is null
+            || state.SchemaVersion != ZellijSampleShellState.CurrentSchemaVersion
+            || state.Tabs is null
+            || state.Tabs.Count == 0
+            || string.IsNullOrWhiteSpace(state.ActiveTabId))
+        {
+            return false;
+        }
+
+        var tabIds = new HashSet<string>(StringComparer.Ordinal);
+        var paneIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tab in state.Tabs)
+        {
+            if (string.IsNullOrWhiteSpace(tab.Id)
+                || string.IsNullOrWhiteSpace(tab.Title)
+                || string.IsNullOrWhiteSpace(tab.WorkspacePath)
+                || tab.SelectedStackedPaneIds is null
+                || tab.Panes is null
+                || tab.Panes.Count == 0
+                || !tabIds.Add(tab.Id))
+            {
+                return false;
+            }
+
+            foreach (var pane in tab.Panes)
+            {
+                if (string.IsNullOrWhiteSpace(pane.Id)
+                    || string.IsNullOrWhiteSpace(pane.Title)
+                    || !paneIds.Add(pane.Id))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return tabIds.Contains(state.ActiveTabId);
     }
 
     private static string CreateDefaultWorkspaceTitle(int ordinal)

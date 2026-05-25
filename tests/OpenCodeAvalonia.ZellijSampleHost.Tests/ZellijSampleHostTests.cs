@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
@@ -31,10 +32,127 @@ public sealed class ZellijSampleHostTests : IDisposable
     public void SettingsAcceptWorkspaceFlagAndFirstPositionalWorkspace()
     {
         var positional = ZellijSampleHostSettings.FromArgs(["C:\\sample-a"]);
-        var flagged = ZellijSampleHostSettings.FromArgs(["C:\\ignored", "--workspace", "C:\\sample-b"]);
+        var flagged = ZellijSampleHostSettings.FromArgs(["C:\\ignored", "--workspace", "C:\\sample-b", "--shell-state", "C:\\state.json", "--recover-shell-state"]);
 
         Assert.Equal("C:\\sample-a", positional.WorkspacePath);
         Assert.Equal("C:\\sample-b", flagged.WorkspacePath);
+        Assert.Equal("C:\\state.json", flagged.ShellStatePath);
+        Assert.True(flagged.RecoverShellState);
+    }
+
+    [Fact]
+    public async Task ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "zellij-shell-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.ToggleWorkspaceHeaderPlacement();
+            window.Tabs[0].SelectedLayoutName = "stacked";
+            window.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-restored-primary");
+            window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"] = window.Tabs[0].Panes[2].Id;
+            window.SaveShellStateForTesting(statePath);
+
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var startupConfigurations = new Dictionary<string, OpenCodeRuntimeConfiguration>();
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                startupConfigurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            Assert.Equal("tab-a", recovered.ActiveTab.Id);
+            Assert.True(recovered.WorkspaceHeadersOnLeft);
+            Assert.Equal("ses-restored-primary", recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Equal("a-3", recovered.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Equal("ses-restored-primary", startupConfigurations["a-1"].ExistingSessionId);
+            Assert.False(startupConfigurations["a-1"].RestoreLatestAutosaveOnStart);
+            Assert.Null(startupConfigurations["a-2"].ExistingSessionId);
+            Assert.False(startupConfigurations["a-2"].RestoreLatestAutosaveOnStart);
+
+            window.Close();
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ClosePathSavesShellStateBeforeShutdownWithoutOverwritingExactSessionBindings()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "zellij-shell-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(window, createVisibleSessions: true);
+            foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
+            {
+                pane.ShutdownControlAsync = (control, cancellationToken) => control.ResetAsync(cancellationToken);
+            }
+
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.SetResult();
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var expectedBindings = window.Tabs
+                .SelectMany(tab => tab.Panes)
+                .ToDictionary(pane => pane.Id, pane => pane.Control.ActiveSessionId, StringComparer.Ordinal);
+
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            var state = JsonSerializer.Deserialize<ZellijSampleShellState>(
+                await File.ReadAllTextAsync(statePath),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.NotNull(state);
+            var savedBindings = state!.Tabs
+                .SelectMany(tab => tab.Panes)
+                .ToDictionary(pane => pane.Id, pane => pane.ExistingSessionId, StringComparer.Ordinal);
+
+            Assert.Equal(expectedBindings, savedBindings);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.Null(pane.Control.ActiveSessionId));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AmbiguousShellStateIsRejectedWithoutRecoveringOrphanPanes()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "zellij-shell-state.json");
+        var ambiguousState = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "duplicate-tab",
+            WorkspaceHeadersOnLeft: true,
+            NextWorkspaceOrdinal: 99,
+            [
+                new ZellijSampleShellTabState("duplicate-tab", "Recovered A", workspace.Path, "test1", 2, new Dictionary<string, string>(), [new ZellijSampleShellPaneState("pane-a", "Pane A", null, "ses-a")]),
+                new ZellijSampleShellTabState("duplicate-tab", "Recovered B", workspace.Path, "test1", 2, new Dictionary<string, string>(), [new ZellijSampleShellPaneState("pane-b", "Pane B", null, "ses-b")]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(ambiguousState));
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Equal("tab-a", recovered.ActiveTab.Id);
+            Assert.False(recovered.WorkspaceHeadersOnLeft);
+            Assert.Equal(["tab-a", "tab-b"], recovered.Tabs.Select(tab => tab.Id).ToArray());
+            Assert.DoesNotContain(recovered.Tabs.SelectMany(tab => tab.Panes), pane => pane.RestoredSessionId is not null);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]

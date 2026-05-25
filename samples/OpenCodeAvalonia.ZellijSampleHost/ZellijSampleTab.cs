@@ -25,6 +25,14 @@ public sealed class ZellijSampleTab
 
     public int NextPaneOrdinal { get; private set; }
 
+    internal void RestoreNextPaneOrdinal(int nextPaneOrdinal)
+    {
+        if (nextPaneOrdinal > NextPaneOrdinal)
+        {
+            NextPaneOrdinal = nextPaneOrdinal;
+        }
+    }
+
     public ZellijSamplePane CreateNextPane()
     {
         var ordinal = NextPaneOrdinal++;

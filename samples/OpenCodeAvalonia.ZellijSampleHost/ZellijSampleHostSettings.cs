@@ -1,6 +1,6 @@
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
-public sealed record ZellijSampleHostSettings(string WorkspacePath)
+public sealed record ZellijSampleHostSettings(string WorkspacePath, string? ShellStatePath = null, bool RecoverShellState = false)
 {
     public static ZellijSampleHostSettings CreateDefault()
     {
@@ -18,6 +18,14 @@ public sealed record ZellijSampleHostSettings(string WorkspacePath)
             {
                 settings = settings with { WorkspacePath = args[++i] };
                 workspaceSet = true;
+            }
+            else if (string.Equals(arg, "--shell-state", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                settings = settings with { ShellStatePath = args[++i] };
+            }
+            else if (string.Equals(arg, "--recover-shell-state", StringComparison.OrdinalIgnoreCase))
+            {
+                settings = settings with { RecoverShellState = true };
             }
             else if (!arg.StartsWith("--", StringComparison.Ordinal) && !workspaceSet)
             {

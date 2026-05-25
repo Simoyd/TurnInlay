@@ -8555,6 +8555,7 @@ public sealed class OpenCodeRuntimeSessionTests
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready && GetSnapshotFiles(storageRoot).Length == 2,
                 TimeSpan.FromSeconds(3));
+            Assert.Empty(Directory.GetFiles(storageRoot, "*.tmp", SearchOption.AllDirectories));
         }
         finally
         {
@@ -8682,6 +8683,10 @@ public sealed class OpenCodeRuntimeSessionTests
                 Path.GetDirectoryName(latestValidSnapshot)!,
                 "snapshot-99991231T2359599999999Z.json");
             await File.WriteAllTextAsync(corruptedPath, "{ definitely-not-valid-json");
+            var tempPath = Path.Combine(
+                Path.GetDirectoryName(latestValidSnapshot)!,
+                "snapshot-99991231T2359599999999Z.json.tmp");
+            await File.WriteAllTextAsync(tempPath, "{ invalid temp autosave should be ignored");
 
             using var importServer = new FakeOpenCodeServer();
             await using var importSession = await importServer.CreateSessionAsync(
@@ -8694,6 +8699,158 @@ public sealed class OpenCodeRuntimeSessionTests
                 TimeSpan.FromSeconds(3));
 
             Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+            Assert.True(File.Exists(tempPath));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LatestAutosaveSkipsMalformedAndUnsafeCurrentSchemaSnapshots()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var exportServer = new FakeOpenCodeServer())
+            {
+                await using var exportSession = await exportServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+                exportServer.PushEvent("message.updated", new
+                {
+                    sessionID = exportSession.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => exportSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                    TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length >= 2, TimeSpan.FromSeconds(3));
+            }
+
+            var latestValidSnapshotPath = GetSnapshotFiles(storageRoot)
+                .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+                .First();
+            var directory = Path.GetDirectoryName(latestValidSnapshotPath)!;
+            var malformed = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+            {
+                Messages = null!,
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "snapshot-99991231T2359599999998Z.json"),
+                JsonSerializer.Serialize(malformed));
+            var unsafeSnapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+            {
+                LastError = "{\"Authorization\":\"Bearer SECRET_UNSAFE_AUTOSAVE\"}",
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "snapshot-99991231T2359599999999Z.json"),
+                JsonSerializer.Serialize(unsafeSnapshot));
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+            await WaitUntilAsync(
+                () => importSession.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+            Assert.Null(importSession.LastError);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LatestAutosaveSkipsNestedNullCurrentSchemaSnapshots()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var exportServer = new FakeOpenCodeServer())
+            {
+                await using var exportSession = await exportServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+                exportServer.PushEvent("message.updated", new
+                {
+                    sessionID = exportSession.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => exportSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                    TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length >= 2, TimeSpan.FromSeconds(3));
+            }
+
+            var latestValidSnapshotPath = GetSnapshotFiles(storageRoot)
+                .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+                .First();
+            var directory = Path.GetDirectoryName(latestValidSnapshotPath)!;
+            var nullTextMetadataSnapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+            {
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-null-text-metadata",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("invalid")],
+                        new OpenCodeMessageMetadata(null, null),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "snapshot-99991231T2359599999998Z.json"),
+                JsonSerializer.Serialize(nullTextMetadataSnapshot)
+                    .Replace("\"Metadata\":{}", "\"Metadata\":null", StringComparison.Ordinal)
+                    .Replace("\"metadata\":{}", "\"metadata\":null", StringComparison.Ordinal));
+            var nullChildReferenceSnapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+            {
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-null-child-reference",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeChildSessionMessagePart(null!)],
+                        new OpenCodeMessageMetadata(null, null),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "snapshot-99991231T2359599999999Z.json"),
+                JsonSerializer.Serialize(nullChildReferenceSnapshot));
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+            await WaitUntilAsync(
+                () => importSession.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+            Assert.DoesNotContain(importSession.Messages.SelectMany(message => message.Parts), part =>
+                part is OpenCodeChildSessionMessagePart child && child.Reference is null);
         }
         finally
         {
@@ -8923,7 +9080,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task AutosaveRetentionAppliesAcrossSessionDirectories()
+    public async Task AutosaveRetentionKeepsLatestRecoverableSnapshotAcrossSessionDirectories()
     {
         var storageRoot = CreateTemporaryDirectory();
         var workspacePath = CreateTemporaryDirectory();
@@ -8958,12 +9115,47 @@ public sealed class OpenCodeRuntimeSessionTests
                     workspacePath: workspacePath,
                     storageRoot: storageRoot,
                     persistenceOptions: CreateEnabledPersistenceOptions(2));
-                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 2, TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 3, TimeSpan.FromSeconds(3));
                 Assert.NotEqual(oldestSessionId, thirdSession.SessionId);
             }
 
-            Assert.DoesNotContain(GetSnapshotFiles(storageRoot), path => path.Contains(oldestSessionId, StringComparison.Ordinal));
-            Assert.False(Directory.Exists(GetSessionAutosaveDirectory(storageRoot, workspacePath, oldestSessionId)));
+            Assert.True(Directory.Exists(GetSessionAutosaveDirectory(storageRoot, workspacePath, oldestSessionId)));
+            Assert.Contains(GetSnapshotFiles(storageRoot), path => path.Contains(oldestSessionId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+            Directory.Delete(workspacePath, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AutosaveRetentionPreservesLatestSnapshotPerSessionDirectoryWhenLimitIsLow()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        var workspacePath = CreateTemporaryDirectory();
+
+        try
+        {
+            var sessionIds = new List<string>();
+            for (var index = 0; index < 3; index++)
+            {
+                using var server = new FakeOpenCodeServer();
+                await using var session = await server.CreateSessionAsync(
+                    workspacePath: workspacePath,
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(1));
+                sessionIds.Add(session.SessionId);
+                await WaitUntilAsync(
+                    () => Directory.Exists(GetSessionAutosaveDirectory(storageRoot, workspacePath, session.SessionId)),
+                    TimeSpan.FromSeconds(3));
+            }
+
+            foreach (var sessionId in sessionIds)
+            {
+                Assert.True(Directory.Exists(GetSessionAutosaveDirectory(storageRoot, workspacePath, sessionId)));
+                Assert.Single(Directory.GetFiles(GetSessionAutosaveDirectory(storageRoot, workspacePath, sessionId), "snapshot-*.json"));
+            }
         }
         finally
         {
@@ -8989,6 +9181,306 @@ public sealed class OpenCodeRuntimeSessionTests
             }));
 
         Assert.Contains($"{OpenCodeSessionSnapshot.CurrentSchemaVersion + 1}", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvalidSnapshotSchemaFailsBeforeCreatingUpstreamSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+        {
+            SchemaVersion = OpenCodeSessionSnapshot.CurrentSchemaVersion + 1,
+        };
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot));
+
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Empty(session.Messages);
+    }
+
+    [Fact]
+    public async Task MalformedCurrentSchemaSnapshotFailsAtomicallyWithoutClearingRuntimeState()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var originalSessionId = session.SessionId;
+        var originalCapabilities = session.Capabilities;
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+        {
+            Messages = null!,
+            Capabilities = OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsSlashCommands = true,
+            },
+        };
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot));
+
+        Assert.Contains("Messages", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(originalSessionId, session.SessionId);
+        Assert.Equal(originalCapabilities.SupportsSlashCommands, session.Capabilities.SupportsSlashCommands);
+        Assert.Equal(originalCapabilities.AvailableCommands.Count, session.Capabilities.AvailableCommands.Count);
+        Assert.Empty(session.Messages);
+    }
+
+    [Fact]
+    public async Task SnapshotImportRejectsUnsafeOwnedMetadataBeforeMutatingRuntimeState()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty with
+        {
+            AvailableCommands =
+            [
+                new OpenCodeCommandOption("review", "Authorization: Bearer SECRET_AUTH_TOKEN", OpenCodeCommandSource.RuntimeCommand),
+            ],
+            RuntimeActions =
+            [
+                new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share via http://127.0.0.1:40999/internal"),
+            ],
+            ChildSessions =
+            [
+                new OpenCodeSessionReference("ses-child", null, "processPath=/tmp/opencode-secret", null, null, null, null, null),
+            ],
+        }) with
+        {
+            LastError = "OPENCODE_SERVER_PASSWORD=SECRET_RUNTIME_PASSWORD",
+            RestoreNotices = [new OpenCodeSnapshotNotice("unsafe", "apiKey=SECRET_PROVIDER_API_KEY")],
+        };
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot));
+
+        Assert.Contains("credential-adjacent", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Empty(session.Messages);
+        Assert.Null(session.LastError);
+    }
+
+    [Theory]
+    [InlineData("json-api-key-status")]
+    [InlineData("json-authorization-command")]
+    [InlineData("bare-loopback-runtime-action")]
+    [InlineData("preferred-model")]
+    [InlineData("preferred-agent")]
+    [InlineData("current-model-and-variant")]
+    [InlineData("available-variant")]
+    [InlineData("agent-default-model")]
+    [InlineData("todo-item")]
+    [InlineData("child-reference")]
+    [InlineData("message-model")]
+    [InlineData("bracketed-ipv6-loopback-runtime-action")]
+    [InlineData("bare-ipv6-loopback-runtime-action")]
+    public async Task SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields(string unsafeField)
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateUnsafeOwnedMetadataSnapshot(unsafeField);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot));
+
+        Assert.Contains("credential-adjacent", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Empty(session.Messages);
+        Assert.Null(session.LastError);
+    }
+
+    [Fact]
+    public async Task ImportedSnapshotChildSessionPartsRemainHistoricalOnly()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with
+        {
+            Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-imported-child",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeChildSessionMessagePart(new OpenCodeSessionReference("ses-imported-child", null, "Imported child", null, null, null, "msg-imported-child", null))],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ],
+        };
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.Contains(session.Messages.SelectMany(message => message.Parts), part =>
+            part is OpenCodeChildSessionMessagePart child && child.Reference.SessionId == "ses-imported-child");
+        Assert.Empty(session.Capabilities.ChildSessions);
+
+        var catalog = (IOpenCodeSessionCatalogSession)session;
+        Assert.Empty(await catalog.ListChildSessionsAsync(session.SessionId));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Children, CancellationToken.None);
+
+        Assert.Contains(session.Messages.SelectMany(message => message.Parts), part =>
+            part is OpenCodeChildSessionMessagePart child && child.Reference.SessionId == "ses-imported-child");
+        Assert.Empty(session.Capabilities.ChildSessions);
+        Assert.Empty(await catalog.ListChildSessionsAsync(session.SessionId));
+    }
+
+    [Fact]
+    public async Task SnapshotExportAndAutosaveRedactOwnedMetadataButKeepsTranscriptToolContentWorkspacePrivate()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(
+            storageRoot: storageRoot,
+            persistenceOptions: CreateEnabledPersistenceOptions(4));
+        var unsafeStatus = "Runtime failed at [::1]:40999 and ::1:40998 with Authorization: Basic SECRET_AUTH_VALUE and processPath=/tmp/opencode";
+        SetPrivateField(session, "<LastError>k__BackingField", unsafeStatus);
+        var setState = typeof(OpenCodeRuntimeSession).GetMethod("SetState", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(setState);
+        setState!.Invoke(session, [OpenCodeSessionState.Ready, unsafeStatus]);
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new { id = "msg-tool", role = "assistant", time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } },
+                parts = new object[]
+                {
+                    new { type = "tool", callID = "call-1", tool = "bash", state = new { status = "completed", input = "echo SECRET_USER_TOOL_CONTENT", output = "SECRET_USER_TOOL_CONTENT" } },
+                },
+            },
+            new
+            {
+                info = new
+                {
+                    id = "msg-metadata",
+                    role = "assistant",
+                    agent = "Authorization: Bearer SECRET_MESSAGE_AGENT",
+                    parentID = "http://[::1]:40996/parent",
+                    finish = "token=SECRET_MESSAGE_FINISH_TOKEN",
+                    model = new
+                    {
+                        providerID = "provider",
+                        modelID = "account=SECRET_MESSAGE_MODEL_ACCOUNT",
+                        variant = "auth.json",
+                    },
+                    time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "safe transcript text",
+                        metadata = new { token = "SECRET_TEXT_METADATA_TOKEN" },
+                    },
+                },
+            },
+        ]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any()), TimeSpan.FromSeconds(3));
+
+        SetPrivateField(session, "<Title>k__BackingField", "Title apiKey=SECRET_TITLE_API_KEY");
+        SetPrivateField(session, "_preferredModel", new OpenCodeModelSelection("provider", "baseURL=https://secret.example.invalid", "token=SECRET_PREFERRED_VARIANT"));
+        SetPrivateField(session, "_preferredAgent", "accountId=SECRET_PREFERRED_AGENT_ACCOUNT");
+        SetPrivateField(session, "<Capabilities>k__BackingField", OpenCodeSessionCapabilities.Empty with
+        {
+            AvailableModels =
+            [
+                new OpenCodeModelOption("provider", "model", "clientSecret=SECRET_MODEL_DISPLAY", ["authToken=SECRET_MODEL_VARIANT"], SupportsReasoning: true)
+                {
+                    ProviderName = "Authorization: Bearer SECRET_PROVIDER_NAME",
+                },
+            ],
+            CurrentModel = new OpenCodeModelSelection("provider", "model", "refreshToken=SECRET_CURRENT_MODEL_VARIANT"),
+            AvailableVariants = ["accessToken=SECRET_AVAILABLE_VARIANT"],
+            CurrentVariant = "orgId=SECRET_CURRENT_VARIANT_ORG",
+            AvailableAgents =
+            [
+                new OpenCodeAgentOption("agent", "headers=SECRET_AGENT_DESCRIPTION", OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false)
+                {
+                    Color = "config=SECRET_AGENT_COLOR",
+                    DefaultModel = new OpenCodeModelSelection("headers=SECRET_AGENT_MODEL_PROVIDER", "model"),
+                    DefaultVariant = "auth.json",
+                },
+            ],
+            CurrentAgent = "account=SECRET_CURRENT_AGENT",
+            AvailableCommands =
+            [
+                new OpenCodeCommandOption("review", "Authorization: Bearer SECRET_COMMAND_AUTH", OpenCodeCommandSource.RuntimeCommand)
+                {
+                    Agent = "token=SECRET_COMMAND_AGENT",
+                    Model = "baseURL=https://command-secret.example.invalid",
+                    Hints = ["clientSecret=SECRET_COMMAND_HINT"],
+                    DisabledReason = "refreshToken=SECRET_COMMAND_DISABLED",
+                },
+            ],
+            ChildSessions =
+            [
+                new OpenCodeSessionReference("ses-child", null, "processPath=/tmp/opencode-child", "apiKey=SECRET_CHILD_DESCRIPTION", "authToken=SECRET_CHILD_AGENT", new OpenCodeModelSelection("provider", "config=SECRET_CHILD_MODEL"), "Authorization: Bearer SECRET_CHILD_SOURCE", null),
+            ],
+            RuntimeActions =
+            [
+                new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share at 127.0.0.1:40997")
+                {
+                    Description = "headers=SECRET_ACTION_DESCRIPTION",
+                    DisabledReason = "accountId=SECRET_ACTION_DISABLED",
+                    ShareUri = new Uri("http://[::1]:40995/share"),
+                },
+            ],
+            TodoItems =
+            [
+                new OpenCodeTodoItem("apiKey=SECRET_TODO_CONTENT", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.High)
+                {
+                    RawStatus = "token=SECRET_TODO_STATUS",
+                    RawPriority = "refreshToken=SECRET_TODO_PRIORITY",
+                },
+            ],
+        });
+
+        var snapshot = await ((IOpenCodeSnapshotSession)session).ExportSnapshotAsync();
+        await InvokeCaptureRecoverableBoundaryAsync(session, CancellationToken.None);
+
+        var latestAutosave = GetSnapshotFiles(storageRoot)
+            .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+            .First();
+        var jsonArtifacts = new[]
+        {
+            JsonSerializer.Serialize(snapshot),
+            await File.ReadAllTextAsync(latestAutosave),
+        };
+
+        foreach (var json in jsonArtifacts)
+        {
+            Assert.DoesNotContain("[::1]:40999", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("::1:40998", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("127.0.0.1:40997", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_AUTH_VALUE", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_TITLE_API_KEY", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_PREFERRED_VARIANT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_PREFERRED_AGENT_ACCOUNT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_PROVIDER_NAME", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_MODEL_DISPLAY", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_MODEL_VARIANT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_CURRENT_MODEL_VARIANT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_CURRENT_AGENT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_COMMAND_AUTH", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_CHILD_DESCRIPTION", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_ACTION_DESCRIPTION", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_TODO_CONTENT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_MESSAGE_AGENT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_MESSAGE_MODEL_ACCOUNT", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET_TEXT_METADATA_TOKEN", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("auth.json", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("/tmp/opencode", json, StringComparison.Ordinal);
+            Assert.Contains("SECRET_USER_TOOL_CONTENT", json, StringComparison.Ordinal);
+        }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
@@ -9312,6 +9804,126 @@ public sealed class OpenCodeRuntimeSessionTests
             Array.Empty<OpenCodeSnapshotNotice>());
     }
 
+    private static OpenCodeSessionSnapshot CreateUnsafeOwnedMetadataSnapshot(string unsafeField)
+    {
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty);
+        return unsafeField switch
+        {
+            "json-api-key-status" => snapshot with
+            {
+                StatusText = "{\"apiKey\":\"SECRET_JSON_API_KEY\"}",
+            },
+            "json-authorization-command" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    AvailableCommands = [new OpenCodeCommandOption("review", "{\"Authorization\":\"Bearer SECRET_JSON_AUTH\"}", OpenCodeCommandSource.RuntimeCommand)],
+                },
+            },
+            "bare-loopback-runtime-action" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share at 127.0.0.1:40999")],
+                },
+            },
+            "bracketed-ipv6-loopback-runtime-action" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share at [::1]:40999")],
+                },
+            },
+            "bare-ipv6-loopback-runtime-action" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share at ::1:40999")],
+                },
+            },
+            "preferred-model" => snapshot with
+            {
+                PreferredModel = new OpenCodeModelSelection("provider", "{\"baseURL\":\"https://secret.example.invalid\"}"),
+                PreferredVariant = "{\"token\":\"SECRET_PREFERRED_VARIANT\"}",
+            },
+            "preferred-agent" => snapshot with
+            {
+                PreferredAgent = "{\"accountId\":\"SECRET_ACCOUNT\"}",
+            },
+            "current-model-and-variant" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    CurrentModel = new OpenCodeModelSelection("provider", "model", "{\"refreshToken\":\"SECRET_REFRESH\"}"),
+                    CurrentVariant = "{\"accessToken\":\"SECRET_ACCESS\"}",
+                    CurrentAgent = "{\"orgId\":\"SECRET_ORG\"}",
+                },
+            },
+            "available-variant" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    AvailableModels = [new OpenCodeModelOption("provider", "model", "Model", ["{\"clientSecret\":\"SECRET_CLIENT\"}"], SupportsReasoning: false)],
+                    AvailableVariants = ["{\"authToken\":\"SECRET_AUTH_TOKEN\"}"],
+                },
+            },
+            "agent-default-model" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    AvailableAgents =
+                    [
+                        new OpenCodeAgentOption("build", "Build", OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false)
+                        {
+                            DefaultModel = new OpenCodeModelSelection("{\"headers\":\"Authorization\"}", "model"),
+                            DefaultVariant = "auth.json",
+                        },
+                    ],
+                },
+            },
+            "todo-item" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    TodoItems = [new OpenCodeTodoItem("{\"apiKey\":\"SECRET_TODO\"}", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.High)],
+                },
+            },
+            "child-reference" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    ChildSessions =
+                    [
+                        new OpenCodeSessionReference(
+                            "ses-child",
+                            null,
+                            "Child",
+                            null,
+                            null,
+                            new OpenCodeModelSelection("provider", "{\"config\":\"SECRET_CHILD_CONFIG\"}"),
+                            "{\"Authorization\":\"Bearer SECRET_CHILD_SOURCE\"}",
+                            null),
+                    ],
+                },
+            },
+            "message-model" => snapshot with
+            {
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-model",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("safe transcript content")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("provider", "{\"account\":\"SECRET_MESSAGE_ACCOUNT\"}"), "assistant"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(unsafeField), unsafeField, null),
+        };
+    }
+
     private static OpenCodePersistenceOptions CreateEnabledPersistenceOptions(int maxSnapshots)
     {
         return new OpenCodePersistenceOptions
@@ -9522,6 +10134,15 @@ public sealed class OpenCodeRuntimeSessionTests
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(session, Array.Empty<object?>());
+    }
+
+    private static Task InvokeCaptureRecoverableBoundaryAsync(OpenCodeRuntimeSession session, CancellationToken cancellationToken)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "CaptureRecoverableBoundaryAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, [cancellationToken]));
     }
 
     private static T? GetPrivateField<T>(OpenCodeRuntimeSession session, string fieldName)

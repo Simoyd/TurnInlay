@@ -1518,7 +1518,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var routeChildren = await LoadChildSessionReferencesAsync(normalizedSessionId, failClosed: true, cancellationToken).ConfigureAwait(false);
         if (HasActiveSession && string.Equals(normalizedSessionId, SessionId, StringComparison.Ordinal))
         {
-            return MergeChildSessionReferences(routeChildren, ExtractChildSessionReferences(Messages, normalizedSessionId));
+            return MergeChildSessionReferences(routeChildren, ExtractChildSessionReferences(_liveMessages, normalizedSessionId));
         }
 
         return routeChildren;
@@ -5383,7 +5383,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             startCatalogSubscription = childrenResult.StartCatalogSubscription;
                             Capabilities = Capabilities with
                             {
-                                ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(Messages, SessionId)),
+                                ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(_liveMessages, SessionId)),
                             };
                         }
 
@@ -8577,8 +8577,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
-            SupportsChildSessions = HasActiveSession && (messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
-            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
+            SupportsChildSessions = HasActiveSession && (_liveMessages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
+            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(_liveMessages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
             CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentModel?.Variant,

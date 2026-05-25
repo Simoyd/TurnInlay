@@ -1043,8 +1043,8 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support snapshot import.");
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(snapshot.TranscriptPresentationState));
         await snapshotSession.ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(snapshot.TranscriptPresentationState));
     }
 
     private void InitializeComponent()

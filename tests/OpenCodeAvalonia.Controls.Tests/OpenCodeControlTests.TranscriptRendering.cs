@@ -2284,6 +2284,72 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task FailedSnapshotImportPreservesExistingPresentationExpansionState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            fakeSession.ImportSnapshotException = new InvalidDataException("snapshot rejected before runtime mutation");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            var snapshot = new OpenCodeSessionSnapshot(
+                OpenCodeSessionSnapshot.CurrentSchemaVersion,
+                "ses-import",
+                DateTimeOffset.UtcNow,
+                "C:/repo",
+                OpenCodeSessionState.Ready,
+                OpenCodeSessionState.Ready,
+                "Ready",
+                null,
+                Array.Empty<OpenCodeMessage>(),
+                Array.Empty<OpenCodeToolActivity>(),
+                OpenCodeSessionCapabilities.Empty,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+                Array.Empty<OpenCodeSnapshotNotice>())
+            {
+                TranscriptPresentationState = null,
+            };
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => control.ImportSessionSnapshotAsync(snapshot));
+            await Task.Delay(100);
+
+            message = Assert.Single(ReadViewModelMessages(control));
+            toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
     {
         await _session.Dispatch(async () =>
