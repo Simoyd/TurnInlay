@@ -5,7 +5,7 @@ Date: 2026-05-21
 ## Status
 
 - Phase: WU7/WU10 and WU9 are locally committed on `ai/operator-parity-prevalidation`; WU8 persistence/snapshot/autosave/import/export/recovery implementation and final WU8/cumulative automated validation evidence are now recorded in the same stacked local worktree.
-- Last refreshed: 2026-05-24 during WU8 validation-evidence correction on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` at local branch tip `b011076`.
+- Last refreshed: 2026-05-24 during WU8 validation-evidence correction on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` after local handoff commit `9d6d30e`; later docs-only metadata commits may move the branch tip.
 - Current confidence: high for product runtime/control WU8 truth after focused tests plus cumulative build/fast/risk validation; medium for SampleHost shell recovery because this slice intentionally implements exact persisted pane/session bindings only and rejects ambiguous state rather than adding route-backed orphan auto-placement.
 - Next action: coordinator handoff/review before any next manual phase; stop before WU11/manual validation, RC packaging/release identity, archive/reopen, provider UI/config/credentials, final Zellij parity, and other later/original RC work.
 
