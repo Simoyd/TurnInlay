@@ -13,6 +13,9 @@ namespace OpenCodeAvalonia.DebugHost;
 internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 {
     private const string BindHost = "127.0.0.1";
+    private const int FallbackPortAttemptCount = 5;
+    private const string LocatorSchema = "opencode-avalonia.debug-host-diagnostics.locator.v1";
+    private const int LocatorVersion = 1;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -24,6 +27,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     private readonly Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> _captureAsync;
     private readonly Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>> _captureWindowsAsync;
     private readonly Action<string> _log;
+    private readonly string _locatorPath;
     private readonly CancellationTokenSource _disposeCts = new();
     private HttpListener? _listener;
     private Task? _listenerTask;
@@ -32,12 +36,14 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         DebugHostDiagnosticsSettings settings,
         Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> captureAsync,
         Action<string> log,
-        Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>>? captureWindowsAsync = null)
+        Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>>? captureWindowsAsync = null,
+        string? locatorPath = null)
     {
         _settings = settings;
         _captureAsync = captureAsync;
         _captureWindowsAsync = captureWindowsAsync ?? (_ => Task.FromResult(DebugHostDiagnosticWindowsSnapshot.Empty));
         _log = log;
+        _locatorPath = string.IsNullOrWhiteSpace(locatorPath) ? GetLocatorPath() : locatorPath;
         Token = string.IsNullOrWhiteSpace(settings.Token) ? GenerateToken() : settings.Token.Trim();
     }
 
@@ -55,27 +61,51 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         }
 
         var configuredPort = _settings.Port;
-        var port = configuredPort > 0 ? configuredPort : GetRandomLoopbackPort();
-        var prefix = $"http://{BindHost}:{port.ToString(CultureInfo.InvariantCulture)}/";
-        var listener = new HttpListener();
-
-        try
+        var failures = new List<DebugHostDiagnosticsStartupFailure>();
+        foreach (var port in SelectStartupPorts(configuredPort))
         {
-            listener.Prefixes.Add(prefix);
-            listener.Start();
-        }
-        catch (Exception ex)
-        {
-            listener.Close();
-            throw new InvalidOperationException(FormatStartupFailure(prefix, BindHost, configuredPort, port, ex), ex);
+            cancellationToken.ThrowIfCancellationRequested();
+            var prefix = FormatEndpoint(port);
+            var listener = new HttpListener();
+
+            try
+            {
+                listener.Prefixes.Add(prefix);
+                listener.Start();
+            }
+            catch (Exception ex)
+            {
+                listener.Close();
+                var failure = new DebugHostDiagnosticsStartupFailure(prefix, configuredPort, port, ex);
+                failures.Add(failure);
+                _log($"diagnostics HTTP start attempt failed: {FormatStartupFailure(failure.Endpoint, BindHost, failure.ConfiguredPort, failure.SelectedPort, failure.Exception)}");
+                continue;
+            }
+
+            _listener = listener;
+            Endpoint = new Uri(prefix);
+            _listenerTask = Task.Run(() => ListenAsync(listener, _disposeCts.Token), CancellationToken.None);
+            var fallbackUsed = configuredPort > 0 && port != configuredPort;
+            if (fallbackUsed)
+            {
+                _log($"diagnostics HTTP port fallback used: configuredPort={configuredPort.ToString(CultureInfo.InvariantCulture)}; selectedPort={port.ToString(CultureInfo.InvariantCulture)}; endpoint={Endpoint}");
+            }
+
+            WriteLocatorFile(configuredPort, port, fallbackUsed, DateTimeOffset.UtcNow);
+            _log($"debug-only read-only diagnostics HTTP enabled on loopback at {Endpoint}; bearer token: {Token}");
+            _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&includePaths=false&includeRawPayload=false&historyLimit=300'");
+            await Task.CompletedTask;
+            return;
         }
 
-        _listener = listener;
-        Endpoint = new Uri(prefix);
-        _listenerTask = Task.Run(() => ListenAsync(listener, _disposeCts.Token), CancellationToken.None);
-        _log($"debug-only read-only diagnostics HTTP enabled on loopback at {Endpoint}; bearer token: {Token}");
-        _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&includePaths=false&includeRawPayload=false&historyLimit=300'");
-        await Task.CompletedTask;
+        var message = FormatAggregateStartupFailure(configuredPort, failures);
+        _log($"diagnostics HTTP startup failed after fallback attempts: {message}");
+        throw new InvalidOperationException(message, new AggregateException(failures.Select(failure => failure.Exception)));
+    }
+
+    internal static string GetLocatorPath()
+    {
+        return Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "debug-host-diagnostics.json");
     }
 
     internal static string FormatStartupFailure(string prefix, string bindHost, int configuredPort, int selectedPort, Exception exception)
@@ -113,6 +143,42 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return string.Join("; ", details);
     }
 
+    internal static string FormatAggregateStartupFailure(int configuredPort, IReadOnlyList<DebugHostDiagnosticsStartupFailure> failures)
+    {
+        var details = new List<string>
+        {
+            $"initialConfiguredPort={configuredPort.ToString(CultureInfo.InvariantCulture)}",
+            $"attemptCount={failures.Count.ToString(CultureInfo.InvariantCulture)}",
+        };
+
+        for (var index = 0; index < failures.Count; index++)
+        {
+            var failure = failures[index];
+            details.Add($"attempt[{index.ToString(CultureInfo.InvariantCulture)}]={FormatStartupFailure(failure.Endpoint, BindHost, failure.ConfiguredPort, failure.SelectedPort, failure.Exception)}");
+        }
+
+        return string.Join("; ", details);
+    }
+
+    internal DebugHostDiagnosticsLocator BuildLocator(int configuredPort, int selectedPort, bool fallbackUsed, DateTimeOffset startedAtUtc)
+    {
+        var endpoint = Endpoint ?? throw new InvalidOperationException("Diagnostics endpoint is not available.");
+        return new DebugHostDiagnosticsLocator(
+            LocatorSchema,
+            LocatorVersion,
+            Environment.ProcessId,
+            startedAtUtc,
+            endpoint.ToString(),
+            new Uri(endpoint, "debug/health").ToString(),
+            new Uri(endpoint, "debug/diagnostic-snapshot").ToString(),
+            new Uri(endpoint, "debug/diagnostic-windows/latest").ToString(),
+            string.IsNullOrWhiteSpace(_settings.Token) ? "generated-per-process" : "provided",
+            Token,
+            configuredPort,
+            selectedPort,
+            fallbackUsed);
+    }
+
     private static string FormatHResult(int hresult)
     {
         return $"0x{hresult:X8}";
@@ -145,6 +211,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 
         if (Endpoint is not null)
         {
+            DeleteLocatorFileIfOwned(Endpoint);
             _log("diagnostics HTTP stopped");
         }
     }
@@ -586,6 +653,93 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         }
     }
 
+    private static IEnumerable<int> SelectStartupPorts(int configuredPort)
+    {
+        var yielded = new HashSet<int>();
+        if (configuredPort > 0)
+        {
+            yielded.Add(configuredPort);
+            yield return configuredPort;
+        }
+
+        for (var attempt = 0; attempt < FallbackPortAttemptCount;)
+        {
+            var port = GetRandomLoopbackPort();
+            if (!yielded.Add(port))
+            {
+                continue;
+            }
+
+            attempt++;
+            yield return port;
+        }
+    }
+
+    private static string FormatEndpoint(int port)
+    {
+        return $"http://{BindHost}:{port.ToString(CultureInfo.InvariantCulture)}/";
+    }
+
+    private void WriteLocatorFile(int configuredPort, int selectedPort, bool fallbackUsed, DateTimeOffset startedAtUtc)
+    {
+        try
+        {
+            var locator = BuildLocator(configuredPort, selectedPort, fallbackUsed, startedAtUtc);
+            var directory = Path.GetDirectoryName(_locatorPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var tempPath = _locatorPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tempPath, JsonSerializer.Serialize(locator, JsonOptions), Encoding.UTF8);
+                File.Move(tempPath, _locatorPath, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+
+            _log($"diagnostics locator written: {_locatorPath}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log($"diagnostics locator write failed: {ex.Message}");
+        }
+    }
+
+    private void DeleteLocatorFileIfOwned(Uri endpoint)
+    {
+        try
+        {
+            if (!File.Exists(_locatorPath))
+            {
+                return;
+            }
+
+            using var document = JsonDocument.Parse(File.ReadAllText(_locatorPath, Encoding.UTF8));
+            var root = document.RootElement;
+            if (root.TryGetProperty("processId", out var processId)
+                && processId.ValueKind == JsonValueKind.Number
+                && processId.GetInt32() == Environment.ProcessId
+                && root.TryGetProperty("endpoint", out var locatorEndpoint)
+                && string.Equals(locatorEndpoint.GetString(), endpoint.ToString(), StringComparison.Ordinal))
+            {
+                File.Delete(_locatorPath);
+                _log($"diagnostics locator deleted: {_locatorPath}");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log($"diagnostics locator delete skipped: {ex.Message}");
+        }
+    }
+
     private static string GenerateToken()
     {
         Span<byte> bytes = stackalloc byte[24];
@@ -593,6 +747,27 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 }
+
+internal sealed record DebugHostDiagnosticsStartupFailure(
+    string Endpoint,
+    int ConfiguredPort,
+    int SelectedPort,
+    Exception Exception);
+
+internal sealed record DebugHostDiagnosticsLocator(
+    string Schema,
+    int Version,
+    int ProcessId,
+    DateTimeOffset StartedAtUtc,
+    string Endpoint,
+    string HealthUrl,
+    string SnapshotUrl,
+    string DiagnosticWindowsLatestUrl,
+    string TokenMode,
+    string Token,
+    int ConfiguredPort,
+    int SelectedPort,
+    bool FallbackUsed);
 
 internal sealed record DebugHostDiagnosticsRequest(
     string Path,

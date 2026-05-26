@@ -8,6 +8,7 @@ using OpenCodeAvalonia.Runtime;
 using System.ComponentModel;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.DebugHost.Tests;
@@ -361,6 +362,83 @@ public sealed class DebugHostTests : IDisposable
     }
 
     [Fact]
+    public void DiagnosticsAggregateStartupFailureIncludesEveryAttempt()
+    {
+        var first = new Win32Exception(32, "The process cannot access the file because it is being used by another process.");
+        var second = new InvalidOperationException("second attempt failed");
+
+        var message = DebugHostDiagnosticsServer.FormatAggregateStartupFailure(
+            51234,
+            [
+                new DebugHostDiagnosticsStartupFailure("http://127.0.0.1:51234/", 51234, 51234, first),
+                new DebugHostDiagnosticsStartupFailure("http://127.0.0.1:49152/", 51234, 49152, second),
+            ]);
+
+        Assert.Contains("initialConfiguredPort=51234", message, StringComparison.Ordinal);
+        Assert.Contains("attemptCount=2", message, StringComparison.Ordinal);
+        Assert.Contains("attempt[0]=attemptedEndpoint=http://127.0.0.1:51234/", message, StringComparison.Ordinal);
+        Assert.Contains("selectedPort=51234", message, StringComparison.Ordinal);
+        Assert.Contains("nativeErrorCode=32", message, StringComparison.Ordinal);
+        Assert.Contains("attempt[1]=attemptedEndpoint=http://127.0.0.1:49152/", message, StringComparison.Ordinal);
+        Assert.Contains("selectedPort=49152", message, StringComparison.Ordinal);
+        Assert.Contains("exception=InvalidOperationException", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("test-token", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiagnosticsServerFallsBackFromOccupiedConfiguredPortAndWritesLocator()
+    {
+        using var locatorDirectory = TemporaryDirectory.Create();
+        var locatorPath = Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json");
+        using var blockedPort = StartLoopbackPortBlocker();
+        var configuredPort = ((IPEndPoint)blockedPort.LocalEndPoint!).Port;
+        var logEntries = new List<string>();
+        await using var server = new DebugHostDiagnosticsServer(
+            new DebugHostDiagnosticsSettings(true, configuredPort, "test-token"),
+            (request, _) => Task.FromResult(CreateDiagnosticSnapshot(request)),
+            logEntries.Add,
+            locatorPath: locatorPath);
+
+        await server.StartAsync();
+
+        Assert.NotNull(server.Endpoint);
+        Assert.NotEqual(configuredPort, server.Endpoint!.Port);
+        Assert.Contains(logEntries, entry => entry.Contains("diagnostics HTTP start attempt failed:", StringComparison.Ordinal)
+                                             && entry.Contains($"configuredPort={configuredPort}", StringComparison.Ordinal)
+                                             && entry.Contains($"selectedPort={configuredPort}", StringComparison.Ordinal));
+        Assert.Contains(logEntries, entry => entry.Contains("diagnostics HTTP port fallback used:", StringComparison.Ordinal)
+                                             && entry.Contains($"configuredPort={configuredPort}", StringComparison.Ordinal)
+                                             && entry.Contains($"selectedPort={server.Endpoint.Port}", StringComparison.Ordinal));
+        Assert.Contains(logEntries, entry => entry.Contains($"diagnostics locator written: {locatorPath}", StringComparison.Ordinal));
+        Assert.True(File.Exists(locatorPath));
+
+        using (var locator = JsonDocument.Parse(await File.ReadAllTextAsync(locatorPath)))
+        {
+            var root = locator.RootElement;
+            Assert.Equal("opencode-avalonia.debug-host-diagnostics.locator.v1", root.GetProperty("schema").GetString());
+            Assert.Equal(1, root.GetProperty("version").GetInt32());
+            Assert.Equal(Environment.ProcessId, root.GetProperty("processId").GetInt32());
+            Assert.Equal(server.Endpoint.ToString(), root.GetProperty("endpoint").GetString());
+            Assert.Equal(new Uri(server.Endpoint, "debug/health").ToString(), root.GetProperty("healthUrl").GetString());
+            Assert.Equal(new Uri(server.Endpoint, "debug/diagnostic-snapshot").ToString(), root.GetProperty("snapshotUrl").GetString());
+            Assert.Equal(new Uri(server.Endpoint, "debug/diagnostic-windows/latest").ToString(), root.GetProperty("diagnosticWindowsLatestUrl").GetString());
+            Assert.Equal("provided", root.GetProperty("tokenMode").GetString());
+            Assert.Equal("test-token", root.GetProperty("token").GetString());
+            Assert.Equal(configuredPort, root.GetProperty("configuredPort").GetInt32());
+            Assert.Equal(server.Endpoint.Port, root.GetProperty("selectedPort").GetInt32());
+            Assert.True(root.GetProperty("fallbackUsed").GetBoolean());
+        }
+
+        using var client = new HttpClient();
+        var health = await SendAuthorizedAsync(client, server.Endpoint, "debug/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+        await server.StopAsync();
+
+        Assert.False(File.Exists(locatorPath));
+    }
+
+    [Fact]
     public async Task DebugHostAutoStartsAndRestartAppliesPendingConfiguration()
     {
         using var initialWorkspace = TemporaryDirectory.Create();
@@ -513,10 +591,12 @@ public sealed class DebugHostTests : IDisposable
     [Fact]
     public async Task DiagnosticsServerRequiresBearerTokenAndRejectsMutatingMethods()
     {
+        using var locatorDirectory = TemporaryDirectory.Create();
         await using var server = new DebugHostDiagnosticsServer(
             new DebugHostDiagnosticsSettings(true, 0, "test-token"),
             (request, _) => Task.FromResult(CreateDiagnosticSnapshot(request)),
-            _ => { });
+            _ => { },
+            locatorPath: Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json"));
         await server.StartAsync();
         using var client = new HttpClient();
 
@@ -540,6 +620,7 @@ public sealed class DebugHostTests : IDisposable
     [Fact]
     public async Task DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture()
     {
+        using var locatorDirectory = TemporaryDirectory.Create();
         var snapshotCaptureCount = 0;
         var windowsCaptureCount = 0;
         var diagnosticWindowsSnapshot = CreateDiagnosticWindowsSnapshot();
@@ -567,7 +648,8 @@ public sealed class DebugHostTests : IDisposable
             {
                 windowsCaptureCount++;
                 return Task.FromResult(diagnosticWindowsSnapshot);
-            });
+            },
+            locatorPath: Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json"));
         await server.StartAsync();
         using var client = new HttpClient();
 
@@ -696,6 +778,7 @@ public sealed class DebugHostTests : IDisposable
     [Fact]
     public async Task DiagnosticsServerHardDisablesRawPayloadQueryOption()
     {
+        using var locatorDirectory = TemporaryDirectory.Create();
         DebugHostDiagnosticsRequest? capturedRequest = null;
         await using var server = new DebugHostDiagnosticsServer(
             new DebugHostDiagnosticsSettings(true, 0, "test-token"),
@@ -704,7 +787,8 @@ public sealed class DebugHostTests : IDisposable
                 capturedRequest = request;
                 return Task.FromResult(CreateDiagnosticSnapshot(request));
             },
-            _ => { });
+            _ => { },
+            locatorPath: Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json"));
         await server.StartAsync();
         using var client = new HttpClient();
 
@@ -1343,6 +1427,14 @@ public sealed class DebugHostTests : IDisposable
         var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, relativePath));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
         return client.SendAsync(request);
+    }
+
+    private static Socket StartLoopbackPortBlocker()
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        socket.Listen(1);
+        return socket;
     }
 
     private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)
