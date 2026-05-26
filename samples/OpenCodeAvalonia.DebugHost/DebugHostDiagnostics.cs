@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -11,6 +12,8 @@ namespace OpenCodeAvalonia.DebugHost;
 
 internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 {
+    private const string BindHost = "127.0.0.1";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -51,17 +54,68 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             return;
         }
 
-        var port = _settings.Port > 0 ? _settings.Port : GetRandomLoopbackPort();
-        var prefix = $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/";
+        var configuredPort = _settings.Port;
+        var port = configuredPort > 0 ? configuredPort : GetRandomLoopbackPort();
+        var prefix = $"http://{BindHost}:{port.ToString(CultureInfo.InvariantCulture)}/";
         var listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+
+        try
+        {
+            listener.Prefixes.Add(prefix);
+            listener.Start();
+        }
+        catch (Exception ex)
+        {
+            listener.Close();
+            throw new InvalidOperationException(FormatStartupFailure(prefix, BindHost, configuredPort, port, ex), ex);
+        }
+
         _listener = listener;
         Endpoint = new Uri(prefix);
         _listenerTask = Task.Run(() => ListenAsync(listener, _disposeCts.Token), CancellationToken.None);
         _log($"debug-only read-only diagnostics HTTP enabled on loopback at {Endpoint}; bearer token: {Token}");
         _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&includePaths=false&includeRawPayload=false&historyLimit=300'");
         await Task.CompletedTask;
+    }
+
+    internal static string FormatStartupFailure(string prefix, string bindHost, int configuredPort, int selectedPort, Exception exception)
+    {
+        var details = new List<string>
+        {
+            $"attemptedEndpoint={prefix}",
+            $"prefix={prefix}",
+            $"bindHost={bindHost}",
+            $"configuredPort={configuredPort.ToString(CultureInfo.InvariantCulture)}",
+            $"selectedPort={selectedPort.ToString(CultureInfo.InvariantCulture)}",
+            $"exception={exception.GetType().Name}",
+            $"message={exception.Message}",
+            $"hresult={FormatHResult(exception.HResult)}",
+        };
+
+        if (exception is HttpListenerException httpListenerException)
+        {
+            details.Add($"httpListenerErrorCode={httpListenerException.ErrorCode.ToString(CultureInfo.InvariantCulture)}");
+            details.Add($"httpListenerNativeErrorCode={httpListenerException.NativeErrorCode.ToString(CultureInfo.InvariantCulture)}");
+        }
+        else if (exception is Win32Exception win32Exception)
+        {
+            details.Add($"win32ErrorCode={win32Exception.ErrorCode.ToString(CultureInfo.InvariantCulture)}");
+            details.Add($"nativeErrorCode={win32Exception.NativeErrorCode.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (exception.InnerException is { } innerException)
+        {
+            details.Add($"innerException={innerException.GetType().Name}");
+            details.Add($"innerMessage={innerException.Message}");
+            details.Add($"innerHResult={FormatHResult(innerException.HResult)}");
+        }
+
+        return string.Join("; ", details);
+    }
+
+    private static string FormatHResult(int hresult)
+    {
+        return $"0x{hresult:X8}";
     }
 
     public async Task StopAsync()

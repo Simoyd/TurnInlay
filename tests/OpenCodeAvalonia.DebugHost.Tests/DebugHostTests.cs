@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
+using System.ComponentModel;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -333,6 +334,30 @@ public sealed class DebugHostTests : IDisposable
         Assert.Contains(redacted, entry => entry.Contains("source=ToolDetail", StringComparison.Ordinal));
         Assert.Contains(redacted, entry => entry.Contains("session=session-1", StringComparison.Ordinal));
         Assert.Contains(redacted, entry => entry.Contains("context=[external-open-context-redacted]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DiagnosticsStartupFailureLogIncludesEndpointAndWin32Details()
+    {
+        var exception = new Win32Exception(32, "The process cannot access the file because it is being used by another process.");
+
+        var message = DebugHostDiagnosticsServer.FormatStartupFailure(
+            "http://127.0.0.1:49152/",
+            "127.0.0.1",
+            0,
+            49152,
+            exception);
+
+        Assert.Contains("attemptedEndpoint=http://127.0.0.1:49152/", message, StringComparison.Ordinal);
+        Assert.Contains("prefix=http://127.0.0.1:49152/", message, StringComparison.Ordinal);
+        Assert.Contains("bindHost=127.0.0.1", message, StringComparison.Ordinal);
+        Assert.Contains("configuredPort=0", message, StringComparison.Ordinal);
+        Assert.Contains("selectedPort=49152", message, StringComparison.Ordinal);
+        Assert.Contains("exception=Win32Exception", message, StringComparison.Ordinal);
+        Assert.Contains("message=The process cannot access the file because it is being used by another process.", message, StringComparison.Ordinal);
+        Assert.Contains("hresult=0x", message, StringComparison.Ordinal);
+        Assert.Contains("win32ErrorCode=", message, StringComparison.Ordinal);
+        Assert.Contains("nativeErrorCode=32", message, StringComparison.Ordinal);
     }
 
     [Fact]
