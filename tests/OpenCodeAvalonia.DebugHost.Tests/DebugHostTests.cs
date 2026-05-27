@@ -56,8 +56,9 @@ public sealed class DebugHostTests : IDisposable
             window.Show();
             await Task.Delay(50);
 
-            Assert.Equal(1500, window.Width);
-            Assert.Equal(900, window.Height);
+            Assert.Equal(1536, window.Width);
+            Assert.Equal(832, window.Height);
+            Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
             Assert.Equal(1120, window.MinWidth);
             Assert.Equal(720, window.MinHeight);
             Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());

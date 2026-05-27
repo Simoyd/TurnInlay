@@ -5,8 +5,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:OpenCodeAvalonia.Controls;assembly=OpenCodeAvalonia.Controls"
     Title="OpenCodeAvalonia Debug Host"
-    Width="1500"
-    Height="900"
+    Width="1536"
+    Height="832"
+    WindowStartupLocation="CenterScreen"
     MinWidth="1120"
     MinHeight="720">
   <Window.Resources>
