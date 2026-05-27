@@ -15,7 +15,7 @@ public sealed record DebugHostSettings(string WorkspacePath, string StorageRoot,
     public static DebugHostSettings CreateDefault()
     {
         return new DebugHostSettings(
-            string.Empty,
+            ResolveDefaultWorkspacePath(),
             Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.DebugHost"),
             AutosaveEnabled: false)
         {
@@ -26,12 +26,14 @@ public sealed record DebugHostSettings(string WorkspacePath, string StorageRoot,
     public static DebugHostSettings FromArgs(IReadOnlyList<string> args)
     {
         var settings = CreateDefault();
+        var workspaceSet = false;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
             if (string.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
                 settings = settings with { WorkspacePath = args[++i], AutoStartEnabled = true };
+                workspaceSet = true;
             }
             else if (string.Equals(arg, "--storage-root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
@@ -62,13 +64,33 @@ public sealed record DebugHostSettings(string WorkspacePath, string StorageRoot,
                     Diagnostics = settings.Diagnostics with { Token = string.IsNullOrWhiteSpace(args[++i]) ? null : args[i] },
                 };
             }
-            else if (!arg.StartsWith("--", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(settings.WorkspacePath))
+            else if (!arg.StartsWith("--", StringComparison.Ordinal) && !workspaceSet)
             {
                 settings = settings with { WorkspacePath = arg, AutoStartEnabled = true };
+                workspaceSet = true;
             }
         }
 
         return settings;
+    }
+
+    private static string ResolveDefaultWorkspacePath()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            return home;
+        }
+
+        try
+        {
+            var currentDirectory = Directory.GetCurrentDirectory();
+            return string.IsNullOrWhiteSpace(currentDirectory) ? string.Empty : currentDirectory;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 }
 

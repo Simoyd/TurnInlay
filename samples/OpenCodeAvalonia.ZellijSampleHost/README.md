@@ -38,7 +38,7 @@ From Windows PowerShell against the WSL checkout, launch this sample with the re
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"
 ```
 
-When the wrapper is launched without arguments, it passes the caller's current directory as the first-run workspace seed so wrapper no-arg behavior matches direct EXE no-arg behavior. Use `--workspace "<path-to-workspace>"` to choose a different fresh/no-state/reset seed; persisted state wins on later launches unless reset or no-recover is requested.
+When the wrapper is launched without arguments, it passes the Windows user home directory as the first-run workspace seed so WSL UNC launches do not inherit `C:\Windows` or another shell fallback as the workspace. Use `--workspace "<path-to-workspace>"` to choose a different fresh/no-state/reset seed; persisted state wins on later launches unless reset or no-recover is requested.
 
 Deferred and not claimed here:
 

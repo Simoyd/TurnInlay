@@ -7,6 +7,12 @@ if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\debug-windows"
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.DebugHost\debug"
 set "DEBUGHOST_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.DebugHost.exe"
+set "DEFAULT_WORKSPACE=%USERPROFILE%"
+if not defined DEFAULT_WORKSPACE if defined HOMEDRIVE if defined HOMEPATH set "DEFAULT_WORKSPACE=%HOMEDRIVE%%HOMEPATH%"
+if not defined DEFAULT_WORKSPACE (
+    echo Failed to resolve the Windows user home directory for the default DebugHost workspace. Pass --workspace explicitly. 1>&2
+    exit /b 1
+)
 
 pushd "%~dp0" >nul
 if errorlevel 1 (
@@ -54,7 +60,7 @@ if not exist "%DEBUGHOST_EXE%" (
 )
 
 echo Launching DebugHost with diagnostics on http://127.0.0.1:51234/debug/health
-start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%REPO_ROOT%" --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
+start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%DEFAULT_WORKSPACE%" --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
 set "EXIT_CODE=!ERRORLEVEL!"
 
 popd >nul

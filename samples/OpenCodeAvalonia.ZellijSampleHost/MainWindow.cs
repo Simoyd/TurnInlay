@@ -220,7 +220,7 @@ public sealed class MainWindow : Window
 
     internal Func<Window, Task>? WorkspaceRenameOpenedForTesting { get; set; }
 
-    internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
+    internal Func<Window, ZellijSampleTab, string?, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
 
     internal Func<Window, ZellijSampleTab, Task>? WorkspaceDefaultModelDialogOpenedForTesting { get; set; }
 
@@ -230,7 +230,7 @@ public sealed class MainWindow : Window
 
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
-    internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+    internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
 
     public void SelectTab(int index)
     {
@@ -2176,7 +2176,8 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             errorText.Text = string.Empty;
-            var localPath = await PickPaneWorkspaceFolderPathAsync(dialog, pane).ConfigureAwait(true);
+            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
+            var localPath = await PickPaneWorkspaceFolderPathAsync(dialog, pane, initialFolderPath).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(localPath))
             {
                 pathBox.Text = localPath;
@@ -2229,20 +2230,23 @@ public sealed class MainWindow : Window
 
         return dialog;
 
-        async Task<string?> PickPaneWorkspaceFolderPathAsync(Window owner, ZellijSamplePane targetPane)
+        async Task<string?> PickPaneWorkspaceFolderPathAsync(Window owner, ZellijSamplePane targetPane, string? initialFolderPath)
         {
             try
             {
                 if (PaneWorkspaceFolderPickerForTesting is { } picker)
                 {
-                    return await picker(owner, targetPane).ConfigureAwait(true);
+                    return await picker(owner, targetPane, initialFolderPath).ConfigureAwait(true);
                 }
 
-                var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                var options = new FolderPickerOpenOptions
                 {
                     Title = $"Select workspace for {targetPane.Title}",
                     AllowMultiple = false,
-                }).ConfigureAwait(true);
+                };
+                options.SuggestedStartLocation = await ResolveSuggestedStartLocationAsync(owner, initialFolderPath).ConfigureAwait(true);
+
+                var folders = await owner.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
                 return folders.FirstOrDefault()?.TryGetLocalPath();
             }
             catch (Exception ex)
@@ -2649,7 +2653,8 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             statusText.Text = string.Empty;
-            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, ActiveTab, "Choose new workspace path", statusText).ConfigureAwait(true);
+            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, ActiveTab, "Choose new workspace path", initialFolderPath, statusText).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
                 pathBox.Text = selectedPath;
@@ -3024,7 +3029,8 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             browseStatus.Text = string.Empty;
-            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab, $"Choose workspace for {tab.Title}", browseStatus).ConfigureAwait(true);
+            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab, $"Choose workspace for {tab.Title}", initialFolderPath, browseStatus).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
                 pathBox.Text = selectedPath;
@@ -3075,25 +3081,68 @@ public sealed class MainWindow : Window
         return dialog;
     }
 
-    private async Task<string?> PickWorkspaceFolderPathAsync(Window owner, ZellijSampleTab workspaceTab, string title, TextBlock statusText)
+    private async Task<string?> PickWorkspaceFolderPathAsync(Window owner, ZellijSampleTab workspaceTab, string title, string? initialFolderPath, TextBlock statusText)
     {
         try
         {
             if (WorkspaceFolderPickerForTesting is { } picker)
             {
-                return await picker(owner, workspaceTab).ConfigureAwait(true);
+                return await picker(owner, workspaceTab, initialFolderPath).ConfigureAwait(true);
             }
 
-            var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            var options = new FolderPickerOpenOptions
             {
                 Title = title,
                 AllowMultiple = false,
-            }).ConfigureAwait(true);
+            };
+            options.SuggestedStartLocation = await ResolveSuggestedStartLocationAsync(owner, initialFolderPath).ConfigureAwait(true);
+
+            var folders = await owner.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
             return folders.FirstOrDefault()?.TryGetLocalPath();
         }
         catch (Exception ex)
         {
             statusText.Text = $"Browse failed: {ex.Message}";
+            return null;
+        }
+    }
+
+    private static string? ResolveDirectoryPickerStartPath(string? preferredPath)
+    {
+        return TryResolveExistingDirectoryPath(preferredPath)
+            ?? TryResolveExistingDirectoryPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    }
+
+    private static string? TryResolveExistingDirectoryPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Directory.Exists(path) ? Path.GetFullPath(path) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(Window owner, string? initialFolderPath)
+    {
+        if (string.IsNullOrWhiteSpace(initialFolderPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await owner.StorageProvider.TryGetFolderFromPathAsync(initialFolderPath).ConfigureAwait(true);
+        }
+        catch
+        {
             return null;
         }
     }

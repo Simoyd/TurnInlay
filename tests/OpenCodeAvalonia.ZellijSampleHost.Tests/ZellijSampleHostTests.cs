@@ -1886,7 +1886,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.WorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("picker unavailable");
+            window.WorkspaceFolderPickerForTesting = (_, _, _) => throw new InvalidOperationException("picker unavailable");
             StubSeededPaneLifecycle(window);
             window.Show();
             var dialog = window.CreateWorkspaceEditorDialogForTesting(0);
@@ -1899,6 +1899,55 @@ public sealed class ZellijSampleHostTests : IDisposable
             await WaitUntilAsync(() => browseStatus.Text?.Contains("picker unavailable", StringComparison.Ordinal) == true);
             Assert.True(dialog.IsVisible);
             Assert.Equal(workspace.Path, FindControl<TextBox>(dialog, "Workspace path editor for Workspace A").Text);
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceEditorBrowseStartsFromEditedExistingPathAndFallsBackToHome()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var editedWorkspace = TemporaryDirectory.Create();
+        var userHome = GetExistingUserHome();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            string? capturedExistingStart = null;
+            string? capturedFallbackStart = null;
+            window.WorkspaceFolderPickerForTesting = (_, _, initialFolderPath) =>
+            {
+                if (capturedExistingStart is null)
+                {
+                    capturedExistingStart = initialFolderPath;
+                }
+                else
+                {
+                    capturedFallbackStart = initialFolderPath;
+                }
+
+                return Task.FromResult<string?>(null);
+            };
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            var dialog = window.CreateWorkspaceEditorDialogForTesting(0);
+            dialog.Show();
+            await Task.Delay(50);
+
+            var pathBox = FindControl<TextBox>(dialog, "Workspace path editor for Workspace A");
+            pathBox.Text = editedWorkspace.Path;
+            FindButton(dialog, "Browse workspace folder for Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedExistingStart is not null);
+
+            pathBox.Text = Path.Combine(workspace.Path, "missing");
+            FindButton(dialog, "Browse workspace folder for Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedFallbackStart is not null);
+
+            Assert.Equal(Path.GetFullPath(editedWorkspace.Path), capturedExistingStart);
+            Assert.Equal(Path.GetFullPath(userHome), capturedFallbackStart);
 
             dialog.Close();
             window.Close();
@@ -3312,7 +3361,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.PaneWorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("pane picker unavailable");
+            window.PaneWorkspaceFolderPickerForTesting = (_, _, _) => throw new InvalidOperationException("pane picker unavailable");
             StubSeededPaneLifecycle(window);
             window.Show();
             var dialog = window.CreatePaneWorkspaceDialogForTesting("a-1");
@@ -3330,6 +3379,104 @@ public sealed class ZellijSampleHostTests : IDisposable
             await WaitUntilAsync(() => browseStatus.Text?.Contains("pane picker unavailable", StringComparison.Ordinal) == true);
             Assert.True(dialog.IsVisible);
             Assert.Equal(Path.GetFullPath(workspace.Path), FindControl<TextBox>(dialog, "Workspace path entry for Operator").Text);
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneWorkspaceBrowseStartsFromEditedExistingPathAndFallsBackToHome()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var editedWorkspace = TemporaryDirectory.Create();
+        var userHome = GetExistingUserHome();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            string? capturedExistingStart = null;
+            string? capturedFallbackStart = null;
+            window.PaneWorkspaceFolderPickerForTesting = (_, _, initialFolderPath) =>
+            {
+                if (capturedExistingStart is null)
+                {
+                    capturedExistingStart = initialFolderPath;
+                }
+                else
+                {
+                    capturedFallbackStart = initialFolderPath;
+                }
+
+                return Task.FromResult<string?>(null);
+            };
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            var dialog = window.CreatePaneWorkspaceDialogForTesting("a-1");
+            dialog.Show();
+            await Task.Delay(50);
+
+            var pathBox = FindControl<TextBox>(dialog, "Workspace path entry for Operator");
+            pathBox.Text = editedWorkspace.Path;
+            FindButton(dialog, "Browse workspace for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedExistingStart is not null);
+
+            pathBox.Text = Path.Combine(workspace.Path, "missing");
+            FindButton(dialog, "Browse workspace for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedFallbackStart is not null);
+
+            Assert.Equal(Path.GetFullPath(editedWorkspace.Path), capturedExistingStart);
+            Assert.Equal(Path.GetFullPath(userHome), capturedFallbackStart);
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddWorkspaceBrowseStartsFromEditedExistingPathAndFallsBackToHome()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var editedWorkspace = TemporaryDirectory.Create();
+        var userHome = GetExistingUserHome();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            string? capturedExistingStart = null;
+            string? capturedFallbackStart = null;
+            window.WorkspaceFolderPickerForTesting = (_, _, initialFolderPath) =>
+            {
+                if (capturedExistingStart is null)
+                {
+                    capturedExistingStart = initialFolderPath;
+                }
+                else
+                {
+                    capturedFallbackStart = initialFolderPath;
+                }
+
+                return Task.FromResult<string?>(null);
+            };
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            var dialog = window.CreateAddWorkspaceDialogForTesting();
+            dialog.Show();
+            await Task.Delay(50);
+
+            var pathBox = FindControl<TextBox>(dialog, "New workspace path editor");
+            pathBox.Text = editedWorkspace.Path;
+            FindButton(dialog, "Browse new workspace folder").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedExistingStart is not null);
+
+            pathBox.Text = Path.Combine(workspace.Path, "missing");
+            FindButton(dialog, "Browse new workspace folder").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => capturedFallbackStart is not null);
+
+            Assert.Equal(Path.GetFullPath(editedWorkspace.Path), capturedExistingStart);
+            Assert.Equal(Path.GetFullPath(userHome), capturedFallbackStart);
 
             dialog.Close();
             window.Close();
@@ -4422,5 +4569,13 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             await Task.Delay(10);
         }
+    }
+
+    private static string GetExistingUserHome()
+    {
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.False(string.IsNullOrWhiteSpace(userHome));
+        Assert.True(Directory.Exists(userHome));
+        return userHome;
     }
 }

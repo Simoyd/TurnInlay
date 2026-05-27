@@ -856,11 +856,13 @@ public sealed class DebugHostTests : IDisposable
     }
 
     [Fact]
-    public void DefaultSettingsDoNotAutoStartWithoutWorkspace()
+    public void DefaultSettingsUseUserHomeWithoutAutoStart()
     {
         var settings = DebugHostSettings.CreateDefault();
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        Assert.Equal(string.Empty, settings.WorkspacePath);
+        Assert.False(string.IsNullOrWhiteSpace(userHome));
+        Assert.Equal(userHome, settings.WorkspacePath);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
         Assert.False(settings.AutoStartEnabled);
     }
