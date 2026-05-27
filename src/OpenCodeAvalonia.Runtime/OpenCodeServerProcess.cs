@@ -66,7 +66,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
                 supportedSidecar.Description,
-                request.NormalizedWorkspacePath,
                 request.Hostname,
                 request.Port,
                 request.PureMode,
@@ -159,17 +158,16 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
     }
 
-    private static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(
+    internal static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(
         string executablePath,
         string description,
-        string workingDirectory,
         string hostname,
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled)
     {
-        var startInfo = CreateCommonStartInfo(executablePath, workingDirectory);
+        var startInfo = CreateCommonStartInfo(executablePath, ResolveNeutralSidecarStartupDirectory());
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
         ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
         startInfo.ArgumentList.Add("serve");
@@ -184,6 +182,34 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         return (startInfo, description);
+    }
+
+    internal static string ResolveNeutralSidecarStartupDirectory()
+    {
+        foreach (var candidate in GetNeutralSidecarStartupDirectoryCandidates())
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            var fullPath = Path.GetFullPath(candidate);
+            if (Directory.Exists(fullPath))
+            {
+                return fullPath;
+            }
+        }
+
+        throw new DirectoryNotFoundException(
+            "Could not resolve an existing neutral startup directory for the OpenCode sidecar process.");
+    }
+
+    private static IEnumerable<string?> GetNeutralSidecarStartupDirectoryCandidates()
+    {
+        yield return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        yield return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        yield return AppContext.BaseDirectory;
+        yield return Path.GetTempPath();
     }
 
     private static async Task<OpenCodeServerProcess> StartProcessAsync(

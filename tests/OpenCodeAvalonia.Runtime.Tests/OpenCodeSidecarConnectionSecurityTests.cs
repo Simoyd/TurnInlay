@@ -57,6 +57,19 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         Assert.Same(uri, validated);
     }
 
+    [Theory]
+    [InlineData("\\\\server\\share\\repo")]
+    [InlineData("Z:\\repo")]
+    public void BuiltInRequestNormalizationPreservesSelectedWorkspacePath(string workspacePath)
+    {
+        var request = new OpenCodeSidecarLeaseRequest(workspacePath, "LOCALHOST", 0, PureMode: false);
+
+        var normalized = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
+
+        Assert.Equal(workspacePath, normalized.NormalizedWorkspacePath);
+        Assert.Equal("localhost", normalized.Hostname);
+    }
+
     [Fact]
     public void CredentialRedactionRemovesPasswordBasicHeaderAndAuthorizationParameterForms()
     {
