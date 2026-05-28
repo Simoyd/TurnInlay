@@ -258,6 +258,8 @@ Tests:
 - Redo tests for cursor advance versus full unrevert behavior.
 
 ### 10. Active Run Follow-Up Queue And Run-State Mutation Gating
+Promotion note, 2026-05-27: this item is no longer future-only. The user explicitly promoted active-run follow-up steering to the next RC implementation slice; current routing lives in `plans/2026-05-03-rc-prioritization-plan.md`.
+
 User impact: Upstream can queue follow-up drafts depending on app state. OpenCodeAvalonia disables submit while running but leaves text editing enabled and has not designed follow-up queue semantics.
 
 Upstream evidence:
