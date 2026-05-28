@@ -204,6 +204,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         Interrupted,
     }
 
+    private enum RuntimeTerminalPromptAppendResult
+    {
+        Appended,
+        NoEligiblePrompt,
+        RequiredPromptMismatch,
+        TerminalOutputExists,
+        AlreadyExists,
+    }
+
     private readonly record struct RuntimeRefreshPlan(RuntimeRefreshPlanKind Kind, RuntimeRefreshRoute Routes)
     {
         public static RuntimeRefreshPlan None => new(RuntimeRefreshPlanKind.None, RuntimeRefreshRoute.None);
@@ -711,7 +720,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 ex,
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
                 cancellationToken,
-                terminalPromptFailure: true).ConfigureAwait(false);
+                terminalPromptFailure: true,
+                terminalPromptMessageId: activeRunFollowUp ? promptMessageId : null).ConfigureAwait(false);
             throw;
         }
     }
@@ -1122,7 +1132,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? rawText,
         RuntimePromptTerminalKind kind,
         bool setLastError,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? requiredPromptMessageId = null)
     {
         var safeText = kind == RuntimePromptTerminalKind.Interrupted
             ? NormalizeRuntimeOwnedErrorText(rawText ?? "Previous run did not finish.")
@@ -1144,14 +1155,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _retryAttempt = null;
             _retryMessage = null;
 
-            if (TryAppendRuntimeTerminalPromptMessage(safeText, kind, out terminalPromptMessageToPersist))
+            if (TryAppendRuntimeTerminalPromptMessage(
+                    safeText,
+                    kind,
+                    out terminalPromptMessageToPersist,
+                    requiredPromptMessageId) == RuntimeTerminalPromptAppendResult.Appended)
             {
                 transcriptChanged = true;
                 ApplyLiveTranscriptMutation();
                 changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
             }
 
-            changeKind |= ApplyStatus(IdleStatus, out var statusTerminalPromptMessageToPersist);
+            changeKind |= ApplyStatus(
+                IdleStatus,
+                out var statusTerminalPromptMessageToPersist,
+                interruptedRequiredPromptMessageId: requiredPromptMessageId);
             terminalPromptMessageToPersist ??= statusTerminalPromptMessageToPersist;
             changeKind |= OpenCodeSessionChangeKind.State;
         }
@@ -1182,29 +1200,36 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private bool TryAppendRuntimeTerminalPromptMessage(
+    private RuntimeTerminalPromptAppendResult TryAppendRuntimeTerminalPromptMessage(
         string text,
         RuntimePromptTerminalKind kind,
-        out OpenCodeMessage? terminalPromptMessageToPersist)
+        out OpenCodeMessage? terminalPromptMessageToPersist,
+        string? requiredPromptMessageId = null)
     {
         terminalPromptMessageToPersist = null;
         var latestUserIndex = FindLatestAssistantReplyExpectedUserIndex(_liveMessages);
         if (latestUserIndex < 0)
         {
-            return false;
+            return RuntimeTerminalPromptAppendResult.NoEligiblePrompt;
         }
 
         var latestUser = _liveMessages[latestUserIndex];
+        if (!string.IsNullOrWhiteSpace(requiredPromptMessageId)
+            && !string.Equals(latestUser.Id, requiredPromptMessageId, StringComparison.Ordinal))
+        {
+            return RuntimeTerminalPromptAppendResult.RequiredPromptMismatch;
+        }
+
         var turnMessages = _liveMessages.Skip(latestUserIndex + 1).ToArray();
         if (turnMessages.Any(message => message.Role == OpenCodeMessageRole.Assistant && IsTerminalAssistantTurnMessageForPrompt(message, latestUser.Id)))
         {
-            return false;
+            return RuntimeTerminalPromptAppendResult.TerminalOutputExists;
         }
 
         var messageId = CreateRuntimeTerminalPromptMessageId(kind, latestUser.Id);
         if (_liveMessages.Any(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)))
         {
-            return false;
+            return RuntimeTerminalPromptAppendResult.AlreadyExists;
         }
 
         var source = kind == RuntimePromptTerminalKind.Error
@@ -1254,7 +1279,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
-        return true;
+        return RuntimeTerminalPromptAppendResult.Appended;
     }
 
     private string NormalizeRuntimeOwnedErrorText(string? value)
@@ -5994,7 +6019,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private OpenCodeSessionChangeKind ApplyStatus(
         UpstreamSessionStatus status,
-        out OpenCodeMessage? terminalPromptMessageToPersist)
+        out OpenCodeMessage? terminalPromptMessageToPersist,
+        string? interruptedRequiredPromptMessageId = null)
     {
         terminalPromptMessageToPersist = null;
         var changeKind = OpenCodeSessionChangeKind.None;
@@ -6008,12 +6034,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (ShouldEvaluateIdleUnfinishedLatestUserTurnInterruption(status))
         {
-            _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
-            if (HasUnfinishedLatestUserTurn()
-                && TryAppendRuntimeTerminalPromptMessage("Previous run did not finish.", RuntimePromptTerminalKind.Interrupted, out terminalPromptMessageToPersist))
+            var consumeIdleInterruptionClassifier = true;
+            if (HasUnfinishedLatestUserTurn())
             {
-                ApplyLiveTranscriptMutation();
-                changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+                var appendResult = TryAppendRuntimeTerminalPromptMessage(
+                    "Previous run did not finish.",
+                    RuntimePromptTerminalKind.Interrupted,
+                    out terminalPromptMessageToPersist,
+                    interruptedRequiredPromptMessageId);
+                if (appendResult == RuntimeTerminalPromptAppendResult.Appended)
+                {
+                    ApplyLiveTranscriptMutation();
+                    changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+                }
+                else if (appendResult == RuntimeTerminalPromptAppendResult.RequiredPromptMismatch)
+                {
+                    consumeIdleInterruptionClassifier = false;
+                }
+            }
+
+            if (consumeIdleInterruptionClassifier)
+            {
+                _classifyIdleUnfinishedLatestUserTurnAsInterrupted = false;
             }
         }
 

@@ -524,6 +524,61 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptRemovesQueuedAdornmentWhenTerminalRowClosesFollowUp()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Working");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
+                CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
+                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.Contains("Queued", VisibleText(window));
+
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
+                CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
+                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                new OpenCodeMessage(
+                    "oca:runtime:error:msg-follow-up",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddTicks(1),
+                    [new OpenCodeTextMessagePart("Follow-up failed")
+                    {
+                        IsSynthetic = true,
+                        Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["source"] = "opencodeavalonia_runtime_prompt_error",
+                            ["prompt_message_id"] = "msg-follow-up",
+                        },
+                    }],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "error" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitUntilAsync(
+                () => !ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up"), "IsQueued"),
+                TimeSpan.FromSeconds(2));
+            Assert.DoesNotContain("Queued", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptRemovesQueuedAdornmentWhenLaterAssistantStartsAfterFollowUp()
     {
         await _session.Dispatch(async () =>

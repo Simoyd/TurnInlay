@@ -32,12 +32,18 @@ public sealed partial class OpenCodeRuntimeSession
         Exception exception,
         OpenCodeSessionChangeKind refreshKind,
         CancellationToken cancellationToken,
-        bool terminalPromptFailure = false)
+        bool terminalPromptFailure = false,
+        string? terminalPromptMessageId = null)
     {
         var errorText = NormalizeRuntimeOwnedErrorText(exception.Message);
         if (terminalPromptFailure)
         {
-            await ApplyRuntimeTerminalPromptFailureAsync(errorText, RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+            await ApplyRuntimeTerminalPromptFailureAsync(
+                errorText,
+                RuntimePromptTerminalKind.Error,
+                setLastError: true,
+                cancellationToken: cancellationToken,
+                requiredPromptMessageId: terminalPromptMessageId).ConfigureAwait(false);
         }
         else
         {
