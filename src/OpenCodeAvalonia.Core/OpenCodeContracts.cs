@@ -552,6 +552,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsSessionCatalog { get; init; }
 
+    public bool SupportsActiveRunPromptFollowUp { get; init; }
+
     public OpenCodeRuntimeRouteSupport VisibleContextHistoryRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport StagedContextRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
@@ -869,6 +871,12 @@ public interface IOpenCodeSession : IAsyncDisposable
 public interface IOpenCodePromptSubmissionSession
 {
     Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeActiveRunPromptSession
+{
+    Task SubmitActiveRunPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

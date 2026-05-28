@@ -135,6 +135,100 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+
+        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            });
+            var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
+            var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
+            var followUpPrompt = $"OCA active-run follow-up prompt {Guid.NewGuid():N}";
+            provider.DelayChatCompletionForBodyContaining(firstPrompt, TimeSpan.FromSeconds(8));
+
+            await session.SubmitAsync(firstPrompt);
+
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(firstPrompt, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
+            await WaitUntilAsync(
+                () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool,
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(firstPrompt, StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+            Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
+
+            await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(followUpPrompt, StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+            var followUpProviderBody = await provider.WaitForRequestBodyAsync(
+                body => body.Contains(followUpPrompt, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
+
+            Assert.Contains(followUpPrompt, followUpProviderBody, StringComparison.Ordinal);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60), () => DescribeSession(session));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));

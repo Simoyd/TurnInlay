@@ -258,7 +258,7 @@ Tests:
 - Redo tests for cursor advance versus full unrevert behavior.
 
 ### 10. Active Run Follow-Up Queue And Run-State Mutation Gating
-Promotion note, 2026-05-27: this item is no longer future-only. The user explicitly promoted active-run follow-up steering to the next RC implementation slice; current routing lives in `plans/2026-05-03-rc-prioritization-plan.md`.
+Promotion note, 2026-05-28: this item is no longer future-only. The user explicitly promoted active-run follow-up steering to the RC route, and the local implementation record now lives in `plans/2026-05-03-rc-prioritization-plan.md`.
 
 User impact: Upstream can queue follow-up drafts depending on app state. OpenCodeAvalonia disables submit while running but leaves text editing enabled and has not designed follow-up queue semantics.
 
@@ -268,11 +268,12 @@ Upstream evidence:
 
 Current repo evidence:
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs:1754-1763` keeps text box enabled when `AllowUserInput` and no approval, while submit is gated by view-model state.
+- 2026-05-28 local implementation adds a distinct prompt-only active-run follow-up path and keeps ordinary `SubmitPromptAsync(...)` ready-only; linux-x64 selected-sidecar proof passed through `Risk=RuntimeSidecar`, while broader Windows/current-RID WU11 release evidence remains later.
 
 Owner and future shape:
-- Owner: control + runtime if queue becomes supported.
-- Shape: design whether active-run typing is just draft editing, explicit queued follow-up, or disabled input; do not silently adopt upstream queue behavior without tests and host-policy implications.
-- Implementation class: `needs design`.
+- Owner: control + runtime for prompt-only follow-up; host-owned/client-owned queue policy remains out of scope unless explicitly promoted.
+- Shape: explicit route-first follow-up/steering, not a local queue; do not silently adopt upstream queue wording without tests and host-policy implications.
+- Implementation class: `control`, `runtime`, linux-x64 selected-sidecar proof recorded; broader Windows/current-RID WU11 evidence remains later.
 
 Tests:
 - Control tests for active-run text editing, submit disabled/enabled state, stop behavior, and no accidental prompt dispatch while running.

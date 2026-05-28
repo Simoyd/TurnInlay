@@ -111,8 +111,14 @@ public partial class OpenCodeControl
 
     private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
     {
+        var isActiveRunFollowUp = IsActiveRunFollowUpComposerMode();
         if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
         {
+            if (isActiveRunFollowUp)
+            {
+                throw new InvalidOperationException("Slash commands and runtime actions cannot be sent as active-run follow-ups.");
+            }
+
             if (string.IsNullOrWhiteSpace(commandArguments) && TryGetEnabledControlBuiltinCommand(commandName, out var controlBuiltin))
             {
                 await ExecuteControlBuiltinCommandAsync(controlBuiltin.Kind).ConfigureAwait(false);
@@ -138,6 +144,11 @@ public partial class OpenCodeControl
 
         if (TryParseShellCommandInput(text, out var shellCommand))
         {
+            if (isActiveRunFollowUp)
+            {
+                throw new InvalidOperationException("Shell commands cannot be sent as active-run follow-ups.");
+            }
+
             if (_viewModel.ShowShellCommands && _activeSession is IOpenCodeShellCommandSession)
             {
                 await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand)).ConfigureAwait(false);
@@ -148,7 +159,15 @@ public partial class OpenCodeControl
         var mentionParts = BuildComposerMentionParts(text);
         if (mentionParts.Count == 0)
         {
-            await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
+            if (isActiveRunFollowUp)
+            {
+                await SubmitActiveRunFollowUpAsync(new OpenCodePromptSubmission(text, attachments)).ConfigureAwait(false);
+            }
+            else
+            {
+                await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -158,10 +177,23 @@ public partial class OpenCodeControl
             parts.Add(new OpenCodePromptFilePart(attachment.Url, attachment.MimeType, attachment.FileName));
         }
 
-        await SubmitPromptAsync(new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>())
+        var submission = new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>())
         {
             Parts = parts,
-        }).ConfigureAwait(false);
+        };
+        if (isActiveRunFollowUp)
+        {
+            await SubmitActiveRunFollowUpAsync(submission).ConfigureAwait(false);
+        }
+        else
+        {
+            await SubmitPromptAsync(submission).ConfigureAwait(false);
+        }
+    }
+
+    private bool IsActiveRunFollowUpComposerMode()
+    {
+        return _activeSession is not null && OpenCodeControlSubmissionRules.CanSubmitActiveRunPromptFollowUp(_activeSession);
     }
 
     private async Task AttachFilesAsync()
@@ -693,7 +725,9 @@ public partial class OpenCodeControl
             }
         }
 
-        if (text.TrimStart().StartsWith("!", StringComparison.Ordinal) && _viewModel.ShowShellCommands)
+        if (!IsActiveRunFollowUpComposerMode()
+            && text.TrimStart().StartsWith("!", StringComparison.Ordinal)
+            && _viewModel.ShowShellCommands)
         {
             SyncComposerSuggestions([ComposerSuggestionViewItem.ForShellMode()]);
             return;
@@ -786,7 +820,8 @@ public partial class OpenCodeControl
 
     private bool ShouldShowSlashCommandSuggestions()
     {
-        return _viewModel.ShowSlashCommands || HasEnabledControlBuiltinCommands();
+        return !IsActiveRunFollowUpComposerMode()
+               && (_viewModel.ShowSlashCommands || HasEnabledControlBuiltinCommands());
     }
 
     private bool HasEnabledControlBuiltinCommands()
@@ -967,6 +1002,7 @@ public partial class OpenCodeControl
     private void RefreshComposerCommandHint(string text)
     {
         if (_composerSuggestions.Count > 0
+            || IsActiveRunFollowUpComposerMode()
             || !_viewModel.ShowSlashCommands
             || !TryParseSlashCommandInput(text, out var commandName, out var arguments)
             || string.IsNullOrWhiteSpace(arguments)

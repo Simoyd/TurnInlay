@@ -17,6 +17,7 @@ namespace OpenCodeAvalonia.Runtime;
 [EditorBrowsable(EditorBrowsableState.Advanced)]
 public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodePromptSubmissionSession,
+    IOpenCodeActiveRunPromptSession,
     IOpenCodeStagedContextSession,
     IOpenCodeStagedContextStatusSession,
     IOpenCodeVisibleContextSession,
@@ -553,6 +554,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public async Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
     {
+        await SubmitPromptCoreAsync(submission, activeRunFollowUp: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SubmitActiveRunPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+    {
+        await SubmitPromptCoreAsync(submission, activeRunFollowUp: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SubmitPromptCoreAsync(OpenCodePromptSubmission submission, bool activeRunFollowUp, CancellationToken cancellationToken)
+    {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(submission);
 
@@ -564,10 +575,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Prompt text or at least one attachment is required.", nameof(submission));
         }
 
-        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
-        if (IsPromptSubmissionBlocked())
+        if (activeRunFollowUp)
         {
-            throw new InvalidOperationException($"Prompt submission is not allowed while the OpenCode session is '{State}'.");
+            EnsureActiveSession();
+        }
+        else
+        {
+            await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsPromptSubmissionBlocked(activeRunFollowUp))
+        {
+            var operation = activeRunFollowUp ? "Active-run follow-up" : "Prompt submission";
+            throw new InvalidOperationException($"{operation} is not allowed while the OpenCode session is '{State}'.");
         }
 
         var model = submission.Model ?? GetExecutableCurrentModel();
@@ -603,6 +623,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             promptParts,
             model,
             agent,
+            activeRunFollowUp,
             cancellationToken).ConfigureAwait(false);
         RecordDiagnosticTraceEvent(
             "submit",
@@ -981,6 +1002,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         IReadOnlyList<OpenCodePromptPart> promptParts,
         OpenCodeModelSelection? model,
         string? agent,
+        bool activeRunFollowUp,
         CancellationToken cancellationToken)
     {
         var parts = BuildOptimisticSubmittedMessageParts(text, attachments, promptParts);
@@ -999,6 +1021,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             EnsureInitialized();
+            if (activeRunFollowUp && !CanSubmitActiveRunPromptFollowUpNow())
+            {
+                throw new InvalidOperationException($"Active-run follow-up is not allowed while the OpenCode session is '{State}'.");
+            }
+
             ClearStaleActivePendingSubmittedPromptProvisionalAliasForNewSubmit();
             _latestSubmittedPromptMessageId = messageId;
             _cancelledPromptMessageId = null;
@@ -6208,11 +6235,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return "unknown";
     }
 
-    private bool IsPromptSubmissionBlocked()
+    private bool IsPromptSubmissionBlocked(bool activeRunFollowUp)
     {
-        return _upstreamBusy
-               || State != OpenCodeSessionState.Ready
-               || HasUnfinishedLatestUserTurn();
+        if (!activeRunFollowUp)
+        {
+            return _upstreamBusy
+                   || State != OpenCodeSessionState.Ready
+                   || HasUnfinishedLatestUserTurn();
+        }
+
+        return !CanSubmitActiveRunPromptFollowUpNow();
+    }
+
+    private bool CanSubmitActiveRunPromptFollowUpNow()
+    {
+        return HasActiveSession
+               && Capabilities.SupportsActiveRunPromptFollowUp
+               && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
+               && PendingApproval is null
+               && PendingQuestion is null
+               && CanCancel
+               && _activeSubmittedPromptTurn is not { SubmitPending: true }
+               && _optimisticRollbackMessageIds.Count == 0;
     }
 
     private bool HasUnfinishedLatestUserTurn()
@@ -8225,6 +8269,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsStagedContext = HasActiveSession && IsRouteSupported(_routeSupport.StagedContext),
             SupportsVisibleContextHistory = HasActiveSession && IsRouteSupported(_routeSupport.VisibleContextHistory),
             SupportsSessionCatalog = HasActiveSession && IsRouteSupported(_routeSupport.SessionCatalog),
+            SupportsActiveRunPromptFollowUp = HasActiveSession,
             TaskProgressRouteState = _routeSupport.TaskProgress,
             StagedContextRouteState = _routeSupport.StagedContext,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
@@ -8498,6 +8543,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsStagedContext = false,
                 SupportsVisibleContextHistory = false,
                 SupportsSessionCatalog = IsRouteSupported(_routeSupport.SessionCatalog),
+                SupportsActiveRunPromptFollowUp = false,
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
                 TaskProgressRouteState = _routeSupport.TaskProgress,
                 StagedContextRouteState = _routeSupport.StagedContext,
@@ -8519,6 +8565,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsStagedContext = IsRouteSupported(_routeSupport.StagedContext),
             SupportsVisibleContextHistory = IsRouteSupported(_routeSupport.VisibleContextHistory),
             SupportsSessionCatalog = IsRouteSupported(_routeSupport.SessionCatalog),
+            SupportsActiveRunPromptFollowUp = true,
             TaskProgressRouteState = _routeSupport.TaskProgress,
             StagedContextRouteState = _routeSupport.StagedContext,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,

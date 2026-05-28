@@ -28,6 +28,16 @@ internal static class OpenCodeControlSubmissionRules
     {
         return state == OpenCodeSessionState.Ready;
     }
+
+    public static bool CanSubmitActiveRunPromptFollowUp(IOpenCodeSession session)
+    {
+        return session is IOpenCodeActiveRunPromptSession
+               && session.Capabilities.SupportsActiveRunPromptFollowUp
+               && session.PendingApproval is null
+               && session.PendingQuestion is null
+               && session.CanCancel
+               && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+    }
 }
 
 internal sealed record OpenCodeVariantPickerItem(string DisplayName, string? Variant)
@@ -49,6 +59,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private string? _errorText;
     private bool _canCancel;
     private bool _canSubmit;
+    private bool _canSubmitActiveRunFollowUp;
     private OpenCodeSessionState _state;
     private OpenCodeApprovalRequest? _pendingApproval;
     private OpenCodeQuestionRequestViewItem? _pendingQuestion;
@@ -204,6 +215,28 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         get => _canSubmit;
         private set => SetField(ref _canSubmit, value);
     }
+
+    public bool CanSubmitActiveRunFollowUp
+    {
+        get => _canSubmitActiveRunFollowUp;
+        private set
+        {
+            if (SetField(ref _canSubmitActiveRunFollowUp, value))
+            {
+                OnPropertyChanged(nameof(SubmitButtonText));
+                OnPropertyChanged(nameof(SubmitButtonHelpText));
+                OnPropertyChanged(nameof(SubmitButtonAutomationName));
+            }
+        }
+    }
+
+    public string SubmitButtonText => CanSubmitActiveRunFollowUp ? "Follow up" : "Send";
+
+    public string SubmitButtonHelpText => CanSubmitActiveRunFollowUp
+        ? "Send follow-up to active run"
+        : "Submit prompt";
+
+    public string SubmitButtonAutomationName => SubmitButtonHelpText;
 
     public OpenCodeSessionState State
     {
@@ -481,7 +514,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             StatusText = ResolveDisplayStatusText(session.State, session.StatusText, session.Messages);
             CanCancel = session.CanCancel;
-            CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
+            CanSubmitActiveRunFollowUp = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitActiveRunPromptFollowUp(session);
+            CanSubmit = allowUserInput
+                && (OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State) || CanSubmitActiveRunFollowUp);
             State = session.State;
             SyncThinkingIndicator(session.State, session.StatusText, session.Messages);
         }

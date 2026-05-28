@@ -1097,6 +1097,78 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ActiveRunPromptFollowUpPostsPromptOnlyWhileBusyAndTracksDistinctSameTextIds()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
+        server.SetStatus(server.SessionId, new { type = "busy" });
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
+
+        await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
+        var firstBody = server.PromptBodyJsons.Last();
+        var firstMessageId = ReadPromptMessageId(firstBody);
+        Assert.False(string.IsNullOrWhiteSpace(firstMessageId));
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-active-root", "start work"),
+            server.CreateUserMessage(firstMessageId, "same steer"),
+        ]);
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{session.SessionId}/message") > messageRequests
+                  && session.Messages.Any(message => message.Id == firstMessageId),
+            TimeSpan.FromSeconds(3));
+
+        await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
+        var secondBody = server.PromptBodyJsons.Last();
+        var secondMessageId = ReadPromptMessageId(secondBody);
+
+        Assert.NotEqual(firstMessageId, secondMessageId);
+        Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/prompt_async"));
+        AssertPromptTextOnlyBody(firstBody, "same steer");
+        AssertPromptTextOnlyBody(secondBody, "same steer");
+        Assert.Equal(OpenCodeSessionState.Running, session.State);
+    }
+
+    [Fact]
+    public async Task ActiveRunPromptFollowUpRejectsPendingOperatorStateAndDoesNotPost()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
+        server.SetStatus(server.SessionId, new { type = "busy" });
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-active", "edit", "call-active", "msg-active-root")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval is not null, TimeSpan.FromSeconds(3));
+
+        var before = server.CountRequests($"/session/{session.SessionId}/prompt_async");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("blocked follow-up", Array.Empty<OpenCodePromptAttachment>())));
+
+        Assert.Contains("follow-up", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, server.CountRequests($"/session/{session.SessionId}/prompt_async"));
+    }
+
+    private static string ReadPromptMessageId(string bodyJson)
+    {
+        using var body = JsonDocument.Parse(bodyJson);
+        return body.RootElement.GetProperty("messageID").GetString() ?? string.Empty;
+    }
+
+    private static void AssertPromptTextOnlyBody(string bodyJson, string expectedText)
+    {
+        using var body = JsonDocument.Parse(bodyJson);
+        var part = Assert.Single(body.RootElement.GetProperty("parts").EnumerateArray());
+        Assert.Equal("text", part.GetProperty("type").GetString());
+        Assert.Equal(expectedText, part.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task DiagnosticTraceWindowsRetainCompletedSubmitStreamAndRefreshWithoutRawText()
     {
         const string promptSentinel = "SECRET_PROMPT_TRACE_CANARY";
@@ -10690,6 +10762,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, string> _rawTurnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
+        private readonly List<string> _promptBodyJsons = [];
         private readonly List<SseStream> _eventStreams = [];
         private readonly List<string> _eventRequestPaths = [];
         private readonly FakeOpenCodeHttpHandler _handler;
@@ -10790,6 +10863,17 @@ public sealed class OpenCodeRuntimeSessionTests
         public int QuestionReplyCount => Volatile.Read(ref _questionReplyCount);
 
         public string? LastPromptBodyJson { get; private set; }
+
+        public IReadOnlyList<string> PromptBodyJsons
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _promptBodyJsons.ToArray();
+                }
+            }
+        }
 
         public string? LastPromptDiagnosticHeader { get; private set; }
 
@@ -11843,6 +11927,14 @@ public sealed class OpenCodeRuntimeSessionTests
         private async Task<HttpResponseMessage> HandlePromptAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastPromptBodyJson = request.Content?.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
+            lock (_sync)
+            {
+                if (LastPromptBodyJson is not null)
+                {
+                    _promptBodyJsons.Add(LastPromptBodyJson);
+                }
+            }
+
             LastPromptDiagnosticHeader = request.Headers.TryGetValues(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, out var diagnosticHeaders)
                 ? diagnosticHeaders.FirstOrDefault()
                 : null;

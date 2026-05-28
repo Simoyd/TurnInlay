@@ -230,6 +230,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitPromptAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitActiveRunFollowUpAsync), [typeof(OpenCodePromptSubmission), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.AppendVisibleContextAsync), [typeof(OpenCodeVisibleContext), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.GetDraftText))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.CancelCurrentRunAsync))!,
