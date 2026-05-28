@@ -4,9 +4,9 @@ Date: 2026-05-28
 
 ## Status
 
-Investigation started. This file is a research and option-tracking record, not an accepted implementation decision.
+Investigation and max-confidence review complete. This file is a research and option-tracking record, not an accepted implementation decision.
 
-Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one WSL sidecar for a chosen WSL distro. Workspace target/path selection must be overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams; near-term manual WSL use can be explored through an explicit external `ServerEndpoint` path, but that path has auth, provenance, and shared-manager limitations today.
+Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one WSL sidecar/server for a chosen WSL distro. Workspace target/path selection must be overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams; near-term manual WSL use should default to an explicit external `ServerEndpoint` exploration, but that path still needs a target-aware server-path seam before a Windows host can safely send WSL Linux paths, and it has auth, provenance, and shared-manager limitations today.
 
 ## Questions Being Answered
 
@@ -134,9 +134,9 @@ Is it possible? Architecturally yes. Current OpenCode routing and OpenCodeAvalon
 Shape:
 
 - User starts `opencode serve` inside WSL, preferably with explicit password if bound beyond loopback.
-- SampleHost lets a workspace/pane choose an advanced endpoint and a WSL path.
+- SampleHost lets a workspace/pane choose a WSL execution target, explicit external endpoint, and WSL Linux server path.
 - `OpenCodeRuntimeConfiguration.ServerEndpoint` is used to connect.
-- SampleHost persists `{ targetKind: WslExternal, distro?, endpoint, workspacePath }` with pane/session state.
+- SampleHost persists target identity plus sanitized endpoint URL and workspace paths with pane/session state; do not persist secrets.
 
 Pros:
 
@@ -152,6 +152,7 @@ Cons/gaps:
 - It does not prove repo-selected custom sidecar identity unless the user manually provides the correct fork artifact/server.
 - It pushes lifecycle, security, and cleanup onto the operator/host.
 - It may not satisfy first-RC runtime support claims.
+- It is not purely sample-only if the host is Windows and the server path is Linux: current runtime path normalization is host-OS based before `x-opencode-directory`, so a target-aware `ServerPath` seam is likely needed even for manual WSL.
 
 Use when:
 
@@ -161,6 +162,7 @@ Minimum follow-up before implementation:
 
 - Decide whether to add a constrained advanced endpoint credential/header model or require unauthenticated localhost-only WSL server during manual experiments.
 - Decide whether SampleHost may persist endpoint URLs, and how to avoid persisting secrets.
+- Add or prove a target-aware server-path path through runtime configuration before sending WSL Linux paths from a Windows host.
 
 ## Option B: First-Class Managed WSL Sidecar Target
 
@@ -169,7 +171,7 @@ Shape:
 - Add an execution target model, likely separate from raw `WorkspacePath`:
   - `LocalCurrentRid` / `WindowsLocal`
   - `WslDistro` with distro name/id
-  - later `Ssh`, `Container`, or external HTTP target if promoted
+  - later target kinds such as `Ssh` or `Container` only when promoted; external HTTP remains a connection mode, not a target kind
 - Add workspace references with both display/client path and target/server path, for example `{ kind: Wsl, authority: Ubuntu, serverPath: /home/operator/repo, displayPath: \\wsl.localhost\Ubuntu\home\operator\repo }`.
 - Add a WSL sidecar process factory that launches the validated Linux custom sidecar inside a selected distro, captures the listening endpoint, applies generated Basic auth, and participates in the shared lease manager.
 - Add target identity to lease keys so Windows and WSL sidecars can coexist in one process without racing or being treated as compatible.
@@ -279,24 +281,39 @@ Preferred answer unless explicitly promoted otherwise:
 - Start with a documented SampleHost investigation/prototype around explicit target/server selection.
 - Promote reusable runtime changes only when needed: target identity, endpoint auth, path mapping, and eventually managed WSL launch.
 
+Max-confidence defaults after review:
+
+- Treat `ExternalHttp` as a connection/acquisition mode, not as the execution target. A manual WSL server is still target `WSL: <distro>` using an external endpoint.
+- Default legacy path-only SampleHost shell state to the current local/Windows target; never infer WSL from path text.
+- Do not support password-protected external WSL servers until a narrow auth contract is accepted. If no auth contract is accepted, keep manual experiments loopback-only and clearly operator-owned.
+- Scope model/catalog/defaults, exact-session recovery, snapshots/autosave, and path comparisons by target identity before claiming mixed Windows+WSL recovery.
+- For open/reveal of WSL paths, fail closed or show/copy the target path until a host-owned display/open route is explicitly designed.
+
 ### Phase 1: Model environment identity explicitly
 
-Do not add a global `UseWsl` boolean. Add per-workspace/per-pane target identity.
+Do not add a global `UseWsl` boolean. Add per-workspace/per-pane target identity. Keep execution target separate from connection/acquisition mode.
 
 Candidate data shape:
 
 ```text
 OpenCodeWorkspaceTarget
-  Kind: Local | Wsl | ExternalHttp | FutureSsh | FutureContainer
-  Authority: null | distro name | host/profile id
+  Kind: LocalCurrentRid | WslDistro
+  Authority: null | distro name
   DisplayName: "Windows" | "WSL: Ubuntu"
+
+OpenCodeWorkspaceConnection
+  Kind: BuiltInManaged | ExternalHttp
+  Endpoint: null | sanitized endpoint URL without userinfo/query/fragment
 
 OpenCodeWorkspaceReference
   Target: OpenCodeWorkspaceTarget
+  Connection: OpenCodeWorkspaceConnection
   ServerPath: path dialect used in x-opencode-directory
   DisplayPath: path shown to the host/user
   LocalBrowsePath: optional path usable by Avalonia/Windows picker
 ```
+
+Future SSH/container/cloud targets can follow the same shape later, but should not be added as public/current values before they are needed.
 
 Persistence keys should include target identity plus server path. Snapshot/autosave/session recovery should not hash or restore by path alone.
 
@@ -366,16 +383,32 @@ These concerns are not blockers to continuing design discussion, but must stay v
 - **File open/reveal needs target metadata.** Runtime/host open requests involving WSL paths need enough target/display/server path metadata for the host to choose an appropriate display/open route; this is not a reason to convert workspace identity silently.
 - **Implementation route remains undecided.** The next decision is still manual external WSL server first vs managed WSL sidecar launch; do not start coding as if that choice is settled.
 
-## Open Questions
+## Max-Confidence Review Synthesis
 
-1. Should this remain a post-RC exploration, or is WSL mixed-mode important enough to reopen the first-RC current-RID-only sidecar scope?
-2. Is the first intended UX manual external WSL server connection or managed WSL sidecar launch from SampleHost?
-3. Which WSL distro(s) must be supported initially? Is multi-distro in scope or explicitly later?
-4. Should external `ServerEndpoint` gain auth/headers, and if yes where are non-generated secrets stored or supplied?
-5. Do we require the repo-selected custom Linux sidecar artifact in WSL for any supported claim, or is manual official OpenCode WSL acceptable only as a non-product experiment?
-6. How should Windows host open/edit/reveal file paths produced by WSL sidecars: `wslpath -w`, `\\wsl.localhost`, host callback, or editor-specific URI?
-7. What should happen when a user selects a Windows path for WSL execution: convert to `/mnt/c`, warn, block, or copy/clone into WSL?
-8. What exact manual validation environment is available for Windows host + WSL distro + custom sidecar proof?
+Review lanes used: six read-only `investigate` lanes covering product/scope, runtime contracts, security/lifecycle, SampleHost UX/state, path semantics, and validation/handoff readiness.
+
+Synthesized material findings:
+
+- Conservative default is Option C / manual external WSL exploration first. Managed WSL launch remains a separate product decision because it expands current-RID sidecar scope and proof requirements.
+- Manual external WSL is the smallest lifecycle/acquisition change, but not necessarily a pure SampleHost-only change: a Windows host cannot safely hand a Linux `/home/...` path through the current host-normalized `WorkspacePath` path without a target-aware `ServerPath` seam.
+- `ExternalHttp` must not become a target identity. Execution target (`Windows`, `WSL: Ubuntu`) and connection/acquisition mode (`BuiltInManaged`, `ExternalHttp`) need separate fields.
+- Session recovery, pane override matching, model/catalog/default selection, snapshots/autosave, event relevance, and file open/reveal behavior must use target-aware identity before mixed Windows+WSL support is claimed.
+- Endpoint auth should be narrow and explicit if added. Prefer Basic auth for OpenCode external servers; avoid arbitrary headers, URL userinfo, query-token persistence, and shell-state secret storage.
+- A non-loopback WSL HTTP endpoint is a network-exposed, operator-owned trust boundary unless managed launch/generated auth is implemented and proven. `0.0.0.0` is a bind address, not a client endpoint.
+- Legacy path-only shell state should load as local/current target and drop or fail closed on exact-session bindings when target/path no longer match.
+
+## Human Decisions Before Implementation
+
+1. **Support tier:** choose manual external WSL server first, or promote managed WSL sidecar launch. Recommended default: manual external first; managed WSL is post-RC unless explicitly promoted.
+2. **External endpoint auth:** choose whether the manual WSL slice supports password-protected external OpenCode servers. Recommended default without a security decision: unauthenticated loopback-only experiments; no persisted secrets.
+3. **Supported-claim boundary:** decide whether manual official/user-started OpenCode WSL is only a non-product SampleHost experiment, or whether any WSL support claim must use the repo-selected custom Linux sidecar artifact with provenance proof. Recommended default: manual official/user-started server is experimental only.
+4. **Managed proof environment, if promoted:** identify the Windows host + WSL distro + repo-selected Linux custom sidecar artifact/provenance route before claiming first-class managed WSL support.
+
+Defaulted follow-up questions after review:
+
+- Multi-distro should be modeled by authority/distro from the start, even if the first UI can preselect the only installed distro.
+- Windows paths selected for WSL execution should not be converted silently; allow `/mnt/<drive>/...` only as an explicit WSL server path with warning.
+- WSL file open/reveal should fail closed or expose/copy the target path until a host/editor-specific display route is selected.
 
 ## Done Ledger
 
@@ -389,12 +422,19 @@ These concerns are not blockers to continuing design discussion, but must stay v
 - [x] Locked follow-up stance: defer recent paths, treat UNC input as Windows-target rather than converting to WSL, and require pane-level target/path overrides.
 - [x] Locked follow-up stance: reuse existing workspace tab context menu and pane/session menu entry points; make their existing workspace displays include target/distro instead of adding new pane chrome.
 - [x] Added carry-forward concerns for sidecar lifecycle/auth/proof, target-aware recovery/path validation, pane override display, UNC handling, `/mnt/c` warnings, file-open metadata, and the unresolved manual-vs-managed implementation route.
+- [x] Ran max-confidence review with six read-only investigate lanes and recorded synthesized defaults, human decisions, blockers, and implementation handoff notes.
 
 Read-only investigation lanes used as evidence:
 
 - Local sidecar/workspace audit: `session-id-0736`.
 - OpenCode Desktop/WSL topology research: `session-id-0735`.
 - ADE WSL/local/remote pattern research: `session-id-0734`.
+- Max-confidence product/scope review: `session-id-0729`.
+- Max-confidence runtime/contracts review: `session-id-0728`.
+- Max-confidence security/lifecycle review: `session-id-0727`.
+- Max-confidence SampleHost UX/state review: `session-id-0726`.
+- Max-confidence path semantics review: `session-id-0725`.
+- Max-confidence validation/handoff review: `session-id-0724`.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -405,8 +445,16 @@ Read-only investigation lanes used as evidence:
 | Live Windows+WSL proof environment | Blocked/not run | No UI launch, WSL sidecar launch, or live Windows smoke was run in this investigation. |
 | Linux custom sidecar artifact/provenance from Windows host | Blocked/not run | Needed before claiming managed WSL built-in support. |
 | External endpoint auth model | Open | Current advanced endpoint has no public credential/header contract. |
+| Runtime target/server path seam | Open implementation prerequisite | Manual external WSL from a Windows host needs a way to preserve the WSL Linux server path through `x-opencode-directory` instead of host-normalizing it as a local path. |
 | Bypasses used | None | Research only; no sidecar/runtime proof was substituted for implementation validation. |
 
 ## Validation Notes
 
 This is a docs/research change only. Product build/tests and runtime sidecar proof are not applicable until code/runtime behavior changes. Docs-only validation should check whitespace, conflict markers, and stale wording before handoff.
+
+Future implementation validation should be option-split:
+
+- SampleHost-only state/UX changes: focused Zellij SampleHost tests plus the normal fast suite.
+- Runtime/contract path or target identity changes: focused runtime/control tests plus the normal fast suite.
+- Managed WSL sidecar claims: live Windows+WSL proof against the repo-selected Linux custom sidecar artifact, including provenance/version/RID proof, concurrent Windows+WSL sidecars, target-aware event/session isolation, wrong-auth fail-closed behavior, and process cleanup proof.
+- Manual external WSL route: source tests can prove state/path/auth handling, but any user-facing support claim still needs manual/live WSL server smoke or must be labeled experimental/operator-owned.
