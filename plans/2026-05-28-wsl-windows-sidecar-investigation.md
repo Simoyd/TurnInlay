@@ -351,6 +351,21 @@ Validation needed:
 - Do not persist generated sidecar credentials or provider credentials in shell state.
 - Do not use WSL support to reintroduce official/ambient sidecar fallback for built-in support.
 
+## Concerns To Carry Forward
+
+These concerns are not blockers to continuing design discussion, but must stay visible before implementation planning:
+
+- **Managed WSL sidecar is more than UX.** Launching/stopping a WSL sidecar from a Windows host needs deliberate process cleanup, auth handoff, port selection, endpoint mapping, and orphan-process handling.
+- **External endpoint auth is unresolved.** OpenCode's documented WSL `serve --hostname 0.0.0.0` route should use `OPENCODE_SERVER_PASSWORD`, while current `OpenCodeRuntimeConfiguration.ServerEndpoint` has no public credential/header contract.
+- **Session recovery must be target-aware.** Persisted `ExistingSessionId` bindings must never be replayed across different targets such as `Windows` and `WSL: Ubuntu`, even when paths look related or point at the same physical files.
+- **Pane overrides must be obvious.** Because pane-level target/path override is required, the existing pane/session menu and workspace display text must make inherited vs overridden target/path unmistakable without adding new pane chrome.
+- **Path validation is target-specific.** Windows paths can use host/.NET `Directory.Exists`; WSL paths need WSL-side validation in the selected distro. UNC paths supplied through the Windows flow remain Windows-target paths.
+- **UNC is Windows target, not WSL conversion.** The plan intentionally rejects UNC-to-Linux workspace conversion for this slice; this needs tests/docs so a later cleanup does not reintroduce silent conversion.
+- **First-class WSL support expands sidecar proof.** Managed WSL built-in support likely requires a repo-selected custom Linux sidecar artifact in the selected WSL environment plus provenance/version/RID validation, not just docs/source evidence.
+- **`/mnt/c` under WSL is allowed only deliberately.** A WSL target may use `/mnt/<drive>/...`, but the UI should label/warn it as mounted Windows filesystem execution because performance and tool behavior differ from native WSL filesystem paths.
+- **File open/reveal needs target metadata.** Runtime/host open requests involving WSL paths need enough target/display/server path metadata for the host to choose an appropriate display/open route; this is not a reason to convert workspace identity silently.
+- **Implementation route remains undecided.** The next decision is still manual external WSL server first vs managed WSL sidecar launch; do not start coding as if that choice is settled.
+
 ## Open Questions
 
 1. Should this remain a post-RC exploration, or is WSL mixed-mode important enough to reopen the first-RC current-RID-only sidecar scope?
@@ -373,6 +388,7 @@ Validation needed:
 - [x] Recorded follow-up UX stance: choose Windows/WSL target during workspace selection, make WSL distro explicit, and make browsing target-aware.
 - [x] Locked follow-up stance: defer recent paths, treat UNC input as Windows-target rather than converting to WSL, and require pane-level target/path overrides.
 - [x] Locked follow-up stance: reuse existing workspace tab context menu and pane/session menu entry points; make their existing workspace displays include target/distro instead of adding new pane chrome.
+- [x] Added carry-forward concerns for sidecar lifecycle/auth/proof, target-aware recovery/path validation, pane override display, UNC handling, `/mnt/c` warnings, file-open metadata, and the unresolved manual-vs-managed implementation route.
 
 Read-only investigation lanes used as evidence:
 
