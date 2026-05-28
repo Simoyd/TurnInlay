@@ -59,6 +59,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
 | Runtime persistence boundary investigation | `plans/2026-05-28-runtime-persistence-boundary-investigation-plan.md` |
+| Managed sidecar process containment planning | `plans/2026-05-28-managed-sidecar-containment-plan.md` |
 | Mapped-drive global event routing fix | `plans/2026-05-25-mapped-drive-event-routing-plan.md` |
 | Mapped-drive/UNC sidecar startup directory follow-up | `plans/2026-05-27-neutral-sidecar-startup-directory-plan.md` |
 | Submitted prompt stable identity/root-cause fix | `plans/2026-05-20-prompt-submission-stable-identity-plan.md`; earlier `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` and `plans/2026-05-20-prompt-boundary-stability-plan.md` are historical evidence only |
