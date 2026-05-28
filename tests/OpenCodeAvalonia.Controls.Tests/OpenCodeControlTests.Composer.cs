@@ -2789,6 +2789,152 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerSendsPromptOnlyActiveRunFollowUpWithStopStillAvailable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(submitButton);
+            Assert.NotNull(cancelButton);
+            Assert.True(cancelButton!.IsEnabled);
+            Assert.True(submitButton!.IsEnabled);
+            Assert.Equal("Follow up", submitButton.Content);
+            Assert.Equal("Send follow-up to active run", ToolTip.GetTip(submitButton));
+            Assert.Equal("Send follow-up to active run", AutomationProperties.GetName(submitButton));
+
+            composer!.Text = "steer the active run";
+            composer.CaretIndex = composer.Text.Length;
+            submitButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.ActiveRunSubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.Equal("steer the active run", fakeSession.LastActiveRunPromptSubmission?.Text);
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerPreservesActiveRunFollowUpDraftOnRejectionOrUnsupportedState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = true };
+            fakeSession.SubmitException = new InvalidOperationException("sidecar rejected follow-up");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, e) => errors.Add(e.Message);
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            composer!.Text = "preserve me";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+
+            Assert.Contains(errors, error => error.Contains("sidecar rejected", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("preserve me", composer.Text);
+            Assert.Equal(1, fakeSession.ActiveRunSubmitAsyncCallCount);
+
+            fakeSession.SubmitException = null;
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = false };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Capabilities | OpenCodeSessionChangeKind.State);
+            await WaitForLayoutAsync(2);
+            errors.Clear();
+            composer.Text = "unsupported preserve";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+
+            Assert.Contains(errors, error => error.Contains("Running", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("unsupported preserve", composer.Text);
+            Assert.Equal(1, fakeSession.ActiveRunSubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerBlocksSlashRuntimeActionAndShellBranchesDuringActiveRunFollowUp()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsActiveRunPromptFollowUp = true,
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, e) => errors.Add(e.Message);
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            composer!.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+            Assert.Contains(errors, error => error.Contains("Slash commands", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("/review branch", composer.Text);
+
+            errors.Clear();
+            composer.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+            Assert.Contains(errors, error => error.Contains("runtime actions", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("/compact", composer.Text);
+
+            errors.Clear();
+            composer.Text = "/unknown branch";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+            Assert.Contains(errors, error => error.Contains("Slash commands", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("/unknown branch", composer.Text);
+
+            errors.Clear();
+            composer.Text = "!dotnet test";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+            Assert.Contains(errors, error => error.Contains("Shell commands", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("!dotnet test", composer.Text);
+
+            Assert.Equal(0, fakeSession.ActiveRunSubmitAsyncCallCount);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.Null(fakeSession.LastCommandInvocation);
+            Assert.Null(fakeSession.LastRuntimeAction);
+            Assert.Null(fakeSession.LastShellCommandInvocation);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SubmitPromptAsyncWithAttachmentsUsesStructuredSubmissionSession()
     {
         await _session.Dispatch(async () =>
