@@ -6,7 +6,7 @@ Date: 2026-05-28
 
 Investigation started. This file is a research and option-tracking record, not an accepted implementation decision.
 
-Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one WSL sidecar for a chosen WSL distro. First-class built-in WSL launch would require new product/runtime seams; near-term manual WSL use can be explored through an explicit external `ServerEndpoint` path, but that path has auth, provenance, and shared-manager limitations today.
+Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one WSL sidecar for a chosen WSL distro. Workspace target/path selection must be overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams; near-term manual WSL use can be explored through an explicit external `ServerEndpoint` path, but that path has auth, provenance, and shared-manager limitations today.
 
 ## Questions Being Answered
 
@@ -257,11 +257,11 @@ Target-aware browsing shape:
 
 - Windows workspace target uses the existing Avalonia/OS folder picker and stores a Windows path.
 - WSL workspace target should not reuse the normal Windows picker naively, because the sidecar needs the Linux path in `x-opencode-directory`, not a Windows display path.
-- A pragmatic first WSL picker can be: distro dropdown + Linux path textbox + `Home`/recent-path helpers + validation by running a WSL-side directory existence check.
-- A nicer later picker can browse `\\wsl.localhost\<distro>\...` for familiarity, then canonicalize the selected UNC path into the Linux server path, for example `\\wsl.localhost\Ubuntu\home\operator\repo` -> `/home/operator/repo`.
-- Selecting a Windows path for WSL execution should be explicit and warned. If allowed, convert to `/mnt/<drive>/...` and label it as a mounted-Windows-filesystem workspace; do not silently treat it as the same workspace as the Windows target.
+- A pragmatic first WSL picker can be: distro dropdown + Linux path textbox + `Home` helper + validation by running a WSL-side directory existence check. Recent paths are useful for both Windows and WSL, but are explicitly deferred to a separate later slice.
+- Do not canonicalize `\\wsl.localhost\<distro>\...` UNC paths into Linux server paths in this slice. If the user supplies a UNC path through the Windows workspace flow, treat that as a Windows-target workspace path. Running the Windows sidecar against a UNC workspace is acceptable as Windows-environment execution, subject to the existing Windows path behavior and validation.
+- Selecting a Windows-mounted path for WSL execution should be explicit and warned. If allowed, the user should provide or accept the Linux path dialect, for example `/mnt/<drive>/...`, and the UI should label it as a mounted-Windows-filesystem workspace; do not silently treat it as the same workspace as the Windows target.
 
-Open UX decision: whether the first prototype should allow pane-level target overrides, or keep target choice at workspace/tab level only and let panes inherit it. The safer first implementation is workspace-level target with visible pane inheritance; pane-level overrides can come later if there is a real use case.
+Locked UX direction: workspace-level target/path remains the default, but pane-level workspace target/path override is required. The SampleHost already has pane-level workspace override semantics; WSL support should extend that concept so an individual pane can intentionally run against a different Windows/WSL target and path than its owning workspace tab. The pane chrome must make the effective target/path visible so mixed panes are not mistaken for inherited workspace execution.
 
 ### Phase 0: Confirm target model and support tier
 
@@ -306,6 +306,7 @@ Possible UI affordances:
 - Visible chip in workspace tab/pane toolbar: `Windows · C:\repo`, `WSL: Ubuntu · /home/operator/repo`.
 - Explicit commands: `Open in WSL...`, `Reopen in Windows...`, not silent conversion.
 - Warning when WSL target points to `/mnt/c/...`: allowed for experimentation, but WSL/native filesystem is preferred for performance and tool semantics.
+- No recent-path picker in the first slice; track Windows and WSL recent paths as a later separate UX feature.
 
 ### Phase 3: Make runtime seams target-aware
 
@@ -367,6 +368,7 @@ Validation needed:
 - [x] Researched comparable ADE WSL/local/remote patterns.
 - [x] Captured initial options and recommendation in this Markdown investigation record.
 - [x] Recorded follow-up UX stance: choose Windows/WSL target during workspace selection, make WSL distro explicit, and make browsing target-aware.
+- [x] Locked follow-up stance: defer recent paths, treat UNC input as Windows-target rather than converting to WSL, and require pane-level target/path overrides.
 
 Read-only investigation lanes used as evidence:
 
