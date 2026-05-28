@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: validated-awaiting-local-handoff-commit
 - Last updated: 2026-05-28
 - Current confidence: high for the implementation shape; live Windows proof remains manual/operator-owned.
-- Next action: implement the runtime-local alias-aware workspace identity slice in a separate implementation pass.
+- Next action: stage intended task files and create the local handoff commit after final safety inspection.
 
 ## Goal
 
@@ -118,13 +118,29 @@ None.
 - [x] Compared solution options and selected runtime-local alias-aware workspace identity as the recommended path.
 - [x] Ran four read-only investigate/xhigh review lanes.
 - [x] Synthesized review findings into this plan.
-- [ ] Implementation not started.
-- [ ] Validation not run for this planning-only pass.
+- [x] Implemented runtime-local alias-aware workspace identity comparer with deterministic mapped-drive resolver test seam.
+- [x] Applied alias-aware matching to `ExistingSessionId` attach, route-backed catalog/get/children filtering, and managed global-event directory dispatch/catalog invalidation.
+- [x] Preserved selected workspace path semantics for runtime configuration and `x-opencode-directory`; no shell-state migration, public alias API, autosave hash change, or snapshot identity broadening was added.
+- [x] Added focused runtime tests for mapped-drive/UNC positive matching, true-foreign negative matching, selected header preservation, catalog/get/children filtering, and directory-based global catalog invalidation.
+- [x] Validation run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests"` passed on 2026-05-28 with 51 tests passed.
+- [x] Validation run: `dotnet build OpenCodeAvalonia.sln` initially failed on a transient Avalonia PDB file lock; rerun as `dotnet build OpenCodeAvalonia.sln --no-restore -m:1` passed with one pre-existing extra-certs warning.
+- [x] Validation run: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` initially timed out at 180 seconds after partial project success; rerun with a 360-second timeout passed across the fast suite.
+- [x] Validation run: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` initially failed because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was unset; rerun with the app-local DebugHost `linux-x64` sidecar executable set passed with 17 runtime sidecar tests.
+- [x] Final post-tweak validation reruns: focused shared-sidecar runtime tests passed again, and `dotnet build OpenCodeAvalonia.sln --no-restore -m:1` passed with zero warnings/errors.
+- [x] Follow-up review nits addressed: restored Windows `Path.GetFullPath` normalization before mapped-drive alias syntax matching, added dot/duplicate-separator alias coverage, and added active-session global-event alias-directory delivery coverage.
+- [x] Follow-up validation run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests"` passed with 52 tests after the new focused coverage.
+- [x] Validation-discovered lowercase selected mapped-drive caveat addressed: selected normalized drive-letter casing is preserved for `_normalizedWorkspacePath`, `x-opencode-directory`, snapshots, and autosave workspace hashes while mapped-drive alias comparison still uses case-insensitive matching and an uppercase resolver drive key internally.
+- [x] Follow-up validation run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests.ExistingSessionIdAcceptsMappedDriveAliasAndPreservesSelectedWorkspaceHeader"` passed with 1 test.
+- [x] Follow-up validation run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests"` passed with 52 tests.
+- [x] Review lanes completed: first implementation review approved with nits, nit re-review approved with nits and no blockers, and final lowercase selected-path fix review approved with no blockers.
+- [x] Final validation lane verdict: validated. Evidence recorded from the validation lane: focused shared-sidecar runtime tests passed with 52 tests; `dotnet build OpenCodeAvalonia.sln --no-restore -m:1` passed with zero warnings/errors; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with 796 total tests; initial `Risk=RuntimeSidecar` failed because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was unset; rerun with the DebugHost app-local `linux-x64` sidecar asset root passed with 17 runtime sidecar tests.
+- [x] Final hygiene evidence recorded: `git diff --check` passed; conflict-marker scan over changed and untracked task files passed; manual Windows UI smoke was not run because it is manual/operator-owned and not authorized for this lane.
+- [x] Selected-path inspection evidence recorded: lowercase `z:\home\operator` selected workspace preserves the lowercase request header, avoids the uppercase header, keys autosave by the lowercase selected normalized path, and writes the lowercase selected path into autosave JSON.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Handling |
 | --- | --- | --- |
 | Windows UI smoke for mapped-drive recovery | Manual/operator-owned | Required before live Windows recovery claim; not agent-run by default. |
-| Current-RID sidecar artifact proof | Pending implementation context | Run `Risk=RuntimeSidecar` when artifact prerequisites are available; otherwise record as blocked. |
+| Current-RID sidecar artifact proof | Passed for linux-x64 app-local sidecar | `Risk=RuntimeSidecar` passed with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to the built DebugHost app-local sidecar executable; Windows mapped-drive UI smoke remains separate/manual. |
 | Broader alias support beyond mapped-drive-to-UNC | Out of scope | Do not implement without new evidence and explicit scope expansion. |

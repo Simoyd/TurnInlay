@@ -70,6 +70,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly OpenCodePersistenceOptions _persistenceOptions;
     private readonly IOpenCodeSidecarLeaseProvider _sidecarLeaseProvider;
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
+    private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
@@ -243,7 +244,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? storageRoot = null,
         OpenCodePersistenceOptions? persistenceOptions = null,
         IOpenCodeSidecarLeaseProvider? sidecarLeaseProvider = null,
-        Func<Uri, HttpClient>? httpClientFactory = null)
+        Func<Uri, HttpClient>? httpClientFactory = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -253,7 +255,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         _configuration = configuration;
-        _normalizedWorkspacePath = NormalizeWorkspacePath(configuration.WorkspacePath);
+        _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
+        _normalizedWorkspacePath = _workspaceIdentityComparer.NormalizePath(configuration.WorkspacePath);
         _storageRoot = string.IsNullOrWhiteSpace(storageRoot) ? null : storageRoot;
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
         _sidecarLeaseProvider = sidecarLeaseProvider ?? OpenCodeSharedSidecarLeaseManager.Shared;
@@ -1638,7 +1641,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        var items = ParseSessionCatalogItems(document.RootElement, _normalizedWorkspacePath);
+        var items = ParseSessionCatalogItems(document.RootElement, _normalizedWorkspacePath, _workspaceIdentityComparer);
         if (query is null)
         {
             return items;
@@ -7463,7 +7466,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return new ChildSessionReferencesLoadResult(
-            ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath),
+            ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath, _workspaceIdentityComparer),
             OpenCodeRuntimeRouteSupport.Supported,
             OpenCodeRuntimeRouteSupport.Supported,
             StartCatalogSubscription: true);
@@ -9159,8 +9162,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static string NormalizeWorkspacePath(string path)
     {
-        return Path.GetFullPath(path)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return OpenCodeWorkspaceIdentityComparer.Default.NormalizePath(path);
     }
 
     private static bool PathsEqual(string left, string right)
@@ -9174,13 +9176,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool IsSessionCatalogItemInWorkspace(OpenCodeSessionCatalogItem? item)
     {
         return item is not null
-               && (string.IsNullOrWhiteSpace(item.WorkspacePath) || PathsEqual(item.WorkspacePath, _normalizedWorkspacePath));
+               && (string.IsNullOrWhiteSpace(item.WorkspacePath) || _workspaceIdentityComparer.AreEquivalent(item.WorkspacePath, _normalizedWorkspacePath));
     }
 
     private bool IsSessionInfoInWorkspace(UpstreamSessionInfo sessionInfo)
     {
         return string.IsNullOrWhiteSpace(sessionInfo.WorkspacePath)
-               || PathsEqual(sessionInfo.WorkspacePath, _normalizedWorkspacePath);
+               || _workspaceIdentityComparer.AreEquivalent(sessionInfo.WorkspacePath, _normalizedWorkspacePath);
     }
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)
