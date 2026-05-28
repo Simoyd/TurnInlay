@@ -610,16 +610,6 @@
       </ScrollViewer>
 
       <StackPanel x:Name="ComposerRoot" Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
-          <Border x:Name="ErrorCard" Padding="{DynamicResource OpenCodeControlErrorCardPadding}" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
-              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
-                <TextBlock Classes="ocaChrome" FontWeight="SemiBold" Text="Something went wrong" />
-                <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" Classes="ocaChrome" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
-            </Grid>
-          </Border>
-
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"
@@ -678,7 +668,7 @@
           <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock Classes="ocaChrome" FontSize="14" FontWeight="SemiBold" Text="Approval needed to continue" />
                     <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
@@ -759,7 +749,7 @@
               </Border>
 
               <Border x:Name="ShareConfirmationCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock Classes="ocaChrome" FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
                     <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="This asks the OpenCode runtime to publish the current session and then copies the returned link. The control will not open the link." TextWrapping="Wrap" />

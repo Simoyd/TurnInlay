@@ -29,7 +29,6 @@
   <media:SolidColorBrush x:Key="OpenCodeControlApprovalStrokeBrush" Color="#6C5128" />
   <media:SolidColorBrush x:Key="OpenCodeControlQuestionBackgroundBrush" Color="#172A3A" />
   <media:SolidColorBrush x:Key="OpenCodeControlQuestionStrokeBrush" Color="#2C5877" />
-  <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#321B24" />
   <media:SolidColorBrush x:Key="OpenCodeControlErrorStrokeBrush" Color="#7A3448" />
   <media:SolidColorBrush x:Key="OpenCodeControlErrorTextBrush" Color="#FFB7C8" />
   <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#111821" />
@@ -157,8 +156,7 @@
   <sys:Double x:Key="OpenCodeControlDiagnosticsContentGap">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlDiagnosticsItemGap">8</sys:Double>
   <Thickness x:Key="OpenCodeControlDiagnosticsItemMargin">0,0,0,3</Thickness>
-  <Thickness x:Key="OpenCodeControlErrorCardPadding">12</Thickness>
-  <sys:Double x:Key="OpenCodeControlErrorCardGap">12</sys:Double>
+  <sys:Double x:Key="OpenCodeControlComposerCardColumnGap">12</sys:Double>
   <sys:Double x:Key="OpenCodeControlFooterHelperGap">6</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerPadding">10</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerSpacing">4</sys:Double>

@@ -370,17 +370,14 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(Color.Parse("#2F4053"), ReadResource<SolidColorBrush>(control, "OpenCodeControlToolStrokeBrush").Color);
             Assert.Equal(new CornerRadius(999), ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"));
 
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
             Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupBackgroundBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.Background));
             Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupStrokeBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.BorderBrush));
             Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"), control.FindControl<Border>("HeaderStatusDot")!.CornerRadius);
             var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
-            var errorCard = control.FindControl<Border>("ErrorCard");
             Assert.NotNull(composerRoot);
-            Assert.NotNull(errorCard);
-            Assert.Same(composerRoot, errorCard!.Parent);
+            Assert.Null(control.FindControl<Border>("ErrorCard"));
             var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(composerPromptLayout);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
