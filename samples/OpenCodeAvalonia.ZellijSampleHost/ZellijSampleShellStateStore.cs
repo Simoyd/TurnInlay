@@ -284,6 +284,7 @@ internal static class ZellijSampleShellStateStore
                 panes)
             {
                 WorkspaceDefaultModel = ReadModelSelection(tabElement, "workspaceDefaultModel"),
+                WorkspaceTarget = ReadWorkspaceTarget(tabElement, "workspaceTarget"),
             });
         }
 
@@ -322,6 +323,8 @@ internal static class ZellijSampleShellStateStore
             {
                 PreferredModel = ReadModelSelection(paneElement, "preferredModel"),
                 SessionRunTarget = ReadSessionRunTarget(paneElement),
+                WorkspaceOverrideTarget = ReadWorkspaceTarget(paneElement, "workspaceOverrideTarget"),
+                SessionBinding = ReadSessionBinding(paneElement),
             });
         }
 
@@ -398,6 +401,65 @@ internal static class ZellijSampleShellStateStore
             modelId,
             NormalizeOptionalString(TryReadOptionalString(targetElement, "variant")),
             NormalizeOptionalString(TryReadOptionalString(targetElement, "agent")));
+    }
+
+    private static ZellijSampleWorkspaceTargetState? ReadWorkspaceTarget(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var targetElement)
+            || targetElement.ValueKind != JsonValueKind.Object
+            || !TryReadWorkspaceTargetKind(targetElement, "kind", out var kind))
+        {
+            return null;
+        }
+
+        return new ZellijSampleWorkspaceTargetState(
+            kind,
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "authority")),
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "endpointUrl")),
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "serverPath")));
+    }
+
+    private static ZellijSampleSessionBindingState? ReadSessionBinding(JsonElement element)
+    {
+        if (!element.TryGetProperty("sessionBinding", out var bindingElement)
+            || bindingElement.ValueKind != JsonValueKind.Object
+            || !TryReadWorkspaceTargetKind(bindingElement, "targetKind", out var kind)
+            || !TryReadString(bindingElement, "serverPath", out var serverPath)
+            || string.IsNullOrWhiteSpace(serverPath))
+        {
+            return null;
+        }
+
+        return new ZellijSampleSessionBindingState(
+            kind,
+            NormalizeOptionalString(TryReadOptionalString(bindingElement, "authority")),
+            serverPath.Trim(),
+            NormalizeOptionalString(TryReadOptionalString(bindingElement, "endpointUrl")));
+    }
+
+    private static bool TryReadWorkspaceTargetKind(JsonElement element, string propertyName, out ZellijSampleWorkspaceTargetKind kind)
+    {
+        kind = ZellijSampleWorkspaceTargetKind.LocalCurrentRid;
+        if (!element.TryGetProperty(propertyName, out var property))
+        {
+            return false;
+        }
+
+        if (property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt32(out var value)
+            && Enum.IsDefined(typeof(ZellijSampleWorkspaceTargetKind), value))
+        {
+            kind = (ZellijSampleWorkspaceTargetKind)value;
+            return true;
+        }
+
+        if (property.ValueKind == JsonValueKind.String
+            && Enum.TryParse(property.GetString(), ignoreCase: true, out kind))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryReadString(JsonElement element, string propertyName, out string value)

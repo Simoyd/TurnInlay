@@ -34,6 +34,24 @@ public sealed record ZellijSampleRunTargetState(
     string? Variant = null,
     string? Agent = null);
 
+public enum ZellijSampleWorkspaceTargetKind
+{
+    LocalCurrentRid,
+    WslDistro,
+}
+
+public sealed record ZellijSampleWorkspaceTargetState(
+    ZellijSampleWorkspaceTargetKind Kind = ZellijSampleWorkspaceTargetKind.LocalCurrentRid,
+    string? Authority = null,
+    string? EndpointUrl = null,
+    string? ServerPath = null);
+
+public sealed record ZellijSampleSessionBindingState(
+    ZellijSampleWorkspaceTargetKind TargetKind,
+    string? Authority,
+    string ServerPath,
+    string? EndpointUrl = null);
+
 public sealed record ZellijSampleShellTabState(
     string Id,
     string Title,
@@ -44,6 +62,8 @@ public sealed record ZellijSampleShellTabState(
     IReadOnlyList<ZellijSampleShellPaneState> Panes)
 {
     public OpenCodeModelSelection? WorkspaceDefaultModel { get; init; }
+
+    public ZellijSampleWorkspaceTargetState? WorkspaceTarget { get; init; }
 }
 
 public sealed record ZellijSampleShellPaneState(
@@ -55,4 +75,8 @@ public sealed record ZellijSampleShellPaneState(
     public OpenCodeModelSelection? PreferredModel { get; init; }
 
     public ZellijSampleRunTargetState? SessionRunTarget { get; init; }
+
+    public ZellijSampleWorkspaceTargetState? WorkspaceOverrideTarget { get; init; }
+
+    public ZellijSampleSessionBindingState? SessionBinding { get; init; }
 }

@@ -5,10 +5,15 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 public sealed class ZellijSampleTab
 {
     public ZellijSampleTab(string id, string title, string workspacePath, IEnumerable<ZellijSamplePane> panes)
+        : this(id, title, ZellijSampleWorkspaceReference.Local(workspacePath), panes)
+    {
+    }
+
+    public ZellijSampleTab(string id, string title, ZellijSampleWorkspaceReference workspace, IEnumerable<ZellijSamplePane> panes)
     {
         Id = id;
         Title = title;
-        WorkspacePath = workspacePath;
+        Workspace = workspace;
         Panes = panes.ToList();
         NextPaneOrdinal = Panes.Count + 1;
     }
@@ -17,7 +22,13 @@ public sealed class ZellijSampleTab
 
     public string Title { get; set; }
 
-    public string WorkspacePath { get; set; }
+    public ZellijSampleWorkspaceReference Workspace { get; set; }
+
+    public string WorkspacePath
+    {
+        get => Workspace.DisplayPath;
+        set => Workspace = ZellijSampleWorkspaceReference.Local(value);
+    }
 
     public string? SelectedLayoutName { get; set; }
 

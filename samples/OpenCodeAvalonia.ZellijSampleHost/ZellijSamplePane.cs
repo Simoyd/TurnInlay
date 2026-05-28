@@ -14,6 +14,7 @@ public sealed class ZellijSamplePane
         Id = id;
         Title = title;
         WorkspaceOverride = workspaceOverride;
+        WorkspaceOverrideReference = string.IsNullOrWhiteSpace(workspaceOverride) ? null : ZellijSampleWorkspaceReference.Local(workspaceOverride);
         Control = new OpenCodeControl
         {
             HeaderTitle = title,
@@ -28,6 +29,8 @@ public sealed class ZellijSamplePane
     public string Title { get; }
 
     public string? WorkspaceOverride { get; set; }
+
+    public ZellijSampleWorkspaceReference? WorkspaceOverrideReference { get; set; }
 
     public ZellijSampleRunTargetState? SessionRunTarget { get; set; }
 
@@ -48,6 +51,10 @@ public sealed class ZellijSamplePane
     public bool ObservedActiveSessionInCurrentRun { get; set; }
 
     public string? AppliedWorkspacePath { get; set; }
+
+    public ZellijSampleWorkspaceReference? AppliedWorkspace { get; set; }
+
+    public ZellijSampleSessionBindingState? RestoredSessionBinding { get; set; }
 
     public string? RestoredSessionId { get; set; }
 

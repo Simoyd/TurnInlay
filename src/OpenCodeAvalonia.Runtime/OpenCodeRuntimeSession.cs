@@ -67,6 +67,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private readonly OpenCodeRuntimeConfiguration _configuration;
     private readonly string _normalizedWorkspacePath;
+    private readonly string _requestWorkspacePath;
+    private readonly bool _usesExplicitServerWorkspacePath;
     private readonly string? _storageRoot;
     private readonly OpenCodePersistenceOptions _persistenceOptions;
     private readonly IOpenCodeSidecarLeaseProvider _sidecarLeaseProvider;
@@ -255,9 +257,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("WorkspacePath is required.", nameof(configuration));
         }
 
+        if (configuration.ServerEndpoint is null && !string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath))
+        {
+            throw new ArgumentException(
+                "ServerWorkspacePath is supported only with an external ServerEndpoint.",
+                nameof(configuration));
+        }
+
         _configuration = configuration;
         _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         _normalizedWorkspacePath = _workspaceIdentityComparer.NormalizePath(configuration.WorkspacePath);
+        _usesExplicitServerWorkspacePath = configuration.ServerEndpoint is not null
+            && !string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath);
+        _requestWorkspacePath = _usesExplicitServerWorkspacePath
+            ? NormalizeExternalServerWorkspacePath(configuration.ServerWorkspacePath!)
+            : _normalizedWorkspacePath;
         _storageRoot = string.IsNullOrWhiteSpace(storageRoot) ? null : storageRoot;
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
         _sidecarLeaseProvider = sidecarLeaseProvider ?? OpenCodeSharedSidecarLeaseManager.Shared;
@@ -1668,7 +1682,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        var items = ParseSessionCatalogItems(document.RootElement, _normalizedWorkspacePath, _workspaceIdentityComparer);
+        var items = ParseSessionCatalogItems(document.RootElement, _requestWorkspacePath, _workspaceIdentityComparer, _usesExplicitServerWorkspacePath);
         if (query is null)
         {
             return items;
@@ -7510,7 +7524,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return new ChildSessionReferencesLoadResult(
-            ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath, _workspaceIdentityComparer),
+            ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _requestWorkspacePath, _workspaceIdentityComparer, _usesExplicitServerWorkspacePath),
             OpenCodeRuntimeRouteSupport.Supported,
             OpenCodeRuntimeRouteSupport.Supported,
             StartCatalogSubscription: true);
@@ -9212,6 +9226,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return OpenCodeWorkspaceIdentityComparer.Default.NormalizePath(path);
     }
 
+    private static string NormalizeExternalServerWorkspacePath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var normalized = path.Trim();
+        if (normalized == "/")
+        {
+            return normalized;
+        }
+
+        normalized = normalized.TrimEnd('/', '\\');
+        if (normalized.Length == 0)
+        {
+            throw new ArgumentException("Server workspace path is invalid.", nameof(path));
+        }
+
+        return normalized;
+    }
+
     private static bool PathsEqual(string left, string right)
     {
         return string.Equals(
@@ -9223,13 +9255,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool IsSessionCatalogItemInWorkspace(OpenCodeSessionCatalogItem? item)
     {
         return item is not null
-               && (string.IsNullOrWhiteSpace(item.WorkspacePath) || _workspaceIdentityComparer.AreEquivalent(item.WorkspacePath, _normalizedWorkspacePath));
+               && (string.IsNullOrWhiteSpace(item.WorkspacePath) || WorkspacePathsAreEquivalentToRequestPath(item.WorkspacePath));
     }
 
     private bool IsSessionInfoInWorkspace(UpstreamSessionInfo sessionInfo)
     {
         return string.IsNullOrWhiteSpace(sessionInfo.WorkspacePath)
-               || _workspaceIdentityComparer.AreEquivalent(sessionInfo.WorkspacePath, _normalizedWorkspacePath);
+               || WorkspacePathsAreEquivalentToRequestPath(sessionInfo.WorkspacePath);
+    }
+
+    private bool WorkspacePathsAreEquivalentToRequestPath(string workspacePath)
+    {
+        if (!_usesExplicitServerWorkspacePath)
+        {
+            return _workspaceIdentityComparer.AreEquivalent(workspacePath, _requestWorkspacePath);
+        }
+
+        return string.Equals(
+            NormalizeExternalServerWorkspacePath(workspacePath),
+            _requestWorkspacePath,
+            StringComparison.Ordinal);
     }
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)

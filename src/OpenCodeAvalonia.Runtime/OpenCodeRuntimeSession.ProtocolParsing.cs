@@ -225,7 +225,8 @@ public sealed partial class OpenCodeRuntimeSession
         string? sourceMessageId,
         string? sourceToolCallId,
         string? normalizedWorkspacePath = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        bool exactWorkspacePath = false)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("children", out var children)
             ? children
@@ -236,7 +237,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return items.EnumerateArray()
-            .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath, workspaceIdentityComparer))
+            .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath, workspaceIdentityComparer, exactWorkspacePath))
             .Select(item => ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId))
             .Where(reference => reference is not null)
             .Select(reference => reference!)
@@ -284,7 +285,8 @@ public sealed partial class OpenCodeRuntimeSession
     private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(
         JsonElement root,
         string? normalizedWorkspacePath = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        bool exactWorkspacePath = false)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sessions", out var sessions)
             ? sessions
@@ -298,8 +300,7 @@ public sealed partial class OpenCodeRuntimeSession
             .Select(item => ParseSessionCatalogItem(item, null, null, null))
             .Where(item => item is null
                            || string.IsNullOrWhiteSpace(item.WorkspacePath)
-                           || normalizedWorkspacePath is null
-                           || (workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default).AreEquivalent(item.WorkspacePath, normalizedWorkspacePath))
+                            || WorkspacePathMatches(item.WorkspacePath, normalizedWorkspacePath, workspaceIdentityComparer, exactWorkspacePath))
             .Where(item => item is not null)
             .Select(item => item!)
             .ToReadOnly();
@@ -308,7 +309,8 @@ public sealed partial class OpenCodeRuntimeSession
     private static bool IsExplicitWorkspaceMatch(
         JsonElement item,
         string? normalizedWorkspacePath,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer,
+        bool exactWorkspacePath)
     {
         if (normalizedWorkspacePath is null || item.ValueKind != JsonValueKind.Object)
         {
@@ -319,7 +321,29 @@ public sealed partial class OpenCodeRuntimeSession
                             ?? GetOptionalString(item, "workspace")
                             ?? GetOptionalString(item, "workspacePath");
         return string.IsNullOrWhiteSpace(workspacePath)
-               || (workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default).AreEquivalent(workspacePath, normalizedWorkspacePath);
+               || WorkspacePathMatches(workspacePath, normalizedWorkspacePath, workspaceIdentityComparer, exactWorkspacePath);
+    }
+
+    private static bool WorkspacePathMatches(
+        string workspacePath,
+        string? normalizedWorkspacePath,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer,
+        bool exactWorkspacePath)
+    {
+        if (normalizedWorkspacePath is null)
+        {
+            return true;
+        }
+
+        if (exactWorkspacePath)
+        {
+            return string.Equals(
+                NormalizeExternalServerWorkspacePath(workspacePath),
+                normalizedWorkspacePath,
+                StringComparison.Ordinal);
+        }
+
+        return (workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default).AreEquivalent(workspacePath, normalizedWorkspacePath);
     }
 
     private static OpenCodeSessionCatalogItem? ParseSessionCatalogItem(

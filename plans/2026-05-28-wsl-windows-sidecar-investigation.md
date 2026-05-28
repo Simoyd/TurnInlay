@@ -4,9 +4,9 @@ Date: 2026-05-28
 
 ## Status
 
-Investigation and max-confidence review complete. This file is a research and option-tracking record, not an accepted implementation decision.
+Investigation, max-confidence review, and conservative manual external WSL implementation slice complete. This file remains the option-tracking and handoff record; it does not accept first-class managed WSL sidecar launch or expand the first-RC current-RID built-in sidecar scope.
 
-Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one WSL sidecar/server for a chosen WSL distro. Workspace target/path selection must be overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams; near-term manual WSL use should default to an explicit external `ServerEndpoint` exploration, but that path still needs a target-aware server-path seam before a Windows host can safely send WSL Linux paths, and it has auth, provenance, and shared-manager limitations today.
+Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one manually supplied WSL external server for a chosen WSL distro in this slice. Workspace target/path selection is overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams beyond this slice. Near-term manual WSL use is implemented as explicit external `ServerEndpoint` plus `ServerWorkspacePath` exploration; it still has auth, provenance, lifecycle, and shared-manager limitations and remains operator-owned.
 
 ## Questions Being Answered
 
@@ -21,9 +21,9 @@ Current recommendation: treat Windows and WSL as separate execution environments
 
 ### Current runtime configuration has no execution target
 
-`OpenCodeRuntimeConfiguration` currently carries `WorkspacePath`, optional `ServerEndpoint`, host/port/pure mode, preferred model/agent, and session options, but no target environment or path-mapping field (`src/OpenCodeAvalonia.Core/OpenCodeContracts.cs:6-29`).
+`OpenCodeRuntimeConfiguration` now carries `WorkspacePath`, optional `ServerEndpoint`, optional external-endpoint-only `ServerWorkspacePath`, host/port/pure mode, preferred model/agent, and session options (`src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`). It still has no first-class execution target model or managed WSL launcher.
 
-Implication: a WSL toggle cannot be represented safely today without either overloading `WorkspacePath`/`ServerEndpoint` or adding a new target model.
+Implication: a WSL toggle still cannot be represented as supported built-in launch. The manual external slice can preserve a WSL Linux server path for `x-opencode-directory` and exact external session/catalog matching without overloading local `WorkspacePath` semantics.
 
 ### Built-in sidecar selection is host-process/current-RID based
 
@@ -39,13 +39,13 @@ Implication: if WSL support is first-class, the lease key needs to distinguish e
 
 ### Workspace routing is HTTP-header based
 
-Runtime HTTP clients add `x-opencode-directory` from the normalized workspace path (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.Transport.cs:11-22`). OpenCode's JS SDK and current server docs/source also show `x-opencode-directory` as the request-scoped directory/workspace selection mechanism.
+Runtime HTTP clients add `x-opencode-directory` from the built-in normalized workspace path, or from `ServerWorkspacePath` for advanced external endpoints when supplied (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.Transport.cs`). OpenCode's JS SDK and current server docs/source also show `x-opencode-directory` as the request-scoped directory/workspace selection mechanism.
 
 Implication: a WSL target must send the WSL-side path in the header, not the Windows display path, and must compare incoming events/catalog/session metadata using the WSL-side workspace identity.
 
 ### Path identity currently covers Windows mapped-drive/UNC, not WSL mappings
 
-`OpenCodeWorkspaceIdentityComparer` normalizes paths and can treat a Windows mapped drive and resolved UNC root as equivalent when running on Windows (`src/OpenCodeAvalonia.Runtime/OpenCodeWorkspaceIdentityComparer.cs:7-63`). It does not model `C:\...` vs `/mnt/c/...`, `\\wsl.localhost\Distro\...` vs `/home/...`, or `{target,distro,path}` identity.
+`OpenCodeWorkspaceIdentityComparer` normalizes paths and can treat a Windows mapped drive and resolved UNC root as equivalent when running on Windows (`src/OpenCodeAvalonia.Runtime/OpenCodeWorkspaceIdentityComparer.cs:7-63`). Advanced external endpoints with `ServerWorkspacePath` use exact server-path matching instead of host path equivalence. The runtime still does not model `C:\...` vs `/mnt/c/...`, `\\wsl.localhost\Distro\...` vs `/home/...`, or reusable `{target,distro,path}` identity.
 
 Implication: WSL support needs a remote/workspace identity model. It should not silently equate Windows and WSL paths by string normalization.
 
@@ -55,11 +55,11 @@ Implication: WSL support needs a remote/workspace identity model. It should not 
 
 Implication: manual WSL server connection is the narrowest current exploration path, but it does not preserve all built-in guarantees.
 
-### Zellij SampleHost persists paths, not execution targets
+### Zellij SampleHost persists target-aware workspace references for the manual slice
 
-The SampleHost shell state stores tab workspace paths, pane workspace overrides, existing session ids, model/run-target metadata, and layout state, but no environment target (`samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellState.cs:37-58`). Pane runtime configuration always sets `ServerEndpoint = null` and only passes the selected workspace path (`samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:1634-1647`). Workspace validation uses host-process `Path.GetFullPath`/`Directory.Exists` semantics (`samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:1603-1624`, `3293-3320` per local audit).
+The SampleHost shell state now stores tab workspace target/path references, pane workspace target/path overrides, exact session binding target/path metadata, model/run-target metadata, and layout state. Manual WSL references persist target kind, authority/distro label, sanitized endpoint URL, display path, and server path; legacy path-only state loads as local/current target state. Pane runtime configuration passes `ServerEndpoint` and `ServerWorkspacePath` only for manual external WSL targets.
 
-Implication: mixed Windows+WSL recovery would currently risk rebinding saved sessions to the wrong sidecar/environment. SampleHost would need to persist target identity with each workspace/pane/session binding.
+Implication: exact mixed Windows+WSL recovery now fails closed on target/endpoint/server-path mismatch for the manual external slice. This does not add managed WSL launch, WSL-side directory validation, external endpoint auth, or route-backed orphan recovery.
 
 ## OpenCode Desktop Findings
 
@@ -158,11 +158,11 @@ Use when:
 
 - We want a quick manual smoke path and UX exploration without claiming first-class built-in WSL support.
 
-Minimum follow-up before implementation:
+Minimum follow-up before implementation status:
 
-- Decide whether to add a constrained advanced endpoint credential/header model or require unauthenticated localhost-only WSL server during manual experiments.
-- Decide whether SampleHost may persist endpoint URLs, and how to avoid persisting secrets.
-- Add or prove a target-aware server-path path through runtime configuration before sending WSL Linux paths from a Windows host.
+- External endpoint credential/header support was not added; manual experiments remain unauthenticated/operator-owned unless a later security decision accepts a narrow auth contract.
+- SampleHost persists sanitized endpoint URLs and does not persist secrets.
+- A target-aware external server-path seam was added through `OpenCodeRuntimeConfiguration.ServerWorkspacePath` before sending WSL Linux paths from a Windows host.
 
 ## Option B: First-Class Managed WSL Sidecar Target
 
@@ -315,7 +315,7 @@ OpenCodeWorkspaceReference
 
 Future SSH/container/cloud targets can follow the same shape later, but should not be added as public/current values before they are needed.
 
-Persistence keys should include target identity plus server path. Snapshot/autosave/session recovery should not hash or restore by path alone.
+Persistence keys should include target identity, endpoint identity for external targets, and server path. Snapshot/autosave/session recovery should not hash or restore by path alone.
 
 ### Phase 2: Add visible SampleHost affordances
 
@@ -355,7 +355,7 @@ Validation needed:
 - Multiple WSL panes in the same distro share one WSL server/lease.
 - Windows panes still share the Windows server/lease.
 - Cross-target events/catalog/session rows never leak.
-- Existing session recovery fails closed when target/path mismatch.
+- Existing session recovery fails closed when target/endpoint/path mismatch.
 - Wrong auth returns fail closed.
 - WSL process stop actually tears down the server.
 - Linux custom sidecar provenance/version/RID proof is recorded.
@@ -381,7 +381,7 @@ These concerns are not blockers to continuing design discussion, but must stay v
 - **First-class WSL support expands sidecar proof.** Managed WSL built-in support likely requires a repo-selected custom Linux sidecar artifact in the selected WSL environment plus provenance/version/RID validation, not just docs/source evidence.
 - **`/mnt/c` under WSL is allowed only deliberately.** A WSL target may use `/mnt/<drive>/...`, but the UI should label/warn it as mounted Windows filesystem execution because performance and tool behavior differ from native WSL filesystem paths.
 - **File open/reveal needs target metadata.** Runtime/host open requests involving WSL paths need enough target/display/server path metadata for the host to choose an appropriate display/open route; this is not a reason to convert workspace identity silently.
-- **Implementation route remains undecided.** The next decision is still manual external WSL server first vs managed WSL sidecar launch; do not start coding as if that choice is settled.
+- **Managed implementation route remains undecided.** The implemented route is manual external WSL server first. Managed WSL sidecar launch remains a separate product decision; do not start coding managed launch as if that choice is settled.
 
 ## Max-Confidence Review Synthesis
 
@@ -399,9 +399,9 @@ Synthesized material findings:
 
 ## Human Decisions Before Implementation
 
-1. **Support tier:** choose manual external WSL server first, or promote managed WSL sidecar launch. Recommended default: manual external first; managed WSL is post-RC unless explicitly promoted.
+1. **Support tier:** manual external WSL server first was selected for this implementation slice. Managed WSL remains post-RC or separate promotion unless explicitly accepted later.
 2. **External endpoint auth:** choose whether the manual WSL slice supports password-protected external OpenCode servers. Recommended default without a security decision: unauthenticated loopback-only experiments; no persisted secrets.
-3. **Supported-claim boundary:** decide whether manual official/user-started OpenCode WSL is only a non-product SampleHost experiment, or whether any WSL support claim must use the repo-selected custom Linux sidecar artifact with provenance proof. Recommended default: manual official/user-started server is experimental only.
+3. **Supported-claim boundary:** manual official/user-started OpenCode WSL remains an experimental/operator-owned SampleHost route. Any first-class managed WSL support claim still needs the repo-selected custom Linux sidecar artifact with provenance proof.
 4. **Managed proof environment, if promoted:** identify the Windows host + WSL distro + repo-selected Linux custom sidecar artifact/provenance route before claiming first-class managed WSL support.
 
 Defaulted follow-up questions after review:
@@ -423,6 +423,17 @@ Defaulted follow-up questions after review:
 - [x] Locked follow-up stance: reuse existing workspace tab context menu and pane/session menu entry points; make their existing workspace displays include target/distro instead of adding new pane chrome.
 - [x] Added carry-forward concerns for sidecar lifecycle/auth/proof, target-aware recovery/path validation, pane override display, UNC handling, `/mnt/c` warnings, file-open metadata, and the unresolved manual-vs-managed implementation route.
 - [x] Ran max-confidence review with six read-only investigate lanes and recorded synthesized defaults, human decisions, blockers, and implementation handoff notes.
+- [x] Added `OpenCodeRuntimeConfiguration.ServerWorkspacePath` for advanced external endpoint server-side workspace paths and fail-closed validation when supplied without `ServerEndpoint`.
+- [x] Updated external endpoint request headers and session/catalog workspace matching to use exact server-path semantics when `ServerWorkspacePath` is supplied.
+- [x] Added SampleHost target-aware workspace references for local/current-RID and manual WSL external-server targets, including target-aware workspace and pane dialogs.
+- [x] Updated SampleHost shell-state persistence/recovery for workspace targets, pane overrides, sanitized endpoints, server paths, and exact session binding target/endpoint/path matching.
+- [x] Fixed post-review endpoint identity binding so manual WSL exact session recovery drops bindings when endpoint URLs differ even if authority and server path match.
+- [x] Fixed post-review server-root path normalization so `/` is preserved and all-slash paths that normalize empty are rejected.
+- [x] Fixed follow-up review issue so missing session-binding metadata is accepted only for legacy local/current-RID state and manual WSL exact-session recovery drops instead of replaying `ExistingSessionId`.
+- [x] Updated SampleHost workspace/pane menu/detail surfaces to display target, authority, and server path through existing entry points without adding new WSL pane chrome.
+- [x] Added focused runtime and SampleHost tests for server-path headers/matching, fail-closed built-in misuse, target-aware persistence, session-binding mismatch, and menu/detail display.
+- [x] Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the manual external WSL target slice.
+- [x] Fixed final review policy-alignment issue so manual WSL workspace references require non-empty persisted distro/authority; blank-authority restored state falls back to local and drops exact-session replay.
 
 Read-only investigation lanes used as evidence:
 
@@ -440,17 +451,39 @@ Read-only investigation lanes used as evidence:
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Product decision: manual external WSL server vs managed WSL sidecar | Open | Required before implementation beyond docs/prototype planning. |
+| Product decision: manual external WSL server vs managed WSL sidecar | Manual external selected for this slice | Managed WSL sidecar launch remains unaccepted and out of scope. |
 | Product decision: first-RC scope expansion | Open | Current docs keep first RC current-RID-only; managed WSL launch would expand this unless deferred. |
 | Live Windows+WSL proof environment | Blocked/not run | No UI launch, WSL sidecar launch, or live Windows smoke was run in this investigation. |
 | Linux custom sidecar artifact/provenance from Windows host | Blocked/not run | Needed before claiming managed WSL built-in support. |
 | External endpoint auth model | Open | Current advanced endpoint has no public credential/header contract. |
-| Runtime target/server path seam | Open implementation prerequisite | Manual external WSL from a Windows host needs a way to preserve the WSL Linux server path through `x-opencode-directory` instead of host-normalizing it as a local path. |
-| Bypasses used | None | Research only; no sidecar/runtime proof was substituted for implementation validation. |
+| Runtime target/server path seam | Implemented for external endpoints | `ServerWorkspacePath` preserves the server-side path through `x-opencode-directory` and exact external session/catalog matching; it fails closed without `ServerEndpoint`. |
+| Bypasses used | Source-test-only manual route proof | No live Windows+WSL external server smoke, WSL launch, or GUI launch was run; the manual route remains experimental/operator-owned until live proof is performed. |
 
 ## Validation Notes
 
-This is a docs/research change only. Product build/tests and runtime sidecar proof are not applicable until code/runtime behavior changes. Docs-only validation should check whitespace, conflict markers, and stale wording before handoff.
+This file began as a docs/research change, but the current slice includes runtime contract, runtime behavior, SampleHost, tests, and docs changes. Product build/tests are applicable; live Windows+WSL external server smoke and managed sidecar proof were not run.
+
+Validation run during implementation:
+
+- Post-review focused fix validation: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "ExternalServerEndpointUsesServerWorkspacePathHeaderAndWorkspaceMatching|ExternalServerEndpointPreservesRootServerWorkspacePath|ExternalServerEndpointRejectsServerWorkspacePathThatNormalizesEmpty" -m:1` passed: 3 tests.
+- Post-review focused fix validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration|ShellStatePersistsManualWslRootServerPath|ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers|ExactSessionRestoreDropsBindingWhenEndpointDiffers" -m:1` passed: 4 tests.
+- Post-review local recovery guard validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStatePersistenceRecoversExactPaneSessionBindingsConservatively|ExactSessionRestoreUsesSessionRunTargetAndFreshPanesIgnoreIt" -m:1` passed: 2 tests.
+- Post-review hygiene validation: `git diff --check` passed, `git diff --name-only --diff-filter=U` returned no files, and conflict-marker scan over changed C# files found no matches.
+
+- `dotnet build OpenCodeAvalonia.sln -m:1` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "ExternalServerEndpointUsesServerWorkspacePathHeaderAndWorkspaceMatching|BuiltInRuntimeIgnoresServerWorkspacePathByFailingClosedBeforeLeaseAcquire|BuiltInRuntimeRequestsUseGeneratedAuthorizationAndWorkspaceHeader" -m:1` passed: 3 tests.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration|ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers|WorkspaceAndPaneMenusShowTargetAuthorityAndServerPath|WorkspaceSelectSurfaceContextMenuExposesWorkspaceActionsInOrderWithoutRejectedRows|WorkspaceEditorDialogUsesScrollableContentAndExposesBrowseAndApplyActions" -m:1` passed; filter matched 4 tests.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` passed: 135 tests.
+- Final post-doc validation: `dotnet build OpenCodeAvalonia.sln -m:1` passed; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 376, Controls 243, DebugHost 25, ZellijSampleHost 135, LspBroker 13.
+- Final hygiene validation: `git diff --check` passed, `git diff --name-only --diff-filter=U` returned no files, and an anchored conflict-marker scan over changed tracked files passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj -m:1` failed only the three smoke tests requiring `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; this environment blocker is recorded and is not from the manual WSL target changes.
+- Follow-up missing-binding fix validation: initial focused run of `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ExactSessionRestoreDropsManualWslSessionWhenBindingIsMissing|ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers|ExactSessionRestoreDropsBindingWhenEndpointDiffers|ShellStateWithoutModelDefaultsLoadsWithoutQuarantine" -m:1` failed only the new test's unrelated `RestoreLatestAutosaveOnStart` expectation; the assertion was removed because the review issue is exact-session replay.
+- Final follow-up missing-binding validation after also gating explicit WSL target metadata: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ExactSessionRestoreDropsManualWslSessionWhenBindingIsMissing|ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers|ExactSessionRestoreDropsBindingWhenEndpointDiffers|ShellStateWithoutModelDefaultsLoadsWithoutQuarantine" -m:1` passed: 4 tests.
+- Final follow-up normal validation after the targeted recovery fix: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 378, Controls 243, DebugHost 25, ZellijSampleHost 138, LspBroker 13.
+- Final follow-up hygiene validation: `git diff --check` passed, `git diff --name-only --diff-filter=U` returned no files, and repo-wide C#/Markdown conflict-marker scan returned no files.
+- Final policy-alignment validation for explicit manual WSL authority: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStateWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession|PaneOverrideWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession|ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration|ShellStatePersistsManualWslRootServerPath" -m:1` passed: 4 tests.
+- Final policy-alignment normal validation: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 378, Controls 243, DebugHost 25, ZellijSampleHost 140, LspBroker 13.
+- Final policy-alignment hygiene validation: `git diff --check` passed, `git diff --name-only --diff-filter=U` returned no files, and repo-wide C#/Markdown conflict-marker scan returned no files.
 
 Future implementation validation should be option-split:
 

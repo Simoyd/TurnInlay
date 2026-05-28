@@ -1117,6 +1117,481 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "manual-wsl-target-state.json");
+        var preferredModel = new OpenCodeModelSelection("provider", "model");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL",
+                    @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null) { PreferredModel = preferredModel }])
+                {
+                    WorkspaceDefaultModel = preferredModel,
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4096/",
+                        "/home/operator/repo"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            var configuration = configurations["a-1"];
+            Assert.Equal(@"\\wsl.localhost\Ubuntu\home\operator\repo", configuration.WorkspacePath);
+            Assert.Equal(new Uri("http://localhost:4096/"), configuration.ServerEndpoint);
+            Assert.Equal("/home/operator/repo", configuration.ServerWorkspacePath);
+
+            var exported = recovered.ExportShellStateForTesting();
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, exported.Tabs[0].WorkspaceTarget?.Kind);
+            Assert.Equal("Ubuntu", exported.Tabs[0].WorkspaceTarget?.Authority);
+            Assert.Equal("http://localhost:4096/", exported.Tabs[0].WorkspaceTarget?.EndpointUrl);
+            Assert.Equal("/home/operator/repo", exported.Tabs[0].WorkspaceTarget?.ServerPath);
+
+            recovered.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-wsl");
+            var sessionState = recovered.ExportShellStateForTesting();
+            Assert.Equal("http://localhost:4096/", sessionState.Tabs[0].Panes[0].SessionBinding?.EndpointUrl);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShellStatePersistsManualWslRootServerPath()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "manual-wsl-root-target-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL Root",
+                    @"\\wsl.localhost\Ubuntu",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null)])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4096/",
+                        "/"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Equal("/", configurations["a-1"].ServerWorkspacePath);
+            Assert.Equal("/", recovered.ExportShellStateForTesting().Tabs[0].WorkspaceTarget?.ServerPath);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShellStateWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "blank-wsl-authority-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered Invalid WSL",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-invalid-wsl-authority")
+                        {
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                            SessionBinding = new ZellijSampleSessionBindingState(
+                                ZellijSampleWorkspaceTargetKind.WslDistro,
+                                " ",
+                                "/home/operator/repo",
+                                "http://localhost:4096/"),
+                        },
+                    ])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        " ",
+                        "http://localhost:4096/",
+                        "/home/operator/repo"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Workspace.TargetKind);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Equal(workspace.Path, configurations["a-1"].WorkspacePath);
+            Assert.Null(configurations["a-1"].ServerEndpoint);
+            Assert.Null(configurations["a-1"].ServerWorkspacePath);
+            Assert.Null(configurations["a-1"].ExistingSessionId);
+
+            var exported = recovered.ExportShellStateForTesting();
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, exported.Tabs[0].WorkspaceTarget?.Kind);
+            Assert.Null(exported.Tabs[0].WorkspaceTarget?.Authority);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneOverrideWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "blank-wsl-override-authority-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered Local",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", workspace.Path, "ses-invalid-wsl-override-authority")
+                        {
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                            WorkspaceOverrideTarget = new ZellijSampleWorkspaceTargetState(
+                                ZellijSampleWorkspaceTargetKind.WslDistro,
+                                null,
+                                "http://localhost:4096/",
+                                "/home/operator/repo"),
+                            SessionBinding = new ZellijSampleSessionBindingState(
+                                ZellijSampleWorkspaceTargetKind.WslDistro,
+                                null,
+                                "/home/operator/repo",
+                                "http://localhost:4096/"),
+                        },
+                    ]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Panes[0].WorkspaceOverrideReference?.TargetKind);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Equal(workspace.Path, configurations["a-1"].WorkspacePath);
+            Assert.Null(configurations["a-1"].ServerEndpoint);
+            Assert.Null(configurations["a-1"].ServerWorkspacePath);
+            Assert.Null(configurations["a-1"].ExistingSessionId);
+
+            var exported = recovered.ExportShellStateForTesting();
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, exported.Tabs[0].Panes[0].WorkspaceOverrideTarget?.Kind);
+            Assert.Null(exported.Tabs[0].Panes[0].WorkspaceOverrideTarget?.Authority);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "mismatched-target-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL",
+                    "/home/operator/new",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-wrong-target")
+                        {
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                            SessionBinding = new ZellijSampleSessionBindingState(ZellijSampleWorkspaceTargetKind.WslDistro, "Ubuntu", "/home/operator/old"),
+                        },
+                    ])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4096/",
+                        "/home/operator/new"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreDropsBindingWhenEndpointDiffers()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "mismatched-endpoint-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL",
+                    "/home/operator/repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-wrong-endpoint")
+                        {
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                            SessionBinding = new ZellijSampleSessionBindingState(
+                                ZellijSampleWorkspaceTargetKind.WslDistro,
+                                "Ubuntu",
+                                "/home/operator/repo",
+                                "http://localhost:4096/"),
+                        },
+                    ])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4097/",
+                        "/home/operator/repo"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreDropsManualWslSessionWhenBindingIsMissing()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "missing-wsl-binding-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL",
+                    "/home/operator/repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-missing-binding")
+                        {
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                        },
+                    ])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4096/",
+                        "/home/operator/repo"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            Assert.Null(configurations["a-1"].ExistingSessionId);
+            Assert.Equal(new Uri("http://localhost:4096/"), configurations["a-1"].ServerEndpoint);
+            Assert.Equal("/home/operator/repo", configurations["a-1"].ServerWorkspacePath);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceAndPaneMenusShowTargetAuthorityAndServerPath()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "target-menu-state.json");
+        var model = new OpenCodeModelSelection("provider", "model");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered WSL",
+                    "/home/operator/repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null) { PreferredModel = model }])
+                {
+                    WorkspaceDefaultModel = model,
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        "http://localhost:4096/",
+                        "/home/operator/repo"),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var selectButton = FindButton(window, "Select workspace Recovered WSL");
+            Assert.Contains("WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
+            Assert.Contains("/home/operator/repo", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
+            Assert.Equal("WSL: Ubuntu · /home/operator/repo", GetWorkspaceMenuItems(selectButton).First().Header);
+
+            var detailGrid = Assert.IsType<Grid>(window.Tabs[0].Panes[0].Control.ToolbarDetailContent);
+            var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
+            Assert.Contains("WSL: Ubuntu", pathText.Text, StringComparison.Ordinal);
+            Assert.Contains("/home/operator/repo", pathText.Text, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuickCloseAfterExactRestorePreservesSessionRunTargetBeforeControlTargetIsAvailable()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -1563,8 +2038,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain("zellijChromeActive", selectWorkspaceB.Classes);
             Assert.Equal(FontWeight.Normal, selectWorkspaceB.FontWeight);
             Assert.Equal(26, selectWorkspaceB.MinHeight);
-            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
-            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
+            var localWorkspaceLabel = $"Windows/local · {Path.GetFullPath(workspace.Path)}";
+            Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
+            Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model..." }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Contains("zellijWorkspaceHoldClose", removeWorkspaceA.Classes);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Height);
@@ -1871,7 +2347,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
 
             Assert.True(dialog.CanResize);
-            Assert.Equal(320, dialog.Height);
+            Assert.Equal(520, dialog.Height);
             var dialogShell = Assert.IsType<Border>(dialog.Content);
             var scroller = Assert.IsType<ScrollViewer>(dialogShell.Child);
             Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
@@ -1882,6 +2358,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.NotNull(FindButton(dialog, "Apply workspace path for Workspace A"));
             Assert.NotNull(FindButton(dialog, "Cancel workspace path edit for Workspace A"));
             Assert.NotNull(FindControl<TextBlock>(dialog, "Workspace browse status for Workspace A"));
+            Assert.NotNull(FindControl<ComboBox>(dialog, "Workspace execution target"));
 
             dialog.Close();
             window.Close();
@@ -2035,7 +2512,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             selectButton.RaiseEvent(contextKey);
 
             var headers = menuItems.Select(item => item.Header).Cast<string>().ToArray();
-            Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model..." }, headers);
+            Assert.Equal(new[] { $"Windows/local · {Path.GetFullPath(workspace.Path)}", "Rename workspace", "Change workspace path", "Change default model..." }, headers);
             Assert.DoesNotContain(headers, header => header.StartsWith("Workspace default:", StringComparison.Ordinal));
             Assert.DoesNotContain("Set workspace default from current pane", headers);
             Assert.DoesNotContain("Clear workspace default", headers);
@@ -3970,7 +4447,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
 
             var pane = window.Tabs[0].Panes[0];
-            var expectedPath = Path.GetFullPath(longWorkspacePath);
+            var expectedPath = $"Windows/local · {Path.GetFullPath(longWorkspacePath)}";
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));

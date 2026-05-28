@@ -116,11 +116,11 @@ internal sealed record ZellijSampleModelCatalogModel(
 internal static class ZellijSampleModelCatalogLoader
 {
     public static async Task<ZellijSampleModelCatalog> LoadAsync(
-        string workspacePath,
+        ZellijSampleWorkspaceReference workspace,
         Func<OpenCodeRuntimeConfiguration, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
         CancellationToken cancellationToken)
     {
-        var configuration = CreateCatalogBootstrapConfiguration(workspacePath);
+        var configuration = CreateCatalogBootstrapConfiguration(workspace);
         try
         {
             var capabilities = capabilityLoader is null
@@ -134,10 +134,11 @@ internal static class ZellijSampleModelCatalogLoader
         }
     }
 
-    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(string workspacePath) => new()
+    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(ZellijSampleWorkspaceReference workspace) => new()
     {
-        WorkspacePath = workspacePath,
-        ServerEndpoint = null,
+        WorkspacePath = workspace.DisplayPath,
+        ServerEndpoint = workspace.ServerEndpoint,
+        ServerWorkspacePath = workspace.ServerEndpoint is null ? null : workspace.ServerPath,
         ExistingSessionId = null,
         CreateSessionOnStart = false,
         RestoreLatestAutosaveOnStart = false,

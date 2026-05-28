@@ -49,6 +49,100 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ExternalServerEndpointUsesServerWorkspacePathHeaderAndWorkspaceMatching()
+    {
+        using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+        server.SetSessionInfo("ses-wsl", "/home/operator/repo");
+        server.SetSessionInfo("ses-local", Path.GetTempPath());
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new { id = "ses-wsl", title = "WSL", directory = "/home/operator/repo" },
+            new { id = "ses-local", title = "Local", directory = Path.GetTempPath() },
+        });
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ServerEndpoint = server.Endpoint,
+            ServerWorkspacePath = "/home/operator/repo",
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Contains("/home/operator/repo", server.WorkspaceHeaders);
+        Assert.DoesNotContain(Path.GetTempPath(), server.WorkspaceHeaders);
+        Assert.NotNull(await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-wsl"));
+        Assert.Null(await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-local"));
+        var catalog = await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
+        Assert.Contains(catalog, item => item.Reference.SessionId == "ses-wsl");
+        Assert.DoesNotContain(catalog, item => item.Reference.SessionId == "ses-local");
+    }
+
+    [Fact]
+    public async Task ExternalServerEndpointPreservesRootServerWorkspacePath()
+    {
+        using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+        server.SetSessionInfo("ses-root", "/");
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new { id = "ses-root", title = "Root", directory = "/" },
+        });
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ServerEndpoint = server.Endpoint,
+            ServerWorkspacePath = "/",
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Contains("/", server.WorkspaceHeaders);
+        Assert.NotNull(await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-root"));
+        var catalog = await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
+        Assert.Contains(catalog, item => item.Reference.SessionId == "ses-root");
+    }
+
+    [Fact]
+    public void ExternalServerEndpointRejectsServerWorkspacePathThatNormalizesEmpty()
+    {
+        using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ServerEndpoint = server.Endpoint,
+            ServerWorkspacePath = "///",
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public async Task BuiltInRuntimeIgnoresServerWorkspacePathByFailingClosedBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        {
+            await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = Path.GetTempPath(),
+                ServerWorkspacePath = "/home/operator/repo",
+                CreateSessionOnStart = false,
+            });
+            await session.InitializeAsync();
+        });
+
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
     public async Task AdvancedServerEndpointRejectsUnsafeUriShapeWithoutSidecarLease()
     {
         using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));

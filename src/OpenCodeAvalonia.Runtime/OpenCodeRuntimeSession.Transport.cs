@@ -18,7 +18,7 @@ public sealed partial class OpenCodeRuntimeSession
         client.BaseAddress ??= endpoint;
         client.Timeout = Timeout.InfiniteTimeSpan;
         OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
-        client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_normalizedWorkspacePath));
+        client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_requestWorkspacePath));
         return client;
     }
 
@@ -123,7 +123,7 @@ public sealed partial class OpenCodeRuntimeSession
         _diagnosticProtocolProbe = new OpenCodeStreamingProtocolProbe(
             _httpClient.BaseAddress,
             SessionId,
-            _normalizedWorkspacePath,
+            _requestWorkspacePath,
             _sidecarCredentials,
             _httpClientFactory);
         await _diagnosticProtocolProbe.StartAsync(cancellationToken).ConfigureAwait(false);

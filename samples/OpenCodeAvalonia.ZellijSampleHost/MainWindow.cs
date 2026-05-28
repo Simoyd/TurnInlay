@@ -373,6 +373,17 @@ public sealed class MainWindow : Window
 
     internal ZellijSampleTab? AddWorkspace(string title, string workspacePath)
     {
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var pathError))
+        {
+            _statusText = pathError ?? string.Empty;
+            return null;
+        }
+
+        return AddWorkspace(title, ZellijSampleWorkspaceReference.Local(normalizedWorkspacePath));
+    }
+
+    private ZellijSampleTab? AddWorkspace(string title, ZellijSampleWorkspaceReference workspace)
+    {
         if (TryBlockAnyWorkspaceRemovalPending("Add workspace"))
         {
             return null;
@@ -384,7 +395,7 @@ public sealed class MainWindow : Window
             return null;
         }
 
-        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var pathError))
+        if (!TryNormalizeWorkspaceReference(workspace, out var workspaceReference, out var pathError))
         {
             _statusText = pathError ?? string.Empty;
             return null;
@@ -397,7 +408,7 @@ public sealed class MainWindow : Window
         {
             PreferredModel = workspaceDefault,
         };
-        var tab = new ZellijSampleTab(id, normalizedTitle, normalizedWorkspacePath, new[] { pane })
+        var tab = new ZellijSampleTab(id, normalizedTitle, workspaceReference, new[] { pane })
         {
             SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name,
             WorkspaceDefaultModel = workspaceDefault,
@@ -443,6 +454,17 @@ public sealed class MainWindow : Window
 
     internal bool ChangeWorkspacePath(string workspaceId, string workspacePath)
     {
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        {
+            _statusText = errorMessage ?? string.Empty;
+            return false;
+        }
+
+        return ChangeWorkspace(workspaceId, ZellijSampleWorkspaceReference.Local(normalizedWorkspacePath));
+    }
+
+    private bool ChangeWorkspace(string workspaceId, ZellijSampleWorkspaceReference workspace)
+    {
         var tab = FindTabByIdOrDefault(workspaceId);
         if (tab is null)
         {
@@ -455,13 +477,13 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        if (!TryNormalizeWorkspaceReference(workspace, out var normalizedWorkspace, out var errorMessage))
         {
             _statusText = errorMessage ?? string.Empty;
             return false;
         }
 
-        tab.WorkspacePath = normalizedWorkspacePath;
+        tab.Workspace = normalizedWorkspace;
         RenderActiveTab();
         _statusText = $"Workspace path for {tab.Title} updated. Started panes keep their current workspace until an empty pane is switched or restarted.";
         MarkShellStateDirty("workspace path changed");
@@ -1108,7 +1130,8 @@ public sealed class MainWindow : Window
             selectButton.Classes.Add("zellijChromeActive");
         }
 
-        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
+        var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
+        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title, workspaceLabel);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
         SetFocusRestoreTarget(selectButton, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
@@ -1124,8 +1147,8 @@ public sealed class MainWindow : Window
         };
         var defaultDescription = DescribeWorkspaceModelDefault(tab);
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
-        AutomationProperties.SetHelpText(selectButton, $"Workspace default for future panes: {defaultDescription}. Active pane current model is separate.");
-        ToolTip.SetTip(selectButton, $"{tab.Title}\nWorkspace default for future panes: {defaultDescription}");
+        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.");
+        ToolTip.SetTip(selectButton, $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
 
         var removeButton = new HoldToCloseButton
         {
@@ -1185,9 +1208,11 @@ public sealed class MainWindow : Window
         return item;
     }
 
-    private ContextMenu CreateWorkspaceContextMenu(string workspaceId, string title)
+    private ContextMenu CreateWorkspaceContextMenu(string workspaceId, string title, string workspaceLabel)
     {
         var removalPending = _workspacesPendingRemoval.Contains(workspaceId);
+        var targetItem = new MenuItem { Header = workspaceLabel, IsEnabled = false };
+        AutomationProperties.SetName(targetItem, $"Workspace target for {title}: {workspaceLabel}");
         var renameItem = new MenuItem { Header = "Rename workspace", IsEnabled = !removalPending };
         renameItem.Click += async (_, _) => await ShowWorkspaceRenameAsync(workspaceId).ConfigureAwait(true);
         AutomationProperties.SetName(renameItem, $"Rename workspace {title}");
@@ -1202,7 +1227,7 @@ public sealed class MainWindow : Window
 
         return new ContextMenu
         {
-            ItemsSource = new[] { renameItem, pathItem, modelItem },
+            ItemsSource = new[] { targetItem, renameItem, pathItem, modelItem },
         };
     }
 
@@ -1595,16 +1620,17 @@ public sealed class MainWindow : Window
         }
 
         var ownerTab = FindPaneOwner(pane);
-        var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ownerTab, pane));
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, workspacePath);
-        pane.AppliedWorkspacePath = workspacePath;
+        var workspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ownerTab, pane));
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, workspace);
+        pane.AppliedWorkspacePath = workspace.DisplayPath;
+        pane.AppliedWorkspace = workspace;
     }
 
     private bool TryApplyPaneRuntimeConfiguration(ZellijSamplePane pane, out string? errorMessage)
     {
         var ownerTab = FindPaneOwner(pane);
-        var workspacePath = GetEffectiveWorkspacePath(ownerTab, pane);
-        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out errorMessage))
+        var workspace = GetEffectiveWorkspaceReference(ownerTab, pane);
+        if (!TryNormalizeWorkspaceReference(workspace, out var normalizedWorkspace, out errorMessage))
         {
             return false;
         }
@@ -1615,31 +1641,34 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspacePath);
-        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
+        pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
+        pane.AppliedWorkspace = normalizedWorkspace;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
         errorMessage = null;
         return true;
     }
 
-    private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
+    private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, ZellijSampleWorkspaceReference normalizedWorkspace)
     {
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspacePath);
-        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
+        pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
+        pane.AppliedWorkspace = normalizedWorkspace;
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
     }
 
-    private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
+    private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(ZellijSamplePane pane, ZellijSampleWorkspaceReference workspace)
     {
         var sessionRunTarget = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
             ? null
             : pane.SessionRunTarget;
         return new OpenCodeRuntimeConfiguration
         {
-            WorkspacePath = normalizedWorkspacePath,
-            ServerEndpoint = null,
+            WorkspacePath = workspace.DisplayPath,
+            ServerEndpoint = workspace.ServerEndpoint,
+            ServerWorkspacePath = workspace.ServerEndpoint is null ? null : workspace.ServerPath,
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
             PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null ? pane.PreferredModel : null),
@@ -1702,7 +1731,7 @@ public sealed class MainWindow : Window
         _modelCatalog = ZellijSampleModelCatalog.Loading;
         _statusText = "Loading model catalog from OpenCode...";
         _modelCatalog = await ZellijSampleModelCatalogLoader.LoadAsync(
-            GetPrimaryWorkspace()?.WorkspacePath ?? _settings.WorkspacePath,
+            GetPrimaryWorkspace()?.Workspace ?? ZellijSampleWorkspaceReference.Local(_settings.WorkspacePath),
             ModelCatalogLoaderForTesting,
             cancellationToken).ConfigureAwait(true);
         RepairWorkspaceDefaultsAfterCatalogLoad();
@@ -1950,6 +1979,7 @@ public sealed class MainWindow : Window
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
+            pane.RestoredSessionBinding = null;
             pane.ObservedActiveSessionInCurrentRun = false;
             pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
             ConfigurePaneForDisplay(pane, force: true);
@@ -2083,6 +2113,8 @@ public sealed class MainWindow : Window
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
         AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
+        AutomationProperties.SetHelpText(workspaceButton, $"Current target/path: {pathText.Text}");
+        ToolTip.SetTip(workspaceButton, $"Change workspace target/path for {pane.Title}. Current: {pathText.Text}");
         workspaceButton.Click += async (_, _) =>
         {
             DismissPaneSessionMenu(pane);
@@ -2109,16 +2141,16 @@ public sealed class MainWindow : Window
 
     private async Task ShowWorkspaceDialogAndApplyAsync(ZellijSamplePane pane)
     {
-        var selectedPath = await ShowWorkspaceDialogAsync(pane).ConfigureAwait(true);
-        if (string.IsNullOrWhiteSpace(selectedPath))
+        var selectedWorkspace = await ShowWorkspaceDialogAsync(pane).ConfigureAwait(true);
+        if (selectedWorkspace is null)
         {
             return;
         }
 
-        await ChangePaneWorkspaceAsync(pane, selectedPath).ConfigureAwait(true);
+        await ChangePaneWorkspaceAsync(pane, selectedWorkspace).ConfigureAwait(true);
     }
 
-    private async Task<string?> ShowWorkspaceDialogAsync(ZellijSamplePane pane)
+    private async Task<ZellijSampleWorkspaceReference?> ShowWorkspaceDialogAsync(ZellijSamplePane pane)
     {
         var dialog = CreatePaneWorkspaceDialog(pane);
         if (PaneWorkspaceDialogOpenedForTesting is { } dialogOpened)
@@ -2126,7 +2158,7 @@ public sealed class MainWindow : Window
             dialog.Opened += async (_, _) => await dialogOpened(dialog, pane).ConfigureAwait(true);
         }
 
-        return await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+        return await dialog.ShowDialog<ZellijSampleWorkspaceReference?>(this).ConfigureAwait(true);
     }
 
     private static void DismissPaneSessionMenu(ZellijSamplePane pane)
@@ -2145,12 +2177,17 @@ public sealed class MainWindow : Window
 
     private Window CreatePaneWorkspaceDialog(ZellijSamplePane pane)
     {
+        var currentWorkspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ActiveTab, pane));
         var pathBox = new TextBox
         {
-            Text = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ActiveTab, pane)),
+            Text = currentWorkspace.DisplayPath,
             MinWidth = 440,
         };
         AutomationProperties.SetName(pathBox, $"Workspace path entry for {pane.Title}");
+        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind);
+        var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 440, PlaceholderText = "Ubuntu" };
+        var endpointBox = new TextBox { Text = currentWorkspace.ServerEndpoint?.ToString(), MinWidth = 440, PlaceholderText = "http://localhost:4096" };
+        var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 440, PlaceholderText = "/home/user/repo" };
 
         var errorText = new TextBlock
         {
@@ -2163,7 +2200,7 @@ public sealed class MainWindow : Window
         {
             Title = $"Change workspace for {pane.Title}",
             Width = 620,
-            Height = 220,
+            Height = 470,
             MinWidth = 560,
             MinHeight = 200,
             CanResize = true,
@@ -2188,13 +2225,13 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(applyButton, $"Apply workspace for {pane.Title}");
         applyButton.Click += (_, _) =>
         {
-            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalized, out var errorMessage))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
             {
                 errorText.Text = errorMessage;
                 return;
             }
 
-            dialog.Close(normalized);
+            dialog.Close(workspace);
         };
 
         var cancelButton = new Button { Content = "Cancel" };
@@ -2206,7 +2243,9 @@ public sealed class MainWindow : Window
                 Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = "Change only this pane's workspace. Existing local directories are required.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "Change only this pane's workspace. Local targets require an existing local directory. Manual WSL targets require an operator-started external OpenCode server; no WSL process is launched.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "Target" },
+                    targetSelector,
                     new DockPanel
                     {
                         LastChildFill = true,
@@ -2216,6 +2255,12 @@ public sealed class MainWindow : Window
                             pathBox,
                         },
                     },
+                    new TextBlock { Text = "Manual WSL distro/authority" },
+                    authorityBox,
+                    new TextBlock { Text = "Manual WSL external endpoint" },
+                    endpointBox,
+                    new TextBlock { Text = "Manual WSL server path" },
+                    serverPathBox,
                     errorText,
                     new StackPanel
                     {
@@ -2259,8 +2304,20 @@ public sealed class MainWindow : Window
 
     private async Task<bool> ChangePaneWorkspaceAsync(ZellijSamplePane pane, string workspacePath)
     {
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        {
+            _statusText = errorMessage ?? string.Empty;
+            UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
+            return false;
+        }
+
+        return await ChangePaneWorkspaceAsync(pane, ZellijSampleWorkspaceReference.Local(normalizedWorkspacePath)).ConfigureAwait(true);
+    }
+
+    private async Task<bool> ChangePaneWorkspaceAsync(ZellijSamplePane pane, ZellijSampleWorkspaceReference workspace)
+    {
         var ownerTab = FindPaneOwner(pane);
-        var ownerWorkspacePath = NormalizeDisplayWorkspace(ownerTab.WorkspacePath);
+        var ownerWorkspace = NormalizeWorkspaceReference(ownerTab.Workspace);
 
         if (TryBlockWorkspaceRemovalPending(ownerTab, $"Workspace change for {pane.Title}"))
         {
@@ -2275,7 +2332,7 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        if (!TryNormalizeWorkspaceReference(workspace, out var normalizedWorkspace, out var errorMessage))
         {
             _statusText = errorMessage ?? string.Empty;
             UpdatePaneToolbarDetail(ownerTab, pane);
@@ -2288,15 +2345,17 @@ public sealed class MainWindow : Window
         }
 
         var previousOverride = pane.WorkspaceOverride;
+        var previousOverrideReference = pane.WorkspaceOverrideReference;
         var previousConfiguration = pane.Control.RuntimeConfiguration;
         var previousAppliedWorkspacePath = pane.AppliedWorkspacePath;
+        var previousAppliedWorkspace = pane.AppliedWorkspace;
         var previousStartupFailed = pane.StartupFailed;
         var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
         var wasStarted = pane.IsStarted;
         var draft = pane.Control.GetDraftText();
         try
         {
-            _statusText = $"Switching {pane.Title} to workspace '{normalizedWorkspacePath}'...";
+            _statusText = $"Switching {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'...";
             if (wasStarted)
             {
                 try
@@ -2306,8 +2365,10 @@ public sealed class MainWindow : Window
                 catch (Exception ex)
                 {
                     pane.WorkspaceOverride = previousOverride;
+                    pane.WorkspaceOverrideReference = previousOverrideReference;
                     pane.Control.RuntimeConfiguration = previousConfiguration;
                     pane.AppliedWorkspacePath = previousAppliedWorkspacePath;
+                    pane.AppliedWorkspace = previousAppliedWorkspace;
                     pane.IsStarted = wasStarted;
                     pane.StartupFailed = previousStartupFailed;
                     pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
@@ -2321,21 +2382,29 @@ public sealed class MainWindow : Window
                 pane.HasRecordedUserPrompt = false;
             }
 
-            pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, ownerWorkspacePath)
-                ? null
-                : normalizedWorkspacePath;
+            if (WorkspaceReferencesEqual(normalizedWorkspace, ownerWorkspace))
+            {
+                pane.WorkspaceOverride = null;
+                pane.WorkspaceOverrideReference = null;
+            }
+            else
+            {
+                pane.WorkspaceOverride = normalizedWorkspace.DisplayPath;
+                pane.WorkspaceOverrideReference = normalizedWorkspace;
+            }
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
+            pane.RestoredSessionBinding = null;
             pane.ObservedActiveSessionInCurrentRun = false;
             pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
-            ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
+            ApplyPaneRuntimeConfiguration(pane, normalizedWorkspace);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
             pane.StartupFailed = false;
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             TrackPaneSessionIdentity(pane);
-            _statusText = $"Switched {pane.Title} to workspace '{pane.AppliedWorkspacePath}'.";
+            _statusText = $"Switched {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'.";
             MarkShellStateDirty($"pane workspace changed {pane.Id}", ShellStateSaveUrgency.Immediate);
             return true;
         }
@@ -2528,7 +2597,7 @@ public sealed class MainWindow : Window
             return;
         }
 
-        AddWorkspace(draft.Title, draft.WorkspacePath);
+        AddWorkspace(draft.Title, draft.Workspace);
     }
 
     private async Task ShowWorkspaceRenameAsync(string workspaceId)
@@ -2580,13 +2649,13 @@ public sealed class MainWindow : Window
             dialog.Opened += async (_, _) => await editorOpened(dialog).ConfigureAwait(true);
         }
 
-        var selectedWorkspace = await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+        var selectedWorkspace = await dialog.ShowDialog<ZellijSampleWorkspaceReference?>(this).ConfigureAwait(true);
         if (selectedWorkspace is null)
         {
             return;
         }
 
-        ChangeWorkspacePath(workspaceId, selectedWorkspace);
+        ChangeWorkspace(workspaceId, selectedWorkspace);
     }
 
     private async Task ShowWorkspaceDefaultModelAsync(string workspaceId)
@@ -2640,6 +2709,10 @@ public sealed class MainWindow : Window
             MinWidth = 520,
         };
         AutomationProperties.SetName(pathBox, "New workspace path editor");
+        var targetSelector = CreateWorkspaceTargetSelector(ZellijSampleWorkspaceTargetKind.LocalCurrentRid);
+        var authorityBox = new TextBox { MinWidth = 520, PlaceholderText = "Ubuntu" };
+        var endpointBox = new TextBox { MinWidth = 520, PlaceholderText = "http://localhost:4096" };
+        var serverPathBox = new TextBox { MinWidth = 520, PlaceholderText = "/home/user/repo" };
 
         var statusText = new TextBlock
         {
@@ -2671,13 +2744,13 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalizedPath, out var pathError))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var pathError))
             {
                 statusText.Text = pathError;
                 return;
             }
 
-            dialog.Close(new WorkspaceDraft(normalizedTitle, normalizedPath));
+            dialog.Close(new WorkspaceDraft(normalizedTitle, workspace));
         };
         AutomationProperties.SetName(applyButton, "Add workspace from dialog");
 
@@ -2686,11 +2759,19 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(cancelButton, "Cancel add workspace");
 
         dialog.Content = CreateWorkspaceDialogContent(
-            new TextBlock { Text = "Add a sample workspace. Existing local directories are required; no folder is created.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = "Add a sample workspace. Local targets require an existing local directory. Manual WSL targets require an operator-started external OpenCode server; no WSL process is launched.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Workspace title" },
             titleBox,
+            new TextBlock { Text = "Target" },
+            targetSelector,
             new TextBlock { Text = "Workspace path" },
             CreatePathEditor(pathBox, browseButton),
+            new TextBlock { Text = "Manual WSL distro/authority" },
+            authorityBox,
+            new TextBlock { Text = "Manual WSL external endpoint" },
+            endpointBox,
+            new TextBlock { Text = "Manual WSL server path" },
+            serverPathBox,
             statusText,
             CreateDialogButtonRow(cancelButton, applyButton));
         AutomationProperties.SetName(dialog, "Add workspace dialog");
@@ -2979,6 +3060,46 @@ public sealed class MainWindow : Window
         }
     }
 
+    private static ComboBox CreateWorkspaceTargetSelector(ZellijSampleWorkspaceTargetKind targetKind)
+    {
+        var selector = new ComboBox { MinWidth = 240 };
+        selector.ItemsSource = new[]
+        {
+            new ComboBoxItem { Content = "Windows/local current RID", Tag = ZellijSampleWorkspaceTargetKind.LocalCurrentRid },
+            new ComboBoxItem { Content = "Manual WSL external server", Tag = ZellijSampleWorkspaceTargetKind.WslDistro },
+        };
+        selector.SelectedIndex = targetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? 1 : 0;
+        AutomationProperties.SetName(selector, "Workspace execution target");
+        return selector;
+    }
+
+    private static bool TryReadWorkspaceDialogReference(
+        ComboBox targetSelector,
+        string? displayPath,
+        string? authority,
+        string? endpointText,
+        string? serverPath,
+        out ZellijSampleWorkspaceReference workspace,
+        out string? errorMessage)
+    {
+        var targetKind = targetSelector.SelectedItem is ComboBoxItem { Tag: ZellijSampleWorkspaceTargetKind selectedKind }
+            ? selectedKind
+            : ZellijSampleWorkspaceTargetKind.LocalCurrentRid;
+        if (targetKind == ZellijSampleWorkspaceTargetKind.WslDistro)
+        {
+            return TryCreateManualWslWorkspaceReference(displayPath, authority, endpointText, serverPath, out workspace, out errorMessage);
+        }
+
+        if (!TryNormalizeExistingWorkspacePath(displayPath, out var normalizedPath, out errorMessage))
+        {
+            workspace = ZellijSampleWorkspaceReference.Local(displayPath ?? string.Empty);
+            return false;
+        }
+
+        workspace = ZellijSampleWorkspaceReference.Local(normalizedPath);
+        return true;
+    }
+
     private static OpenCodeModelSelection? TryReadCatalogSelection(ComboBox providerSelector, ComboBox modelSelector, ComboBox variantSelector)
     {
         if (providerSelector.SelectedItem is not ComboBoxItem { Tag: CatalogProviderItem provider }
@@ -3000,12 +3121,17 @@ public sealed class MainWindow : Window
 
     private Window CreateWorkspaceEditorDialog(ZellijSampleTab tab)
     {
+        var currentWorkspace = NormalizeWorkspaceReference(tab.Workspace);
         var pathBox = new TextBox
         {
-            Text = tab.WorkspacePath,
+            Text = currentWorkspace.DisplayPath,
             MinWidth = 520,
         };
         AutomationProperties.SetName(pathBox, $"Workspace path editor for {tab.Title}");
+        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind);
+        var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 520, PlaceholderText = "Ubuntu" };
+        var endpointBox = new TextBox { Text = currentWorkspace.ServerEndpoint?.ToString(), MinWidth = 520, PlaceholderText = "http://localhost:4096" };
+        var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 520, PlaceholderText = "/home/user/repo" };
 
         var browseStatus = new TextBlock
         {
@@ -3018,7 +3144,7 @@ public sealed class MainWindow : Window
         {
             Title = $"Workspace - {tab.Title}",
             Width = 680,
-            Height = 320,
+            Height = 520,
             MinWidth = 560,
             MinHeight = 240,
             CanResize = true,
@@ -3041,13 +3167,13 @@ public sealed class MainWindow : Window
         var applyButton = new Button { Content = "Apply" };
         applyButton.Click += (_, _) =>
         {
-            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalizedPath, out var errorMessage))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
             {
                 browseStatus.Text = errorMessage;
                 return;
             }
 
-            dialog.Close(normalizedPath);
+            dialog.Close(workspace);
         };
         AutomationProperties.SetName(applyButton, $"Apply workspace path for {tab.Title}");
 
@@ -3059,11 +3185,20 @@ public sealed class MainWindow : Window
             new StackPanel
             {
                 Spacing = 10,
-                Children =
-                {
-                    new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
-                    CreatePathEditor(pathBox, browseButton),
-                    browseStatus,
+                    Children =
+                    {
+                        new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = "Target" },
+                        targetSelector,
+                        new TextBlock { Text = "Manual WSL uses an operator-started external OpenCode server. Endpoint URLs are sanitized and no credentials are stored.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                        CreatePathEditor(pathBox, browseButton),
+                        new TextBlock { Text = "Manual WSL distro/authority" },
+                        authorityBox,
+                        new TextBlock { Text = "Manual WSL external endpoint" },
+                        endpointBox,
+                        new TextBlock { Text = "Manual WSL server path" },
+                        serverPathBox,
+                        browseStatus,
                     new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
@@ -3264,6 +3399,7 @@ public sealed class MainWindow : Window
             pane.ObservedActiveSessionInCurrentRun = true;
             pane.RestoredSessionId = activeSessionId;
             pane.SessionRunTarget = ToRunTargetState(pane.Control.CurrentRunTarget) ?? pane.SessionRunTarget;
+            pane.RestoredSessionBinding = (pane.AppliedWorkspace ?? NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(FindPaneOwner(pane), pane))).ToSessionBinding();
             return;
         }
 
@@ -3271,6 +3407,7 @@ public sealed class MainWindow : Window
         {
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
+            pane.RestoredSessionBinding = null;
         }
     }
 
@@ -3388,19 +3525,40 @@ public sealed class MainWindow : Window
         var tabs = new List<ZellijSampleTab>();
         foreach (var tabState in state.Tabs)
         {
+            var tabWorkspace = CreateWorkspaceReferenceFromState(
+                string.IsNullOrWhiteSpace(tabState.WorkspacePath) ? fallbackWorkspacePath : tabState.WorkspacePath,
+                tabState.WorkspaceTarget);
             var panes = tabState.Panes.Select(paneState => new ZellijSamplePane(
                 paneState.Id,
                 paneState.Title,
                 string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
             {
                 PreferredModel = TryReadModelSelection(paneState.PreferredModel),
-                RestoredSessionId = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.ExistingSessionId,
-                SessionRunTarget = string.IsNullOrWhiteSpace(paneState.ExistingSessionId) ? null : paneState.SessionRunTarget,
+                WorkspaceOverrideReference = string.IsNullOrWhiteSpace(paneState.WorkspaceOverride)
+                    ? null
+                    : CreateWorkspaceReferenceFromState(paneState.WorkspaceOverride, paneState.WorkspaceOverrideTarget),
+                RestoredSessionBinding = paneState.SessionBinding,
+            }).Select(pane =>
+            {
+                var paneState = tabState.Panes.First(statePane => string.Equals(statePane.Id, pane.Id, StringComparison.Ordinal));
+                var effectiveWorkspace = pane.WorkspaceOverrideReference ?? tabWorkspace;
+                var allowPathOnlySessionBinding = paneState.WorkspaceOverrideTarget?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro
+                    && tabState.WorkspaceTarget?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro;
+                var keepSession = !string.IsNullOrWhiteSpace(paneState.ExistingSessionId)
+                    && IsSessionBindingCompatible(pane.RestoredSessionBinding, effectiveWorkspace, allowPathOnlySessionBinding);
+                pane.RestoredSessionId = keepSession ? paneState.ExistingSessionId : null;
+                pane.SessionRunTarget = keepSession ? paneState.SessionRunTarget : null;
+                if (!keepSession)
+                {
+                    pane.RestoredSessionBinding = null;
+                }
+
+                return pane;
             }).ToArray();
             var tab = new ZellijSampleTab(
                 tabState.Id,
                 tabState.Title,
-                string.IsNullOrWhiteSpace(tabState.WorkspacePath) ? fallbackWorkspacePath : tabState.WorkspacePath,
+                tabWorkspace,
                 panes)
             {
                 SelectedLayoutName = tabState.SelectedLayoutName,
@@ -3442,6 +3600,9 @@ public sealed class MainWindow : Window
                     var activeSessionId = pane.Control.ActiveSessionId;
                     var existingSessionId = activeSessionId ?? (pane.ObservedActiveSessionInCurrentRun ? null : pane.RestoredSessionId);
                     var sessionRunTarget = ResolveExportedSessionRunTarget(pane, existingSessionId);
+                    var sessionBinding = string.IsNullOrWhiteSpace(existingSessionId)
+                        ? null
+                        : pane.RestoredSessionBinding ?? (pane.AppliedWorkspace ?? NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(tab, pane))).ToSessionBinding();
                     return new ZellijSampleShellPaneState(
                         pane.Id,
                         pane.Title,
@@ -3450,10 +3611,13 @@ public sealed class MainWindow : Window
                     {
                         PreferredModel = pane.PreferredModel,
                         SessionRunTarget = sessionRunTarget,
+                        WorkspaceOverrideTarget = pane.WorkspaceOverrideReference?.ToState(),
+                        SessionBinding = sessionBinding,
                     };
                 }).ToArray())
             {
                 WorkspaceDefaultModel = tab.WorkspaceDefaultModel,
+                WorkspaceTarget = tab.Workspace.ToState(),
             }).ToArray());
     }
 
@@ -3855,24 +4019,269 @@ public sealed class MainWindow : Window
 
     private static string GetEffectiveWorkspacePath(ZellijSampleTab tab, ZellijSamplePane pane)
     {
-        return string.IsNullOrWhiteSpace(pane.WorkspaceOverride) ? tab.WorkspacePath : pane.WorkspaceOverride!;
+        return GetEffectiveWorkspaceReference(tab, pane).DisplayPath;
+    }
+
+    private static ZellijSampleWorkspaceReference GetEffectiveWorkspaceReference(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        return pane.WorkspaceOverrideReference
+            ?? (string.IsNullOrWhiteSpace(pane.WorkspaceOverride) ? null : ZellijSampleWorkspaceReference.Local(pane.WorkspaceOverride))
+            ?? tab.Workspace;
     }
 
     private static string GetPaneWorkspaceStatusText(ZellijSampleTab tab, ZellijSamplePane pane)
     {
-        var desiredWorkspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(tab, pane));
+        var desiredWorkspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(tab, pane));
         if (HasPendingWorkspaceChange(tab, pane))
         {
-            return $"Running workspace: {pane.AppliedWorkspacePath}; next empty workspace: {desiredWorkspacePath}";
+            var runningWorkspace = pane.AppliedWorkspace?.DisplayLabel ?? pane.AppliedWorkspacePath ?? string.Empty;
+            return $"Running workspace: {runningWorkspace}; next empty workspace: {desiredWorkspace.DisplayLabel}";
         }
 
-        return desiredWorkspacePath;
+        return desiredWorkspace.DisplayLabel;
     }
 
     private static bool HasPendingWorkspaceChange(ZellijSampleTab tab, ZellijSamplePane pane)
     {
         return pane.IsStarted
-            && !WorkspacePathsEqual(pane.AppliedWorkspacePath, NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(tab, pane)));
+            && !WorkspaceReferencesEqual(pane.AppliedWorkspace, NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(tab, pane)));
+    }
+
+    private static ZellijSampleWorkspaceReference NormalizeWorkspaceReference(ZellijSampleWorkspaceReference workspace)
+    {
+        return TryNormalizeWorkspaceReference(workspace, out var normalized, out _)
+            ? normalized
+            : workspace;
+    }
+
+    private static bool TryNormalizeWorkspaceReference(
+        ZellijSampleWorkspaceReference workspace,
+        out ZellijSampleWorkspaceReference normalized,
+        out string? errorMessage)
+    {
+        if (workspace.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid)
+        {
+            if (!TryNormalizeExistingWorkspacePath(workspace.DisplayPath, out var normalizedWorkspacePath, out errorMessage))
+            {
+                normalized = workspace;
+                return false;
+            }
+
+            normalized = ZellijSampleWorkspaceReference.Local(normalizedWorkspacePath);
+            return true;
+        }
+
+        var authority = workspace.Authority?.Trim() ?? string.Empty;
+        if (authority.Length == 0)
+        {
+            normalized = workspace;
+            errorMessage = "Manual WSL workspaces require an explicit WSL distro/authority.";
+            return false;
+        }
+
+        if (!TryNormalizeManualWslServerPath(workspace.ServerPath, out var serverPath))
+        {
+            normalized = workspace;
+            errorMessage = "Manual WSL workspaces require an absolute Linux server path such as /home/user/repo.";
+            return false;
+        }
+
+        if (workspace.ServerEndpoint is null)
+        {
+            normalized = workspace;
+            errorMessage = "Manual WSL workspaces require an external OpenCode server endpoint.";
+            return false;
+        }
+
+        Uri sanitizedEndpoint;
+        try
+        {
+            sanitizedEndpoint = SanitizeExternalEndpoint(workspace.ServerEndpoint);
+        }
+        catch (ArgumentException ex)
+        {
+            normalized = workspace;
+            errorMessage = ex.Message;
+            return false;
+        }
+
+        normalized = workspace with
+        {
+            Authority = authority,
+            DisplayPath = string.IsNullOrWhiteSpace(workspace.DisplayPath) ? serverPath : workspace.DisplayPath.Trim(),
+            ServerPath = serverPath,
+            ServerEndpoint = sanitizedEndpoint,
+        };
+        errorMessage = IsMountedWindowsPath(normalized.ServerPath)
+            ? "Manual WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
+            : null;
+        return true;
+    }
+
+    private static Uri SanitizeExternalEndpoint(Uri endpoint)
+    {
+        if (!endpoint.IsAbsoluteUri
+            || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps)
+            || endpoint.Port <= 0
+            || !string.IsNullOrEmpty(endpoint.UserInfo)
+            || !string.IsNullOrEmpty(endpoint.Query)
+            || !string.IsNullOrEmpty(endpoint.Fragment)
+            || (!string.IsNullOrEmpty(endpoint.AbsolutePath) && endpoint.AbsolutePath != "/"))
+        {
+            throw new ArgumentException("External OpenCode server endpoint must be an http(s) server root URI without user info, query, or fragment.", nameof(endpoint));
+        }
+
+        return new UriBuilder(endpoint.Scheme, endpoint.Host, endpoint.Port).Uri;
+    }
+
+    private static bool IsMountedWindowsPath(string serverPath)
+    {
+        return serverPath.StartsWith("/mnt/", StringComparison.Ordinal)
+            && serverPath.Length > 6
+            && char.IsLetter(serverPath[5])
+            && serverPath[6] == '/';
+    }
+
+    private static ZellijSampleWorkspaceReference CreateWorkspaceReferenceFromState(string displayPath, ZellijSampleWorkspaceTargetState? state)
+    {
+        if (state?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro)
+        {
+            return ZellijSampleWorkspaceReference.Local(displayPath);
+        }
+
+        return TryCreateManualWslWorkspaceReference(
+            displayPath,
+            state.Authority,
+            state.EndpointUrl,
+            state.ServerPath,
+            out var reference,
+            out _)
+            ? reference
+            : ZellijSampleWorkspaceReference.Local(displayPath);
+    }
+
+    private static bool TryCreateManualWslWorkspaceReference(
+        string? displayPath,
+        string? authority,
+        string? endpointText,
+        string? serverPath,
+        out ZellijSampleWorkspaceReference reference,
+        out string? errorMessage)
+    {
+        reference = ZellijSampleWorkspaceReference.Local(displayPath ?? string.Empty);
+        var normalizedAuthority = authority?.Trim() ?? string.Empty;
+        if (normalizedAuthority.Length == 0)
+        {
+            errorMessage = "Manual WSL workspaces require an explicit WSL distro/authority.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(endpointText) || !Uri.TryCreate(endpointText.Trim(), UriKind.Absolute, out var endpoint))
+        {
+            errorMessage = "Manual WSL workspaces require an http(s) OpenCode server endpoint.";
+            return false;
+        }
+
+        try
+        {
+            endpoint = SanitizeExternalEndpoint(endpoint);
+        }
+        catch (ArgumentException ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+
+        reference = new ZellijSampleWorkspaceReference(
+            ZellijSampleWorkspaceTargetKind.WslDistro,
+            normalizedAuthority,
+            string.IsNullOrWhiteSpace(displayPath) ? serverPath?.Trim() ?? string.Empty : displayPath.Trim(),
+            serverPath?.Trim() ?? string.Empty,
+            endpoint);
+        return TryNormalizeWorkspaceReference(reference, out reference, out errorMessage);
+    }
+
+    private static bool IsSessionBindingCompatible(ZellijSampleSessionBindingState? binding, ZellijSampleWorkspaceReference workspace, bool allowPathOnlySessionBinding)
+    {
+        if (binding is null)
+        {
+            return allowPathOnlySessionBinding
+                && NormalizeWorkspaceReference(workspace).TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid;
+        }
+
+        var normalizedWorkspace = NormalizeWorkspaceReference(workspace);
+        if (binding.TargetKind != normalizedWorkspace.TargetKind
+            || !string.Equals(binding.Authority?.Trim(), normalizedWorkspace.Authority?.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (normalizedWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro)
+        {
+            return TryNormalizeManualWslServerPath(binding.ServerPath, out var bindingServerPath)
+                && TryNormalizeManualWslServerPath(normalizedWorkspace.ServerPath, out var workspaceServerPath)
+                && string.Equals(bindingServerPath, workspaceServerPath, StringComparison.Ordinal)
+                && TryNormalizeEndpointUrl(binding.EndpointUrl, out var bindingEndpointUrl)
+                && TryNormalizeEndpointUrl(normalizedWorkspace.ServerEndpoint?.ToString(), out var workspaceEndpointUrl)
+                && string.Equals(bindingEndpointUrl, workspaceEndpointUrl, StringComparison.Ordinal);
+        }
+
+        return string.Equals(
+            binding.ServerPath.Trim().TrimEnd('/', '\\'),
+            normalizedWorkspace.ServerPath.Trim().TrimEnd('/', '\\'),
+            WorkspacePathStringComparison);
+    }
+
+    private static bool TryNormalizeManualWslServerPath(string? serverPath, out string normalized)
+    {
+        normalized = serverPath?.Trim() ?? string.Empty;
+        if (normalized.Length == 0 || !normalized.StartsWith("/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (normalized == "/")
+        {
+            return true;
+        }
+
+        normalized = normalized.TrimEnd('/');
+        return normalized.Length > 0;
+    }
+
+    private static bool TryNormalizeEndpointUrl(string? endpointText, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(endpointText)
+            || !Uri.TryCreate(endpointText.Trim(), UriKind.Absolute, out var endpoint))
+        {
+            return false;
+        }
+
+        try
+        {
+            normalized = SanitizeExternalEndpoint(endpoint).ToString();
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool WorkspaceReferencesEqual(ZellijSampleWorkspaceReference? left, ZellijSampleWorkspaceReference? right)
+    {
+        if (left is null || right is null)
+        {
+            return left is null && right is null;
+        }
+
+        var normalizedLeft = NormalizeWorkspaceReference(left);
+        var normalizedRight = NormalizeWorkspaceReference(right);
+        return normalizedLeft.TargetKind == normalizedRight.TargetKind
+            && string.Equals(normalizedLeft.Authority, normalizedRight.Authority, StringComparison.Ordinal)
+            && string.Equals(normalizedLeft.ServerPath, normalizedRight.ServerPath, normalizedLeft.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid ? WorkspacePathStringComparison : StringComparison.Ordinal)
+            && Uri.Equals(normalizedLeft.ServerEndpoint, normalizedRight.ServerEndpoint);
     }
 
     private static string NormalizeDisplayWorkspace(string workspacePath)
@@ -3915,7 +4324,7 @@ public sealed class MainWindow : Window
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
 
-    private sealed record WorkspaceDraft(string Title, string WorkspacePath);
+    private sealed record WorkspaceDraft(string Title, ZellijSampleWorkspaceReference Workspace);
 }
 
 file static class ControlExtensions

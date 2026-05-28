@@ -17,6 +17,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public Uri? ServerEndpoint { get; init; }
 
+    public string? ServerWorkspacePath { get; init; }
+
     public string Hostname { get; init; } = "127.0.0.1";
 
     public int Port { get; init; }
