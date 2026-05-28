@@ -4,21 +4,27 @@ namespace OpenCodeAvalonia.Testing;
 
 internal static class GlobalTestHostLock
 {
-    private const string MutexName = "OpenCodeAvalonia.Tests.GlobalState.Lock.v1";
+    private static readonly string LockPath = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.Tests.GlobalState.Lock.v2");
 
-    private static readonly Mutex Mutex = new(false, MutexName);
+    private static FileStream? _lockStream;
     private static int _released;
 
     [ModuleInitializer]
     internal static void Initialize()
     {
-        try
+        Directory.CreateDirectory(Path.GetDirectoryName(LockPath)!);
+
+        while (true)
         {
-            Mutex.WaitOne();
-        }
-        catch (AbandonedMutexException)
-        {
-            // A crashed testhost releases ownership; continuing preserves serialization.
+            try
+            {
+                _lockStream = new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                break;
+            }
+            catch (IOException)
+            {
+                Thread.Sleep(100);
+            }
         }
 
         AppDomain.CurrentDomain.ProcessExit += Release;
@@ -32,7 +38,7 @@ internal static class GlobalTestHostLock
             return;
         }
 
-        Mutex.ReleaseMutex();
-        Mutex.Dispose();
+        _lockStream?.Dispose();
+        _lockStream = null;
     }
 }

@@ -1,0 +1,4 @@
+# Keep command-line MSBuild invocations from this repo deterministic. The fast suite runs
+# multiple test projects that reference the same Avalonia/runtime outputs; using
+# one MSBuild node avoids intermittent shared output file-lock races.
+-m:1

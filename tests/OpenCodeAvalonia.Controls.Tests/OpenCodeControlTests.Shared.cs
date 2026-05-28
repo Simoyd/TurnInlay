@@ -14,18 +14,29 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Testing;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace OpenCodeAvalonia.Controls.Tests;
 
-public sealed partial class OpenCodeControlTests : IDisposable
+public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControlTests.HeadlessFixture>
 {
-    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
+    private readonly HeadlessUnitTestSession _session;
 
-    public void Dispose()
+    public OpenCodeControlTests(HeadlessFixture fixture)
     {
-        _session.Dispose();
+        _session = fixture.Headless.Session;
+    }
+
+    public sealed class HeadlessFixture : IDisposable
+    {
+        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessTestApp));
+
+        public void Dispose()
+        {
+            Headless.Dispose();
+        }
     }
 
     private static OpenCodeCompactionSummaryViewItem CreateCompactionSummaryViewItem(bool canRecall, IReadOnlyList<OpenCodeMessage> localMessages)

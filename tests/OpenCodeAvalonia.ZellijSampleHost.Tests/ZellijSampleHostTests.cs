@@ -11,21 +11,32 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Testing;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
-public sealed class ZellijSampleHostTests : IDisposable
+public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.HeadlessFixture>
 {
     private const double ThinPaneGap = 1;
     private static readonly Thickness ZeroControlChromePadding = new(0);
     private static readonly Thickness ThinPaneThickness = new(ThinPaneGap);
 
-    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessZellijSampleHostTestApp));
+    private readonly HeadlessUnitTestSession _session;
 
-    public void Dispose()
+    public ZellijSampleHostTests(HeadlessFixture fixture)
     {
-        _session.Dispose();
+        _session = fixture.Headless.Session;
+    }
+
+    public sealed class HeadlessFixture : IDisposable
+    {
+        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessZellijSampleHostTestApp));
+
+        public void Dispose()
+        {
+            Headless.Dispose();
+        }
     }
 
     [Fact]
@@ -3318,6 +3329,7 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Contains("already has a pane operation in progress", window.StatusText, StringComparison.Ordinal);
 
+            pane.IsOperationInProgress = false;
             window.Close();
             return true;
         }, CancellationToken.None);

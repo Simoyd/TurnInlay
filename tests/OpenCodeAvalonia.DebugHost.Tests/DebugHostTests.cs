@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
+using OpenCodeAvalonia.Testing;
 using System.ComponentModel;
 using System.Net;
 using System.Net.Http.Headers;
@@ -13,13 +14,23 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class DebugHostTests : IDisposable
+public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixture>
 {
-    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessDebugHostTestApp));
+    private readonly HeadlessUnitTestSession _session;
 
-    public void Dispose()
+    public DebugHostTests(HeadlessFixture fixture)
     {
-        _session.Dispose();
+        _session = fixture.Headless.Session;
+    }
+
+    public sealed class HeadlessFixture : IDisposable
+    {
+        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessDebugHostTestApp));
+
+        public void Dispose()
+        {
+            Headless.Dispose();
+        }
     }
 
     [Fact]

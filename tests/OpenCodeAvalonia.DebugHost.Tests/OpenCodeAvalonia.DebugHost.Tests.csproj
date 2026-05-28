@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Compile Include="..\OpenCodeAvalonia.Testing\GlobalTestHostLock.cs" Link="GlobalTestHostLock.cs" />
+    <Compile Include="..\OpenCodeAvalonia.Testing\SharedHeadlessTestSession.cs" Link="SharedHeadlessTestSession.cs" />
   </ItemGroup>
 
 </Project>

@@ -7920,9 +7920,12 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
-            () => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeChildSessionMessagePart>().Any(part => part.Reference.SessionId == "ses-from-part"),
+            () => session.Capabilities.ChildSessions.Any(child => child.SessionId == "ses-from-part"),
             TimeSpan.FromSeconds(3));
 
+        Assert.Contains(
+            session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeChildSessionMessagePart>(),
+            part => part.Reference.SessionId == "ses-from-part");
         var child = Assert.Single(session.Capabilities.ChildSessions);
         Assert.Equal("ses-from-part", child.SessionId);
         Assert.Equal("Part child", child.Title);
