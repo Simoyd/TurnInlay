@@ -2833,24 +2833,36 @@ public sealed partial class OpenCodeControlTests
     {
         await _session.Dispatch(async () =>
         {
+            var attachment = new OpenCodePromptAttachment("file:///C:/repo/active-run.md", "text/markdown", "active-run.md");
             var fakeSession = FakeSession.CreatePowerUser();
             fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = true };
             fakeSession.SubmitException = new InvalidOperationException("sidecar rejected follow-up");
             var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
             var errors = new List<string>();
             control.ErrorRaised += (_, e) => errors.Add(e.Message);
             var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachmentItems = control.FindControl<ItemsControl>("ComposerAttachmentItems");
             Assert.NotNull(composer);
+            Assert.NotNull(attachmentItems);
+
+            window.Show();
+            await WaitForLayoutAsync(2);
 
             composer!.Text = "preserve me";
             composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [attachment]);
+            await WaitForLayoutAsync(2);
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
 
             Assert.Contains(errors, error => error.Contains("sidecar rejected", StringComparison.OrdinalIgnoreCase));
             Assert.Equal("preserve me", composer.Text);
+            Assert.True(attachmentItems!.IsVisible);
+            Assert.Single((IEnumerable<object>)attachmentItems.ItemsSource!);
             Assert.Equal(1, fakeSession.ActiveRunSubmitAsyncCallCount);
+            Assert.Equal(attachment, Assert.Single(fakeSession.LastActiveRunPromptSubmission!.Attachments));
 
             fakeSession.SubmitException = null;
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = false };
@@ -2864,7 +2876,46 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Contains(errors, error => error.Contains("Running", StringComparison.OrdinalIgnoreCase));
             Assert.Equal("unsupported preserve", composer.Text);
+            Assert.True(attachmentItems.IsVisible);
+            Assert.Single((IEnumerable<object>)attachmentItems.ItemsSource!);
             Assert.Equal(1, fakeSession.ActiveRunSubmitAsyncCallCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveRunFollowUpDoesNotRouteStagedOrVisibleContext()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsActiveRunPromptFollowUp = true,
+                SupportsVisibleContextHistory = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            control.SetDraftText("active draft");
+
+            var stagedError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                control.StageContextAsync(new OpenCodeStagedContext("hidden context") { Label = "Hidden" }));
+            var visibleError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                control.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible context") { Label = "Visible" }));
+
+            Assert.Contains("Running", stagedError.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Running", visibleError.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, fakeSession.StageContextAsyncCallCount);
+            Assert.Equal(0, fakeSession.AppendVisibleContextAsyncCallCount);
+            Assert.Equal(0, fakeSession.ActiveRunSubmitAsyncCallCount);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.Null(fakeSession.LastStagedContext);
+            Assert.Null(fakeSession.LastVisibleContext);
+            Assert.Equal("active draft", control.GetDraftText());
 
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
@@ -2915,6 +2966,14 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("/unknown branch", composer.Text);
 
             errors.Clear();
+            composer.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => errors.Count > 0, TimeSpan.FromSeconds(2));
+            Assert.Contains(errors, error => error.Contains("Slash commands", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("/new", composer.Text);
+
+            errors.Clear();
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
@@ -2924,6 +2983,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(0, fakeSession.ActiveRunSubmitAsyncCallCount);
             Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.Equal(0, fakeSession.StartNewConversationAsyncCallCount);
             Assert.Null(fakeSession.LastCommandInvocation);
             Assert.Null(fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastShellCommandInvocation);

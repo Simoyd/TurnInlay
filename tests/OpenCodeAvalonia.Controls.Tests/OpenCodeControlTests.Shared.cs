@@ -67,7 +67,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             OpenCodeMessageActionAvailability.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -140,6 +140,8 @@ console.log("markdown");
 
         public OpenCodeStagedContext? LastStagedContext { get; private set; }
 
+        public OpenCodeVisibleContext? LastVisibleContext { get; private set; }
+
         public OpenCodeStagedContextStatus StagedContextStatus { get; private set; } = OpenCodeStagedContextStatus.Empty;
 
         public string? LastSubmittedText { get; private set; }
@@ -171,6 +173,8 @@ console.log("markdown");
         public int ActiveRunSubmitAsyncCallCount { get; private set; }
 
         public int StageContextAsyncCallCount { get; private set; }
+
+        public int AppendVisibleContextAsyncCallCount { get; private set; }
 
         public int CancelAsyncCallCount { get; private set; }
 
@@ -1121,6 +1125,13 @@ var value = {index};
             LastStagedContext = null;
             StagedContextStatus = OpenCodeStagedContextStatus.Empty;
             RaiseChanged(OpenCodeSessionChangeKind.State);
+            return Task.CompletedTask;
+        }
+
+        public Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default)
+        {
+            AppendVisibleContextAsyncCallCount++;
+            LastVisibleContext = context;
             return Task.CompletedTask;
         }
 
