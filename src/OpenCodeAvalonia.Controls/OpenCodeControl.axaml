@@ -300,6 +300,21 @@
                           </Border>
 
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
+                            <Border x:Name="QueuedFollowUpIndicator"
+                                    IsVisible="{Binding $parent[ItemsControl].DataContext.IsQueued}"
+                                    HorizontalAlignment="Right"
+                                    Padding="{DynamicResource OpenCodeControlQueuedIndicatorPadding}"
+                                    Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}"
+                                    BorderBrush="{StaticResource OpenCodeControlInfoCardStrokeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}"
+                                    automation:AutomationProperties.Name="Queued follow-up status"
+                                    automation:AutomationProperties.HelpText="Follow-up is queued behind active assistant output">
+                              <TextBlock FontSize="11"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                                         Text="{Binding $parent[ItemsControl].DataContext.QueuedStatusText}" />
+                            </Border>
                             <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
                             <ItemsControl ItemsSource="{Binding TextBlocks}">

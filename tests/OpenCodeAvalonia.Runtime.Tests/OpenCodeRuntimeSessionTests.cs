@@ -1781,6 +1781,46 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimePreservesAssistantCompletedTimeInMessageMetadata()
+    {
+        var completedAt = DateTimeOffset.Parse("2026-05-28T12:34:56Z", CultureInfo.InvariantCulture);
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-completed",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    agent = "build",
+                    time = new
+                    {
+                        created = completedAt.AddSeconds(-5).ToUnixTimeMilliseconds(),
+                        completed = completedAt.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "done",
+                    },
+                },
+            },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        var message = Assert.Single(session.Messages);
+        Assert.Null(message.Metadata.FinishReason);
+        Assert.NotNull(message.Metadata.CompletedAt);
+        Assert.Equal(completedAt.ToUnixTimeMilliseconds(), message.Metadata.CompletedAt!.Value.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
     public async Task RuntimePreservesAssistantNestedModelShapeInMessageMetadata()
     {
         using var server = new FakeOpenCodeServer();
