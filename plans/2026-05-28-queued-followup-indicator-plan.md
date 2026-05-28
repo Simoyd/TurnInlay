@@ -39,6 +39,7 @@ The indicator means "queued behind visible active-run transcript state" only. It
 | Update durable docs | Complete | Updated `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `plans/README.md` with queued-adornment and no-provider-consumption caveats. |
 | Validate | Complete | Results recorded below. |
 | Commit local handoff | Complete | Local task-branch commits after validation, including the reviewed tool-call completion fix. |
+| Repair branch onto current `origin/dev` | Complete | Fetched origin and rebased the queued-indicator commits from the older `371047f` baseline onto `origin/dev` at `8cfbc520de778113e990117a53425c6dd32c77d4`; rebase completed without Git conflicts. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -60,3 +61,8 @@ The indicator means "queued behind visible active-run transcript state" only. It
 - Review-fix focused controls tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptShowsQueuedAdornmentForFollowUpBehindToolCallAssistant|FullyQualifiedName~TranscriptRemovesQueuedAdornmentWhenPriorAssistantCompletes"` passed 2/2.
 - Review-fix fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker 13/13, Core 16/16, Runtime 370/370, Controls 248/248, ZellijSampleHost 132/132, and DebugHost 25/25.
 - Review-fix hygiene: `git diff --check` passed; conflict-marker scans over `*.cs`, `*.md`, and `*.axaml` returned no matches.
+- Branch repair: `git fetch origin`; `git rebase origin/dev` rebased cleanly onto `8cfbc520de778113e990117a53425c6dd32c77d4` with no conflict files.
+- Post-rebase focused tests: `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~MessageMetadataCarriesAssistantCompletionFact"` passed 1/1; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~RuntimePreservesAssistantCompletedTimeInMessageMetadata"` passed 1/1; `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~QueuedAdornment|FullyQualifiedName~ReadyStatePrompt|FullyQualifiedName~TranscriptKeepsPriorWorkingProjectionWhenRuntimeRetainsBoundaryForPendingPrompt"` passed 6/6.
+- Post-rebase build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors.
+- Post-rebase fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker 13/13, Core 16/16, Runtime 375/375, Controls 248/248, ZellijSampleHost 132/132, and DebugHost 25/25.
+- Post-rebase docs hygiene: `git diff --check` passed; `git grep -n -E '^(<<<<<<< |<<<<<<<$|=======$|>>>>>>> |>>>>>>>$)' -- '*.cs' '*.md' '*.axaml' '*.csproj' '*.sln'` returned no matches; queued/provider-consumption wording scan in `docs/` found only intentional caveats.
