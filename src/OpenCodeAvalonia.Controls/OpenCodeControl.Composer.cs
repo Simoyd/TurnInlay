@@ -207,11 +207,6 @@ public partial class OpenCodeControl
         RunUiAction(() => CancelCurrentRunAsync());
     }
 
-    private void OnRetryLastTurnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        RunUiAction(() => RetryLastTurnAsync());
-    }
-
     private void OnApprovalOnceClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once));
