@@ -224,7 +224,8 @@ public sealed partial class OpenCodeRuntimeSession
         string? parentSessionId,
         string? sourceMessageId,
         string? sourceToolCallId,
-        string? normalizedWorkspacePath = null)
+        string? normalizedWorkspacePath = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("children", out var children)
             ? children
@@ -235,7 +236,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return items.EnumerateArray()
-            .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath))
+            .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath, workspaceIdentityComparer))
             .Select(item => ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId))
             .Where(reference => reference is not null)
             .Select(reference => reference!)
@@ -280,7 +281,10 @@ public sealed partial class OpenCodeRuntimeSession
             GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId);
     }
 
-    private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(JsonElement root, string? normalizedWorkspacePath = null)
+    private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(
+        JsonElement root,
+        string? normalizedWorkspacePath = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sessions", out var sessions)
             ? sessions
@@ -292,13 +296,19 @@ public sealed partial class OpenCodeRuntimeSession
 
         return items.EnumerateArray()
             .Select(item => ParseSessionCatalogItem(item, null, null, null))
-            .Where(item => item is null || string.IsNullOrWhiteSpace(item.WorkspacePath) || normalizedWorkspacePath is null || PathsEqual(item.WorkspacePath, normalizedWorkspacePath))
+            .Where(item => item is null
+                           || string.IsNullOrWhiteSpace(item.WorkspacePath)
+                           || normalizedWorkspacePath is null
+                           || (workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default).AreEquivalent(item.WorkspacePath, normalizedWorkspacePath))
             .Where(item => item is not null)
             .Select(item => item!)
             .ToReadOnly();
     }
 
-    private static bool IsExplicitWorkspaceMatch(JsonElement item, string? normalizedWorkspacePath)
+    private static bool IsExplicitWorkspaceMatch(
+        JsonElement item,
+        string? normalizedWorkspacePath,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer)
     {
         if (normalizedWorkspacePath is null || item.ValueKind != JsonValueKind.Object)
         {
@@ -308,7 +318,8 @@ public sealed partial class OpenCodeRuntimeSession
         var workspacePath = GetOptionalString(item, "directory")
                             ?? GetOptionalString(item, "workspace")
                             ?? GetOptionalString(item, "workspacePath");
-        return string.IsNullOrWhiteSpace(workspacePath) || PathsEqual(workspacePath, normalizedWorkspacePath);
+        return string.IsNullOrWhiteSpace(workspacePath)
+               || (workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default).AreEquivalent(workspacePath, normalizedWorkspacePath);
     }
 
     private static OpenCodeSessionCatalogItem? ParseSessionCatalogItem(
@@ -694,6 +705,7 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 ParentMessageId = GetOptionalString(info, "parentID") ?? GetOptionalString(info, "parentId"),
                 FinishReason = finishReason,
+                CompletedAt = ParseOptionalTime(info, "completed", "completedAt", "timeCompleted"),
                 IsSummaryMessage = GetOptionalBoolean(info, "summary") ?? false,
             },
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),

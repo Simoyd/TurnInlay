@@ -13,6 +13,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private readonly string? _requestDirectory;
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
     private readonly OpenCodeSidecarConnectionCredentials? _credentials;
+    private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer;
     private readonly Dictionary<string, List<Subscriber>> _subscribersBySessionId = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
     private Task? _streamTask;
@@ -22,21 +23,24 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     public OpenCodeGlobalEventHub(
         Uri endpoint,
         Func<Uri, HttpClient>? httpClientFactory = null,
-        OpenCodeSidecarConnectionCredentials? credentials = null)
+        OpenCodeSidecarConnectionCredentials? credentials = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
     {
         _endpoint = endpoint;
         _httpClientFactory = httpClientFactory;
         _credentials = credentials;
+        _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
     }
 
     public OpenCodeGlobalEventHub(
         Uri endpoint,
         string requestDirectory,
         Func<Uri, HttpClient>? httpClientFactory = null,
-        OpenCodeSidecarConnectionCredentials? credentials = null)
-        : this(endpoint, httpClientFactory, credentials)
+        OpenCodeSidecarConnectionCredentials? credentials = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer)
     {
-        _requestDirectory = NormalizeDirectory(requestDirectory);
+        _requestDirectory = _workspaceIdentityComparer.NormalizePath(requestDirectory);
     }
 
     public DateTimeOffset? LastHeartbeatUtc { get; private set; }
@@ -54,7 +58,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var subscriberDirectory = NormalizeDirectory(normalizedDirectory);
+        var subscriberDirectory = _workspaceIdentityComparer.NormalizePath(normalizedDirectory);
         Subscriber subscriber;
         Task startupTask;
         lock (_sync)
@@ -339,7 +343,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
             else
             {
-                eventDirectory = NormalizeDirectory(directoryProperty.GetString()!);
+                eventDirectory = _workspaceIdentityComparer.NormalizePath(directoryProperty.GetString()!);
             }
 
             if (string.Equals(type, "server.heartbeat", StringComparison.Ordinal))
@@ -494,7 +498,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                && !string.IsNullOrWhiteSpace(delivery.SessionId);
     }
 
-    private static OpenCodeGlobalEventDelivery CreateSubscriberDelivery(
+    private OpenCodeGlobalEventDelivery CreateSubscriberDelivery(
         OpenCodeGlobalEventDelivery delivery,
         Subscriber subscriber,
         bool sessionIdDirectoryMismatchTolerated)
@@ -535,9 +539,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return delivery.DirectoryMatched;
     }
 
-    private static bool SubscriberMatchesDirectory(Subscriber subscriber, string? deliveryDirectory)
+    private bool SubscriberMatchesDirectory(Subscriber subscriber, string? deliveryDirectory)
     {
-        return deliveryDirectory is null || DirectoriesEqual(subscriber.NormalizedDirectory, deliveryDirectory);
+        return deliveryDirectory is null || _workspaceIdentityComparer.AreEquivalent(subscriber.NormalizedDirectory, deliveryDirectory);
     }
 
     private static bool IsDirectorylessServerEvent(string type)
@@ -583,7 +587,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         return string.IsNullOrWhiteSpace(_requestDirectory) || eventDirectory is null
             ? null
-            : DirectoriesEqual(_requestDirectory, eventDirectory);
+            : _workspaceIdentityComparer.AreEquivalent(_requestDirectory, eventDirectory);
     }
 
     private void EmitDiagnostic(
@@ -647,20 +651,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
-    }
-
-    private static bool DirectoriesEqual(string left, string right)
-    {
-        return string.Equals(
-            NormalizeDirectory(left),
-            NormalizeDirectory(right),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-    }
-
-    private static string NormalizeDirectory(string directory)
-    {
-        return Path.GetFullPath(directory)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
     private sealed class Subscriber(
@@ -811,10 +801,7 @@ internal sealed record OpenCodeGlobalEventHubDiagnosticEvent(
 
     private static bool DirectoriesEqualForDiagnostics(string left, string right)
     {
-        return string.Equals(
-            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return OpenCodeWorkspaceIdentityComparer.Default.AreEquivalent(left, right);
     }
 }
 

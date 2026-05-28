@@ -746,6 +746,50 @@ public partial class OpenCodeControl : UserControl
         await RaiseOnUiThreadAsync(PromptSubmitted, normalizedSubmission.Text).ConfigureAwait(false);
     }
 
+    public async Task SubmitActiveRunFollowUpAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
+        var normalizedSubmission = submission with
+        {
+            Text = submission.Text ?? string.Empty,
+            Attachments = submission.Attachments ?? Array.Empty<OpenCodePromptAttachment>(),
+            Parts = submission.Parts ?? Array.Empty<OpenCodePromptPart>(),
+        };
+        if (!normalizedSubmission.HasContent)
+        {
+            return;
+        }
+
+        var activeSession = EnsureSession();
+        if (!AllowUserInput)
+        {
+            throw new InvalidOperationException("Active-run follow-up is not allowed while user input is disabled.");
+        }
+
+        if (activeSession.PendingApproval is not null || activeSession.PendingQuestion is not null)
+        {
+            throw new InvalidOperationException("Active-run follow-up is not allowed while an approval or question is pending.");
+        }
+
+        if (activeSession is not IOpenCodeActiveRunPromptSession activeRunPromptSession)
+        {
+            throw new NotSupportedException("The active session does not support active-run prompt follow-up submissions.");
+        }
+
+        if (!activeSession.Capabilities.SupportsActiveRunPromptFollowUp)
+        {
+            throw new NotSupportedException("The active session has not advertised support for active-run prompt follow-up submissions.");
+        }
+
+        if (!OpenCodeControlSubmissionRules.CanSubmitActiveRunPromptFollowUp(activeSession))
+        {
+            throw new InvalidOperationException($"Active-run follow-up is not allowed while the session state is '{activeSession.State}'.");
+        }
+
+        await activeRunPromptSession.SubmitActiveRunPromptAsync(normalizedSubmission, cancellationToken).ConfigureAwait(false);
+        await RaiseOnUiThreadAsync(PromptSubmitted, normalizedSubmission.Text).ConfigureAwait(false);
+    }
+
     [EditorBrowsable(EditorBrowsableState.Advanced)]
     public async Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
     {

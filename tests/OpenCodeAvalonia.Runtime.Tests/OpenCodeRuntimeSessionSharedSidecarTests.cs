@@ -1242,6 +1242,173 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public void WorkspaceIdentityComparerMatchesMappedDriveToResolvedUncOnly()
+    {
+        var comparer = CreateMappedDriveWorkspaceIdentityComparer();
+
+        Assert.True(comparer.AreEquivalent(@"Z:\home\operator", @"\\wsl.localhost\Ubuntu-24.04\home\operator"));
+        Assert.True(comparer.AreEquivalent(@"Z:\home\.\simoy\\", @"\\wsl.localhost\Ubuntu-24.04\home\other\..\simoy"));
+        Assert.False(comparer.AreEquivalent(@"Z:\home\operator", @"\\wsl.localhost\Ubuntu-24.04\home\other"));
+        Assert.False(comparer.AreEquivalent(@"Y:\home\operator", @"\\wsl.localhost\Ubuntu-24.04\home\operator"));
+    }
+
+    [Fact]
+    public async Task ExistingSessionIdAcceptsMappedDriveAliasAndPreservesSelectedWorkspaceHeader()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new MultiSessionOpenCodeServer();
+            var comparer = CreateMappedDriveWorkspaceIdentityComparer();
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient, comparer);
+            const string selectedWorkspace = @"z:\home\operator";
+            const string sidecarWorkspace = @"\\wsl.localhost\Ubuntu-24.04\home\operator";
+            server.SetSessionInfo("ses-alias", sidecarWorkspace);
+            server.SetMessages("ses-alias", [server.CreateAssistantMessage("msg-alias-autosave", "ALIAS AUTOSAVE")]);
+            await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = selectedWorkspace,
+                ExistingSessionId = "ses-alias",
+                CreateSessionOnStart = false,
+            }, storageRoot, CreateEnabledPersistenceOptions(1), comparer);
+
+            await session.InitializeAsync();
+
+            Assert.Equal("ses-alias", session.SessionId);
+            Assert.Equal(0, server.CreateSessionRequestCount);
+            Assert.Contains(selectedWorkspace, server.WorkspaceHeaders);
+            Assert.DoesNotContain(@"Z:\home\operator", server.WorkspaceHeaders);
+
+            var selectedAutosaveDirectory = GetSessionAutosaveDirectoryForNormalizedWorkspace(
+                storageRoot,
+                comparer.NormalizePath(selectedWorkspace),
+                "ses-alias");
+            await WaitUntilAsync(
+                () => Directory.Exists(selectedAutosaveDirectory)
+                      && Directory.GetFiles(selectedAutosaveDirectory, "snapshot-*.json").Length == 1,
+                TimeSpan.FromSeconds(3));
+
+            var upperAutosaveDirectory = GetSessionAutosaveDirectoryForNormalizedWorkspace(
+                storageRoot,
+                comparer.NormalizePath(@"Z:\home\operator"),
+                "ses-alias");
+            Assert.False(Directory.Exists(upperAutosaveDirectory));
+            var autosaveJson = File.ReadAllText(Assert.Single(Directory.GetFiles(selectedAutosaveDirectory, "snapshot-*.json")));
+            Assert.Contains("ALIAS AUTOSAVE", autosaveJson, StringComparison.Ordinal);
+            Assert.Contains("z:\\\\home\\\\operator", autosaveJson, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CatalogRoutesAcceptMappedDriveAliasAndRejectTrueForeignWorkspace()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var comparer = CreateMappedDriveWorkspaceIdentityComparer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient, comparer);
+        const string selectedWorkspace = @"Z:\home\operator";
+        const string sidecarWorkspace = @"\\wsl.localhost\Ubuntu-24.04\home\operator";
+        const string foreignWorkspace = @"\\wsl.localhost\Ubuntu-24.04\home\other";
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new { id = "ses-alias", title = "Alias", directory = sidecarWorkspace },
+            new { id = "ses-foreign", title = "Foreign", directory = foreignWorkspace },
+        });
+        server.SetSessionInfo("ses-alias", sidecarWorkspace);
+        server.SetSessionInfo("ses-foreign", foreignWorkspace);
+        server.SetChildSessions("ses-alias", new object[]
+        {
+            new { id = "ses-child-alias", parentID = "ses-alias", directory = sidecarWorkspace },
+            new { id = "ses-child-foreign", parentID = "ses-alias", directory = foreignWorkspace },
+        });
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = selectedWorkspace,
+            CreateSessionOnStart = false,
+        }, workspaceIdentityComparer: comparer);
+
+        await session.InitializeAsync();
+
+        var catalog = await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
+        Assert.Contains(catalog, item => item.Reference.SessionId == "ses-alias");
+        Assert.DoesNotContain(catalog, item => item.Reference.SessionId == "ses-foreign");
+
+        var alias = await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-alias");
+        var foreign = await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-foreign");
+        Assert.NotNull(alias);
+        Assert.Null(foreign);
+
+        var children = await ((IOpenCodeSessionCatalogSession)session).ListChildSessionsAsync("ses-alias");
+        Assert.Contains(children, child => child.SessionId == "ses-child-alias");
+        Assert.DoesNotContain(children, child => child.SessionId == "ses-child-foreign");
+    }
+
+    [Fact]
+    public async Task GlobalCatalogInvalidationMatchesMappedDriveAliasByDirectory()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var comparer = CreateMappedDriveWorkspaceIdentityComparer();
+        server.SetSessionCatalogPayload(Array.Empty<object>());
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient, comparer);
+        const string selectedWorkspace = @"Z:\home\operator";
+        const string sidecarWorkspace = @"\\wsl.localhost\Ubuntu-24.04\home\operator";
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = selectedWorkspace,
+            CreateSessionOnStart = false,
+        }, workspaceIdentityComparer: comparer);
+        var invalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Enqueue(args);
+
+        await session.InitializeAsync();
+        _ = await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(sidecarWorkspace, "session.created", new { sessionID = "ses-created" });
+
+        await WaitUntilAsync(
+            () => invalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created"),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task ActiveSessionGlobalEventMatchesMappedDriveAliasByDirectory()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var comparer = CreateMappedDriveWorkspaceIdentityComparer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient, comparer);
+        const string selectedWorkspace = @"Z:\home\operator";
+        const string sidecarWorkspace = @"\\wsl.localhost\Ubuntu-24.04\home\operator";
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = selectedWorkspace,
+            CreateSessionOnStart = true,
+        }, workspaceIdentityComparer: comparer);
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_alias_active", "ALIAS ACTIVE")]);
+        server.PushGlobalEvent(sidecarWorkspace, "message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(() => HasText(session, "ALIAS ACTIVE"), TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.EventType == "message.updated"
+                && entry.Action == "delivered"
+                && entry.DirectoryMatched == true),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.EventType == "message.updated"
+            && entry.Action == "delivered-session-id-directory-mismatch");
+    }
+
+    [Fact]
     public async Task ExistingSessionIdFailsClosedWhenSessionDirectoryConflictsWithWorkspace()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -1882,7 +2049,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         IOpenCodeSidecarLeaseProvider leaseProvider,
         OpenCodeRuntimeConfiguration configuration,
         string? storageRoot = null,
-        OpenCodePersistenceOptions? persistenceOptions = null)
+        OpenCodePersistenceOptions? persistenceOptions = null,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
     {
         return new OpenCodeRuntimeSession(
             configuration,
@@ -1890,7 +2058,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             storageRoot: storageRoot,
             persistenceOptions: persistenceOptions,
             sidecarLeaseProvider: leaseProvider,
-            httpClientFactory: server.CreateClient);
+            httpClientFactory: server.CreateClient,
+            workspaceIdentityComparer: workspaceIdentityComparer);
+    }
+
+    private static OpenCodeWorkspaceIdentityComparer CreateMappedDriveWorkspaceIdentityComparer()
+    {
+        return new OpenCodeWorkspaceIdentityComparer(
+            enableWindowsMappedDriveAliases: true,
+            mappedDriveRootResolver: drive => string.Equals(drive, "Z:", StringComparison.OrdinalIgnoreCase)
+                ? @"\\wsl.localhost\Ubuntu-24.04"
+                : null);
     }
 
     private static OpenCodePersistenceOptions CreateEnabledPersistenceOptions(int maxSnapshots)
@@ -1914,6 +2092,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         var normalizedWorkspace = Path.GetFullPath(workspacePath)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return GetSessionAutosaveDirectoryForNormalizedWorkspace(storageRoot, normalizedWorkspace, sessionId);
+    }
+
+    private static string GetSessionAutosaveDirectoryForNormalizedWorkspace(
+        string storageRoot,
+        string normalizedWorkspace,
+        string sessionId)
+    {
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
         return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
     }
@@ -1978,8 +2164,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == text);
     }
 
-    private sealed class FakeSidecarLeaseProvider(Uri endpoint, Func<Uri, HttpClient> httpClientFactory) : IOpenCodeSidecarLeaseProvider
+    private sealed class FakeSidecarLeaseProvider(
+        Uri endpoint,
+        Func<Uri, HttpClient> httpClientFactory,
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null) : IOpenCodeSidecarLeaseProvider
     {
+        private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         private int _activeLeaseCount;
         private readonly object _sync = new();
         private readonly Dictionary<string, OpenCodeRuntimeBootstrapCache> _bootstrapCaches = new(StringComparer.OrdinalIgnoreCase);
@@ -2013,13 +2203,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             }
 
             Interlocked.Increment(ref _activeLeaseCount);
-            var normalizedWorkspace = Path.GetFullPath(request.NormalizedWorkspacePath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedWorkspace = _workspaceIdentityComparer.NormalizePath(request.NormalizedWorkspacePath);
             OpenCodeGlobalEventHub hub;
             OpenCodeRuntimeBootstrapCache bootstrapCache;
             lock (_sync)
             {
-                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials);
+                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials, _workspaceIdentityComparer);
 
                 if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
                 {

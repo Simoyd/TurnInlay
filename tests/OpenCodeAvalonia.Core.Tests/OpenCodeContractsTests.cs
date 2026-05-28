@@ -58,6 +58,18 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void MessageMetadataCarriesAssistantCompletionFact()
+    {
+        var completedAt = DateTimeOffset.UtcNow;
+        var metadata = new OpenCodeMessageMetadata(null, "build")
+        {
+            CompletedAt = completedAt,
+        };
+
+        Assert.Equal(completedAt, metadata.CompletedAt);
+    }
+
+    [Fact]
     public void SessionChangeKindSupportsMultiLaneFlags()
     {
         var kind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
@@ -147,6 +159,7 @@ public sealed class OpenCodeContractsTests
             typeof(OpenCodeStagedContext),
             typeof(OpenCodeStagedContextStatus),
             typeof(IOpenCodePromptSubmissionSession),
+            typeof(IOpenCodeActiveRunPromptSession),
             typeof(IOpenCodeStagedContextSession),
             typeof(IOpenCodeStagedContextStatusSession),
             typeof(IOpenCodeVisibleContextSession),
@@ -201,6 +214,7 @@ public sealed class OpenCodeContractsTests
             SupportsTaskProgress = true,
             SupportsSessionCatalog = true,
             SupportsAuthoritativeWorkBoundaries = true,
+            SupportsActiveRunPromptFollowUp = true,
             TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
             SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
@@ -215,6 +229,7 @@ public sealed class OpenCodeContractsTests
         Assert.True(restored!.SupportsTaskProgress);
         Assert.True(restored.SupportsSessionCatalog);
         Assert.True(restored.SupportsAuthoritativeWorkBoundaries);
+        Assert.True(restored.SupportsActiveRunPromptFollowUp);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.TaskProgressRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.SessionCatalogRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.AuthoritativeWorkBoundariesRouteState);
