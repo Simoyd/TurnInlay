@@ -2,7 +2,7 @@
 
 Date: 2026-05-28
 
-Status: Planning record; no product implementation in this branch.
+Status: Windows implementation slice implemented on `ai/sidecar-containment-plan`; Linux/macOS supervisor work remains unimplemented and out of scope.
 
 ## Goal
 
@@ -21,8 +21,8 @@ The intended product rule is fail-closed:
 
 - `OpenCodeRuntimeSession` acquires a managed sidecar lease when `OpenCodeRuntimeConfiguration.ServerEndpoint` is `null` (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`).
 - `OpenCodeSharedSidecarLeaseManager` tracks compatible sidecars in a static process-local dictionary and releases the process on the last lease (`src/OpenCodeAvalonia.Runtime/OpenCodeSharedSidecarLeaseManager.cs`).
-- `OpenCodeServerProcess` currently launches with `System.Diagnostics.Process` and kills the process tree on startup failure or final dispose (`src/OpenCodeAvalonia.Runtime/OpenCodeServerProcess.cs`).
-- This cleanup runs only if managed host code executes. A hard-killed/crashed host can leave the sidecar alive.
+- `OpenCodeServerProcess` now launches through an internal managed sidecar process handle (`src/OpenCodeAvalonia.Runtime/OpenCodeManagedSidecarProcessLauncher.cs`). On Windows, the built-in managed sidecar path uses a private kill-on-close Job Object, a `STARTUPINFOEX` inherited-handle allow-list for only stdin/stdout/stderr child handles, and starts the process suspended until assignment succeeds. On Linux/macOS, the first slice intentionally keeps the existing `System.Diagnostics.Process` behavior and does not claim parent-death hard containment.
+- Non-Windows cleanup still runs only if managed host code executes. A hard-killed/crashed non-Windows host can leave the sidecar alive until the later supervisor slice lands.
 - Zellij SampleHost graceful close saves shell state and shuts down started panes, but external process termination bypasses that path (`samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`).
 - Public contracts intentionally do not expose managed sidecar PID, endpoint lease, generated credentials, or a public sidecar manager (`docs/reference/control-contract.md`).
 
@@ -62,13 +62,16 @@ Required policy:
 - keep the job handle private and tied to the host process lifetime;
 - if job creation/configuration/assignment fails, terminate the partial process and fail startup.
 
-Preferred implementation shape:
+Implementation shape:
 
-1. Add a Windows-only internal launcher under `src/OpenCodeAvalonia.Runtime`.
-2. Prefer creation-time assignment through `STARTUPINFOEX` and `PROC_THREAD_ATTRIBUTE_JOB_LIST` where available.
-3. If creation-time assignment is not implemented in the first slice, use a deliberately reviewed `CREATE_SUSPENDED` + `AssignProcessToJobObject` + `ResumeThread` path so the process cannot run before containment is established.
-4. On final lease disposal, terminate the job/process and wait for bounded exit rather than only calling `Process.Kill(entireProcessTree: true)` and returning.
-5. Surface a sanitized startup error when containment fails; do not run unmanaged.
+1. Added `OpenCodeManagedSidecarProcessLauncher` under `src/OpenCodeAvalonia.Runtime`.
+2. First Windows slice uses a deliberately reviewed `CREATE_SUSPENDED` + unnamed non-inheritable Job Object + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `AssignProcessToJobObject` + `ResumeThread` path so the process cannot run before containment is established.
+3. Windows child handle inheritance uses `STARTUPINFOEX` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` so broad `inheritHandles=true` does not leak arbitrary host inheritable handles.
+4. Windows contained startup requires a fully qualified executable path; the built-in product path does not silently resolve ambient `PATH` sidecar names.
+5. On containment setup failure after process creation, the partial process/job is terminated and startup fails; there is no unmanaged Windows fallback.
+6. On final lease disposal, `OpenCodeServerProcess.DisposeAsync` terminates the process handle/job and waits up to a bounded timeout before closing handles.
+7. Existing stdout/stderr readiness marker parsing, credential redaction, endpoint validation, and shared lease semantics are preserved above the launcher abstraction. Stdin is intentionally closed for the built-in contained path because no runtime contract writes to child stdin.
+8. Creation-time assignment through `STARTUPINFOEX` and `PROC_THREAD_ATTRIBUTE_JOB_LIST` remains a possible later hardening, not part of this slice.
 
 Known limits:
 
@@ -159,12 +162,12 @@ OpenCode can legitimately spawn subprocesses for shell tools, MCP servers, LSP s
 
 This is acceptable if documented as process lifecycle containment rather than a security sandbox.
 
-## Implementation Sequence For A Later Code Task
+## Implementation Sequence
 
-1. Introduce an internal abstraction such as `IOpenCodeManagedSidecarProcess`/launcher behind `OpenCodeServerProcess` without changing public contracts.
-2. Preserve existing `ProcessStartInfo` construction, environment hardening, stdout/stderr redaction, listening-marker parsing, endpoint validation, and lease manager semantics.
-3. Implement Windows containment first if prioritizing the observed SampleHost/Windows issue.
-4. Add deterministic bounded termination/wait on normal final lease disposal.
+1. Introduced an internal process-handle launcher behind `OpenCodeServerProcess` without changing public contracts.
+2. Preserved existing `ProcessStartInfo` construction, environment hardening, stdout/stderr redaction, listening-marker parsing, endpoint validation, and lease manager semantics.
+3. Implemented Windows containment first for the observed SampleHost/Windows issue.
+4. Added deterministic bounded termination/wait on normal final lease disposal.
 5. Add Linux/macOS supervisor only when ready to validate those platforms; do not claim Unix hard-kill cleanup before helper proof exists.
 6. Keep `ServerEndpoint` and injected/direct test clients exempt.
 7. Do not add stale startup PID cleanup unless later live evidence shows containment cannot cover a real supported case.
@@ -178,9 +181,9 @@ Docs-only validation for this planning branch:
 - targeted sidecar wording scan if relevant;
 - product tests not applicable because this branch does not change product code.
 
-Implementation validation for a later code branch:
+Implementation validation for this Windows slice:
 
-- unit tests for fail-closed containment setup and no unmanaged success path;
+- targeted fake-process startup tests that exercise readiness parsing, endpoint validation cleanup, and final disposal without real sidecar launch;
 - fake process tests for shared lease refcount behavior unchanged;
 - Windows helper-process integration test: launch contained fake sidecar and child/grandchild, kill parent host, assert all contained processes exit;
 - Windows current-RID sidecar live proof for DebugHost/Zellij path when authorized;
@@ -188,14 +191,26 @@ Implementation validation for a later code branch:
 - macOS helper-process integration test for watchdog-pipe EOF and process-group cleanup;
 - `Risk=RuntimeSidecar` live proof against the repo-selected custom sidecar for any runtime behavior claim.
 
+## Validation Run
+
+| Command | Result | Notes |
+| --- | --- | --- |
+| Static review lane `session-id-0714` | Passed | Accepted static review for the Windows managed sidecar containment implementation. |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | Passed | 0 warnings, 0 errors; lane `session-id-0713`. |
+| `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeServerProcessLaunchTests|FullyQualifiedName~OpenCodeSidecarConnectionSecurityTests.StartupFailureRedactsCredentialsFromChildOutput|FullyQualifiedName~OpenCodeSharedSidecarLeaseManagerTests"` | Passed | 28 tests; targeted launcher/readiness/redaction/shared-lease coverage. |
+| `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"` | Failed, then exact rerun passed | First solution fast-suite run failed once in a Controls Avalonia headless thread ownership test; the exact failing test rerun passed. |
+| `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"` | Passed | Rerun solution fast suite passed 820 tests; lane `session-id-0712`. |
+| `git diff --check` | Passed | No whitespace errors. |
+| conflict-marker scan for changed `*.cs`, `*.md`, `*.csproj` | Passed | No conflict markers found. |
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Live sidecar launch proof | Blocked/not run | This branch is documentation/research only. No sidecar launch, build, restore, or app UI smoke was authorized or run. |
-| Windows Job Object live proof | Blocked/not run | Requires implementation and Windows execution. |
+| Live sidecar launch proof | Blocked/not run | Out of scope for this implementation lane; no real sidecar launch or GUI/app launch was authorized or run. |
+| Windows Job Object live proof | Blocked/not run | Windows implementation exists, but WSL/Linux validation cannot prove hard-kill parent-death behavior. Requires Windows helper-process integration proof. |
 | Linux/macOS supervisor live proof | Blocked/not run | Requires implementation and platform execution. |
-| Dependency/package adoption | Pending future decision | Research favors repo-owned code; `Microsoft.Windows.CsWin32` remains a possible Windows interop helper if a later implementation task accepts the package. |
+| Dependency/package adoption | Resolved for Windows slice | Direct Windows interop was used; no package was added. `Microsoft.Windows.CsWin32` remains only a future option if later hardening accepts a dependency. |
 | Fallback/stale cleanup | Explicitly rejected for first implementation | No startup PID scanning, old-sidecar reattach, or unmanaged continuation should be added unless later user promotion changes scope. |
 
 ## Flat Done Ledger
@@ -206,3 +221,6 @@ Implementation validation for a later code branch:
 - 2026-05-28: Investigated OpenCode sidecar process behavior and subprocess escape risks.
 - 2026-05-28: Investigated existing .NET/NuGet/external components for Windows, Unix, and cross-platform containment.
 - 2026-05-28: Recorded fail-closed containment policy and no-primary-fallback direction.
+- 2026-05-28: Implemented internal process-handle launcher abstraction with Windows `CREATE_SUSPENDED` Job Object containment and non-Windows existing `Process` behavior retained.
+- 2026-05-28: Added fake-process runtime tests for readiness/disposal and endpoint-validation cleanup without launching a real sidecar.
+- 2026-05-28: Addressed accepted static review lane `session-id-0714` by adding Windows `STARTUPINFOEX` inherited-handle allow-listing, fully qualified executable path enforcement, deterministic allocation cleanup, and intentional closed stdin behavior.

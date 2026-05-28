@@ -233,7 +233,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
 
         if (OperatingSystem.IsWindows())
         {
-            var startInfo = CreateCommonStartInfo("cmd.exe");
+            var startInfo = CreateCommonStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"));
             startInfo.ArgumentList.Add("/c");
             startInfo.ArgumentList.Add(
                 $"echo password {credentials.Password} & echo Authorization: {authorization} & echo encoded {encodedAuthorization} & echo form {formAuthorization} & echo token {encodedToken} 1>&2 & ping -n 2 127.0.0.1 > nul & exit /b 17");

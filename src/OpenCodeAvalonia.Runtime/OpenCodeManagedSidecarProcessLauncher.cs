@@ -1,0 +1,730 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace OpenCodeAvalonia.Runtime;
+
+internal interface IOpenCodeManagedSidecarProcessHandle : IAsyncDisposable
+{
+    bool HasExited { get; }
+
+    StreamReader StandardOutput { get; }
+
+    StreamReader StandardError { get; }
+
+    void Kill();
+
+    Task WaitForExitAsync(CancellationToken cancellationToken);
+}
+
+internal static class OpenCodeManagedSidecarProcessLauncher
+{
+    public static IOpenCodeManagedSidecarProcessHandle Start(ProcessStartInfo startInfo, string description)
+    {
+        return OperatingSystem.IsWindows()
+            ? WindowsJobContainedProcessHandle.Start(startInfo, description)
+            : SystemDiagnosticsProcessHandle.Start(startInfo);
+    }
+}
+
+internal sealed class SystemDiagnosticsProcessHandle : IOpenCodeManagedSidecarProcessHandle
+{
+    private readonly Process _process;
+
+    private SystemDiagnosticsProcessHandle(Process process)
+    {
+        _process = process;
+        StandardOutput = process.StandardOutput;
+        StandardError = process.StandardError;
+    }
+
+    public bool HasExited => _process.HasExited;
+
+    public StreamReader StandardOutput { get; }
+
+    public StreamReader StandardError { get; }
+
+    public static SystemDiagnosticsProcessHandle Start(ProcessStartInfo startInfo)
+    {
+        var process = new Process
+        {
+            StartInfo = startInfo,
+            EnableRaisingEvents = true,
+        };
+
+        if (!process.Start())
+        {
+            process.Dispose();
+            throw new InvalidOperationException("Failed to start the OpenCode server process.");
+        }
+
+        return new SystemDiagnosticsProcessHandle(process);
+    }
+
+    public void Kill()
+    {
+        if (!_process.HasExited)
+        {
+            _process.Kill(entireProcessTree: true);
+        }
+    }
+
+    public Task WaitForExitAsync(CancellationToken cancellationToken)
+    {
+        return _process.WaitForExitAsync(cancellationToken);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                Kill();
+            }
+        }
+        catch
+        {
+        }
+
+        _process.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecarProcessHandle
+{
+    private const uint CreateSuspended = 0x00000004;
+    private const uint CreateNoWindow = 0x08000000;
+    private const uint CreateUnicodeEnvironment = 0x00000400;
+    private const uint ExtendedStartupInfoPresent = 0x00080000;
+    private const int StartupInfoUseStdHandles = 0x00000100;
+    private const int JobObjectExtendedLimitInformation = 9;
+    private const uint JobObjectLimitKillOnJobClose = 0x00002000;
+    private const int ProcThreadAttributeHandleList = 0x00020002;
+    private readonly Process _process;
+    private readonly SafeFileHandle _jobHandle;
+    private readonly AnonymousPipeServerStream _standardOutput;
+    private readonly AnonymousPipeServerStream _standardError;
+
+    private WindowsJobContainedProcessHandle(
+        Process process,
+        SafeFileHandle jobHandle,
+        AnonymousPipeServerStream standardOutput,
+        AnonymousPipeServerStream standardError)
+    {
+        _process = process;
+        _jobHandle = jobHandle;
+        _standardOutput = standardOutput;
+        _standardError = standardError;
+        StandardOutput = new StreamReader(standardOutput);
+        StandardError = new StreamReader(standardError);
+    }
+
+    public bool HasExited => _process.HasExited;
+
+    public StreamReader StandardOutput { get; }
+
+    public StreamReader StandardError { get; }
+
+    public static WindowsJobContainedProcessHandle Start(ProcessStartInfo startInfo, string description)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Windows Job Object sidecar containment is only available on Windows.");
+        }
+
+        ValidateStartInfo(startInfo);
+
+        SafeFileHandle? jobHandle = null;
+        AnonymousPipeServerStream? standardInput = null;
+        AnonymousPipeServerStream? standardOutput = null;
+        AnonymousPipeServerStream? standardError = null;
+        SafeHGlobalHandle? inheritedHandleList = null;
+        SafeProcThreadAttributeListHandle? attributeList = null;
+        SafeHGlobalHandle? environmentHandle = null;
+        Process? process = null;
+        PROCESS_INFORMATION processInformation = default;
+        var processCreated = false;
+
+        try
+        {
+            jobHandle = CreateConfiguredJobObject(description);
+            standardInput = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+            standardOutput = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            standardError = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            environmentHandle = CreateEnvironmentBlock(startInfo);
+            var applicationName = ResolveWindowsApplicationName(startInfo);
+            var childHandles = new[]
+            {
+                standardInput.ClientSafePipeHandle.DangerousGetHandle(),
+                standardOutput.ClientSafePipeHandle.DangerousGetHandle(),
+                standardError.ClientSafePipeHandle.DangerousGetHandle(),
+            };
+            inheritedHandleList = CreateInheritedHandleList(childHandles);
+            attributeList = CreateHandleAllowListAttributeList(inheritedHandleList, childHandles.Length, description);
+
+            var startupInfo = new STARTUPINFOEX
+            {
+                StartupInfo = new STARTUPINFO
+                {
+                    cb = Marshal.SizeOf<STARTUPINFOEX>(),
+                    dwFlags = StartupInfoUseStdHandles,
+                    hStdInput = childHandles[0],
+                    hStdOutput = childHandles[1],
+                    hStdError = childHandles[2],
+                },
+                lpAttributeList = attributeList.DangerousGetHandle(),
+            };
+
+            var creationFlags = CreateSuspended | CreateUnicodeEnvironment | ExtendedStartupInfoPresent;
+            if (startInfo.CreateNoWindow)
+            {
+                creationFlags |= CreateNoWindow;
+            }
+
+            var commandLine = new StringBuilder(CreateWindowsCommandLine(applicationName, startInfo.ArgumentList));
+            if (!CreateProcessW(
+                    applicationName,
+                    commandLine,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    inheritHandles: true,
+                    creationFlags,
+                    environmentHandle.DangerousGetHandle(),
+                    string.IsNullOrWhiteSpace(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory,
+                    ref startupInfo,
+                    out processInformation))
+            {
+                throw CreateStartupException("Failed to create the OpenCode server process for Windows Job Object containment", description);
+            }
+
+            processCreated = true;
+            if (!AssignProcessToJobObject(jobHandle, processInformation.hProcess))
+            {
+                var error = Marshal.GetLastWin32Error();
+                TerminateProcess(processInformation.hProcess, 1);
+                throw CreateStartupException("Failed to assign the OpenCode server process to a Windows Job Object", description, error);
+            }
+
+            if (ResumeThread(processInformation.hThread) == uint.MaxValue)
+            {
+                var error = Marshal.GetLastWin32Error();
+                TerminateJobObject(jobHandle, 1);
+                TerminateProcess(processInformation.hProcess, 1);
+                throw CreateStartupException("Failed to resume the contained OpenCode server process", description, error);
+            }
+
+            standardInput.DisposeLocalCopyOfClientHandle();
+            standardOutput.DisposeLocalCopyOfClientHandle();
+            standardError.DisposeLocalCopyOfClientHandle();
+            standardInput.Dispose();
+            standardInput = null;
+
+            process = Process.GetProcessById(unchecked((int)processInformation.dwProcessId));
+            var handle = new WindowsJobContainedProcessHandle(process, jobHandle, standardOutput, standardError);
+            process = null;
+            jobHandle = null;
+            standardOutput = null;
+            standardError = null;
+            return handle;
+        }
+        catch
+        {
+            if (processCreated)
+            {
+                if (jobHandle is not null)
+                {
+                    TerminateJobObject(jobHandle, 1);
+                }
+
+                if (processInformation.hProcess is not null && !processInformation.hProcess.IsInvalid)
+                {
+                    TerminateProcess(processInformation.hProcess, 1);
+                    WaitForSingleObject(processInformation.hProcess, 5000);
+                }
+            }
+
+            process?.Dispose();
+            standardInput?.Dispose();
+            standardOutput?.Dispose();
+            standardError?.Dispose();
+            jobHandle?.Dispose();
+            throw;
+        }
+        finally
+        {
+            attributeList?.Dispose();
+            inheritedHandleList?.Dispose();
+            environmentHandle?.Dispose();
+            processInformation.hThread?.Dispose();
+            processInformation.hProcess?.Dispose();
+        }
+    }
+
+    public void Kill()
+    {
+        if (_jobHandle.IsInvalid || _jobHandle.IsClosed)
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+
+            return;
+        }
+
+        TerminateJobObject(_jobHandle, 1);
+        if (!_process.HasExited)
+        {
+            try
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    public Task WaitForExitAsync(CancellationToken cancellationToken)
+    {
+        return _process.WaitForExitAsync(cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                Kill();
+                using var exitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await _process.WaitForExitAsync(exitTimeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            StandardOutput.Dispose();
+            StandardError.Dispose();
+        }
+        finally
+        {
+            _standardOutput.Dispose();
+            _standardError.Dispose();
+            _jobHandle.Dispose();
+            _process.Dispose();
+        }
+    }
+
+    private static void ValidateStartInfo(ProcessStartInfo startInfo)
+    {
+        if (startInfo.UseShellExecute)
+        {
+            throw new InvalidOperationException("Managed OpenCode sidecar startup requires UseShellExecute=false for containment.");
+        }
+
+        if (!startInfo.RedirectStandardOutput || !startInfo.RedirectStandardError)
+        {
+            throw new InvalidOperationException("Managed OpenCode sidecar startup requires redirected standard output and error for readiness parsing.");
+        }
+
+        if (startInfo.RedirectStandardInput)
+        {
+            throw new InvalidOperationException("Managed OpenCode sidecar startup does not support redirected standard input; child stdin is closed after launch.");
+        }
+    }
+
+    private static SafeFileHandle CreateConfiguredJobObject(string description)
+    {
+        var jobHandle = CreateJobObjectW(IntPtr.Zero, null);
+        if (jobHandle.IsInvalid)
+        {
+            throw CreateStartupException("Failed to create a Windows Job Object for OpenCode sidecar containment", description);
+        }
+
+        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+            {
+                LimitFlags = JobObjectLimitKillOnJobClose,
+            },
+        };
+
+        if (!SetInformationJobObject(
+                jobHandle,
+                JobObjectExtendedLimitInformation,
+                ref limits,
+                (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
+        {
+            var exception = CreateStartupException("Failed to configure kill-on-close for the OpenCode sidecar Windows Job Object", description);
+            jobHandle.Dispose();
+            throw exception;
+        }
+
+        return jobHandle;
+    }
+
+    private static SafeHGlobalHandle CreateEnvironmentBlock(ProcessStartInfo startInfo)
+    {
+        var environment = startInfo.Environment
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => pair.Key + "=" + pair.Value);
+        var block = string.Join('\0', environment) + "\0\0";
+        var buffer = Encoding.Unicode.GetBytes(block);
+        var handle = IntPtr.Zero;
+
+        try
+        {
+            handle = Marshal.AllocHGlobal(buffer.Length);
+            Marshal.Copy(buffer, 0, handle, buffer.Length);
+        }
+        catch
+        {
+            if (handle != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(handle);
+            }
+
+            throw;
+        }
+
+        return new SafeHGlobalHandle(handle);
+    }
+
+    private static string ResolveWindowsApplicationName(ProcessStartInfo startInfo)
+    {
+        if (string.IsNullOrWhiteSpace(startInfo.FileName))
+        {
+            throw new InvalidOperationException("Managed OpenCode sidecar startup requires an executable path.");
+        }
+
+        if (!Path.IsPathFullyQualified(startInfo.FileName))
+        {
+            throw new InvalidOperationException(
+                "Windows managed OpenCode sidecar startup requires a fully qualified executable path; ambient PATH resolution is not supported for built-in sidecars.");
+        }
+
+        var executablePath = Path.GetFullPath(startInfo.FileName);
+        if (!File.Exists(executablePath))
+        {
+            throw new FileNotFoundException("Windows managed OpenCode sidecar executable was not found.", executablePath);
+        }
+
+        return executablePath;
+    }
+
+    private static SafeHGlobalHandle CreateInheritedHandleList(IReadOnlyList<IntPtr> handles)
+    {
+        var bytes = checked(handles.Count * IntPtr.Size);
+        var buffer = IntPtr.Zero;
+
+        try
+        {
+            buffer = Marshal.AllocHGlobal(bytes);
+            for (var index = 0; index < handles.Count; index++)
+            {
+                Marshal.WriteIntPtr(buffer, index * IntPtr.Size, handles[index]);
+            }
+        }
+        catch
+        {
+            if (buffer != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+
+            throw;
+        }
+
+        return new SafeHGlobalHandle(buffer);
+    }
+
+    private static SafeProcThreadAttributeListHandle CreateHandleAllowListAttributeList(
+        SafeHGlobalHandle inheritedHandleList,
+        int handleCount,
+        string description)
+    {
+        var attributeList = SafeProcThreadAttributeListHandle.Create(attributeCount: 1, description);
+        try
+        {
+            if (!UpdateProcThreadAttribute(
+                    attributeList.DangerousGetHandle(),
+                    dwFlags: 0,
+                    attribute: (IntPtr)ProcThreadAttributeHandleList,
+                    lpValue: inheritedHandleList.DangerousGetHandle(),
+                    cbSize: (UIntPtr)checked(handleCount * IntPtr.Size),
+                    lpPreviousValue: IntPtr.Zero,
+                    lpReturnSize: IntPtr.Zero))
+            {
+                throw CreateStartupException("Failed to configure the Windows sidecar inherited-handle allow-list", description);
+            }
+
+            return attributeList;
+        }
+        catch
+        {
+            attributeList.Dispose();
+            throw;
+        }
+    }
+
+    private static string CreateWindowsCommandLine(string applicationName, IEnumerable<string> arguments)
+    {
+        return string.Join(" ", new[] { applicationName }.Concat(arguments).Select(QuoteWindowsArgument));
+    }
+
+    private static string QuoteWindowsArgument(string argument)
+    {
+        if (argument.Length == 0)
+        {
+            return "\"\"";
+        }
+
+        var needsQuotes = argument.Any(char.IsWhiteSpace) || argument.Contains('"', StringComparison.Ordinal);
+        if (!needsQuotes)
+        {
+            return argument;
+        }
+
+        var builder = new StringBuilder();
+        builder.Append('"');
+        var backslashes = 0;
+        foreach (var character in argument)
+        {
+            if (character == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+
+            if (character == '"')
+            {
+                builder.Append('\\', backslashes * 2 + 1);
+                builder.Append('"');
+                backslashes = 0;
+                continue;
+            }
+
+            builder.Append('\\', backslashes);
+            backslashes = 0;
+            builder.Append(character);
+        }
+
+        builder.Append('\\', backslashes * 2);
+        builder.Append('"');
+        return builder.ToString();
+    }
+
+    private static InvalidOperationException CreateStartupException(string message, string description)
+    {
+        return CreateStartupException(message, description, Marshal.GetLastWin32Error());
+    }
+
+    private static InvalidOperationException CreateStartupException(string message, string description, int error)
+    {
+        return new InvalidOperationException($"{message} using {description}.", new Win32Exception(error));
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessW(
+        string? lpApplicationName,
+        StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes,
+        IntPtr lpThreadAttributes,
+        bool inheritHandles,
+        uint creationFlags,
+        IntPtr lpEnvironment,
+        string? lpCurrentDirectory,
+        ref STARTUPINFOEX lpStartupInfo,
+        out PROCESS_INFORMATION lpProcessInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool InitializeProcThreadAttributeList(
+        IntPtr lpAttributeList,
+        int dwAttributeCount,
+        uint dwFlags,
+        ref UIntPtr lpSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool UpdateProcThreadAttribute(
+        IntPtr lpAttributeList,
+        uint dwFlags,
+        IntPtr attribute,
+        IntPtr lpValue,
+        UIntPtr cbSize,
+        IntPtr lpPreviousValue,
+        IntPtr lpReturnSize);
+
+    [DllImport("kernel32.dll")]
+    private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(
+        SafeFileHandle hJob,
+        int jobObjectInformationClass,
+        ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInformation,
+        uint cbJobObjectInformationLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(SafeFileHandle hJob, SafeProcessHandle hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateJobObject(SafeFileHandle hJob, uint uExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(SafeProcessHandle hProcess, uint uExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(SafeFileHandle hThread);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFO
+    {
+        public int cb;
+        public string? lpReserved;
+        public string? lpDesktop;
+        public string? lpTitle;
+        public uint dwX;
+        public uint dwY;
+        public uint dwXSize;
+        public uint dwYSize;
+        public uint dwXCountChars;
+        public uint dwYCountChars;
+        public uint dwFillAttribute;
+        public int dwFlags;
+        public ushort wShowWindow;
+        public ushort cbReserved2;
+        public IntPtr lpReserved2;
+        public IntPtr hStdInput;
+        public IntPtr hStdOutput;
+        public IntPtr hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFOEX
+    {
+        public STARTUPINFO StartupInfo;
+        public IntPtr lpAttributeList;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_INFORMATION
+    {
+        public SafeProcessHandle hProcess;
+        public SafeFileHandle hThread;
+        public uint dwProcessId;
+        public uint dwThreadId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    private sealed class SafeHGlobalHandle : SafeHandle
+    {
+        public SafeHGlobalHandle(IntPtr handle)
+            : base(IntPtr.Zero, ownsHandle: true)
+        {
+            SetHandle(handle);
+        }
+
+        public override bool IsInvalid => handle == IntPtr.Zero;
+
+        protected override bool ReleaseHandle()
+        {
+            Marshal.FreeHGlobal(handle);
+            return true;
+        }
+    }
+
+    private sealed class SafeProcThreadAttributeListHandle : SafeHandle
+    {
+        private bool _initialized;
+
+        private SafeProcThreadAttributeListHandle()
+            : base(IntPtr.Zero, ownsHandle: true)
+        {
+        }
+
+        public override bool IsInvalid => handle == IntPtr.Zero;
+
+        public static SafeProcThreadAttributeListHandle Create(int attributeCount, string description)
+        {
+            var bytes = UIntPtr.Zero;
+            _ = InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, dwFlags: 0, ref bytes);
+            if (bytes == UIntPtr.Zero)
+            {
+                throw CreateStartupException("Failed to size the Windows sidecar process attribute list", description);
+            }
+
+            var attributeList = new SafeProcThreadAttributeListHandle();
+            attributeList.SetHandle(Marshal.AllocHGlobal(checked((int)bytes.ToUInt64())));
+            if (!InitializeProcThreadAttributeList(attributeList.handle, attributeCount, dwFlags: 0, ref bytes))
+            {
+                var exception = CreateStartupException("Failed to initialize the Windows sidecar process attribute list", description);
+                attributeList.Dispose();
+                throw exception;
+            }
+
+            attributeList._initialized = true;
+            return attributeList;
+        }
+
+        protected override bool ReleaseHandle()
+        {
+            if (_initialized)
+            {
+                DeleteProcThreadAttributeList(handle);
+            }
+
+            Marshal.FreeHGlobal(handle);
+            return true;
+        }
+    }
+}
