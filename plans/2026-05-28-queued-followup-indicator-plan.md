@@ -35,9 +35,10 @@ The indicator means "queued behind visible active-run transcript state" only. It
 | Inspect current instructions and projection/control/runtime areas | Complete | Read `AGENTS.md`, validation/docs playbooks, transcript/control references, current state, plans index, RC plan, and touched source/test areas. |
 | Record implementation route and caveat | Complete | This plan. |
 | Implement queued adornment | Complete | Added `CompletedAt` metadata parsing, transcript-derived queued id projection, `OpenCodeMessageViewItem.IsQueued`, and a compact accessible `Queued` pill above user text bubbles. |
+| Apply reviewed tool-call completion fix | Complete | Queued completion detection now reuses accepted terminal finish semantics and excludes `tool-calls`, `tool-call`, and `unknown` unless `CompletedAt` is present. Added a focused WaitingForTool/tool-calls regression test. |
 | Update durable docs | Complete | Updated `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `plans/README.md` with queued-adornment and no-provider-consumption caveats. |
 | Validate | Complete | Results recorded below. |
-| Commit local handoff | Complete | Local task-branch commit after validation. |
+| Commit local handoff | Complete | Local task-branch commits after validation, including the reviewed tool-call completion fix. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -56,3 +57,6 @@ The indicator means "queued behind visible active-run transcript state" only. It
 - Risk groups: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` passed Controls 9/9; `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed Controls 15/15; final combined rerun `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering|Risk=TranscriptScroll"` passed Controls 24/24.
 - Docs hygiene: `git diff --check` passed; conflict-marker scan `rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans src tests samples -g "*.md" -g "*.cs" -g "*.axaml"` returned no matches; targeted queued/provider-consumption wording scans found only intentional current/historical matches.
 - Live sidecar proof: not applicable for this slice because no runtime route, sidecar support, or provider-consumption semantics changed; the runtime parser only preserves an already-present message completion timestamp.
+- Review-fix focused controls tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptShowsQueuedAdornmentForFollowUpBehindToolCallAssistant|FullyQualifiedName~TranscriptRemovesQueuedAdornmentWhenPriorAssistantCompletes"` passed 2/2.
+- Review-fix fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker 13/13, Core 16/16, Runtime 370/370, Controls 248/248, ZellijSampleHost 132/132, and DebugHost 25/25.
+- Review-fix hygiene: `git diff --check` passed; conflict-marker scans over `*.cs`, `*.md`, and `*.axaml` returned no matches.

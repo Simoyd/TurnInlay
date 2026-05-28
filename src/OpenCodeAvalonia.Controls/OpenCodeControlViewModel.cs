@@ -1279,14 +1279,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return true;
         }
 
-        var finishReason = message.Metadata.FinishReason;
-        if (string.IsNullOrWhiteSpace(finishReason))
-        {
-            return false;
-        }
-
-        var normalized = finishReason.Trim().Replace('_', '-').ToLowerInvariant();
-        return normalized is not "unknown";
+        return OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason);
     }
 
     private static bool IsRealPromptMessage(OpenCodeMessage message)

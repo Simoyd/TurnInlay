@@ -471,7 +471,7 @@ internal sealed class OpenCodeMessageRenderState
                || options.CompleteFinalOutputMessageIds.Contains(message.Id);
     }
 
-    private static bool IsAcceptedTerminalFinish(string? finishReason)
+    internal static bool IsAcceptedTerminalFinish(string? finishReason)
     {
         if (string.IsNullOrWhiteSpace(finishReason))
         {

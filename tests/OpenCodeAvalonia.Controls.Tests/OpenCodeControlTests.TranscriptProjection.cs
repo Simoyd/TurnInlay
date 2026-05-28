@@ -449,6 +449,38 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptShowsQueuedAdornmentForFollowUpBehindToolCallAssistant()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.WaitingForTool, "Waiting for tool");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
+                CreateTestMessage(
+                    "msg-assistant-tool-call",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart("Calling a tool")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" }),
+                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var followUp = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up");
+            Assert.True(ReadBoolProperty(followUp, "IsQueued"));
+            Assert.Contains("Queued", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptRemovesQueuedAdornmentWhenPriorAssistantCompletes()
     {
         await _session.Dispatch(async () =>
