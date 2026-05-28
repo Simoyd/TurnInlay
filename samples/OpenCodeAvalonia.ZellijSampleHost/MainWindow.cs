@@ -34,11 +34,18 @@ public sealed class MainWindow : Window
     private const double StackedPaneTabMaxWidth = 156;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
+    private static readonly OpenCodePersistenceOptions PanePersistenceOptions = new()
+    {
+        Enabled = true,
+        AutosaveEnabled = false,
+        MaxAutosaveSnapshots = 1,
+    };
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
     private readonly List<ZellijSampleTab> _tabs;
     private readonly ZellijSampleHostSettings _settings;
+    private readonly string? _paneStorageRoot;
     private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
@@ -104,6 +111,7 @@ public sealed class MainWindow : Window
     public MainWindow(ZellijSampleHostSettings settings)
     {
         _settings = settings;
+        _paneStorageRoot = ResolvePaneStorageRoot(settings);
         _shellStateAutosaveTimer.Tick += OnShellStateAutosaveTimerTick;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
@@ -3218,6 +3226,7 @@ public sealed class MainWindow : Window
 
     private void WirePaneControl(ZellijSamplePane pane)
     {
+        ConfigurePanePersistence(pane);
         pane.Control.AddHandler(InputElement.PointerPressedEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.AddHandler(InputElement.KeyDownEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
@@ -3254,6 +3263,28 @@ public sealed class MainWindow : Window
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"error raised for {pane.Id}", ShellStateSaveUrgency.Immediate);
         };
+    }
+
+    private void ConfigurePanePersistence(ZellijSamplePane pane)
+    {
+        pane.Control.StorageRoot = _paneStorageRoot;
+        pane.Control.PersistenceOptions = _paneStorageRoot is null
+            ? OpenCodePersistenceOptions.Disabled
+            : PanePersistenceOptions;
+    }
+
+    private static string? ResolvePaneStorageRoot(ZellijSampleHostSettings settings)
+    {
+        if (!settings.ShellStateEnabled || string.IsNullOrWhiteSpace(settings.ShellStatePath))
+        {
+            return null;
+        }
+
+        var shellStatePath = Path.GetFullPath(settings.ShellStatePath);
+        var shellStateRoot = Path.GetDirectoryName(shellStatePath);
+        return string.IsNullOrWhiteSpace(shellStateRoot)
+            ? null
+            : Path.Combine(shellStateRoot, "runtime-storage");
     }
 
     private void TrackPaneSessionIdentity(ZellijSamplePane pane)

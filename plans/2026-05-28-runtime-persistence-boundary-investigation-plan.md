@@ -1,7 +1,7 @@
 # Runtime Persistence Boundary Investigation Plan
 
 Date: 2026-05-28
-Status: review synthesis and docs-only validation complete; ready for user discussion before implementation
+Status: implementation in progress; runtime synthetic terminal-row recovery and minimal SampleHost wiring are applied; review blocker on over-broad unfinished-turn suppression fixed; focused runtime validation passed; broader validation and handoff remain coordinator-owned
 Task branch: `ai/persistence-boundaries-plan`
 Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-persistence-boundaries-plan`
 
@@ -17,11 +17,20 @@ The triggering report is that after a failed or interrupted response, the UI can
 - Decide what should become durable at stable, semi-stable, and in-flight boundaries.
 - Compare with upstream/OpenCode Desktop behavior or broader ADE practice where available.
 - Produce a concise implementation plan with validation strategy and explicit proof limits.
-- Keep this as planning/investigation only until the user gives a separate implementation prompt.
+- Keep this as planning/investigation until the user gives a separate implementation prompt. The 2026-05-28 follow-up implementation prompts opened the conservative runtime synthetic terminal-row recovery slice, minimal SampleHost/Zellij wiring needed to pass existing runtime persistence configuration into pane controls, and a review-blocker fix for latest-prompt-only interruption suppression.
+
+## Ownership Guardrails
+
+- OpenCodeAvalonia must not build or maintain a shadow transcript database for normal conversation transcripts, tool history, assistant output, or streamed-token history.
+- Upstream/OpenCode sidecar storage remains the authoritative store for real conversation, tool, and message facts. On exact-session attach, OpenCodeAvalonia refreshes those facts from upstream before considering any local recovery rows.
+- The first implementation slice is limited to OCA-owned synthetic terminal-row recovery for rows upstream cannot know about, especially prompt error and local interrupted/recovery rows.
+- Broad observed streaming/tool crash journaling remains explicitly out of scope unless a later user decision promotes it after privacy, retention, provenance, and UX review.
+- SampleHost/Zellij involvement is conditional and minimal: first prove whether runtime/control owns the whole fix; touch SampleHost only if needed to pass existing storage/options for pane recovery, never for pane-owned transcript persistence.
 
 ## Out Of Scope For This Investigation Pass
 
-- No product/source implementation yet.
+- No implementation beyond the explicitly opened runtime synthetic terminal-row recovery slice, minimal SampleHost/Zellij storage-options wiring lane, and the focused review-blocker fix.
+- No OCA-owned persistence for normal conversation transcripts, tool history, assistant output, streamed-token history, or any shadow transcript database.
 - No GUI launch/manual smoke without explicit authorization.
 - No provider-account live repro or credential-dependent validation.
 - No broad public API expansion unless investigation proves it is required.
@@ -30,10 +39,11 @@ The triggering report is that after a failed or interrupted response, the UI can
 ## Current Working Diagnosis
 
 1. Runtime-owned terminal prompt-result messages are local synthetic transcript facts, not upstream OpenCode session rows.
-2. Zellij SampleHost exact-session recovery persists pane/session identity, but currently starts panes with `ExistingSessionId` and `RestoreLatestAutosaveOnStart = false`; it does not enable control/runtime snapshot persistence for those controls.
-3. On restart, the runtime reattaches to the upstream session and refreshes upstream messages. If the specific terminal error was only an OpenCodeAvalonia synthetic row, it is lost. The reattach safety path can then classify a tail user prompt as interrupted and append generic `Previous run did not finish.`.
-4. The existing stable snapshot policy intentionally captures only `Ready` and safely restorable `WaitingForApproval` boundaries. That avoids corrupt in-flight resume, but it can be too conservative for operator audit/history when already-seen text, terminal errors, or tool states were streamed and may correspond to real side effects.
-5. Upstream OpenCode persists message/part rows incrementally enough to make the sidecar store the primary transcript authority after exact-session attach: user messages, tool pending/running/completed/error states, assistant errors, step starts/finishes, text/reasoning part finalization, and cleanup-interrupted tools are written through `session.updateMessage/updatePart` and stored in `message`/`part` tables. Important correction from review: upstream `updatePartDelta` is bus/sync-only in the reviewed public source, so not every token/delta is independently SQLite-durable before a later `updatePart`/cleanup. OpenCodeAvalonia should therefore trust upstream-persisted rows after refresh, but separately persist OCA-owned terminal rows and treat any broader locally observed streaming/tool facts as audit-only unless upstream confirms them.
+2. Runtime synthetic terminal-row recovery now persists OCA-owned prompt error/interrupted rows and merges exact-session, prompt-matched rows after upstream refresh.
+3. Review found Zellij SampleHost exact-session recovery persisted pane/session identity but did not pass pane `StorageRoot`/enabled `PersistenceOptions`; the minimal implementation lane now wires those control properties while preserving `ExistingSessionId` and `RestoreLatestAutosaveOnStart = false`.
+4. Follow-up review found restored terminal rows suppressed generic unfinished-turn classification globally; the review-blocker fix leaves classification enabled and makes terminal-turn checks prompt-aware so only a terminal row closing the latest unfinished prompt suppresses the generic interrupted row.
+5. The existing stable snapshot policy intentionally captures only `Ready` and safely restorable `WaitingForApproval` boundaries. That avoids corrupt in-flight resume, but it can be too conservative for operator audit/history when already-seen text, terminal errors, or tool states were streamed and may correspond to real side effects.
+6. Upstream OpenCode persists message/part rows incrementally enough to make the sidecar store the primary transcript authority after exact-session attach: user messages, tool pending/running/completed/error states, assistant errors, step starts/finishes, text/reasoning part finalization, and cleanup-interrupted tools are written through `session.updateMessage/updatePart` and stored in `message`/`part` tables. Important correction from review: upstream `updatePartDelta` is bus/sync-only in the reviewed public source, so not every token/delta is independently SQLite-durable before a later `updatePart`/cleanup. OpenCodeAvalonia should therefore trust upstream-persisted rows after refresh, but separately persist OCA-owned terminal rows and treat any broader locally observed streaming/tool facts as audit-only unless upstream confirms them.
 
 ## Evidence Collected So Far
 
@@ -48,6 +58,10 @@ The triggering report is that after a failed or interrupted response, the UI can
 - Current transcript projection docs say terminal prompt-result rows must stay visible and are internal metadata-backed rows, not a new public message-part contract (`docs/reference/transcript-projection.md:23-32`).
 - Existing tests cover terminal error display/unblock and generic reattach interruption, but not persistence of OCA-owned terminal rows across restart when Zellij exact-session recovery disables runtime autosave (`OpenCodeRuntimeSessionTests.cs:2131-2216`).
 - Public upstream/OpenCode source review indicates Desktop likely relies on the sidecar/server SQLite store for transcript durability and uses platform storage for UI/app state. This is a useful pattern, but it does not prove every already-rendered token survives hard crash, and it does not persist OpenCodeAvalonia-owned synthetic terminal rows.
+- Follow-up review blocker: Zellij panes restored exact session ids but did not set `OpenCodeControl.StorageRoot` or enabled `OpenCodeControl.PersistenceOptions`, so the runtime-owned synthetic terminal-row recovery path could not activate in the actual pane scenario.
+- Minimal SampleHost implementation lane derives a SampleHost-owned runtime storage root from the configured shell-state directory, wires it into each pane control with persistence enabled and autosave disabled, and keeps `RestoreLatestAutosaveOnStart = false` for exact-session recovery.
+- Runtime implementation lane persists sanitized OCA-owned terminal prompt rows to per-session `terminal-rows.json` when host persistence is enabled, reloads them on exact-session attach, and merges only rows for existing prompts that are not already closed by upstream terminal assistant output.
+- Review-blocker fix removed the global `_classifyIdleUnfinishedLatestUserTurnAsInterrupted = false` clear after any restored terminal-row merge; `ApplyStatus(...)` now re-evaluates `HasUnfinishedLatestUserTurn()` after merge, and terminal-turn checks ignore runtime terminal rows whose `prompt_message_id` does not match the latest prompt.
 
 ## Subagent Review Lanes
 
@@ -59,13 +73,13 @@ Read-only `investigate` lanes will review this plan and source through distinct 
 | Control/transcript UX contract | `session-id-0749` | Error/interrupted/empty protocol rendering and projection/copy/accessibility | Complete | Terminal rows can reuse existing metadata-backed `PromptError`/`PromptInterrupted`; `Response opened` is lowest-priority fallback; broader audit-only rows need distinct recovered/incomplete treatment. |
 | SampleHost recovery boundary | `session-id-0748` | Zellij shell state, crash windows, pane exact-session semantics | Complete | Zellij shell-state saves identity/run-target only; per-pane runtime persistence wiring is useful but insufficient without runtime exact-session local-row merge; keep latest autosave disabled. |
 | Upstream/OpenCode and ADE practice | `session-id-0747` | Upstream OpenCode Desktop/source and broader robust persistence patterns | Complete | Upstream SQLite store persists durable message/part state but not every bus delta; Desktop likely follows server-store transcript authority plus UI storage for shell/preferences; adopt stable resume plus separate audit/provenance pattern. |
-| Validation and implementation sequencing | `session-id-0746` | Tests, proof quality, risk groups, live/manual blockers | Complete | Smallest valuable slice is exact-session terminal-local durability; fake-server/source tests are enough for mechanics; provider/UI crash proof remains blocked/manual. |
+| Validation and implementation sequencing | `session-id-0746` | Tests, proof quality, risk groups, live/manual blockers | Complete | Smallest valuable slice is exact-session synthetic terminal-row recovery; fake-server/source tests are enough for mechanics; provider/UI crash proof remains blocked/manual. |
 
 ## Synthesized Review Findings
 
 - No human decision blocks the conservative first implementation slice.
-- The first implementation slice should **not** implement broad in-flight transcript/tool journaling. It should durably retain OCA-owned terminal prompt-result rows for exact-session recovery, because that directly addresses the user-visible missing error context with lower risk.
-- Exact-session attach should remain exact-session-first. Do not import a full workspace/latest autosave when `ExistingSessionId` is set. Instead, after upstream refresh, merge only same-session, prompt-matched, OCA-owned terminal rows from local persistence.
+- The first implementation slice should **not** implement broad in-flight transcript/tool journaling or any OCA-owned shadow transcript store. It should durably retain OCA-owned synthetic terminal prompt-result rows for exact-session recovery, because that directly addresses the user-visible missing error context with lower risk.
+- Exact-session attach should remain exact-session-first. Do not import a full workspace/latest autosave when `ExistingSessionId` is set. Instead, after upstream refresh from the authoritative sidecar store, merge only same-session, prompt-matched, OCA-owned synthetic terminal rows from local persistence.
 - Merge/dedupe must happen before generic idle unfinished-turn classification so a restored specific error suppresses the generic `Previous run did not finish.` row for that prompt.
 - Upstream refreshed terminal assistant/error/final output wins over local terminal rows. Local rows fill gaps only when the referenced prompt exists and no upstream terminal output already completes that turn.
 - If a persisted terminal row references a prompt missing from the refreshed transcript, skip it or keep it outside stable transcript as audit-only; do not fabricate the prompt or attach to a different turn.
@@ -78,26 +92,26 @@ This is the current reviewed model for discussion and future implementation.
 
 | Boundary | Examples | Durability target | Recovery behavior |
 | --- | --- | --- | --- |
-| Authoritative upstream durable | Upstream `/message` rows for user, assistant, tool parts, step finish, assistant error | Prefer upstream session store; refresh on exact attach | Trust after route validation; do not synthesize duplicates. |
-| OCA terminal local durable | Sanitized prompt-result error rows, generic interrupted rows, recovery notices | Persist in runtime-owned snapshot/journal when host enables persistence or sample chooses per-pane persistence | Restore as OCA-owned terminal/protocol rows only when still consistent with the same prompt/session. |
-| OCA observed in-flight audit | Text/reasoning/tool updates already delivered to UI but not yet stable upstream/route reconciliation | Later optional append-only crash-recovery journal with clear `observed/incomplete` status, not part of first slice | Display as incomplete audit/recovery context; do not replay as model context or claim final assistant output. |
+| Authoritative upstream durable | Upstream `/message` rows for user, assistant, tool parts, step finish, assistant error | Upstream sidecar session store only; refresh on exact attach | Trust after route validation; do not synthesize duplicates or mirror as an OCA transcript database. |
+| OCA-owned synthetic terminal-row durable | Sanitized prompt-result error rows, generic interrupted rows, recovery notices that upstream cannot know about | Persist as a narrow runtime-owned row record when host enables persistence or sample passes pane storage/options | Restore as OCA-owned terminal/protocol rows only when still consistent with the same prompt/session. |
+| OCA observed in-flight audit | Text/reasoning/tool updates already delivered to UI but not yet stable upstream/route reconciliation | Explicitly out of scope for Slice 1/2; later optional append-only crash-recovery journal only after a new user decision | Display as incomplete audit/recovery context if promoted later; do not replay as model context or claim final assistant output. |
 | Unsafe pending action | Pending approvals/questions/tool invocations without live route confirmation | Persist stale metadata only if needed; never enable action from disk alone | Require live revalidation for actionable UI. |
 | Host shell identity | Workspace/tab/pane/session bindings and run-target metadata | Zellij shell-state autosave, already sample-local | Continue exact attach first; do not attach unrelated latest autosave by default. |
 
 ## Refined Recommendation Direction
 
 1. Keep stable snapshots conservative for automatic resume/model context.
-2. First implementation slice: persist sanitized OCA terminal prompt-result rows (`error` and `interrupted`) durably enough that exact-session restart does not lose the specific error and degrade to only `Previous run did not finish.`.
-3. Exact-session attach should refresh upstream transcript first, then merge only same-session, prompt-matched OCA terminal rows from local persistence when no upstream terminal output already closes that prompt.
-4. Keep Zellij's `RestoreLatestAutosaveOnStart = false`. If Zellij wires per-pane runtime persistence, use it for exact-session local-row recovery, not workspace-wide latest-autosave import.
+2. First implementation slice: persist sanitized OCA-owned synthetic terminal prompt-result rows (`error` and `interrupted`) durably enough that exact-session restart does not lose the specific error and degrade to only `Previous run did not finish.`.
+3. Exact-session attach should refresh the authoritative upstream transcript first, then merge only same-session, prompt-matched OCA-owned synthetic terminal rows from local persistence when no upstream terminal output already closes that prompt.
+4. Keep Zellij's `RestoreLatestAutosaveOnStart = false`. If Zellij wires per-pane runtime persistence, use it for exact-session synthetic terminal-row recovery, not workspace-wide latest-autosave import or pane-owned transcript persistence.
 5. Treat completed upstream tool/message rows as authoritative after refresh. Defer locally observed tool/text audit persistence to a second decision/slice with explicit `observed/incomplete` provenance.
 6. Use atomic writes, fingerprint/debounce where needed, bounded retention, and existing redaction/no-secret rules; never persist raw sidecar auth, endpoints, credentials, or unsafe diagnostic payloads.
 
 ## Proposed Implementation Slices
 
-### Slice 1: Exact-session terminal-local durability
+### Slice 1: Synthetic terminal-row recovery for exact-session attach
 
-- Add a runtime-owned persistence record for OCA terminal prompt-result rows, scoped by workspace/storage root, session id, prompt message id, terminal kind, deterministic row id, sanitized text, created time, and schema version.
+- Add a runtime-owned persistence record for OCA-owned synthetic terminal prompt-result rows, scoped by workspace/storage root, session id, prompt message id, terminal kind, deterministic row id, sanitized text, created time, and schema version.
 - Write/update that record when `TryAppendRuntimeTerminalPromptMessage(...)` successfully appends an error or interrupted row and host-enabled persistence/storage is available.
 - On `ExistingSessionId` attach, after upstream transcript refresh and before idle unfinished-turn interruption classification, load only records for the exact session id and merge rows that pass validation.
 - Validation/merge rules:
@@ -108,17 +122,18 @@ This is the current reviewed model for discussion and future implementation.
   - sanitized row text and metadata pass snapshot-owned safety checks;
   - corrupt/unknown schema/unsafe rows are skipped fail-closed.
 - A restored specific error row suppresses generic interrupted classification for that prompt.
-- Keep this internal/runtime-owned; no public message-part/API expansion by default.
+- Keep this internal/runtime-owned and limited to synthetic terminal rows; no public message-part/API expansion and no normal transcript/tool/assistant-output persistence by default.
 
-### Slice 2: Zellij wiring for exact-session local terminal persistence
+### Slice 2: Conditional Zellij wiring for exact-session synthetic terminal-row recovery
 
 - When shell-state persistence is enabled, set a SampleHost-owned `StorageRoot` and enabled autosave/persistence options on each pane control.
 - Preserve existing `ExistingSessionId` and `RestoreLatestAutosaveOnStart = false` behavior.
-- Keep SampleHost responsible only for storage-root policy and exact pane/session identity; runtime/control own transcript terminal-row recovery and rendering.
+- Keep SampleHost responsible only for storage-root policy and exact pane/session identity; runtime/control own synthetic terminal-row recovery and rendering.
+- Do not add pane-owned transcript persistence to Zellij/SampleHost.
 
 ### Slice 3: Optional observed in-flight audit journal
 
-- Only promote after Slice 1 proves useful and the user accepts broader privacy/retention implications.
+- Explicitly out of scope for Slice 1/2. Only promote after Slice 1 proves useful and the user accepts broader privacy/retention implications.
 - Persist audit-only observed text/tool/reasoning facts with provenance (`observed`, `incomplete`, `reconciled`, `stale`) and never replay them as model context or actionable tool/approval state.
 - Add distinct compact recovered/incomplete rendering instead of reusing live `Working`/normal `Tool` rows.
 
@@ -126,13 +141,13 @@ This is the current reviewed model for discussion and future implementation.
 
 None for Slice 1 or Slice 2 under the conservative defaults above.
 
-Human decisions are needed only if implementation expands to default-on observed in-flight audit journaling, destructive retention cleanup, public host APIs/options, provider/account live proof claims, or automatic sidecar restart/reattach behavior.
+Human decisions are needed only if implementation expands to default-on observed in-flight audit journaling, destructive retention cleanup, public host APIs/options, pane-owned transcript persistence, provider/account live proof claims, or automatic sidecar restart/reattach behavior.
 
 ## Gaps, Concerns, And Blockers
 
-- Need exact on-disk shape and storage path naming for terminal-local records during implementation.
-- Need careful merge ordering so restored terminal rows land before generic reattach interruption and before projection/capability recalculation creates visible duplicates.
-- Need keep broader observed in-flight audit journaling explicitly out of the first implementation unless the user promotes it.
+- Need exact on-disk shape and storage path naming for synthetic terminal-row records during implementation.
+- Need careful merge ordering so restored terminal rows land before generic reattach interruption and before projection/capability recalculation creates visible duplicates. Current implementation does this, with focused regression coverage added for older-row versus latest-prompt classification.
+- Need keep broader observed in-flight audit journaling and any OCA shadow transcript database explicitly out of the first implementation unless the user promotes a separate later design.
 - Provider/live payload proof is unavailable in this pass; generic fake-server/source tests can validate mechanics but not exact provider-specific behavior.
 - Manual UI crash/kill smoke is blocked unless the user explicitly authorizes the Windows/Zellij launch and scenario.
 
@@ -143,18 +158,20 @@ Human decisions are needed only if implementation expands to default-on observed
 - A persisted specific terminal error suppresses the generic `Previous run did not finish.` row for the same prompt.
 - A local terminal row is ignored when upstream already supplies a terminal assistant/error/final output for the same prompt.
 - Local terminal rows from another session/workspace or missing referenced prompt are ignored fail-closed.
-- Completed upstream tool/message rows still restore from upstream route facts; local audit-only rows are clearly marked incomplete if upstream lacks them.
+- Completed upstream tool/message rows still restore from upstream route facts; OCA does not persist or mirror them as a shadow transcript database.
+- Local audit-only rows are not part of Slice 1/2; if later promoted, they are clearly marked incomplete if upstream lacks them.
 - Stable resume remains conservative and does not replay observed/incomplete audit rows as clean model context.
 - Zellij pane/session identity recovery remains exact-session-first and never attaches another pane/session autosave by accident.
+- Zellij/SampleHost does not gain pane-owned transcript persistence; any touch is limited to passing existing storage/options needed for runtime/control-owned synthetic terminal-row recovery.
 - Persistence files use atomic writes, bounded retention, and redaction/no-secret guarantees.
 - Docs/tests reflect the distinction between stable snapshots, terminal local rows, and audit-only observed in-flight rows.
 
 ## Validation Strategy For Future Implementation
 
-- Focused runtime fake-server tests for terminal error row persistence/reload/merge after exact attach with `RestoreLatestAutosaveOnStart = false`.
-- Focused runtime tests proving same-session/prompt match, cross-session ignore, upstream-terminal-output suppression, missing-prompt skip, interrupted-row dedupe, corruption/unsafe-data skip, and credential-sentinel redaction.
+- Focused runtime fake-server tests for synthetic terminal error row persistence/reload/merge after exact attach with `RestoreLatestAutosaveOnStart = false`.
+- Focused runtime tests proving same-session/prompt match, cross-session ignore, upstream-terminal-output suppression, missing-prompt skip, interrupted-row dedupe, corruption/unsafe-data skip, credential-sentinel redaction, and latest-prompt-only generic interruption suppression.
 - Control projection/rendering tests for restored terminal rows, duplicate suppression, `Response opened` suppression where terminal context exists, copy/accessibility behavior, and work-boundary/compaction interactions. Add audit rendering tests only if Slice 3 is promoted.
-- Zellij SampleHost tests for exact-session per-pane persistence wiring without enabling ambiguous latest-autosave restore, while existing exact binding recovery still passes.
+- Zellij SampleHost tests only if runtime/control cannot pass required storage/options without sample wiring; prove exact-session per-pane synthetic terminal-row recovery without enabling ambiguous latest-autosave restore or pane-owned transcript persistence, while existing exact binding recovery still passes.
 - Docs-only validation for planning/docs changes: `git diff --check` and conflict-marker scan.
 - Code implementation validation: focused tests first, then `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and matching slow risk groups such as `Risk=RuntimePolling`, `Risk=TranscriptRendering`, and `Risk=RuntimeSidecar` if sidecar/live behavior changes.
 - Manual/operator Windows/Zellij crash smoke remains separate and not run by default.
@@ -164,9 +181,9 @@ Human decisions are needed only if implementation expands to default-on observed
 | Item | Status | Needed to close | Current handling |
 | --- | --- | --- | --- |
 | Provider/account live repro | Not available | Real provider account/model scenario and explicit operator authorization | Use source/fake-server proof for generic plan; do not claim provider-specific payload proof. |
-| Windows/Zellij manual crash smoke | Not run | Explicit authorization for GUI launch and crash/restart scenario | Record as manual validation for future implementation, not this investigation proof. |
+| Windows/Zellij manual crash smoke | Not run | Explicit authorization for GUI launch and crash/restart scenario | Record as manual validation outside this automated proof; do not claim GUI crash/restart proof. |
 | Upstream submodule local source | Not initialized in task worktree | Submodule init would mutate state | Use read-only web/source references instead; do not initialize submodule for this planning pass. |
-| Product scope decision | Not needed yet | Required only if broad in-flight audit journaling/default retention/public API changes are promoted | Conservative default starts with terminal local row durability and exact-session-safe merge. |
+| Product scope decision | Not needed yet | Required only if broad in-flight audit journaling/default retention/public API changes are promoted | Conservative default starts with synthetic terminal-row recovery and exact-session-safe merge. |
 | Upstream/OpenCode source parity | Partial/read-only | Repo-selected custom fork/source proof during implementation if making stronger current-RID sidecar claims | Public upstream source supports the pattern but is not artifact proof for provider/live behavior. |
 
 ## Flat Done Ledger
@@ -182,4 +199,12 @@ Human decisions are needed only if implementation expands to default-on observed
 - [x] status: done | owner: investigate lane | scope: validation and implementation sequencing | deliverable: read-only report | verification: task/session `session-id-0746` | blocker: none
 - [x] status: done | owner: @build | scope: synthesis | deliverable: refined concise plan and human-decision status | verification: updated plan sections | blocker: none
 - [x] status: done | owner: @build | scope: docs validation | deliverable: docs-only checks for plan/index edits | verification: `git diff --check`, edited-plan conflict-marker scan, and targeted stale-wording scans for sample-host/sidecar/worktree terms | blocker: none
-- [ ] status: pending | owner: @build | scope: handoff | deliverable: local task-branch commit for the plan | verification: final response commit hash after commit | blocker: pending final diff review
+- [x] status: done | owner: @build | scope: plan artifact | deliverable: user clarification folded in: no OCA shadow transcript database; Slice 1 narrowed to synthetic terminal-row recovery; SampleHost involvement conditional/minimal | verification: updated ownership guardrails, implementation slices, acceptance criteria, and validation strategy | blocker: none
+- [x] status: done | owner: @build | scope: docs validation | deliverable: docs-only checks for no-shadow-transcript guardrail update | verification: `git diff --check`, `git diff --name-only --diff-filter=U`, and targeted stale wording/conflict-marker scan | blocker: none
+- [x] status: done | owner: review lane | scope: SampleHost recovery blocker | deliverable: blocker identified: Zellij pane controls lacked `StorageRoot` and enabled `PersistenceOptions`, preventing runtime synthetic terminal-row recovery in exact-session pane restore | verification: review evidence against `OpenCodeControl.StartAsync`, `ZellijSamplePane`, and `MainWindow` wiring | blocker: none
+- [x] status: done | owner: @implementation lane | scope: SampleHost config wiring | deliverable: per-pane controls receive SampleHost-owned runtime storage root plus enabled persistence with autosave disabled; exact-session `RestoreLatestAutosaveOnStart = false` preserved | verification: source diff in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` and focused SampleHost test added | blocker: none
+- [x] status: done | owner: @implementation lane | scope: validation | deliverable: focused SampleHost test/build validation for minimal Zellij pane persistence wiring | verification: passed `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter FullyQualifiedName~ShellStateRecoveryConfiguresPaneRuntimePersistenceWithoutLatestAutosaveRestore` | blocker: none
+- [x] status: done | owner: @implementation lane | scope: runtime terminal-row persistence | deliverable: exact-session synthetic terminal prompt error/interrupted rows persist and merge after upstream refresh without broad transcript/tool journaling | verification: source diff in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs` and `OpenCodeRuntimeSession.Snapshots.cs`; focused runtime tests added | blocker: none
+- [x] status: done | owner: @implementation lane | scope: review blocker fix | deliverable: restored terminal-row merge no longer globally disables idle unfinished latest-turn classification | verification: source diff in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`; focused regression test added for older restored terminal row plus unfinished latest prompt | blocker: none
+- [x] status: done | owner: @implementation lane | scope: validation | deliverable: focused runtime validation for terminal-row recovery and review-blocker regression | verification: passed `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~ExactSessionRestore`; first run failed on the new regression test before prompt-aware terminal-turn classification was added | blocker: none
+- [ ] status: pending | owner: @build | scope: handoff | deliverable: local task-branch commit for the plan | verification: final response commit hash after commit | blocker: pending final diff review and validation

@@ -919,6 +919,62 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task ShellStateRecoveryConfiguresPaneRuntimePersistenceWithoutLatestAutosaveRestore()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "runtime-persistence-state.json");
+        var paneDefault = new OpenCodeModelSelection("pane-provider", "pane-model");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 3,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    3,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact") { PreferredModel = paneDefault },
+                        new ZellijSampleShellPaneState("a-2", "Fresh", null, null) { PreferredModel = paneDefault },
+                    ])
+                {
+                    WorkspaceDefaultModel = paneDefault,
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var startedPanes = new Dictionary<string, (string? StorageRoot, OpenCodePersistenceOptions PersistenceOptions, OpenCodeRuntimeConfiguration Configuration)>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                startedPanes[pane.Id] = (control.StorageRoot, control.PersistenceOptions, control.RuntimeConfiguration!);
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            var expectedStorageRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "runtime-storage");
+            AssertPaneRuntimePersistence(startedPanes["a-1"], expectedStorageRoot);
+            AssertPaneRuntimePersistence(startedPanes["a-2"], expectedStorageRoot);
+            Assert.Equal("ses-exact", startedPanes["a-1"].Configuration.ExistingSessionId);
+            Assert.Null(startedPanes["a-2"].Configuration.ExistingSessionId);
+            Assert.False(startedPanes["a-1"].Configuration.RestoreLatestAutosaveOnStart);
+            Assert.False(startedPanes["a-2"].Configuration.RestoreLatestAutosaveOnStart);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ShellStateWithoutModelDefaultsLoadsWithoutQuarantine()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -4354,6 +4410,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await File.ReadAllTextAsync(statePath),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         return Assert.IsType<ZellijSampleShellState>(state);
+    }
+
+    private static void AssertPaneRuntimePersistence(
+        (string? StorageRoot, OpenCodePersistenceOptions PersistenceOptions, OpenCodeRuntimeConfiguration Configuration) pane,
+        string expectedStorageRoot)
+    {
+        Assert.Equal(expectedStorageRoot, pane.StorageRoot);
+        Assert.True(pane.PersistenceOptions.Enabled);
+        Assert.False(pane.PersistenceOptions.AutosaveEnabled);
+        Assert.Equal(1, pane.PersistenceOptions.MaxAutosaveSnapshots);
     }
 
     private static ZellijSampleShellState CreateSinglePaneState(string workspacePath, bool headersOnLeft)
