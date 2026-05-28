@@ -263,6 +263,8 @@ Target-aware browsing shape:
 
 Locked UX direction: workspace-level target/path remains the default, but pane-level workspace target/path override is required. The SampleHost already has pane-level workspace override semantics; WSL support should extend that concept so an individual pane can intentionally run against a different Windows/WSL target and path than its owning workspace tab. The pane chrome must make the effective target/path visible so mixed panes are not mistaken for inherited workspace execution.
 
+Existing SampleHost entry points are sufficient for the first UX slice. Workspace-level changes already live in the workspace tab right-click/context menu, and pane-level changes already live in the pane/session menu. Do not add new pane chrome or duplicate workspace controls for WSL. Instead, make the existing workspace display text in those two places target-aware, including the WSL distro when applicable, for example `Windows · C:\repo`, `Windows · \\wsl.localhost\Ubuntu\home\operator\repo`, or `WSL: Ubuntu · /home/operator/repo`.
+
 ### Phase 0: Confirm target model and support tier
 
 Decision needed before code:
@@ -303,10 +305,11 @@ Persistence keys should include target identity plus server path. Snapshot/autos
 Possible UI affordances:
 
 - Environment picker on Add Workspace / Change Workspace / pane workspace dialog.
-- Visible chip in workspace tab/pane toolbar: `Windows · C:\repo`, `WSL: Ubuntu · /home/operator/repo`.
+- Existing workspace display text in the workspace tab context menu and pane/session menu includes the target/distro, for example `Windows · C:\repo` or `WSL: Ubuntu · /home/operator/repo`.
 - Explicit commands: `Open in WSL...`, `Reopen in Windows...`, not silent conversion.
 - Warning when WSL target points to `/mnt/c/...`: allowed for experimentation, but WSL/native filesystem is preferred for performance and tool semantics.
 - No recent-path picker in the first slice; track Windows and WSL recent paths as a later separate UX feature.
+- No new pane chrome just for WSL; use the existing pane menu and existing workspace display affordances.
 
 ### Phase 3: Make runtime seams target-aware
 
@@ -317,7 +320,7 @@ Likely product changes if managed support is promoted:
 - Add a path mapper before `x-opencode-directory` and before event/catalog/session workspace comparisons.
 - Add target-aware `OpenCodeWorkspaceIdentityComparer` semantics keyed by environment authority.
 - Ensure `OpenCodeRuntimeBootstrapCache`, snapshot/autosave hashes, catalog invalidation, and existing-session attach checks are target-aware.
-- Make external-open/file-open host bridge requests carry target/display/server path metadata so Windows hosts can call `wslpath` or map to `\\wsl.localhost` when appropriate.
+- Make external-open/file-open host bridge requests carry target/display/server path metadata so Windows hosts can route opens appropriately; any later Linux-path-to-Windows-display mapping must stay a host display/open concern, not a workspace-target conversion rule.
 
 ### Phase 4: Managed WSL launch/proof, if promoted
 
@@ -369,6 +372,7 @@ Validation needed:
 - [x] Captured initial options and recommendation in this Markdown investigation record.
 - [x] Recorded follow-up UX stance: choose Windows/WSL target during workspace selection, make WSL distro explicit, and make browsing target-aware.
 - [x] Locked follow-up stance: defer recent paths, treat UNC input as Windows-target rather than converting to WSL, and require pane-level target/path overrides.
+- [x] Locked follow-up stance: reuse existing workspace tab context menu and pane/session menu entry points; make their existing workspace displays include target/distro instead of adding new pane chrome.
 
 Read-only investigation lanes used as evidence:
 
