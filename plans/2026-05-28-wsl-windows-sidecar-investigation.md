@@ -241,6 +241,28 @@ Reasons:
 
 ## Recommended Implementation Direction
 
+### Follow-Up UX Stance From 2026-05-28 Discussion
+
+The likely SampleHost UX should choose the execution environment at the same time the user chooses or changes a workspace. This should not be a hidden global application toggle.
+
+Recommended workspace selection model:
+
+- The Add Workspace / Change Workspace / pane workspace dialog starts with an explicit environment choice: `Windows` or `WSL`.
+- For `WSL`, the dialog should choose a WSL distro/authority. If there is only one available distro, the UI may preselect it, but the persisted state should still record the distro explicitly.
+- "WSL machine" should initially mean WSL distribution, for example `Ubuntu` or `Debian`. Different distros have different filesystems, installed tools, OpenCode config/session state, process lifetimes, and sidecar leases, so they must not be collapsed into one generic WSL bucket.
+- Workspace identity should persist at least `{ targetKind, distroOrAuthority, serverPath, displayPath }`; the path alone is insufficient.
+- The active target should be visible in workspace/pane chrome, for example `Windows · C:\repo` or `WSL: Ubuntu · /home/operator/repo`.
+
+Target-aware browsing shape:
+
+- Windows workspace target uses the existing Avalonia/OS folder picker and stores a Windows path.
+- WSL workspace target should not reuse the normal Windows picker naively, because the sidecar needs the Linux path in `x-opencode-directory`, not a Windows display path.
+- A pragmatic first WSL picker can be: distro dropdown + Linux path textbox + `Home`/recent-path helpers + validation by running a WSL-side directory existence check.
+- A nicer later picker can browse `\\wsl.localhost\<distro>\...` for familiarity, then canonicalize the selected UNC path into the Linux server path, for example `\\wsl.localhost\Ubuntu\home\operator\repo` -> `/home/operator/repo`.
+- Selecting a Windows path for WSL execution should be explicit and warned. If allowed, convert to `/mnt/<drive>/...` and label it as a mounted-Windows-filesystem workspace; do not silently treat it as the same workspace as the Windows target.
+
+Open UX decision: whether the first prototype should allow pane-level target overrides, or keep target choice at workspace/tab level only and let panes inherit it. The safer first implementation is workspace-level target with visible pane inheritance; pane-level overrides can come later if there is a real use case.
+
 ### Phase 0: Confirm target model and support tier
 
 Decision needed before code:
@@ -344,6 +366,7 @@ Validation needed:
 - [x] Researched OpenCode WSL/server/Desktop/app source and docs.
 - [x] Researched comparable ADE WSL/local/remote patterns.
 - [x] Captured initial options and recommendation in this Markdown investigation record.
+- [x] Recorded follow-up UX stance: choose Windows/WSL target during workspace selection, make WSL distro explicit, and make browsing target-aware.
 
 Read-only investigation lanes used as evidence:
 
