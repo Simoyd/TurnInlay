@@ -64,23 +64,57 @@ Here is wide code.
 ```
 """);
             await WaitUntilAsync(
-                () => control.GetVisualDescendants()
-                    .OfType<ScrollViewer>()
-                    .Any(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
-                        && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled),
+                () => FindCodeScrollViewer(control) is { } viewer
+                    && FindVisibleHorizontalScrollBar(viewer) is not null,
                 TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
 
-            var codeScrollViewer = control.GetVisualDescendants()
-                .OfType<ScrollViewer>()
-                .FirstOrDefault(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
-                    && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled);
+            var codeScrollViewer = FindCodeScrollViewer(control);
             Assert.NotNull(codeScrollViewer);
             Assert.False(codeScrollViewer!.AllowAutoHide);
+            Assert.True(codeScrollViewer.Extent.Width > codeScrollViewer.Viewport.Width, $"Expected wide fenced code to require horizontal scrolling. Extent={codeScrollViewer.Extent.Width}, Viewport={codeScrollViewer.Viewport.Width}");
+
+            var horizontalScrollBar = FindVisibleHorizontalScrollBar(codeScrollViewer);
+            Assert.NotNull(horizontalScrollBar);
+            var codeTokens = codeScrollViewer.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible && block.Classes.Contains("codeBlockToken"))
+                .ToArray();
+            Assert.NotEmpty(codeTokens);
+
+            var finalCodeTokenBottom = codeTokens.Max(block => GetBoundsRelativeTo(block, codeScrollViewer).Bottom);
+            var scrollBarBounds = GetBoundsRelativeTo(horizontalScrollBar!, codeScrollViewer);
+            var readableClearance = scrollBarBounds.Top - finalCodeTokenBottom;
+            Assert.True(
+                readableClearance >= horizontalScrollBar!.Bounds.Height,
+                $"Expected final code token bottom to reserve the visible horizontal scrollbar row. TokenBottom={finalCodeTokenBottom}, ScrollbarTop={scrollBarBounds.Top}, ScrollbarHeight={horizontalScrollBar.Bounds.Height}, Clearance={readableClearance}.");
 
             window.Close();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+
+        static ScrollViewer? FindCodeScrollViewer(OpenCodeControl control)
+        {
+            return control.GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .FirstOrDefault(viewer => viewer.IsVisible
+                    && viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
+                    && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled
+                    && viewer.GetVisualDescendants()
+                        .OfType<TextBlock>()
+                        .Any(block => block.IsVisible && block.Classes.Contains("codeBlockToken")));
+        }
+
+        static ScrollBar? FindVisibleHorizontalScrollBar(ScrollViewer viewer)
+        {
+            return viewer.GetVisualDescendants()
+                .OfType<ScrollBar>()
+                .FirstOrDefault(scrollBar => scrollBar.IsVisible
+                    && scrollBar.Orientation == Avalonia.Layout.Orientation.Horizontal
+                    && scrollBar.Bounds.Width > 0
+                    && scrollBar.Bounds.Height > 0);
+        }
     }
 
     [Fact]

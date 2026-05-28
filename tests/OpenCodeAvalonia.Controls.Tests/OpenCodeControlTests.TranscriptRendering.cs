@@ -1279,7 +1279,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(new Thickness(4, 2), detailPadding);
             Assert.Equal(new Thickness(6, 4), quotePadding);
             Assert.Equal(new Thickness(6, 4), codeHeaderPadding);
-            Assert.Equal(new Thickness(6), codeContentPadding);
+            Assert.Equal(new Thickness(6, 6, 6, 22), codeContentPadding);
             Assert.Equal(20, markdownLineHeight);
             Assert.Equal(composerLineHeight, markdownLineHeight);
             Assert.Equal(new CornerRadius(4), bubbleRadius);
