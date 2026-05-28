@@ -1,7 +1,7 @@
 # Runtime Persistence Boundary Investigation Plan
 
 Date: 2026-05-28
-Status: implementation in progress; runtime synthetic terminal-row recovery and minimal SampleHost wiring are applied; review blocker on over-broad unfinished-turn suppression fixed; focused runtime validation passed; broader validation and handoff remain coordinator-owned
+Status: implementation committed locally at `5d73125e29fb5e7086b6275a0bfe5e4513fd1fad`; runtime synthetic terminal-row recovery and minimal SampleHost wiring are applied; review blocker on over-broad unfinished-turn suppression fixed; focused runtime validation passed; broader validation remains coordinator-owned
 Task branch: `ai/persistence-boundaries-plan`
 Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-persistence-boundaries-plan`
 
@@ -207,4 +207,4 @@ Human decisions are needed only if implementation expands to default-on observed
 - [x] status: done | owner: @implementation lane | scope: runtime terminal-row persistence | deliverable: exact-session synthetic terminal prompt error/interrupted rows persist and merge after upstream refresh without broad transcript/tool journaling | verification: source diff in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs` and `OpenCodeRuntimeSession.Snapshots.cs`; focused runtime tests added | blocker: none
 - [x] status: done | owner: @implementation lane | scope: review blocker fix | deliverable: restored terminal-row merge no longer globally disables idle unfinished latest-turn classification | verification: source diff in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`; focused regression test added for older restored terminal row plus unfinished latest prompt | blocker: none
 - [x] status: done | owner: @implementation lane | scope: validation | deliverable: focused runtime validation for terminal-row recovery and review-blocker regression | verification: passed `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~ExactSessionRestore`; first run failed on the new regression test before prompt-aware terminal-turn classification was added | blocker: none
-- [ ] status: pending | owner: @build | scope: handoff | deliverable: local task-branch commit for the plan | verification: final response commit hash after commit | blocker: pending final diff review and validation
+- [x] status: done | owner: @build | scope: handoff | deliverable: local task-branch commit for the implementation | verification: commit `5d73125e29fb5e7086b6275a0bfe5e4513fd1fad` (`Persist synthetic terminal rows`) | blocker: none
