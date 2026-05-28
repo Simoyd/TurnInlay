@@ -946,7 +946,7 @@
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
                   <Button x:Name="CancelButton" Classes="ocaChrome danger composerPrimaryAction" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="{Binding SubmitButtonText}" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
+                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
                 </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>

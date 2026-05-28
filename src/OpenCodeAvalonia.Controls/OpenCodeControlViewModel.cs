@@ -223,14 +223,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (SetField(ref _canSubmitActiveRunFollowUp, value))
             {
-                OnPropertyChanged(nameof(SubmitButtonText));
                 OnPropertyChanged(nameof(SubmitButtonHelpText));
                 OnPropertyChanged(nameof(SubmitButtonAutomationName));
             }
         }
     }
-
-    public string SubmitButtonText => CanSubmitActiveRunFollowUp ? "Follow up" : "Send";
 
     public string SubmitButtonHelpText => CanSubmitActiveRunFollowUp
         ? "Send follow-up to active run"

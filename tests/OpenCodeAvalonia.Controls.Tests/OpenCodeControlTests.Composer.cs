@@ -2797,7 +2797,7 @@ public sealed partial class OpenCodeControlTests
             fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Working");
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = true };
             var control = new OpenCodeControl { Session = fakeSession };
-            var window = new Window { Width = 900, Height = 700, Content = control };
+            var window = new Window { Width = 360, Height = 700, Content = control };
             window.Show();
             await WaitForLayoutAsync(4);
 
@@ -2809,9 +2809,13 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(cancelButton);
             Assert.True(cancelButton!.IsEnabled);
             Assert.True(submitButton!.IsEnabled);
-            Assert.Equal("Follow up", submitButton.Content);
+            Assert.Equal("Send", submitButton.Content);
+            Assert.Equal("Stop", cancelButton.Content);
             Assert.Equal("Send follow-up to active run", ToolTip.GetTip(submitButton));
             Assert.Equal("Send follow-up to active run", AutomationProperties.GetName(submitButton));
+            var submitBounds = GetBoundsRelativeTo(submitButton, control);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton, control);
+            Assert.InRange(Math.Abs(submitBounds.Width - cancelBounds.Width), 0, 1.5);
 
             composer!.Text = "steer the active run";
             composer.CaretIndex = composer.Text.Length;
