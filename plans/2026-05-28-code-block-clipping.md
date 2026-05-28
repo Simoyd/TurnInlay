@@ -33,7 +33,7 @@ Mode: implementation in the assigned task worktree after setup.
 - [x] Later implementation agent investigated the code-block clipping root cause and confirmed the fix remains the shared code-block ScrollViewer content gutter, not markdown parsing, outer transcript scrolling, or line metrics.
 - [x] Later implementation agent edited only in this task worktree.
 - [x] Later implementation agent ran appropriate validation and recorded results below.
-- [ ] Later implementation agent creates the required local task-branch commit unless blocked.
+- [x] Later implementation agent created local task-branch handoff commit `8f9a332 fix: reserve code block scrollbar gutter`.
 - [x] Updated `OpenCodeControlCodeBlockContentPadding` from `6` to `6,6,6,22` so the bottom gutter reserves the existing 14px horizontal scrollbar row plus clearance.
 - [x] Moved the code-block content padding from the `ScrollViewer` chrome to an inner content `Border` after targeted validation showed `ScrollViewer.Padding` alone left the final code token overlapped by the visible horizontal scrollbar.
 - [x] Strengthened `ControlScrollSurfacesReserveScrollbarGutters` with a wide fenced-code fixture, actual horizontal scrollbar discovery, and a spatial assertion that the final code token bottom keeps at least one visible scrollbar-height row of clearance above the scrollbar.
@@ -55,12 +55,13 @@ Mode: implementation in the assigned task worktree after setup.
 - Setup-only validation notes were superseded by the implementation validation recorded above.
 - Build/test validation was run through targeted controls tests and the fast non-slow solution suite; GUI launch remains intentionally not run.
 - Manual UI validation remains not run and operator-owned unless a later prompt explicitly authorizes that exact launch or manual validation route.
-- User scope explicitly forbids committing, pushing, merging, cleanup, and staging unrelated files; local task-branch commit remains not run because commit is out of scope for this implementation handoff.
-- Manual implementation blocker status: no blocker for the code/test fix; commit is blocked by explicit user scope.
+- Local task-branch handoff commit `8f9a332 fix: reserve code block scrollbar gutter` was created after implementation validation.
+- Push, merge, cleanup, and staging unrelated files remain not run/out of scope for this implementation handoff.
+- Manual implementation blocker status: no blocker remains for the code/test fix or local task-branch handoff commit.
 - Dedicated validation review gap was limited to missing plan evidence; the dedicated validation results are now recorded above.
 - No bypass, fake shim, placeholder, public API expansion, sample-only workaround, or GUI launch was used for the implementation.
 
 ## Risks
 
 - Manual GUI validation was not run by design; automated headless control tests prove the shared control layout regression.
-- The implementation remains uncommitted because the current implementation prompt forbids committing.
+- Push, merge, cleanup, and manual GUI validation remain not run/out of scope; the code/test/plan implementation is locally committed at `8f9a332`.
