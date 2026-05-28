@@ -1,7 +1,7 @@
 # Runtime Persistence Boundary Investigation Plan
 
 Date: 2026-05-28
-Status: implementation committed locally at `5d73125e29fb5e7086b6275a0bfe5e4513fd1fad`; runtime synthetic terminal-row recovery and minimal SampleHost wiring are applied; review blocker on over-broad unfinished-turn suppression fixed; focused runtime validation passed; broader validation remains coordinator-owned
+Status: implementation committed locally at `5d73125e29fb5e7086b6275a0bfe5e4513fd1fad`; steering-integration max-confidence review complete; active-run follow-up failure classification needs a narrow follow-up implementation before merging with current `dev`
 Task branch: `ai/persistence-boundaries-plan`
 Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-persistence-boundaries-plan`
 
@@ -143,6 +143,53 @@ None for Slice 1 or Slice 2 under the conservative defaults above.
 
 Human decisions are needed only if implementation expands to default-on observed in-flight audit journaling, destructive retention cleanup, public host APIs/options, pane-owned transcript persistence, provider/account live proof claims, or automatic sidecar restart/reattach behavior.
 
+## Steering Integration Addendum
+
+Current `dev` added active-run prompt follow-up/steering and queued follow-up UI after this task branch was cut. A 2026-05-28 max-confidence review compared current `dev` (`81d2fc6`) against this task branch (`90a11c3`) and found the persistence boundary remains correct with one required integration fix.
+
+### Decision
+
+- Keep upstream/OpenCode as the authoritative store for real active-run follow-up prompts, tool calls, assistant output, and transcript facts.
+- Keep queued follow-up UI, composer draft/follow-up mode, local steering state, tool-call follow-up adornments, streamed tokens, and tool history non-durable in OCA local persistence.
+- Keep the runtime terminal-row store limited to OCA-owned synthetic prompt terminal rows.
+- Before integrating this branch with current `dev`, change active-run follow-up POST/HTTP failure handling so a rejected or pre-accept follow-up does **not** create or persist a synthetic terminal error row against the previous active prompt.
+- Only create/persist a synthetic terminal row for an active-run follow-up when that follow-up prompt is confirmed present/accepted and is the prompt being closed.
+
+### Why
+
+Current `dev` active-run follow-up submission creates an optimistic follow-up user message, posts `/prompt_async`, and on POST failure rolls back the optimistic message before calling command failure recovery. The existing terminal prompt failure path finds the latest remaining assistant-reply-expected user prompt. After rollback, that can be the previous active prompt rather than the rejected follow-up. If the terminal-row persistence slice is merged unchanged, this false attachment can become durable.
+
+### Implementation Handoff For Steering Compatibility
+
+- Merge/rebase the persistence work onto current `dev` while preserving current active-run steering code and docs; do not take the older task-branch submit/control/docs shape wholesale.
+- In active-run follow-up POST failure before upstream acceptance, surface the submission error through normal error state/refresh behavior and preserve current draft semantics; do not append a terminal prompt-result row to the previous active prompt.
+- If a follow-up is accepted/present and later receives prompt-scoped terminal failure evidence, use the accepted follow-up prompt id for synthetic terminal-row creation/persistence.
+- Keep prompt-id-aware terminal checks from this branch, especially latest-prompt-only generic interruption suppression.
+- Leave SampleHost changes limited to pane `StorageRoot`/`PersistenceOptions` wiring with `AutosaveEnabled = false` and `RestoreLatestAutosaveOnStart = false`.
+
+### Additional Steering Acceptance Criteria
+
+- Rejected/pre-accept active-run follow-up POST failure does not create an in-memory synthetic terminal row against the previous active prompt and writes no terminal-row file for that false prompt closure.
+- Accepted active-run follow-up terminal failure, if represented locally, creates/persists a row scoped to the accepted follow-up prompt id, not the original active prompt.
+- Exact-session reattach with an unfinished follow-up classifies the latest follow-up prompt, not the earlier active/tool-call prompt.
+- Control projection recomputes queued adornment from restored transcript/state and clears queued styling when a terminal row closes that prompt.
+- Docs state queued/follow-up UI state is recomputed and not persisted in `StorageRoot`, snapshots, terminal-row files, or SampleHost shell state.
+
+### Additional Steering Validation
+
+- Focused runtime test for rejected/pre-accept active-run follow-up POST failure with persistence enabled: no terminal row in memory and no terminal-row file for the prior prompt.
+- Focused runtime test for accepted follow-up terminal-row persistence/restore with metadata scoped to the follow-up prompt id.
+- Focused runtime exact-session reattach test for unfinished follow-up classification.
+- Focused control projection test for queued follow-up followed by runtime terminal error/interrupted row.
+- Preserve existing steering tests and existing terminal-row persistence tests.
+- After implementation: `dotnet build OpenCodeAvalonia.sln`, focused tests, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, `Risk=RuntimePolling`, `Risk=TranscriptRendering`, docs checks, and `Risk=RuntimeSidecar` only if route/sidecar behavior is changed or claimed.
+
+### Human Decisions
+
+None for the conservative steering compatibility fix.
+
+Human decisions are needed only to persist rejected follow-up audit rows, queued UI/state, drafts, a local follow-up queue, broad observed in-flight audit journaling, destructive retention cleanup, public API changes, provider/live proof claims, or automatic sidecar restart/reattach behavior.
+
 ## Gaps, Concerns, And Blockers
 
 - Need exact on-disk shape and storage path naming for synthetic terminal-row records during implementation.
@@ -185,6 +232,7 @@ Human decisions are needed only if implementation expands to default-on observed
 | Upstream submodule local source | Not initialized in task worktree | Submodule init would mutate state | Use read-only web/source references instead; do not initialize submodule for this planning pass. |
 | Product scope decision | Not needed yet | Required only if broad in-flight audit journaling/default retention/public API changes are promoted | Conservative default starts with synthetic terminal-row recovery and exact-session-safe merge. |
 | Upstream/OpenCode source parity | Partial/read-only | Repo-selected custom fork/source proof during implementation if making stronger current-RID sidecar claims | Public upstream source supports the pattern but is not artifact proof for provider/live behavior. |
+| Steering compatibility | Needs follow-up implementation | Integrate persistence with current `dev` active-run follow-up semantics | Max-confidence review found no new persistence category, but active-run follow-up POST failure must not durably close the previous prompt. |
 
 ## Flat Done Ledger
 
@@ -208,3 +256,9 @@ Human decisions are needed only if implementation expands to default-on observed
 - [x] status: done | owner: @implementation lane | scope: review blocker fix | deliverable: restored terminal-row merge no longer globally disables idle unfinished latest-turn classification | verification: source diff in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`; focused regression test added for older restored terminal row plus unfinished latest prompt | blocker: none
 - [x] status: done | owner: @implementation lane | scope: validation | deliverable: focused runtime validation for terminal-row recovery and review-blocker regression | verification: passed `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~ExactSessionRestore`; first run failed on the new regression test before prompt-aware terminal-turn classification was added | blocker: none
 - [x] status: done | owner: @build | scope: handoff | deliverable: local task-branch commit for the implementation | verification: commit `5d73125e29fb5e7086b6275a0bfe5e4513fd1fad` (`Persist synthetic terminal rows`) | blocker: none
+- [x] status: done | owner: investigate lane | scope: steering/runtime max-confidence review | deliverable: read-only report | verification: task/session `session-id-0733` | blocker: none
+- [x] status: done | owner: investigate lane | scope: steering state-boundary/privacy review | deliverable: read-only report | verification: task/session `session-id-0732` | blocker: none
+- [x] status: done | owner: investigate lane | scope: steering UI/SampleHost review | deliverable: read-only report | verification: task/session `session-id-0731` | blocker: none
+- [x] status: done | owner: investigate lane | scope: steering tests/docs validation-plan review | deliverable: read-only report | verification: task/session `session-id-0730` | blocker: none
+- [x] status: done | owner: @build | scope: steering synthesis | deliverable: max-confidence addendum for active-run follow-up compatibility | verification: Steering Integration Addendum in this plan | blocker: none
+- [ ] status: pending | owner: future implementation lane | scope: steering compatibility implementation | deliverable: active-run follow-up POST failure no longer creates/persists terminal row against previous prompt; combined tests/docs updated | verification: future focused tests plus fast/risk validation | blocker: implementation not requested in this max-confidence planning pass
