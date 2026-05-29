@@ -15,7 +15,10 @@
   <Style Selector=":is(TextBlock).ocaChrome.codeBlockToken">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlCodeBlockTokenLineHeight}" />
   </Style>
-  <Style Selector="SelectableTextBlock.transcriptSelectableHitArea">
+  <Style Selector=":is(TextBlock).ocaChrome.codeBlockContent">
+    <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlCodeBlockTokenLineHeight}" />
+  </Style>
+  <Style Selector=":is(SelectableTextBlock).transcriptSelectableHitArea">
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="Button.ocaChrome">

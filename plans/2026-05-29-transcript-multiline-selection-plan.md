@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence review complete; ready for a separate implementation prompt.
+- Phase: implementation lane complete; restart/resume checkpoint captured in this task branch; coordinator review/merge/push still pending.
 - Date: 2026-05-29.
-- Scope: plan only; no product code, tests, styles, or runtime behavior changed in this task.
-- Current confidence: high that code blocks are the main fragmented-selection source and that the next implementation should attempt one inline-rich `SelectableTextBlock` owner per code block, after characterization tests prove text fidelity.
+- Scope: code-block-only multiline selection implementation; no cross-bubble, prose-to-code, transcript scroll, copy button, toggle, virtualization, or sample app launch work.
+- Current confidence: high that the inline-rich one-owner path works for code blocks based on headless selection API tests, rendered structural tests, syntax foreground checks, and risk/fast-suite validation recorded below.
 
 ## Goal
 
@@ -44,16 +44,21 @@ User-stated boundaries:
 | Ran max-confidence review | Done | Four additional read-only `investigate` lanes reviewed inline feasibility, rendering architecture, validation, and UX/accessibility; synthesis recorded below. |
 | Inspected relevant rendering/tests/docs | Done | `OpenCodeControl.axaml`, markdown renderer/model/highlighter, existing transcript plans, and controls tests inspected. |
 | Added durable plan artifact | Done | This file. |
+| Implemented one selectable code-content owner | Done | Added internal `SelectableCodeBlockText : SelectableTextBlock`; replaced the code-block body token-control tree with one owner bound to `Code` and `CodeLines`. |
+| Preserved inline syntax highlighting | Done | `SelectableCodeBlockText` builds `Run` inlines with `SyntaxTokenForegroundConverter.BrushFor(...)`; rendered test asserts keyword/number/string foregrounds. |
+| Proved selected-text fidelity for edge cases | Done | Rendered code-block test covers blank middle line, trailing blank line, trailing spaces, indentation, long line, whole-block selection, and range selection. |
+| Retargeted layout/scroll tests | Done | Code-block line metrics and horizontal scrollbar tests now assert the single `SelectableCodeBlockText` owner rather than old token `TextBlock`s. |
+| Updated active implementation evidence | Done | Implementation addendum and validation notes recorded in this plan. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Blocker or bypass | Status | Current handling |
 | --- | --- | --- |
-| Product code implementation | Not run | This task is an investigation/plan only. Implementation requires a separate write pass. |
-| Build/test validation | Not applicable for this docs-only plan | Product code/tests/build/runtime behavior were untouched. Docs-only checks are sufficient for this task. |
+| Product code implementation | Done in implementation lane | Code-block body rendering now uses one inline-rich selectable owner per code block. |
+| Build/test validation | Done with notes | Focused tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and serial fast-suite validation passed. The exact solution-level fast-suite command failed twice with unrelated Avalonia headless dispatcher ownership errors in different controls tests; both exact failures and the controls project fast suite passed when rerun in isolation. |
 | Manual UI selection proof | Not run | No GUI/sample app launch was requested or run. Future implementation should report manual smoke honestly unless explicitly delegated. |
-| Avalonia inline selection proof | Open implementation prerequisite | Source/API evidence is favorable, but future implementation should add characterization tests before depending on inline-rich selectable code blocks. |
-| Syntax highlighting versus plain-code fallback | Defaulted for now | Preserve syntax highlighting with one inline-rich selectable owner if feasible. If implementation proves that impossible, ask before falling back to plain code that loses colors. |
+| Avalonia inline selection proof | Done headlessly | Characterization test uses real `SelectableTextBlock` `SelectionStart`, `SelectionEnd`, `SelectedText`, `SelectAll`, and `Copy()` for multiline `Text` and inline `Run`/`LineBreak` content. |
+| Syntax highlighting versus plain-code fallback | No fallback used | Inline-rich selectable owner preserves representative token foregrounds; no plain-text product tradeoff was accepted. |
 | Behavioral pointer-drag proof | Manual/implementation evidence pending | Headless API selection can prove flattened text fidelity; manual smoke remains useful for desktop pointer feel if delegated. |
 
 ## Xhigh Investigation Lanes
@@ -212,3 +217,70 @@ Decision needed only if the recommended inline-rich code-block path fails: choos
 ## Final Recommendation
 
 Implement multiline selection first for code blocks by replacing the token-per-`SelectableTextBlock` body with one selectable code-content owner. Try the syntax-preserving inline `SelectableTextBlock` path first, because it best satisfies the user need while preserving current visuals. Keep non-code prose conservative in the first pass and avoid cross-bubble or prose-to-code selection.
+
+## Implementation Addendum
+
+Implementation lane result:
+
+- Chosen shape: internal `SelectableCodeBlockText : SelectableTextBlock` with styled `Code` and `CodeLines` inputs. This keeps Avalonia-native selection behavior, existing `TextBlock` styling semantics, and the current code-block shell/scroll container, while removing token-per-control selection fragmentation.
+- Rendering: `OpenCodeControl.axaml` now keeps `MarkdownCodeBlock`, header, language label, `Copy code` button, horizontal `ScrollViewer`, and content padding, but replaces the nested `ItemsControl`/token controls with one `<controls:SelectableCodeBlockText Classes="ocaChrome codeBlockContent transcriptSelectableHitArea" ... />`.
+- Syntax highlighting: the owner builds one `InlineCollection` from `CodeLines`, using `Run` foregrounds from `SyntaxTokenForegroundConverter.BrushFor(...)` and explicit `LineBreak`s between canonical `Code` lines.
+- Text fidelity: canonical text comes from `Code` with normalized line endings. `CodeLines` is used only for visual token segmentation. Blank-line placeholder tokens from the syntax highlighter are not emitted as `Run(" ")`, so selected text does not gain fake spaces on blank lines.
+- Edge handling: consecutive line breaks represent blank middle lines and trailing blank lines; token text preserves indentation, trailing spaces, and long-line text; selection tests normalize platform line endings for comparison.
+- Scope preserved: no transcript `ScrollViewer#TranscriptScrollViewer`, `ItemsRepeater#TranscriptItems`, `NonVirtualizingStackLayout`, copy button handler, toggle handler, code-block header/shell, scroll code, or virtualization policy changes were made.
+
+Validation results from this lane:
+
+- passed: focused controls tests by exact filter for `SelectableTextBlockSelectionSpansMultilineTextAndInlineRuns`, `FencedCodeBlockRendersOneSelectableOwnerWithInlineSyntaxAndExactSelectableText`, `TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome`, `CodeBlockTextUsesExplicitNonClippingLineMetrics`, and `ControlScrollSurfacesReserveScrollbarGutters`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`.
+- failed twice, then isolated reruns passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed with Avalonia headless dispatcher ownership errors in unrelated controls tests (`ControlHidesTaskProgressWhenUnsupportedOrDisabled`, then `ComposerCompactSecondaryActionsPreserveOrderWhenAttachAndAgentCannotFit`). Both exact failing tests passed when rerun individually, and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"` passed.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- not run: manual GUI pointer-drag smoke, per repo/user instruction not to launch GUI/sample apps.
+
+## Restart Resume Checkpoint
+
+Checkpoint reason: the operator is restarting OpenCode after model token exhaustion. This section captures the current implementation state so a fresh agent can resume safely.
+
+Task worktree and branch:
+
+- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-transcript-multiline-selection-plan`.
+- Branch: `ai/transcript-multiline-selection-plan`.
+- Previous committed plan tips before implementation: `098b2b2` (`docs: plan transcript multiline selection`) and `e2937d8` (`docs: stress-test transcript multiline selection plan`).
+
+Current changed-file set at checkpoint:
+
+- `plans/2026-05-29-transcript-multiline-selection-plan.md`.
+- `src/OpenCodeAvalonia.Controls/SelectableCodeBlockText.cs`.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs`.
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Shared.cs`.
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`.
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptScroll.cs`.
+
+Implementation state:
+
+- The code-block body no longer renders one selectable control per syntax token.
+- `OpenCodeControl.axaml` now renders one `SelectableCodeBlockText` under the existing `MarkdownCodeBlock` code-body `ScrollViewer`/padding shell.
+- `SelectableCodeBlockText` derives from `SelectableTextBlock`, exposes styled `Code` and `CodeLines` properties, rebuilds inline `Run`/`LineBreak` content from token lines, preserves token foregrounds through `SyntaxTokenForegroundConverter.BrushFor`, and avoids emitting blank-line placeholder tokens as selectable spaces.
+- `OpenCodeControl.Styles.axaml` adds `codeBlockContent` line-height styling and broadens the transparent hit-area selector with `:is(SelectableTextBlock)` so the derived code owner keeps the hit-area behavior.
+- Tests were updated away from old `codeBlockToken` visual assumptions and toward a single `SelectableCodeBlockText` code-content owner.
+
+Validation evidence already recorded by the implementation lane:
+
+- Focused exact controls tests passed for multiline `SelectableTextBlock` behavior, one-owner code-block rendering, existing selectable/chrome scope, code line metrics, and horizontal scrollbar gutter behavior.
+- `Risk=TranscriptRendering` passed.
+- `Risk=TranscriptScroll` passed.
+- The solution fast suite had two unrelated Avalonia headless dispatcher ownership failures in different controls tests; each exact failing test passed in isolation, the controls-project fast suite passed, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed.
+- Manual GUI pointer-drag smoke was not run.
+
+Recommended resume steps for the next agent:
+
+1. Reread `AGENTS.md` and reload `worktree-flow`.
+2. Use the task worktree above; do not edit the protected root.
+3. Run preflight: `git rev-parse --show-toplevel`, `git branch --show-current`, `git status --short --untracked-files=all`.
+4. Review the eight-file changed set listed above, especially the new `SelectableCodeBlockText` implementation and tests.
+5. If time allows, run an independent review lane for layout/scroll/selection-risk before final closeout.
+6. Before merge/push closeout, rerun at least `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Speed!=Slow` from the current branch tip, or honestly report any skipped validation.
+7. Manual UI smoke remains useful but is operator-owned unless explicitly delegated.

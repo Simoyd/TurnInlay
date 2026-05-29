@@ -336,28 +336,11 @@
                                             <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
                                           </DockPanel>
                                         </Border>
-                                          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
-                                           <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
-                                             <ItemsControl ItemsSource="{Binding CodeLines}">
-                                               <ItemsControl.ItemTemplate>
-                                                 <DataTemplate>
-                                                   <ItemsControl MinHeight="{DynamicResource OpenCodeControlCodeBlockLineMinHeight}" ItemsSource="{Binding Tokens}">
-                                                     <ItemsControl.ItemsPanel>
-                                                       <ItemsPanelTemplate>
-                                                         <StackPanel Orientation="Horizontal" Spacing="0" />
-                                                       </ItemsPanelTemplate>
-                                                     </ItemsControl.ItemsPanel>
-                                                     <ItemsControl.ItemTemplate>
-                                                       <DataTemplate>
-                                                           <SelectableTextBlock Classes="ocaChrome codeBlockToken transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}" Text="{Binding Text}" />
-                                                       </DataTemplate>
-                                                     </ItemsControl.ItemTemplate>
-                                                   </ItemsControl>
-                                                 </DataTemplate>
-                                               </ItemsControl.ItemTemplate>
-                                             </ItemsControl>
-                                           </Border>
-                                        </ScrollViewer>
+                                           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
+                                            <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
+                                              <controls:SelectableCodeBlockText Classes="ocaChrome codeBlockContent transcriptSelectableHitArea" Code="{Binding Code}" CodeLines="{Binding CodeLines}" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" MinHeight="{DynamicResource OpenCodeControlCodeBlockLineMinHeight}" TextWrapping="NoWrap" />
+                                            </Border>
+                                         </ScrollViewer>
                                       </StackPanel>
                                     </Border>
                                     <ItemsControl IsVisible="{Binding HasLinks}" ItemsSource="{Binding Links}">
