@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: implementation lane complete; restart/resume checkpoint captured in this task branch; coordinator review/merge/push still pending.
+- Phase: implementation lane integrated with latest `origin/dev` and post-integration validation complete; coordinator review/merge/push still pending.
 - Date: 2026-05-29.
 - Scope: code-block-only multiline selection implementation; no cross-bubble, prose-to-code, transcript scroll, copy button, toggle, virtualization, or sample app launch work.
 - Current confidence: high that the inline-rich one-owner path works for code blocks based on headless selection API tests, rendered structural tests, syntax foreground checks, and risk/fast-suite validation recorded below.
@@ -49,13 +49,16 @@ User-stated boundaries:
 | Proved selected-text fidelity for edge cases | Done | Rendered code-block test covers blank middle line, trailing blank line, trailing spaces, indentation, long line, whole-block selection, and range selection. |
 | Retargeted layout/scroll tests | Done | Code-block line metrics and horizontal scrollbar tests now assert the single `SelectableCodeBlockText` owner rather than old token `TextBlock`s. |
 | Updated active implementation evidence | Done | Implementation addendum and validation notes recorded in this plan. |
+| Integrated latest `origin/dev` | Done | `git fetch origin`; `git merge origin/dev` completed cleanly with automatic merges in `OpenCodeControl.axaml` and `OpenCodeControlTests.Shared.cs`. |
+| Preserved workspace startup overlap | Done | Post-merge branch-specific diff remains the intended eight-file transcript selection set; dev's startup overlay/workspace selector files are present from `origin/dev` and not branch-specific. |
+| Ran post-integration validation | Done | Focused selection tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, fast suite, and serial build rerun passed; first non-serial build hit sample-host PDB access race and is recorded below. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Blocker or bypass | Status | Current handling |
 | --- | --- | --- |
 | Product code implementation | Done in implementation lane | Code-block body rendering now uses one inline-rich selectable owner per code block. |
-| Build/test validation | Done with notes | Focused tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and serial fast-suite validation passed. The exact solution-level fast-suite command failed twice with unrelated Avalonia headless dispatcher ownership errors in different controls tests; both exact failures and the controls project fast suite passed when rerun in isolation. |
+| Build/test validation | Done with notes | Pre-integration validation is recorded below. Post-integration focused tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, required fast suite, and serial solution build rerun passed. First post-integration non-serial solution build failed with sample-host PDB file-access `AVLN9999` errors, then `dotnet build OpenCodeAvalonia.sln -m:1` passed. |
 | Manual UI selection proof | Not run | No GUI/sample app launch was requested or run. Future implementation should report manual smoke honestly unless explicitly delegated. |
 | Avalonia inline selection proof | Done headlessly | Characterization test uses real `SelectableTextBlock` `SelectionStart`, `SelectionEnd`, `SelectedText`, `SelectAll`, and `Copy()` for multiline `Text` and inline `Run`/`LineBreak` content. |
 | Syntax highlighting versus plain-code fallback | No fallback used | Inline-rich selectable owner preserves representative token foregrounds; no plain-text product tradeoff was accepted. |
@@ -284,3 +287,23 @@ Recommended resume steps for the next agent:
 5. If time allows, run an independent review lane for layout/scroll/selection-risk before final closeout.
 6. Before merge/push closeout, rerun at least `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Speed!=Slow` from the current branch tip, or honestly report any skipped validation.
 7. Manual UI smoke remains useful but is operator-owned unless explicitly delegated.
+
+## Post-Integration Addendum
+
+Integration result:
+
+- `git fetch origin` refreshed the documented integration authority.
+- `git merge origin/dev` completed cleanly using the `ort` strategy.
+- Changed-in-both files were `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` and `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Shared.cs`; no manual conflict marker resolution was required.
+- The merged `OpenCodeControl.axaml` keeps dev's automatic startup overlay/workspace startup additions and this branch's replacement of the code-block token-control body with a single `SelectableCodeBlockText` under the existing code block `ScrollViewer` shell.
+- The merged `OpenCodeControlTests.Shared.cs` keeps dev's startup/session fake capabilities and this branch's `NormalizeNewlines(...)` test helper.
+- After integration, `git diff origin/dev..HEAD --name-status` shows only this task's intended eight-file branch-specific set: this plan, `SelectableCodeBlockText.cs`, `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.XamlHelpers.cs`, and the three controls test files.
+
+Post-integration validation:
+
+- failed, then passed on serial rerun: `dotnet build OpenCodeAvalonia.sln` failed with Avalonia `AVLN9999` PDB file-access errors in `OpenCodeAvalonia.DebugHost` and `OpenCodeAvalonia.ZellijSampleHost`; `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SelectableTextBlockSelectionSpansMultilineTextAndInlineRuns|FullyQualifiedName~FencedCodeBlockRendersOneSelectableOwnerWithInlineSyntaxAndExactSelectableText|FullyQualifiedName~TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome|FullyQualifiedName~CodeBlockTextUsesExplicitNonClippingLineMetrics|FullyQualifiedName~ControlScrollSurfacesReserveScrollbarGutters"` passed 5/5.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` passed 12/12 matching controls tests.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed 15/15 matching controls tests.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed all matching projects: LspBroker 13/13, Core 16/16, Runtime 399/399, Controls 261/261, DebugHost 25/25, ZellijSampleHost 138/138.
+- not run: manual GUI pointer-drag smoke, per repo/user instruction not to launch GUI/sample apps.
