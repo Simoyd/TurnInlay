@@ -196,6 +196,12 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetMaxWidth"), runTargetContent.MaxWidth);
             Assert.DoesNotContain(runTargetContent.Children.OfType<TextBlock>(), block => string.Equals(block.Text, "v", StringComparison.Ordinal));
             Assert.IsType<ShapePath>(runTargetContent.Children[1]);
+            var selectorLineHeight = ReadResource<double>(control, "OpenCodeControlComposerSelectorLineHeight");
+            var agentText = GetVisibleComposerSelectorText(agentPicker);
+            var runTargetText = GetVisibleComposerSelectorText(runTargetButton);
+            Assert.Equal(selectorLineHeight, agentText.LineHeight);
+            Assert.Equal(selectorLineHeight, runTargetText.LineHeight);
+            AssertComposerSelectorTextBaselinesAligned(agentPicker, runTargetButton, control, 1.0);
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), cancelButton!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), submitButton!.Padding);
@@ -1001,6 +1007,7 @@ public sealed partial class OpenCodeControlTests
             Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
             Assert.True(attachBounds.Right + actionGap <= agentBounds.Left + tolerance, "Compact Attach should occupy the left column while the selector group starts in the right column.");
             Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
+            AssertComposerSelectorTextBaselinesAligned(agentPicker, runTargetButton, control, 1.0);
             Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Primary agent and run target should stay on one compact row while they fit together.");
             Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
             Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact secondary-row measure should contain every arranged control.");
@@ -3331,5 +3338,24 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static TextBlock GetVisibleComposerSelectorText(Control selector)
+    {
+        return Assert.Single(selector.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block => IsEffectivelyVisible(block) && !string.IsNullOrWhiteSpace(block.Text)));
+    }
+
+    private static void AssertComposerSelectorTextBaselinesAligned(ComboBox agentPicker, Button runTargetButton, Visual ancestor, double tolerance)
+    {
+        var agentText = GetVisibleComposerSelectorText(agentPicker);
+        var runTargetText = GetVisibleComposerSelectorText(runTargetButton);
+        var agentBounds = GetBoundsRelativeTo(agentText, ancestor);
+        var runTargetBounds = GetBoundsRelativeTo(runTargetText, ancestor);
+
+        Assert.InRange(Math.Abs(agentText.LineHeight - runTargetText.LineHeight), 0, tolerance);
+        Assert.InRange(Math.Abs(agentBounds.Top - runTargetBounds.Top), 0, tolerance);
+        Assert.InRange(Math.Abs(agentBounds.Height - runTargetBounds.Height), 0, tolerance);
     }
 }
