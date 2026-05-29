@@ -6,7 +6,7 @@ Date: 2026-05-29
 
 - Phase: first managed WSL source slice implemented; live WSL/provenance proof remains blocked/not run.
 - Current branch context: follows the manual external WSL target slice on `ai/wsl-windows-sidecar-investigation`.
-- Current recommendation: coordinator review/handoff the source slice, then schedule explicit live Windows+WSL/provenance proof before any first-RC support claim.
+- Current recommendation: source implementation is locally committed on this task branch; schedule explicit live Windows+WSL/provenance proof before any first-RC support claim.
 - Current confidence: high for source-tested implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
 
 ## Goal
@@ -20,21 +20,21 @@ The first managed slice should make the happy path work and show clear error mes
 - Manual external WSL support is implemented: SampleHost can persist local/manual WSL targets, pass `ServerEndpoint` and `ServerWorkspacePath`, and fail closed on target/endpoint/server-path session mismatches.
 - `run-windows.cmd` builds/ensures the current Windows RID sidecar only. It does not build a WSL/Linux sidecar.
 - OpenCode Desktop's current documented WSL route is manual `opencode serve` inside WSL plus desktop connection. Mature ADEs usually trend toward managed target backends, but still make the execution target explicit.
-- Managed WSL launch, external endpoint auth, WSL distro/path picker polish, target-aware recent paths, live Windows+WSL proof, and host-side open/reveal of WSL paths remain deferred.
+- Managed WSL source launch support is implemented, but external endpoint auth, WSL distro/path picker polish, target-aware recent paths, live Windows+WSL proof, and host-side open/reveal of WSL paths remain deferred.
 
-## Scope For Next Slice
+## Implemented Source Slice
 
-Prioritize a managed WSL happy path:
+The first managed WSL source slice implemented the conservative happy path foundation:
 
 1. Select explicit WSL target/distro and Linux workspace path.
-2. Resolve/build/prove a repo-selected Linux custom sidecar artifact for that distro or a documented equivalent current-RID-in-WSL artifact route.
-3. Launch the WSL-side server from Windows in a controlled way.
-4. Connect SampleHost/runtime using generated/local managed endpoint details and `ServerWorkspacePath`.
+2. Resolve a repo-selected Linux custom sidecar path for that distro through `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH`, fail closed unless WSL-side stamp/hash provenance is present and matching, and keep full live artifact proof blocked until an operator-authorized WSL run.
+3. Construct the WSL-side server launch from Windows in a controlled way without passing generated credentials on the command line.
+4. Connect SampleHost/runtime using runtime-owned generated endpoint/auth details and the WSL `ExecutionTarget.WorkspacePath`; managed WSL does not use public `ServerEndpoint`/`ServerWorkspacePath`.
 5. Preserve target-aware identity for sessions, catalog, terminal-row persistence, exact recovery, and menu/detail display.
-6. Stop/cleanup enough to avoid obvious orphaned process leaks in normal close/cancel paths.
+6. Avoid broad cleanup commands; live WSL process-group cleanup proof remains blocked/not run.
 7. Show clear error messages when prerequisites fail.
 
-## Out Of Scope For Next Slice
+## Out Of Scope / Remaining Deferred Work
 
 - Rich error flows, complex retry UX, wizard-style repair, or advanced recovery flows.
 - External endpoint auth contract for manual servers unless explicitly promoted before implementation.
@@ -49,7 +49,7 @@ Prioritize a managed WSL happy path:
 
 ### P0: Managed WSL sidecar happy path
 
-This is the next major implementation target.
+Implemented as a source-tested foundation. Remaining P0 proof work is live validation, Linux artifact/provenance proof in an authorized WSL environment, and any follow-up fixes that proof exposes.
 
 Required shape:
 
@@ -65,12 +65,12 @@ Required shape:
 - Managed cleanup must stop only the exact runtime-owned WSL process/process group on normal close, cancellation, readiness timeout, and endpoint/auth validation failure. Do not use broad distro termination or broad `opencode` process cleanup.
 - Managed WSL credentials must be generated/runtime-owned, redacted from diagnostics, never persisted, and not passed through command-line arguments.
 
-Open implementation questions:
+Remaining implementation/proof questions:
 
-- How to build or locate the repo-selected Linux custom sidecar inside WSL.
+- How to build or locate the repo-selected Linux custom sidecar inside WSL without requiring manual `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH` setup.
 - Whether the Windows `SidecarEnsure` tool should grow a WSL/Linux target mode or a separate WSL ensure helper should own that route.
-- How to pass generated credentials and capture readiness/endpoint/auth from the WSL-launched process without command-line secret exposure or public managed internals.
-- How to prove process cleanup from Windows reliably enough for first managed support without killing unrelated WSL work.
+- How to harden generated credential/readiness handoff after live proof without exposing command-line secrets or public managed internals.
+- How to prove WSL process cleanup from Windows reliably enough for first managed support without killing unrelated WSL work.
 - Whether the selected WSL distro has the required build/runtime prerequisites; the first slice should fail clearly when it does not.
 
 ### P1: External endpoint auth
@@ -140,7 +140,7 @@ This should not block managed WSL happy path.
 
 ### P6: Rich failure flows
 
-For the next slice, clear error messages are enough.
+For the implemented source slice, clear error messages were enough.
 
 Later rich flows may include:
 
@@ -151,9 +151,11 @@ Later rich flows may include:
 - distinguish path invalid vs auth vs server down vs sidecar build failure,
 - and guided repair.
 
-Do not spend the next slice building these unless required to make the happy path safe.
+Do not spend the next follow-up building these unless required to make the happy path safe.
 
-## Acceptance Criteria For Next Managed Slice
+## Acceptance Criteria And Current Status
+
+Source implementation status:
 
 - Windows SampleHost can start a managed WSL OpenCode server for one selected distro/workspace happy path.
 - Windows and WSL panes can coexist without sharing the wrong sidecar/server.
@@ -167,7 +169,7 @@ Do not spend the next slice building these unless required to make the happy pat
 - Failures show clear user-facing error messages and record enough diagnostics for developers/operators.
 - Manual external WSL route remains available and accurately documented as operator-owned unless explicitly changed.
 
-## Validation Strategy
+## Validation Strategy And Evidence
 
 Source/test validation:
 
@@ -205,7 +207,7 @@ Read-only lanes used:
 
 Synthesized defaults:
 
-- No new human decision is needed for implementation if the next slice lands as managed WSL happy-path work without making a first-RC support claim.
+- No new human decision was needed for implementation because the source slice landed as managed WSL happy-path work without making a first-RC support claim.
 - A human/product decision is required before claiming first-RC managed WSL support, allowing non-loopback/WSL-IP fallback, persisting any secret, or treating official/user-started WSL OpenCode as managed support.
 - Implement managed WSL as a new runtime-owned acquisition mode, not by reusing public `ServerEndpoint` or weakening current Windows current-RID behavior.
 - Keep generated endpoint/auth/process details private and ephemeral; persist target/acquisition mode, distro/authority, server path, session ids, and non-secret provenance only when needed.
@@ -215,13 +217,13 @@ Synthesized defaults:
 - Do not propagate Windows provider/OpenCode credential environment into WSL by default; WSL and Windows remain separate provider/tool/config environments.
 - Treat `/mnt/<drive>/...` as an explicit WSL path with warning/labeling, and keep UNC paths as Windows-target paths.
 
-Material gaps found and folded into this plan:
+Material gaps found by the review and addressed or carried forward:
 
-- Current runtime config has no managed target/acquisition model; `ServerEndpoint` bypasses the built-in lease path and `ServerWorkspacePath` is external-endpoint-only.
-- Current shared sidecar lease and startup-failure latch are not target/distro-scoped enough for managed WSL.
-- Current snapshot/autosave and global event paths still rely on normalized host workspace path in places; managed WSL needs target/server-path-aware identity or fail-closed behavior.
-- Current SampleHost catalog bootstrap/default model path can use one workspace environment for all panes; Windows and WSL provider/tool environments must not be conflated.
-- Windows Job Object containment does not prove Linux child cleanup; cleanup needs an owned WSL-side process/process-group strategy.
+- Runtime config now has a managed target/acquisition model; `ServerEndpoint` remains the external bypass path and `ServerWorkspacePath` remains external-endpoint-only.
+- Shared sidecar lease identity and startup-failure latching are now target/distro/acquisition scoped for source-tested separation.
+- Snapshot/autosave, terminal-row, global event, request-header, attach/catalog, and exact-recovery paths now carry target/server-path-aware identity where source-testable.
+- SampleHost catalog/default model copying no longer silently crosses incompatible Windows/current-RID and WSL target environments.
+- Windows Job Object containment still does not prove Linux child cleanup; live WSL cleanup proof remains carried forward.
 - Live Windows+WSL networking, Linux artifact provenance, concurrent Windows+WSL isolation, and process cleanup remain unproven until explicitly authorized live validation.
 
 ## Manual Blocker And Bypass Ledger
