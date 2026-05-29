@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: investigation complete; ready for a separate implementation prompt.
+- Phase: max-confidence review complete; ready for a separate implementation prompt.
 - Date: 2026-05-29.
 - Scope: plan only; no product code, tests, styles, or runtime behavior changed in this task.
-- Current confidence: high that code blocks are the main fragmented-selection source; medium-high that a single `SelectableTextBlock` with inline runs can preserve syntax colors and enable multiline selection after implementation-mode proof.
+- Current confidence: high that code blocks are the main fragmented-selection source and that the next implementation should attempt one inline-rich `SelectableTextBlock` owner per code block, after characterization tests prove text fidelity.
 
 ## Goal
 
@@ -41,6 +41,7 @@ User-stated boundaries:
 | Loaded required workflow skill | Done | `worktree-flow` was already active in this conversation and followed for task-worktree creation/handoff. |
 | Created exclusive task worktree | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-transcript-multiline-selection-plan` on `ai/transcript-multiline-selection-plan`, branched from fetched `origin/dev`. |
 | Dispatched read-only xhigh subagents | Done | Four `investigate` lanes recorded below. |
+| Ran max-confidence review | Done | Four additional read-only `investigate` lanes reviewed inline feasibility, rendering architecture, validation, and UX/accessibility; synthesis recorded below. |
 | Inspected relevant rendering/tests/docs | Done | `OpenCodeControl.axaml`, markdown renderer/model/highlighter, existing transcript plans, and controls tests inspected. |
 | Added durable plan artifact | Done | This file. |
 
@@ -53,6 +54,7 @@ User-stated boundaries:
 | Manual UI selection proof | Not run | No GUI/sample app launch was requested or run. Future implementation should report manual smoke honestly unless explicitly delegated. |
 | Avalonia inline selection proof | Open implementation prerequisite | Source/API evidence is favorable, but future implementation should add characterization tests before depending on inline-rich selectable code blocks. |
 | Syntax highlighting versus plain-code fallback | Defaulted for now | Preserve syntax highlighting with one inline-rich selectable owner if feasible. If implementation proves that impossible, ask before falling back to plain code that loses colors. |
+| Behavioral pointer-drag proof | Manual/implementation evidence pending | Headless API selection can prove flattened text fidelity; manual smoke remains useful for desktop pointer feel if delegated. |
 
 ## Xhigh Investigation Lanes
 
@@ -62,6 +64,27 @@ User-stated boundaries:
 | Avalonia API feasibility | `session-id-0670` | `SelectableTextBlock`, inlines, multiline behavior | `SelectableTextBlock` inherits `TextBlock`; source/API evidence indicates selection spans inline `Run` boundaries and `LineBreak`s inside one control. |
 | Validation strategy | `session-id-0669` | Tests and proof quality | Existing tests protect geometry, scroll, copy, syntax-token projection, and leaf scope but do not prove actual multiline selection inside one owner. Add characterization and structural tests. |
 | Product/UX risk | `session-id-0668` | UX scope, copy, accessibility, focus | Treat selection as bounded selectable islands. Code block continuity should take priority, while preserving syntax highlighting is the preferred default if feasible. |
+
+## Max-Confidence Review Synthesis
+
+Additional read-only review lanes:
+
+| Lane | Session | Lens | Key finding |
+| --- | --- | --- | --- |
+| Inline feasibility | `session-id-0664` | Avalonia inline-rich `SelectableTextBlock` behavior | Inline-rich path remains the right default; do not bind both `Text` and `Inlines`; blank-line and newline flattening fidelity need characterization. |
+| Rendering architecture | `session-id-0663` | Data model and sequencing | Use `Code` as canonical text and `CodeLines` only for styling segmentation; prefer explicit blank-line/trailing-line tests. |
+| Validation proof | `session-id-0662` | Acceptance criteria and brittleness | Acceptance should require one selectable code owner and selected text equal to original code with normalized line endings; avoid tests tied to old token `TextBlock`s. |
+| UX/accessibility | `session-id-0661` | Focus/copy/manual UX | Prefer a direct `SelectableTextBlock`-derived code owner over wrappers; selected-range text must be reasonable, not just whole-block copy. |
+
+Max-confidence defaults:
+
+- Human decisions: none before implementation.
+- Attempt the inline-rich one-owner path first.
+- Prefer a direct `SelectableTextBlock`-derived/internal control over a wrapper so existing `TextBlock`/`SelectableTextBlock` styling and behavior remain applicable.
+- Use `Code` as canonical plain text and `CodeLines` only to build visual token runs.
+- Never bind or set both `Text` and `Inlines` on the same inline-rich selectable owner.
+- Do not silently accept a fallback that loses syntax highlighting; ask only if characterization proves the inline-rich path cannot preserve selected-text fidelity.
+- Treat blank lines, trailing blank lines, trailing spaces, indentation, and platform newline normalization as required test cases.
 
 ## Current Rendering Facts
 
@@ -114,12 +137,13 @@ Before replacing transcript code visuals, add narrow tests against real `Selecta
 
 Preferred implementation shape:
 
-1. Add an internal controls-layer code visual, for example an internal `SelectableCodeBlockText` derived from or wrapping `SelectableTextBlock`.
+1. Add an internal controls-layer code visual, preferably an internal `SelectableCodeBlockText` derived from `SelectableTextBlock` rather than a wrapper.
 2. Give it bindable `Code`, `CodeLines`, and styling inputs as needed.
-3. Rebuild one inline collection per control instance from `CodeLines` using token `Run`s and explicit line breaks.
-4. Preserve the original `Code` text for copy fidelity and fall back to it if inline flattening introduces newline or empty-line problems.
-5. Set the same code classes/resources currently used for code tokens: monospace font, `FontSize=13`, `LineHeight=OpenCodeControlCodeBlockTokenLineHeight`, transparent selectable hit area, and no wrapping unless current horizontal-scroll behavior intentionally changes.
-6. Keep the existing code-block header, language label, `Copy code` button, outer border, padding, horizontal `ScrollViewer`, and code-background resources.
+3. Rebuild one inline collection per control instance from `CodeLines` using token `Run`s and explicit line breaks, while treating `Code` as the canonical flattened text.
+4. Do not set `Text` and `Inlines` together. In inline mode, use `Inlines`; reserve plain `Text=Code` for the fallback path after clearing/avoiding inlines.
+5. Preserve the original `Code` text for copy fidelity. Do not let syntax-highlighter placeholder tokens for blank lines become selected/copied spaces.
+6. Set the same code classes/resources currently used for code tokens: monospace font, `FontSize=13`, `LineHeight=OpenCodeControlCodeBlockTokenLineHeight`, transparent selectable hit area, and no wrapping unless current horizontal-scroll behavior intentionally changes.
+7. Keep the existing code-block header, language label, `Copy code` button, outer border, padding, horizontal `ScrollViewer`, and code-background resources.
 
 Fallback implementation only if inline selection cannot be made correct:
 
@@ -145,8 +169,10 @@ Fallback implementation only if inline selection cannot be made correct:
 Required focused tests:
 
 - Characterization: `SelectableTextBlock` selection spans newline text and inline `Run`/`LineBreak` content.
+- Characterization: selected text for inline-rich code normalizes or preserves newlines as expected and does not introduce placeholder spaces for blank lines.
 - Code block structure: a rendered fenced code block has one selectable code-content owner under `MarkdownCodeBlock`, excluding the language label and copy button.
 - Code block text fidelity: selectable code-content owner flattens to the original code text including newlines; existing `Copy code` still copies only code.
+- Code block edge cases: blank middle lines, trailing blank lines, indentation, trailing spaces, and long lines.
 - Syntax highlighting: if inline-rich path is used, representative keyword/number/string/comment tokens still have expected foreground brushes or equivalent visual styling.
 - Layout metrics: code block line height and non-clipping bounds remain equivalent to current expectations.
 - Horizontal scroll: existing code-block horizontal scrollbar/gutter behavior remains valid after replacing token controls.
@@ -174,6 +200,7 @@ Manual validation if delegated:
 - `LineBreak` may flatten as platform-specific newlines. Tests should normalize or verify the desired selected text behavior while keeping the existing `Copy code` button exact.
 - Existing tests that search for visible `codeBlockToken` `TextBlock`s will need adaptation without weakening layout assertions.
 - Pointer-drag behavior across a large inline-rich code control may still need manual smoke because headless pointer selection can be font/platform sensitive.
+- A custom copy-mapping workaround that copies whole `Code` regardless of selected range would not satisfy the precision-selection requirement and should not be silently accepted.
 - Whole-bubble markdown selection remains future scope unless the user promotes it explicitly.
 
 ## Human Decisions
