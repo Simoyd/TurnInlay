@@ -1240,6 +1240,95 @@ public sealed class OpenCodeRuntimeSmokeTests
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
+    public void ManagedWslReleaseSidecarRequiresStampAndHashProvenanceOutput()
+    {
+        var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+                asset,
+                "Ubuntu",
+                "/home/operator/opencode",
+                "/home/operator/opencode-dev-sidecar.stamp.json",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
+                "__OCA_STAMP_MISSING__",
+                OpenCodeRuntimeSidecarIdentityKind.Release));
+
+        Assert.Contains("required provenance stamp", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("version string validation alone is not accepted", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void ManagedWslProvenanceOutputRequiresActualExecutableHash()
+    {
+        var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
+        var stamp = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["identity"] = new Dictionary<string, object?>
+            {
+                ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                ["runtimeIdentifier"] = asset.RuntimeIdentifier,
+                ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            },
+            ["appLocal"] = new Dictionary<string, object?>
+            {
+                ["executableSha256"] = "ABC123",
+            },
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+                asset,
+                "Ubuntu",
+                "/home/operator/opencode",
+                "/home/operator/opencode-dev-sidecar.stamp.json",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                $"__OCA_STAMP_PRESENT__\n{stamp}\n__OCA_SHA256__\nDEF456\n",
+                OpenCodeRuntimeSidecarIdentityKind.Dev));
+
+        Assert.Contains("does not match", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void ManagedWslProvenanceOutputAcceptsMatchingStampAndHash()
+    {
+        var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
+        var executableHash = "ABC123";
+        var stamp = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["identity"] = new Dictionary<string, object?>
+            {
+                ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                ["runtimeIdentifier"] = asset.RuntimeIdentifier,
+                ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            },
+            ["appLocal"] = new Dictionary<string, object?>
+            {
+                ["executableSha256"] = executableHash,
+            },
+        });
+
+        var provenance = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+            asset,
+            "Ubuntu",
+            "/home/operator/opencode",
+            "/home/operator/opencode-dev-sidecar.stamp.json",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            $"__OCA_STAMP_PRESENT__\n{stamp}\n__OCA_SHA256__\n{executableHash.ToLowerInvariant()}\n",
+            OpenCodeRuntimeSidecarIdentityKind.Dev);
+
+        Assert.True(provenance.StampSourceMatched);
+        Assert.True(provenance.ExecutableHashMatched);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task SidecarGitlinkMatchesResolverExpectedCommit()
     {
         var repoRoot = FindRepoRoot();

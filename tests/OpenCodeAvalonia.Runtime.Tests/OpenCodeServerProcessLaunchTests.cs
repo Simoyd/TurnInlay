@@ -49,6 +49,46 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void ManagedWslLaunchUsesExplicitDistroAndDoesNotPutSecretsOnCommandLine()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var originalWslEnv = Environment.GetEnvironmentVariable("WSLENV");
+        var originalConfigDir = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("WSLENV", "HOST_SECRET/p");
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", "/tmp/host-config");
+
+            var launch = OpenCodeServerProcess.CreateManagedWslBinaryLaunch(
+                "Ubuntu",
+                "/home/operator/.opencode/bin/opencode",
+                "managed WSL test sidecar",
+                "127.0.0.1",
+                0,
+                pureMode: true,
+                credentials,
+                streamDiagnosticsEnabled: true);
+
+            Assert.Contains("--distribution", launch.StartInfo.ArgumentList);
+            Assert.Contains("Ubuntu", launch.StartInfo.ArgumentList);
+            Assert.Contains("--exec", launch.StartInfo.ArgumentList);
+            Assert.Contains("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList);
+            Assert.DoesNotContain(credentials.Password, launch.StartInfo.ArgumentList);
+            Assert.DoesNotContain(credentials.Authorization.ToString(), launch.StartInfo.ArgumentList);
+            Assert.Equal(credentials.Password, launch.StartInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable]);
+            Assert.Contains(OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.Contains(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.DoesNotContain("HOST_SECRET", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WSLENV", originalWslEnv);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", originalConfigDir);
+        }
+    }
+
+    [Fact]
     public void NeutralStartupDirectoryResolvesToExistingNonWorkspaceDirectory()
     {
         var neutralStartupDirectory = OpenCodeServerProcess.ResolveNeutralSidecarStartupDirectory();
@@ -148,6 +188,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         int expectedPort)
     {
         var key = new OpenCodeSidecarLeaseKey(
+            OpenCodeSharedSidecarLeaseManager.CreateTargetBucket(new OpenCodeSidecarLeaseRequest(Path.GetTempPath(), "127.0.0.1", expectedPort, PureMode: false)),
             "127.0.0.1",
             expectedPort,
             PureMode: false,

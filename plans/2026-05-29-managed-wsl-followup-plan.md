@@ -4,10 +4,10 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: max-confidence reviewed / ready for separate implementation prompt.
+- Phase: first managed WSL source slice implemented; live WSL/provenance proof remains blocked/not run.
 - Current branch context: follows the manual external WSL target slice on `ai/wsl-windows-sidecar-investigation`.
-- Current recommendation: implement the managed WSL happy path next, while preserving the existing manual external WSL route as an operator-owned fallback/exploration path.
-- Current confidence: high for implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
+- Current recommendation: coordinator review/handoff the source slice, then schedule explicit live Windows+WSL/provenance proof before any first-RC support claim.
+- Current confidence: high for source-tested implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
 
 ## Goal
 
@@ -228,12 +228,33 @@ Material gaps found and folded into this plan:
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Managed WSL launch product decision | Promoted by user as needed, not yet implemented | User stated this is absolutely needed, but explicitly said not to implement yet. |
+| Managed WSL launch product decision | Implemented for source slice | User promoted implementation; source-tested managed WSL acquisition exists, but live proof/support claim remains blocked. |
 | External endpoint auth | Open | Needed for safer manual non-loopback servers; not required for first managed happy path if managed credentials are generated/runtime-owned. |
-| Linux custom sidecar artifact/provenance | Open/blocking for support claim | Needed before first-class managed WSL support can be claimed. |
+| Linux custom sidecar artifact/provenance | Source route implemented; live proof blocked | Managed WSL now requires WSL-side stamp and executable-hash provenance through WSL before launch, and missing WSL-side stamps fail closed. Live proof against an actual Linux artifact was not run and remains required before first-class support can be claimed. |
 | Windows+WSL live proof environment | Blocked/not run | Requires explicit operator authorization and available Windows+WSL environment. |
 | Host-side WSL open/reveal policy | Deferred | Optional UI polish only; not needed for WSL-side OpenCode file/tool execution. |
 | Rich failure flows | Deferred | Next slice should use clear error messages, not full repair workflows. |
+
+Implementation source slice note:
+
+- Managed WSL launch is implemented as a runtime-owned acquisition mode for source validation. It requires explicit distro/authority and `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH` at live runtime; no endpoint/auth/process internals are public or persisted.
+- Live WSL startup, live Linux sidecar provenance/hash proof, concurrent Windows+WSL panes, and WSL process cleanup proof were not run because the implementation prompt explicitly blocked WSL/server/UI launches.
+
+Final validation evidence:
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | passed | 0 warnings, 0 errors. |
+| First full fast run: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | failed | `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.TranscriptKeepsCompactionSyntheticIdsStableAcrossPendingToCompleteRefresh` failed once with a thread-access error. |
+| Exact failing Controls test rerun | passed | 1/1 passed. |
+| Controls project fast rerun | passed | 249/249 passed. |
+| Full fast suite rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | passed | Core 16, Runtime 420, Controls 249, DebugHost 25, ZellijSampleHost 153, LspBroker 13. |
+| Targeted runtime/focused implementation-lane tests | passed | Passed per implementation lanes. |
+| Targeted SampleHost managed WSL/recovery/display tests | passed | Passed per implementation lanes. |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` | blocked | Missing `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; command result failed with: `requires OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT. Build the DebugHost first so the current-RID app-local sidecar is present, then set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to that native directory or exact executable path.` Runtime project totals: Failed 11, Passed 10, Total 21. |
+| `git diff --check` | passed | Whitespace check passed. |
+| Conflict-marker scan of changed files | passed | No conflict markers found in changed files. |
+| Live Windows+WSL, GUI, WSL process cleanup, concurrent Windows+WSL panes, and Linux sidecar provenance/live proof | blocked/not run | Pending explicit operator authorization and available sidecar artifact/env. |
 
 ## Done Ledger
 
@@ -242,3 +263,17 @@ Material gaps found and folded into this plan:
 - [x] Recorded user preference: happy path first, clear error messages for error paths, rich failure flows later.
 - [x] Recorded that implementation should wait until after compaction / next prompt.
 - [x] Ran six-lane read-only max-confidence review and folded synthesis into this plan.
+- [x] Added public Core/runtime intent model for built-in current-RID, managed WSL, and external endpoint acquisition with WSL distro/authority plus Linux workspace path carried as non-secret target metadata.
+- [x] Kept `ServerWorkspacePath` external-endpoint-only and routed managed WSL through `ExecutionTarget.WorkspacePath` instead of public endpoint reuse.
+- [x] Added managed WSL launch construction and fail-closed resolver path using explicit `wsl.exe --distribution <distro> --exec <sidecar>` and environment/`WSLENV` credential handoff rather than command-line secrets.
+- [x] Scoped shared sidecar lease identity and startup-failure latches by acquisition target so managed WSL, built-in current-RID, and different authorities do not poison/share the wrong bucket.
+- [x] Made request headers, attach/catalog matching, global-event directory matching, autosave identity, runtime terminal-row identity, SampleHost shell state, and exact session binding aware of managed WSL target/acquisition metadata where source-testable.
+- [x] Preserved manual external WSL behavior as operator-owned `ServerEndpoint` plus `ServerWorkspacePath` and persisted no managed endpoint/auth/secret/process data.
+- [x] Added focused runtime/SampleHost source tests for lease separation, failure scoping, managed WSL Linux path headers, command-line secret avoidance, no-secret persistence, and manual external preservation.
+- [x] Initial implementation validation: `dotnet build OpenCodeAvalonia.sln -m:1` passed; focused Runtime WSL/shared-sidecar tests passed; focused SampleHost WSL persistence/recovery tests passed; the initial fast-suite result was superseded by the final failed-once-then-passed fast-suite evidence recorded above.
+- [x] Follow-up fix pass closed review defects: invalid acquisition/target combinations now fail closed before lease acquisition; managed WSL dev sidecars require WSL-side provenance/hash validation; managed WSL launch uses an allowlisted environment and does not inherit host `WSLENV`; Linux event directories and managed WSL workspace lease state use exact case-sensitive identity; SampleHost no longer seeds primary Windows/local catalog defaults into incompatible WSL targets.
+- [x] Follow-up validation: targeted runtime tests for `OpenCodeRuntimeSessionSharedSidecarTests`, `OpenCodeServerProcessLaunchTests`, `OpenCodeSharedSidecarLeaseManagerTests`, and `OpenCodeSidecarConnectionSecurityTests` passed; targeted SampleHost tests for managed WSL persistence and target-aware model defaults passed; `dotnet build OpenCodeAvalonia.sln -m:1` passed after the final resolver environment fix; earlier Controls fast-suite instability was superseded by the final exact-test, Controls-project, and full fast-suite reruns recorded above.
+- [x] Risk validation status: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` was attempted and blocked by missing `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; the command failed with Runtime project totals Failed 11, Passed 10, Total 21 and the required asset-root message recorded above. Source tests are supplemental only and do not create a managed WSL support claim.
+- [x] Second-review source fix: managed WSL release sidecars no longer pass on version string alone when WSL-side provenance output reports a missing stamp; the source-testable parser now fails closed unless stamp/hash data is present and matching.
+- [x] Second-review source tests added for managed WSL invalid runtime config combinations, missing/mismatched WSL-side provenance output, Linux case-sensitive managed WSL workspace lease state, managed WSL exact-recovery identity mismatches, and managed WSL menu/detail labels.
+- [x] Second-review validation: focused runtime regression test command passed after correcting the lease-state assertion to avoid launch-resolution-count coupling; focused SampleHost managed WSL recovery/display tests passed; `dotnet build OpenCodeAvalonia.sln -m:1` passed; `git diff --check` passed. Live WSL/server/UI validation remains blocked/not run by instruction.

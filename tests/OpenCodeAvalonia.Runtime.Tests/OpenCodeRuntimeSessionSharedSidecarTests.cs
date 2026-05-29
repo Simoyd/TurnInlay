@@ -80,6 +80,32 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ManagedWslRuntimeUsesTargetPathHeaderAndTargetLeaseIdentity()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        server.SetSessionInfo("ses-wsl", "/home/operator/repo");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        var request = Assert.Single(leaseProvider.Requests);
+        Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, request.AcquisitionKind);
+        Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, request.TargetKind);
+        Assert.Equal("Ubuntu", request.TargetAuthority);
+        Assert.Equal("/home/operator/repo", request.NormalizedWorkspacePath);
+        Assert.Contains("/home/operator/repo", server.WorkspaceHeaders);
+        Assert.DoesNotContain(@"\\wsl.localhost\Ubuntu\home\operator\repo", server.WorkspaceHeaders);
+        Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, session.AcquisitionKind);
+    }
+
+    [Fact]
     public async Task ExternalServerEndpointPreservesRootServerWorkspacePath()
     {
         using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
@@ -139,6 +165,112 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await session.InitializeAsync();
         });
 
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void ExternalEndpointAcquisitionWithoutEndpointFailsClosedBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ExternalEndpoint,
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("External endpoint acquisition requires ServerEndpoint", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void BuiltInRuntimeRejectsWslExecutionTargetWithoutManagedAcquisitionOrEndpoint()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("WSL distro execution target requires managed WSL acquisition or an external ServerEndpoint", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void ManagedWslAcquisitionRejectsServerEndpointBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            ServerEndpoint = server.Endpoint,
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("Managed WSL acquisition must not specify ServerEndpoint", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void ManagedWslAcquisitionRequiresWslExecutionTargetBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("Managed WSL acquisition requires a WSL distro execution target", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void ManagedWslAcquisitionRequiresAuthorityBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, " ", "/home/operator/repo"),
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("Managed WSL acquisition requires an explicit WSL distro/authority", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public void ManagedWslAcquisitionRequiresAbsoluteLinuxPathBeforeLeaseAcquire()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+
+        var exception = Assert.Throws<ArgumentException>(() => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "home/simoy/repo"),
+            CreateSessionOnStart = false,
+        }));
+
+        Assert.Contains("Managed WSL acquisition requires an absolute Linux workspace path", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, leaseProvider.AcquireCount);
     }
 
@@ -2280,6 +2412,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public OpenCodeSidecarConnectionCredentials? Credentials { get; init; }
 
+        public List<OpenCodeSidecarLeaseRequest> Requests { get; } = [];
+
         public OpenCodeGlobalEventHub? GetGlobalEventHub(string workspace)
         {
             lock (_sync)
@@ -2291,6 +2425,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public Task<OpenCodeSidecarLease> AcquireAsync(OpenCodeSidecarLeaseRequest request, CancellationToken cancellationToken)
         {
             AcquireCount++;
+            Requests.Add(request);
             if (ThrowOnAcquire)
             {
                 throw new InvalidOperationException("Lease provider should not be called.");

@@ -159,6 +159,73 @@ internal static class OpenCodeSidecarConnectionSecurity
         startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
     }
 
+    public static void ApplyWslLaunchEnvironment(ProcessStartInfo startInfo, OpenCodeSidecarConnectionCredentials credentials)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentNullException.ThrowIfNull(credentials);
+
+        ApplyWslHostEnvironmentAllowlist(startInfo);
+        startInfo.Environment[UsernameEnvironmentVariable] = credentials.Username;
+        startInfo.Environment[PasswordEnvironmentVariable] = credentials.Password;
+        startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
+        AppendWslEnvironmentExport(startInfo, UsernameEnvironmentVariable);
+        AppendWslEnvironmentExport(startInfo, PasswordEnvironmentVariable);
+        AppendWslEnvironmentExport(startInfo, DisableWorkspaceRoutingEnvironmentVariable);
+    }
+
+    public static void ExportWslEnvironmentVariable(ProcessStartInfo startInfo, string variableName)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentException.ThrowIfNullOrWhiteSpace(variableName);
+        AppendWslEnvironmentExport(startInfo, variableName);
+    }
+
+    private static void AppendWslEnvironmentExport(ProcessStartInfo startInfo, string variableName)
+    {
+        var existing = startInfo.Environment.TryGetValue("WSLENV", out var current)
+            ? current ?? string.Empty
+            : string.Empty;
+        var entry = variableName + "/u";
+        var entries = existing.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (entries.Any(item => string.Equals(item, entry, StringComparison.Ordinal)))
+        {
+            startInfo.Environment["WSLENV"] = existing;
+            return;
+        }
+
+        startInfo.Environment["WSLENV"] = string.IsNullOrWhiteSpace(existing)
+            ? entry
+            : existing + ":" + entry;
+    }
+
+    internal static void ApplyWslHostEnvironmentAllowlist(ProcessStartInfo startInfo)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+
+        var allowlisted = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in new[] { "SystemRoot", "WINDIR", "PATH" })
+        {
+            if (!startInfo.Environment.TryGetValue(key, out var value))
+            {
+                value = Environment.GetEnvironmentVariable(key);
+            }
+
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                allowlisted[key] = value;
+            }
+        }
+
+        startInfo.Environment.Clear();
+        foreach (var item in allowlisted)
+        {
+            if (!string.IsNullOrWhiteSpace(item.Value))
+            {
+                startInfo.Environment[item.Key] = item.Value!;
+            }
+        }
+    }
+
     private static void ScrubUnsupportedInheritedEnvironment(ProcessStartInfo startInfo)
     {
         foreach (var key in startInfo.Environment.Keys.Where(IsUnsupportedInheritedEnvironmentKey).ToArray())

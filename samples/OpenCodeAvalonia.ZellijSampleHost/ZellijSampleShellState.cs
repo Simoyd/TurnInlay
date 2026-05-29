@@ -44,13 +44,15 @@ public sealed record ZellijSampleWorkspaceTargetState(
     ZellijSampleWorkspaceTargetKind Kind = ZellijSampleWorkspaceTargetKind.LocalCurrentRid,
     string? Authority = null,
     string? EndpointUrl = null,
-    string? ServerPath = null);
+    string? ServerPath = null,
+    OpenCodeRuntimeAcquisitionKind AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid);
 
 public sealed record ZellijSampleSessionBindingState(
     ZellijSampleWorkspaceTargetKind TargetKind,
     string? Authority,
     string ServerPath,
-    string? EndpointUrl = null);
+    string? EndpointUrl = null,
+    OpenCodeRuntimeAcquisitionKind AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid);
 
 public sealed record ZellijSampleShellTabState(
     string Id,

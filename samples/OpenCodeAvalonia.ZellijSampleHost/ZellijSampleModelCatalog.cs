@@ -168,6 +168,10 @@ internal static class ZellijSampleModelCatalogLoader
         WorkspacePath = workspace.DisplayPath,
         ServerEndpoint = workspace.ServerEndpoint,
         ServerWorkspacePath = workspace.ServerEndpoint is null ? null : workspace.ServerPath,
+        AcquisitionKind = workspace.AcquisitionKind,
+        ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
+            ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
+            : null,
         ExistingSessionId = null,
         CreateSessionOnStart = false,
         RestoreLatestAutosaveOnStart = false,

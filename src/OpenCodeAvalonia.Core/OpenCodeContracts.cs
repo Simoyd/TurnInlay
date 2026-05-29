@@ -19,6 +19,10 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public string? ServerWorkspacePath { get; init; }
 
+    public OpenCodeRuntimeAcquisitionKind AcquisitionKind { get; init; } = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
+
+    public OpenCodeRuntimeExecutionTarget? ExecutionTarget { get; init; }
+
     public string Hostname { get; init; } = "127.0.0.1";
 
     public int Port { get; init; }
@@ -29,6 +33,24 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
 }
+
+public enum OpenCodeRuntimeAcquisitionKind
+{
+    BuiltInCurrentRid,
+    ManagedWsl,
+    ExternalEndpoint,
+}
+
+public enum OpenCodeRuntimeTargetKind
+{
+    CurrentProcess,
+    WslDistro,
+}
+
+public sealed record OpenCodeRuntimeExecutionTarget(
+    OpenCodeRuntimeTargetKind Kind,
+    string? Authority = null,
+    string? WorkspacePath = null);
 
 public sealed record OpenCodePersistenceOptions
 {

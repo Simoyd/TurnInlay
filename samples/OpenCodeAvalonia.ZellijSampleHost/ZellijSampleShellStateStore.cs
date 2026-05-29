@@ -416,7 +416,8 @@ internal static class ZellijSampleShellStateStore
             kind,
             NormalizeOptionalString(TryReadOptionalString(targetElement, "authority")),
             NormalizeOptionalString(TryReadOptionalString(targetElement, "endpointUrl")),
-            NormalizeOptionalString(TryReadOptionalString(targetElement, "serverPath")));
+            NormalizeOptionalString(TryReadOptionalString(targetElement, "serverPath")),
+            ReadAcquisitionKind(targetElement, kind));
     }
 
     private static ZellijSampleSessionBindingState? ReadSessionBinding(JsonElement element)
@@ -434,7 +435,31 @@ internal static class ZellijSampleShellStateStore
             kind,
             NormalizeOptionalString(TryReadOptionalString(bindingElement, "authority")),
             serverPath.Trim(),
-            NormalizeOptionalString(TryReadOptionalString(bindingElement, "endpointUrl")));
+            NormalizeOptionalString(TryReadOptionalString(bindingElement, "endpointUrl")),
+            ReadAcquisitionKind(bindingElement, kind));
+    }
+
+    private static OpenCodeRuntimeAcquisitionKind ReadAcquisitionKind(JsonElement element, ZellijSampleWorkspaceTargetKind targetKind)
+    {
+        if (element.TryGetProperty("acquisitionKind", out var property))
+        {
+            if (property.ValueKind == JsonValueKind.Number
+                && property.TryGetInt32(out var value)
+                && Enum.IsDefined(typeof(OpenCodeRuntimeAcquisitionKind), value))
+            {
+                return (OpenCodeRuntimeAcquisitionKind)value;
+            }
+
+            if (property.ValueKind == JsonValueKind.String
+                && Enum.TryParse(property.GetString(), ignoreCase: true, out OpenCodeRuntimeAcquisitionKind parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return targetKind == ZellijSampleWorkspaceTargetKind.WslDistro
+            ? OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+            : OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
     }
 
     private static bool TryReadWorkspaceTargetKind(JsonElement element, string propertyName, out ZellijSampleWorkspaceTargetKind kind)

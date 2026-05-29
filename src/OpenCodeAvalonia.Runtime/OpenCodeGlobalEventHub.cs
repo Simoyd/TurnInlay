@@ -40,7 +40,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
         : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer)
     {
-        _requestDirectory = _workspaceIdentityComparer.NormalizePath(requestDirectory);
+        _requestDirectory = NormalizeRequestDirectory(requestDirectory);
     }
 
     public DateTimeOffset? LastHeartbeatUtc { get; private set; }
@@ -58,7 +58,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var subscriberDirectory = _workspaceIdentityComparer.NormalizePath(normalizedDirectory);
+        var subscriberDirectory = NormalizeRequestDirectory(normalizedDirectory);
         Subscriber subscriber;
         Task startupTask;
         lock (_sync)
@@ -343,7 +343,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
             else
             {
-                eventDirectory = _workspaceIdentityComparer.NormalizePath(directoryProperty.GetString()!);
+                eventDirectory = NormalizeRequestDirectory(directoryProperty.GetString()!);
             }
 
             if (string.Equals(type, "server.heartbeat", StringComparison.Ordinal))
@@ -541,7 +541,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     private bool SubscriberMatchesDirectory(Subscriber subscriber, string? deliveryDirectory)
     {
-        return deliveryDirectory is null || _workspaceIdentityComparer.AreEquivalent(subscriber.NormalizedDirectory, deliveryDirectory);
+        return deliveryDirectory is null || RequestDirectoriesAreEquivalent(subscriber.NormalizedDirectory, deliveryDirectory);
     }
 
     private static bool IsDirectorylessServerEvent(string type)
@@ -587,7 +587,28 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         return string.IsNullOrWhiteSpace(_requestDirectory) || eventDirectory is null
             ? null
-            : _workspaceIdentityComparer.AreEquivalent(_requestDirectory, eventDirectory);
+            : RequestDirectoriesAreEquivalent(_requestDirectory, eventDirectory);
+    }
+
+    private string NormalizeRequestDirectory(string directory)
+    {
+        if (directory.StartsWith("/", StringComparison.Ordinal))
+        {
+            var normalized = directory.Trim();
+            return normalized == "/" ? normalized : normalized.TrimEnd('/');
+        }
+
+        return _workspaceIdentityComparer.NormalizePath(directory);
+    }
+
+    private bool RequestDirectoriesAreEquivalent(string left, string right)
+    {
+        if (left.StartsWith("/", StringComparison.Ordinal) || right.StartsWith("/", StringComparison.Ordinal))
+        {
+            return string.Equals(NormalizeRequestDirectory(left), NormalizeRequestDirectory(right), StringComparison.Ordinal);
+        }
+
+        return _workspaceIdentityComparer.AreEquivalent(left, right);
     }
 
     private void EmitDiagnostic(

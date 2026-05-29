@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -56,6 +57,11 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         CancellationToken cancellationToken)
     {
         request = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
+        if (request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            return await CreateManagedWslLaunchAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+
         var devSourceLaunchEnabled = IsDevSourceLaunchEnabled();
         Exception? supportedLaunchFailure = null;
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
@@ -187,6 +193,83 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         return (startInfo, description);
+    }
+
+    internal static (ProcessStartInfo StartInfo, string Description) CreateManagedWslBinaryLaunch(
+        string distro,
+        string linuxExecutablePath,
+        string description,
+        string hostname,
+        int port,
+        bool pureMode,
+        OpenCodeSidecarConnectionCredentials credentials,
+        bool streamDiagnosticsEnabled)
+    {
+        var startInfo = CreateCommonStartInfo(ResolveWslExecutablePath(), ResolveNeutralSidecarStartupDirectory());
+        OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, credentials);
+        ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
+        if (streamDiagnosticsEnabled)
+        {
+            OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
+        }
+
+        startInfo.ArgumentList.Add("--distribution");
+        startInfo.ArgumentList.Add(distro);
+        startInfo.ArgumentList.Add("--exec");
+        startInfo.ArgumentList.Add(linuxExecutablePath);
+        startInfo.ArgumentList.Add("serve");
+        startInfo.ArgumentList.Add("--hostname");
+        startInfo.ArgumentList.Add(hostname);
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(port.ToString());
+        startInfo.ArgumentList.Add("--print-logs");
+        if (pureMode)
+        {
+            startInfo.ArgumentList.Add("--pure");
+        }
+
+        return (startInfo, description);
+    }
+
+    private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
+        OpenCodeSidecarLeaseRequest request,
+        CancellationToken cancellationToken)
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.Generate();
+        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
+            request.TargetAuthority,
+            cancellationToken).ConfigureAwait(false);
+        var launch = CreateManagedWslBinaryLaunch(
+            resolved.Distro,
+            resolved.LinuxExecutablePath,
+            resolved.Description,
+            request.Hostname,
+            request.Port,
+            request.PureMode,
+            credentials,
+            request.StreamDiagnosticsEnabled);
+
+        return new OpenCodeSidecarLaunch(
+            launch.StartInfo,
+            launch.Description,
+            OpenCodeSidecarLeaseKeyFactory.Create(
+                request,
+                $"wsl:{resolved.Distro}:{resolved.LinuxExecutablePath}",
+                resolved.Version,
+                resolved.IdentityKind,
+                resolved.SelectedIdentity.ExpectedForkSourceCommit),
+            new OpenCodeRuntimeDiagnosticSidecarProvenance(
+                "managed-wsl-explicit-linux-artifact",
+                resolved.Asset.RuntimeIdentifier,
+                resolved.SelectedIdentity.ExpectedForkSourceCommit,
+                resolved.StampSourceMatched,
+                resolved.ExecutableHashMatched,
+                request.StreamDiagnosticsSchemaMarker,
+                request.StreamDiagnosticsEnabled,
+                SourceLaunchDisabled: true,
+                resolved.Version,
+                CreateLaunchLabel()),
+            credentials);
     }
 
     internal static string ResolveNeutralSidecarStartupDirectory()
@@ -450,6 +533,22 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
     private static string CreateLaunchLabel()
     {
         return "launch-" + Guid.NewGuid().ToString("N")[..16];
+    }
+
+    private static string ResolveWslExecutablePath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return "wsl.exe";
+        }
+
+        var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var candidate = string.IsNullOrWhiteSpace(windowsRoot)
+            ? null
+            : Path.Combine(windowsRoot, "System32", "wsl.exe");
+        return !string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate)
+            ? candidate
+            : "wsl.exe";
     }
 
     private static ProcessStartInfo CreateCommonStartInfo(string fileName, string workingDirectory)

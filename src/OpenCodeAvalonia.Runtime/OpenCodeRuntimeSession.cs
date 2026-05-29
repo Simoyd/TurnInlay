@@ -71,6 +71,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly string _normalizedWorkspacePath;
     private readonly string _requestWorkspacePath;
     private readonly bool _usesExplicitServerWorkspacePath;
+    private readonly OpenCodeRuntimeAcquisitionKind _acquisitionKind;
+    private readonly OpenCodeRuntimeExecutionTarget _executionTarget;
     private readonly string? _storageRoot;
     private readonly OpenCodePersistenceOptions _persistenceOptions;
     private readonly IOpenCodeSidecarLeaseProvider _sidecarLeaseProvider;
@@ -268,6 +270,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("WorkspacePath is required.", nameof(configuration));
         }
 
+        var acquisitionKind = ResolveAcquisitionKind(configuration);
         if (configuration.ServerEndpoint is null && !string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath))
         {
             throw new ArgumentException(
@@ -275,13 +278,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 nameof(configuration));
         }
 
+        var executionTarget = ResolveExecutionTarget(configuration, acquisitionKind);
+
         _configuration = configuration;
         _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         _normalizedWorkspacePath = _workspaceIdentityComparer.NormalizePath(configuration.WorkspacePath);
-        _usesExplicitServerWorkspacePath = configuration.ServerEndpoint is not null
-            && !string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath);
+        _acquisitionKind = acquisitionKind;
+        _executionTarget = executionTarget;
+        _usesExplicitServerWorkspacePath = (configuration.ServerEndpoint is not null
+            && !string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath))
+            || acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl;
         _requestWorkspacePath = _usesExplicitServerWorkspacePath
-            ? NormalizeExternalServerWorkspacePath(configuration.ServerWorkspacePath!)
+            ? NormalizeExternalServerWorkspacePath(acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                ? executionTarget.WorkspacePath!
+                : configuration.ServerWorkspacePath!)
             : _normalizedWorkspacePath;
         _storageRoot = string.IsNullOrWhiteSpace(storageRoot) ? null : storageRoot;
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
@@ -298,6 +308,73 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
         Capabilities = OpenCodeSessionCapabilities.Empty;
+    }
+
+    private static OpenCodeRuntimeAcquisitionKind ResolveAcquisitionKind(OpenCodeRuntimeConfiguration configuration)
+    {
+        if (configuration.ServerEndpoint is not null)
+        {
+            if (configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+            {
+                throw new ArgumentException("Managed WSL acquisition must not specify ServerEndpoint; endpoint/auth/process details are runtime-owned.", nameof(configuration));
+            }
+
+            return OpenCodeRuntimeAcquisitionKind.ExternalEndpoint;
+        }
+
+        if (configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)
+        {
+            throw new ArgumentException("External endpoint acquisition requires ServerEndpoint.", nameof(configuration));
+        }
+
+        return configuration.AcquisitionKind;
+    }
+
+    private static OpenCodeRuntimeExecutionTarget ResolveExecutionTarget(
+        OpenCodeRuntimeConfiguration configuration,
+        OpenCodeRuntimeAcquisitionKind acquisitionKind)
+    {
+        if (acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            var target = configuration.ExecutionTarget;
+            if (target?.Kind != OpenCodeRuntimeTargetKind.WslDistro)
+            {
+                throw new ArgumentException("Managed WSL acquisition requires a WSL distro execution target.", nameof(configuration));
+            }
+
+            var authority = target.Authority?.Trim() ?? string.Empty;
+            if (authority.Length == 0)
+            {
+                throw new ArgumentException("Managed WSL acquisition requires an explicit WSL distro/authority.", nameof(configuration));
+            }
+
+            var workspacePath = NormalizeExternalServerWorkspacePath(target.WorkspacePath ?? string.Empty);
+            if (!workspacePath.StartsWith("/", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Managed WSL acquisition requires an absolute Linux workspace path.", nameof(configuration));
+            }
+
+            return new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, authority, workspacePath);
+        }
+
+        if (configuration.ExecutionTarget is { Kind: OpenCodeRuntimeTargetKind.WslDistro } explicitTarget)
+        {
+            if (acquisitionKind != OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)
+            {
+                throw new ArgumentException("WSL distro execution target requires managed WSL acquisition or an external ServerEndpoint.", nameof(configuration));
+            }
+
+            var authority = string.IsNullOrWhiteSpace(explicitTarget.Authority) ? null : explicitTarget.Authority.Trim();
+            var workspacePath = string.IsNullOrWhiteSpace(explicitTarget.WorkspacePath)
+                ? configuration.ServerWorkspacePath
+                : explicitTarget.WorkspacePath;
+            return new OpenCodeRuntimeExecutionTarget(
+                OpenCodeRuntimeTargetKind.WslDistro,
+                authority,
+                string.IsNullOrWhiteSpace(workspacePath) ? null : NormalizeExternalServerWorkspacePath(workspacePath));
+        }
+
+        return new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.CurrentProcess, null, null);
     }
 
     public string SessionId { get; private set; } = string.Empty;
@@ -330,6 +407,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public OpenCodeSessionCapabilities Capabilities { get; private set; }
 
     internal OpenCodeRuntimeBootstrapFacts RuntimeBootstrapFacts => _runtimeBootstrapFacts;
+
+    internal OpenCodeRuntimeAcquisitionKind AcquisitionKind => _acquisitionKind;
+
+    internal OpenCodeRuntimeExecutionTarget ExecutionTarget => _executionTarget;
 
     public OpenCodeStagedContextStatus StagedContextStatus
     {
@@ -399,10 +480,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     _serverLease = await _sidecarLeaseProvider.AcquireAsync(
                         new OpenCodeSidecarLeaseRequest(
-                            _normalizedWorkspacePath,
+                            _requestWorkspacePath,
                             _configuration.Hostname,
                             _configuration.Port,
                             _configuration.PureMode,
+                            _acquisitionKind,
+                            _executionTarget.Kind,
+                            _executionTarget.Authority,
                             OpenCodeRuntimeStreamDiagnostics.IsEnabled(),
                             OpenCodeRuntimeStreamDiagnostics.SchemaMarker),
                         cancellationToken).ConfigureAwait(false);
@@ -2371,7 +2455,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
-                _normalizedWorkspacePath,
+                _requestWorkspacePath,
                 sessionId,
                 (delivery, token) => HandleGlobalEventDeliveryAsync(delivery, sessionId, generation, token),
                 loopCts.Token).ConfigureAwait(false);
@@ -2440,7 +2524,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
-                _normalizedWorkspacePath,
+                _requestWorkspacePath,
                 CatalogGlobalEventSubscriptionId,
                 (delivery, token) => HandleCatalogGlobalEventDeliveryAsync(delivery, generation, token),
                 subscriptionCts.Token).ConfigureAwait(false);

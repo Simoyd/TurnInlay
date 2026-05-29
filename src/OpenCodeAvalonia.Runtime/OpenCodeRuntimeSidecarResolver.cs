@@ -92,6 +92,69 @@ internal static class OpenCodeRuntimeSidecarResolver
             $"No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to the selected custom fork sidecar reporting '{CustomReleaseVersion}' or '{CustomDevVersion}'.");
     }
 
+    internal static async Task<OpenCodeResolvedManagedWslSidecar> ResolveManagedWslAsync(
+        string? distro,
+        CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Managed WSL sidecar acquisition is available only from a Windows host process.");
+        }
+
+        var normalizedDistro = distro?.Trim() ?? string.Empty;
+        if (normalizedDistro.Length == 0)
+        {
+            throw new InvalidOperationException("Managed WSL sidecar acquisition requires an explicit WSL distro/authority.");
+        }
+
+        var linuxExecutablePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH")?.Trim() ?? string.Empty;
+        if (linuxExecutablePath.Length == 0 || !linuxExecutablePath.StartsWith("/", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Managed WSL sidecar acquisition requires OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH to name an absolute Linux path to the repo-selected custom OpenCode sidecar inside the selected distro. Linux sidecar ensure/provenance is not automatic in this source-only slice.");
+        }
+
+        var rid = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_RUNTIME_IDENTIFIER")?.Trim();
+        if (string.IsNullOrWhiteSpace(rid))
+        {
+            rid = "linux-x64";
+        }
+
+        var asset = SupportedAssets.FirstOrDefault(candidate => string.Equals(candidate.RuntimeIdentifier, rid, StringComparison.Ordinal));
+        if (asset is null || !asset.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Managed WSL sidecar acquisition requires a supported Linux runtime identifier. Requested '{rid}'. Known Linux RIDs: {string.Join(", ", SupportedAssets.Where(static item => item.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal)).Select(static item => item.RuntimeIdentifier))}.");
+        }
+
+        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, cancellationToken).ConfigureAwait(false);
+        var identityKind = GetSelectedSidecarIdentityKind(version);
+        if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
+        {
+            throw new InvalidOperationException(
+                $"Rejected managed WSL OpenCode sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}' because it reported version '{version}'. This repo supports only the selected custom fork sidecar versions '{CustomReleaseVersion}' and '{CustomDevVersion}'.");
+        }
+
+        var provenance = await ValidateManagedWslProvenanceAsync(
+            asset,
+            normalizedDistro,
+            linuxExecutablePath,
+            version,
+            identityKind,
+            cancellationToken).ConfigureAwait(false);
+
+        return new OpenCodeResolvedManagedWslSidecar(
+            normalizedDistro,
+            linuxExecutablePath,
+            asset,
+            $"managed WSL custom sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}' (version {version})",
+            version,
+            identityKind,
+            SelectedIdentity,
+            provenance.StampSourceMatched,
+            provenance.ExecutableHashMatched);
+    }
+
     private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
@@ -195,6 +258,203 @@ internal static class OpenCodeRuntimeSidecarResolver
         return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
     }
 
+    private static async Task<string> ReadManagedWslSidecarVersionAsync(
+        string distro,
+        string linuxExecutablePath,
+        CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ResolveWslExecutablePath(),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
+        startInfo.ArgumentList.Add("--distribution");
+        startInfo.ArgumentList.Add(distro);
+        startInfo.ArgumentList.Add("--exec");
+        startInfo.ArgumentList.Add(linuxExecutablePath);
+        startInfo.ArgumentList.Add("--version");
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"Failed to start WSL distro '{distro}' for managed sidecar version validation.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
+        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryKillProcess(process);
+            throw;
+        }
+
+        var output = (await outputTask.ConfigureAwait(false)).Trim();
+        var error = (await errorTask.ConfigureAwait(false)).Trim();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' failed version validation with exit code {process.ExitCode}. Output: {output} {error}".Trim());
+        }
+
+        var version = string.IsNullOrWhiteSpace(output) ? error : output;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' did not report a version.");
+        }
+
+        return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
+    }
+
+    private static async Task<(bool StampSourceMatched, bool ExecutableHashMatched)> ValidateManagedWslProvenanceAsync(
+        OpenCodeRuntimeSidecarAsset asset,
+        string distro,
+        string linuxExecutablePath,
+        string version,
+        OpenCodeRuntimeSidecarIdentityKind identityKind,
+        CancellationToken cancellationToken)
+    {
+        var stampPath = CombineLinuxPath(GetLinuxDirectoryName(linuxExecutablePath), DevSidecarStampFileName);
+        var script = string.Join(
+            "\n",
+            "set -eu",
+            $"stamp={ShellQuote(stampPath)}",
+            $"exe={ShellQuote(linuxExecutablePath)}",
+            "if [ ! -f \"$stamp\" ]; then",
+            "  printf '%s\\n' '__OCA_STAMP_MISSING__'",
+            "  exit 0",
+            "fi",
+            "printf '%s\\n' '__OCA_STAMP_PRESENT__'",
+            "cat -- \"$stamp\"",
+            "printf '\\n%s\\n' '__OCA_SHA256__'",
+            "sha256sum -- \"$exe\" | cut -d ' ' -f 1");
+
+        var result = await RunManagedWslCommandAsync(distro, ["/bin/sh", "-lc", script], cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' failed provenance validation with exit code {result.ExitCode}. Output: {result.Output} {result.Error}".Trim());
+        }
+
+        return ValidateManagedWslProvenanceOutput(
+            asset,
+            distro,
+            linuxExecutablePath,
+            stampPath,
+            version,
+            result.Output,
+            identityKind);
+    }
+
+    internal static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateManagedWslProvenanceOutput(
+        OpenCodeRuntimeSidecarAsset asset,
+        string distro,
+        string linuxExecutablePath,
+        string stampPath,
+        string version,
+        string commandOutput,
+        OpenCodeRuntimeSidecarIdentityKind identityKind)
+    {
+        var output = commandOutput.Trim();
+        if (string.Equals(output, "__OCA_STAMP_MISSING__", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Rejected managed WSL custom sidecar '{linuxExecutablePath}' in distro '{distro}' because required provenance stamp '{stampPath}' is missing. Managed WSL sidecars must have WSL-side provenance and executable-hash proof; version string validation alone is not accepted.");
+        }
+
+        const string presentMarker = "__OCA_STAMP_PRESENT__";
+        const string shaMarker = "__OCA_SHA256__";
+        if (!output.StartsWith(presentMarker, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' returned an invalid stamp envelope.");
+        }
+
+        var shaMarkerIndex = output.LastIndexOf(shaMarker, StringComparison.Ordinal);
+        if (shaMarkerIndex < 0)
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' did not return an executable hash.");
+        }
+
+        var stampJson = output[presentMarker.Length..shaMarkerIndex].Trim();
+        var actualHash = output[(shaMarkerIndex + shaMarker.Length)..]
+            .Trim()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(stampJson) || string.IsNullOrWhiteSpace(actualHash))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' returned incomplete provenance data.");
+        }
+
+        using var document = JsonDocument.Parse(stampJson);
+        ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version);
+        return (StampSourceMatched: true, ExecutableHashMatched: true);
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunManagedWslCommandAsync(
+        string distro,
+        IReadOnlyList<string> command,
+        CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ResolveWslExecutablePath(),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
+        startInfo.ArgumentList.Add("--distribution");
+        startInfo.ArgumentList.Add(distro);
+        startInfo.ArgumentList.Add("--exec");
+        foreach (var argument in command)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"Failed to start WSL distro '{distro}' for managed sidecar validation.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
+        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryKillProcess(process);
+            throw;
+        }
+
+        return (process.ExitCode, (await outputTask.ConfigureAwait(false)).Trim(), (await errorTask.ConfigureAwait(false)).Trim());
+    }
+
+    private static string ResolveWslExecutablePath()
+    {
+        var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var candidate = string.IsNullOrWhiteSpace(windowsRoot)
+            ? null
+            : Path.Combine(windowsRoot, "System32", "wsl.exe");
+        return !string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate)
+            ? candidate
+            : "wsl.exe";
+    }
+
     private static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateProvenance(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
@@ -214,14 +474,25 @@ internal static class OpenCodeRuntimeSidecarResolver
         }
 
         using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
-        var root = document.RootElement;
+        var actualHash = GetFileSha256(executablePath);
+        ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version);
+
+        return (StampSourceMatched: true, ExecutableHashMatched: true);
+    }
+
+    private static void ValidateProvenanceStampFields(
+        JsonElement root,
+        string actualHash,
+        OpenCodeRuntimeSidecarAsset asset,
+        string stampPath,
+        string version)
+    {
         var identity = root.GetProperty("identity");
         var stampedVersion = GetRequiredString(identity, "devVersion", stampPath);
         var rid = GetRequiredString(identity, "runtimeIdentifier", stampPath);
         var parentGitlink = GetRequiredString(identity, "parentGitlink", stampPath);
         var upstreamCommit = GetRequiredString(identity, "upstreamCommit", stampPath);
         var executableHash = GetStampedExecutableHash(root, stampPath);
-        var actualHash = GetFileSha256(executablePath);
 
         if (!string.Equals(stampedVersion, version, StringComparison.Ordinal)
             || !string.Equals(rid, asset.RuntimeIdentifier, StringComparison.Ordinal)
@@ -230,10 +501,24 @@ internal static class OpenCodeRuntimeSidecarResolver
             || !string.Equals(executableHash, actualHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"Rejected custom sidecar '{executablePath}' because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
+                $"Rejected custom sidecar because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
         }
+    }
 
-        return (StampSourceMatched: true, ExecutableHashMatched: true);
+    private static string GetLinuxDirectoryName(string path)
+    {
+        var index = path.LastIndexOf('/');
+        return index <= 0 ? "/" : path[..index];
+    }
+
+    private static string CombineLinuxPath(string directory, string fileName)
+    {
+        return directory == "/" ? "/" + fileName : directory.TrimEnd('/') + "/" + fileName;
+    }
+
+    private static string ShellQuote(string value)
+    {
+        return "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
     }
 
     private static string GetStampedExecutableHash(JsonElement root, string stampPath)
@@ -398,6 +683,17 @@ internal enum OpenCodeRuntimeSidecarIdentityKind
 internal sealed record OpenCodeResolvedRuntimeSidecar(
     OpenCodeRuntimeSidecarAsset Asset,
     string ExecutablePath,
+    string Description,
+    string Version,
+    OpenCodeRuntimeSidecarIdentityKind IdentityKind,
+    OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity,
+    bool StampSourceMatched,
+    bool ExecutableHashMatched);
+
+internal sealed record OpenCodeResolvedManagedWslSidecar(
+    string Distro,
+    string LinuxExecutablePath,
+    OpenCodeRuntimeSidecarAsset Asset,
     string Description,
     string Version,
     OpenCodeRuntimeSidecarIdentityKind IdentityKind,

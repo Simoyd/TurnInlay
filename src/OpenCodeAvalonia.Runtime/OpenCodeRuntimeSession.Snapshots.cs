@@ -1303,7 +1303,7 @@ public sealed partial class OpenCodeRuntimeSession
                 .ToReadOnly();
             var document = new RuntimeTerminalPromptRowsDocument(
                 RuntimeTerminalPromptRowsSchemaVersion,
-                GetRuntimeTerminalPromptWorkspaceIdentity(),
+                GetWorkspaceStorageIdentity(),
                 SessionId,
                 rows);
             var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
@@ -1338,7 +1338,7 @@ public sealed partial class OpenCodeRuntimeSession
             if (document is null
                 || document.SchemaVersion != RuntimeTerminalPromptRowsSchemaVersion
                 || !string.Equals(document.SessionId, SessionId, StringComparison.Ordinal)
-                || !string.Equals(document.WorkspacePath, GetRuntimeTerminalPromptWorkspaceIdentity(), StringComparison.Ordinal)
+                || !string.Equals(document.WorkspacePath, GetWorkspaceStorageIdentity(), StringComparison.Ordinal)
                 || document.Rows is null)
             {
                 return Array.Empty<RuntimeTerminalPromptRowRecord>();
@@ -1488,7 +1488,7 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
-        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_normalizedWorkspacePath))).ToLowerInvariant();
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
         return Path.Combine(_storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash);
     }
 
@@ -1510,7 +1510,7 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
-        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetRuntimeTerminalPromptWorkspaceIdentity()))).ToLowerInvariant();
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
         return Path.Combine(
             _storageRoot,
             "OpenCodeAvalonia",
@@ -1520,8 +1520,13 @@ public sealed partial class OpenCodeRuntimeSession
             "terminal-rows.json");
     }
 
-    private string GetRuntimeTerminalPromptWorkspaceIdentity()
+    private string GetWorkspaceStorageIdentity()
     {
+        if (_acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            return $"managed-wsl:{_executionTarget.Authority}|{_requestWorkspacePath}";
+        }
+
         if (_configuration.ServerEndpoint is null)
         {
             return _normalizedWorkspacePath;

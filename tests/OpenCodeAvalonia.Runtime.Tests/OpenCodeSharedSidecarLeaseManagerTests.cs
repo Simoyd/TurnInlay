@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
@@ -267,6 +268,76 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         var process = Assert.Single(factory.Processes);
         Assert.False(process.IsRunning);
         Assert.Equal(1, process.DisposeCount);
+    }
+
+    [Fact]
+    public async Task StartupFailureLatchIsScopedByAcquisitionTarget()
+    {
+        var factory = new FakeSidecarProcessFactory { FailManagedWslCreate = true };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var managedRequest = CreateManagedWslRequest("/home/operator/repo", "Ubuntu");
+        var builtInRequest = CreateRequest("workspace-a");
+
+        var managedFailure = await Assert.ThrowsAsync<OpenCodeBuiltInSidecarStartupException>(() => manager.AcquireAsync(managedRequest, CancellationToken.None));
+        await using var builtInLease = await manager.AcquireAsync(builtInRequest, CancellationToken.None);
+        var latchedManagedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(managedRequest, CancellationToken.None));
+
+        Assert.Contains("managed WSL launch creation failure", managedFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("same acquisition target", latchedManagedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(managedFailure, latchedManagedFailure.InnerException);
+        Assert.Equal(new Uri("http://127.0.0.1:10001/"), builtInLease.Endpoint);
+        Assert.Equal(2, factory.CreateCount);
+        Assert.Equal(1, factory.StartCount);
+    }
+
+    [Fact]
+    public async Task BuiltInAndManagedWslRequestsUseSeparateLeaseBuckets()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await using var builtInLease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+        await using var managedLease = await manager.AcquireAsync(CreateManagedWslRequest("/home/operator/repo", "Ubuntu"), CancellationToken.None);
+
+        Assert.NotEqual(builtInLease.Endpoint, managedLease.Endpoint);
+        Assert.Equal(2, factory.CreateCount);
+        Assert.Equal(2, factory.StartCount);
+        Assert.Equal(2, manager.ActiveEntryCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslWorkspaceLeaseStateIsLinuxCaseSensitive()
+    {
+        var originalDevSourceLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        OpenCodeSidecarLease? upperCaseLease = null;
+        OpenCodeSidecarLease? lowerCaseLease = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", null);
+            upperCaseLease = await manager.AcquireAsync(CreateManagedWslRequest("/home/User/repo", "Ubuntu"), CancellationToken.None);
+            lowerCaseLease = await manager.AcquireAsync(CreateManagedWslRequest("/home/user/repo", "Ubuntu"), CancellationToken.None);
+
+            Assert.Equal(1, factory.StartCount);
+            Assert.Equal(1, manager.ActiveEntryCount);
+            Assert.NotSame(upperCaseLease.BootstrapCache, lowerCaseLease.BootstrapCache);
+        }
+        finally
+        {
+            if (lowerCaseLease is not null)
+            {
+                await lowerCaseLease.DisposeAsync();
+            }
+
+            if (upperCaseLease is not null)
+            {
+                await upperCaseLease.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevSourceLaunch);
+        }
     }
 
     [Fact]
@@ -623,8 +694,22 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
             hostname,
             port,
             PureMode: false,
-            streamDiagnosticsEnabled,
-            OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+            StreamDiagnosticsEnabled: streamDiagnosticsEnabled,
+            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+    }
+
+    private static OpenCodeSidecarLeaseRequest CreateManagedWslRequest(string linuxWorkspace, string distro)
+    {
+        return new OpenCodeSidecarLeaseRequest(
+            linuxWorkspace,
+            "127.0.0.1",
+            0,
+            PureMode: false,
+            OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            OpenCodeRuntimeTargetKind.WslDistro,
+            distro,
+            StreamDiagnosticsEnabled: false,
+            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
     }
 
     private static OpenCodeSidecarLeaseKey CreateLeaseKey(OpenCodeSidecarLeaseRequest request)
@@ -675,6 +760,8 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
         public bool FailNextCreate { get; set; }
 
+        public bool FailManagedWslCreate { get; init; }
+
         public HashSet<int> FailStartPorts { get; } = [];
 
         public Dictionary<int, TaskCompletionSource> StartGatesByPort { get; } = [];
@@ -723,6 +810,11 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
                 throw new InvalidOperationException("fake launch creation failure");
             }
 
+            if (FailManagedWslCreate && request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+            {
+                throw new InvalidOperationException("managed WSL launch creation failure");
+            }
+
             if (ThrowCreateOperationCanceled)
             {
                 ThrowCreateOperationCanceled = false;
@@ -730,6 +822,7 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
             }
 
             var key = new OpenCodeSidecarLeaseKey(
+                OpenCodeSharedSidecarLeaseManager.CreateTargetBucket(request),
                 request.Hostname,
                 request.Port,
                 request.PureMode,

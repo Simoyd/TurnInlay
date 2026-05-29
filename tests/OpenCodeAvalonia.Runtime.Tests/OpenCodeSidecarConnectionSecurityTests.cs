@@ -152,6 +152,19 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     }
 
     [Fact]
+    public void WslHostEnvironmentAllowlistDoesNotInheritWslEnvOrOpenCodeState()
+    {
+        var startInfo = CreateCommonStartInfo("wsl.exe");
+        startInfo.Environment["WSLENV"] = "HOST_SECRET/p";
+        startInfo.Environment["OPENCODE_CONFIG_DIR"] = "/tmp/host-config";
+
+        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
+
+        Assert.False(startInfo.Environment.ContainsKey("WSLENV"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
+    }
+
+    [Fact]
     public async Task StartupFailureRedactsCredentialsFromChildOutput()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "startup-secret");
@@ -160,6 +173,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
             startInfo,
             "credential echo test process",
             new OpenCodeSidecarLeaseKey(
+                OpenCodeSharedSidecarLeaseManager.CreateTargetBucket(new OpenCodeSidecarLeaseRequest(Path.GetTempPath(), "127.0.0.1", 0, PureMode: false)),
                 "127.0.0.1",
                 0,
                 PureMode: false,

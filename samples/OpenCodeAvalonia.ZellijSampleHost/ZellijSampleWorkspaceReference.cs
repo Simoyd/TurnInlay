@@ -1,3 +1,5 @@
+using OpenCodeAvalonia.Core;
+
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed record ZellijSampleWorkspaceReference(
@@ -5,7 +7,8 @@ public sealed record ZellijSampleWorkspaceReference(
     string? Authority,
     string DisplayPath,
     string ServerPath,
-    Uri? ServerEndpoint)
+    Uri? ServerEndpoint,
+    OpenCodeRuntimeAcquisitionKind AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
 {
     public static ZellijSampleWorkspaceReference Local(string displayPath)
     {
@@ -19,7 +22,9 @@ public sealed record ZellijSampleWorkspaceReference(
     }
 
     public string TargetLabel => TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
-        ? string.IsNullOrWhiteSpace(Authority) ? "WSL" : $"WSL: {Authority}"
+        ? AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+            ? string.IsNullOrWhiteSpace(Authority) ? "Managed WSL" : $"Managed WSL: {Authority}"
+            : string.IsNullOrWhiteSpace(Authority) ? "WSL" : $"WSL: {Authority}"
         : "Windows/local";
 
     public string DisplayLabel => $"{TargetLabel} · {ServerPath}";
@@ -30,7 +35,8 @@ public sealed record ZellijSampleWorkspaceReference(
             TargetKind,
             string.IsNullOrWhiteSpace(Authority) ? null : Authority.Trim(),
             ServerEndpoint?.ToString(),
-            string.IsNullOrWhiteSpace(ServerPath) ? null : ServerPath.Trim());
+            string.IsNullOrWhiteSpace(ServerPath) ? null : ServerPath.Trim(),
+            AcquisitionKind);
     }
 
     public ZellijSampleSessionBindingState ToSessionBinding()
@@ -39,7 +45,8 @@ public sealed record ZellijSampleWorkspaceReference(
             TargetKind,
             string.IsNullOrWhiteSpace(Authority) ? null : Authority.Trim(),
             ServerPath.Trim(),
-            ServerEndpoint?.ToString());
+            ServerEndpoint?.ToString(),
+            AcquisitionKind);
     }
 
     private static string NormalizeDisplayPath(string displayPath)
