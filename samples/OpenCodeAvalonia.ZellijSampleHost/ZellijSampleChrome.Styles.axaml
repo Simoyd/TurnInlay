@@ -98,4 +98,47 @@
   <Style Selector="ComboBox.zellijChromeCombo:focus">
     <Setter Property="BorderBrush" Value="#7AA2F7" />
   </Style>
+  <Style Selector="Border.zellijPanePlaceholder">
+    <Setter Property="Background" Value="#0D1420" />
+    <Setter Property="BorderBrush" Value="#263244" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Opacity" Value="0.82" />
+  </Style>
+  <Style Selector="Border.zellijPanePlaceholder.zellijPanePlaceholderPending">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+    <Setter Property="Background" Value="#101B2B" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge">
+    <Setter Property="Background" Value="#182231" />
+    <Setter Property="BorderBrush" Value="#334256" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="MaxWidth" Value="92" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge TextBlock">
+    <Setter Property="Foreground" Value="#B8C2D0" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge.zellijActivityRunning">
+    <Setter Property="Background" Value="#10243A" />
+    <Setter Property="BorderBrush" Value="#2F68A2" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge.zellijActivityAttention">
+    <Setter Property="Background" Value="#33230C" />
+    <Setter Property="BorderBrush" Value="#B7791F" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge.zellijActivityError">
+    <Setter Property="Background" Value="#351518" />
+    <Setter Property="BorderBrush" Value="#B94B56" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge.zellijActivityPending">
+    <Setter Property="Background" Value="#1D2436" />
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+  </Style>
+  <Style Selector="Border.zellijActivityBadge.zellijActivitySession">
+    <Setter Property="Background" Value="#14251E" />
+    <Setter Property="BorderBrush" Value="#2F8062" />
+  </Style>
 </Styles>

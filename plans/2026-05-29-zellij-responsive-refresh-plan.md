@@ -4,9 +4,9 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: planning / ready for implementation handoff
+- Phase: implementation checkpoint captured for resume; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, and close-blocking slices are implemented in the task worktree; Phase 4 lazy control ownership remains deferred.
 - Current confidence: high for the sample-local responsive framework; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
-- Next action: promote this plan into a separate implementation task. Do not implement from this file without that explicit implementation prompt.
+- Next action: resume from the task worktree branch, run final validation/review, then create or update the local handoff commit; do not claim visual snappiness until manual/profiling evidence exists.
 - Human decisions: none for the conservative default route.
 
 ## Goal
@@ -28,13 +28,101 @@ The desired operator experience is:
 - Tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` and control/runtime tests only where a later measured `src/` change is made.
 - Possible reusable-control follow-up only when the bottleneck is intrinsic to one visible `OpenCodeControl` and cannot be solved by sample-local scheduling/diffing/lazy ownership.
 
-## Out Of Scope
+## Out Of Scope For The Current Checkpoint
 
-- Implementation in this planning turn.
+- Further implementation beyond the currently recorded checkpoint unless explicitly resumed.
 - New `samples/OpenCodeAvalonia.SampleOrchestration` or an equivalent shared sample orchestration layer.
 - Public reusable shell/workspace/layout APIs for host apps.
 - Provider/account UI, destructive retention/archive/delete semantics, official/ambient sidecars, arbitrary sidecar negotiation, or broader RC release claims.
 - Agent-run GUI smoke. Windows/Zellij visual validation remains manual/operator-owned unless explicitly delegated later.
+
+## Resume Checkpoint 2026-05-29
+
+This checkpoint was added so work can be resumed after restarting OpenCode.
+
+### Git State To Resume
+
+- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan`
+- Branch: `ai/responsive-refresh-plan`
+- Base planning commit already on branch: `d729fe0 docs: plan responsive Zellij refresh`
+- Current state before this checkpoint update: uncommitted implementation changes in:
+  - `plans/2026-05-29-zellij-responsive-refresh-plan.md`
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs`
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs`
+  - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`
+
+### Implemented In The Task Worktree
+
+- Render transaction framework:
+  - render generation and hydration cancellation;
+  - immediate workspace/layout/pane placeholder commit;
+  - latest-generation pane hydration after dispatcher yield;
+  - stale hydration drop accounting/test hooks;
+  - hot render call-site replacement for workspace selection, layout selection/cycling, add pane, stack selection, close/removal, and related shell rerenders.
+- Retained-host/scoped-detach fix:
+  - unchanged pane-grid topology refreshes existing slot hosts instead of clearing the pane grid;
+  - already-mounted visible `OpenCodeControl` instances are not detached/reattached by chrome-only renders;
+  - pane-control focus capture/restore is separate from sample-chrome focus and is covered by headless tests.
+- Placeholder/chrome support:
+  - lightweight pane placeholder visuals with accessible status/automation text;
+  - placeholder and activity badge styles in `ZellijSampleChrome.Styles.axaml`.
+- Async/coalesced shell-state persistence:
+  - UI-thread immutable shell-state snapshot capture;
+  - background fingerprint/JSON/write-through save work;
+  - save generation and follow-up coalescing;
+  - close-time durable save barrier;
+  - save-in-progress no longer surfaces as an ordinary interaction failure;
+  - active-session event dirty reduction for non-persisted status churn.
+- Lifecycle responsiveness:
+  - pane operation kind/generation state;
+  - workspace removal generation state;
+  - close-started-pane pending placeholder while durable model membership remains until shutdown success;
+  - workspace-removal pending state that allows unrelated navigation;
+  - bounded concurrent shutdown for workspace/global shutdown paths;
+  - captured-id and operation-generation guards for start/reset/close/workspace-switch completions;
+  - close-time shutdown/mutation-blocking starts before the durable save barrier.
+- Hidden/placeholder activity read model:
+  - sample-local pane activity fields for submitted prompts, session status text, pending approval/question, and raised errors;
+  - workspace, stacked-tab, and placeholder badges update from existing eager `OpenCodeControl` events;
+  - hidden activity chrome updates do not force transcript UI hydration.
+
+### Validation Evidence So Far
+
+Recorded from implementation lanes before this checkpoint:
+
+- Passed: full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after render/hydration slice.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after the first render/hydration slice.
+- Passed: focused async-persistence filters and full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after persistence slice.
+- Later full fast-suite run after persistence slice failed once on `DiagnosticTraceWindowsRetainCompletedSubmitStreamAndRefreshWithoutRawText`; exact rerun of that runtime test passed. The full fast suite has not been rerun after the lifecycle, hidden-badge, and retained-host/focus/close-blocking fixes.
+- Passed: focused lifecycle filters and full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after lifecycle slice.
+- Passed: focused hidden-badge filters and full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after hidden-badge slice.
+- Passed: focused retained-host/focus/close-blocking filters and full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after review-fix slice.
+- Passed in each implementation lane: `git diff --check` after that lane.
+
+Validation still required after resume:
+
+- Run `git diff --check` and conflict-marker scan on the final worktree state.
+- Run full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` once from the final combined state if time permits.
+- Rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` before clean completion or commit handoff if feasible; if it flakes, rerun exact failures and document honestly.
+- Manual Windows/Zellij UI smoke is still not run and is required before claiming visual snappiness.
+
+### Known Gaps And Explicit Deferrals
+
+- Phase 4 lazy `OpenCodeControl` creation and runner-backed hidden session ownership are deliberately deferred. A read-only architecture review concluded they are feasible mostly sample-locally through existing runner seams, but too broad/risky for this checkpoint because they cut through session identity, drafts, persistence, active events, and many tests.
+- Transcript virtualization/deferred transcript realization remains deferred until measurement proves one visible `OpenCodeControl` with a large transcript still exceeds the frame budget after sample-local scheduling/diffing.
+- No public `src` APIs were added.
+- No sidecar policy/runtime behavior changes were made.
+- No GUI/manual smoke or profiling proof has been run.
+
+### Resume Instructions
+
+1. Start in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan` on branch `ai/responsive-refresh-plan`.
+2. Verify state with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
+3. Review this checkpoint, then inspect the implementation diff for the six changed files listed above.
+4. Run final validation as listed in this checkpoint.
+5. If validation is acceptable, create a local task-branch handoff commit. If validation fails, fix only the failing in-scope issue and update this checkpoint/ledger before committing.
 
 ## Authority Inputs
 
@@ -325,11 +413,24 @@ Future decisions only if later implementation evidence shows the default route i
 - Defined the sample-local responsive render/hydration/persistence/lifecycle framework.
 - Covered workspace, layout, stack, pane, workspace-management, startup, persistence, hidden-event, dialog, resize, and close scenarios.
 - Recorded implementation sequencing, acceptance criteria, validation strategy, defaults, human-decision status, and known risks.
+- Implemented the first sample-local render-transaction slice in `samples/OpenCodeAvalonia.ZellijSampleHost`: render generation/cancellation, immediate pane placeholders, latest-generation hydration, focused render call-site replacement, and scoped mounted-control detach.
+- Added placeholder styling and deterministic Zellij SampleHost tests for placeholder-before-hydration and stale hydration drop under rapid render-generation churn.
+- Implemented Phase 3 async shell-state persistence in `samples/OpenCodeAvalonia.ZellijSampleHost`: UI-thread immutable snapshot capture, background fingerprint/write-through store work, save generation/follow-up coalescing, close-time save barrier, and active-session event dirty reduction for non-persisted status churn.
+- Added gated slow-save tests covering navigation during a blocked write, follow-up coalescing to the latest persisted projection, and close waiting for a pending background save before shutdown.
+- Implemented Phase 5 lifecycle pending-state and generation guards in `samples/OpenCodeAvalonia.ZellijSampleHost`: pane operation kinds/generations, close/removal shutdown placeholders that do not hydrate real controls, durable membership until successful shutdown, captured-id stale completion checks for start/reset/close/workspace switch paths, and bounded concurrent shutdown for workspace/global shutdown paths.
+- Added Phase 5 tests covering immediate close pending placeholders and durable state, stale close/start completion drops, workspace-removal target pending state with unrelated navigation, and bounded workspace shutdown concurrency.
+- Implemented the smaller safe hidden-session read-model slice recommended by review lane `session-id-0672`: sample-local pane/workspace activity badges for hidden or placeholder panes derived from existing eager `OpenCodeControl` events, with direct lightweight chrome/status refresh and no lazy ownership or runner-backed hidden-session changes.
+- Added Zellij SampleHost tests proving hidden workspace activity and gated placeholder approval badges update without hydrating hidden transcript controls.
+- Implemented required review fixes from `session-id-0660`: unchanged pane-grid topology now refreshes existing retained slot hosts instead of clearing the entire pane grid, already-mounted visible `OpenCodeControl` instances are not detached/reattached by chrome-only renders, pane-control focus is captured/restored separately from sample chrome focus, and close-time shutdown state is set before the durable save barrier so shell mutations are blocked while save is pending.
+- Added deterministic headless coverage for retained visible-control attachment across chrome-only renders, focused pane-control preservation across background chrome render, and close-time mutation blocking while a gated shell-state save is pending.
 
 ## Manual Blocker And Bypass Ledger
 
-- Implementation: not performed; this is a planning-only handoff.
-- Automated build/test validation: not run because no product implementation changed and this plan is docs-only.
+- Implementation: render-transaction and Phase 3 persistence-scheduler slices performed in the assigned task worktree only; transcript virtualization, lazy `OpenCodeControl` creation, public APIs, and runtime/sidecar behavior remain out of scope for this lane.
+- Phase 4 deferral: lazy `OpenCodeControl` creation and runner-backed hidden session ownership remain deliberately deferred/out of scope for this implementation lane.
+- Automated build/test validation: Zellij SampleHost test project passed after the Phase 3 implementation; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` completed with one unrelated runtime diagnostic failure that passed on exact rerun.
+- Automated build/test validation for Phase 5 lane: focused lifecycle filter and the full Zellij SampleHost test project passed in the assigned task worktree; full solution fast-suite recheck is still pending for a later coordinator/full-validation pass.
+- Automated build/test validation for hidden badge lane: focused hidden-badge filter passed, then full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project passed in the assigned task worktree.
 - Profiler/timing proof: not run; future implementation must measure before claiming quantified latency improvements.
 - Manual Windows/Zellij UI smoke: not run; future implementation should request/operator-run it before claiming visual snappiness.
 - Live current-RID sidecar proof: not run; required only if future implementation changes runtime/shared-sidecar behavior or makes stronger runtime claims.
