@@ -410,6 +410,65 @@ Defaulted follow-up questions after review:
 - Windows paths selected for WSL execution should not be converted silently; allow `/mnt/<drive>/...` only as an explicit WSL server path with warning.
 - WSL file open/reveal should fail closed or expose/copy the target path until a host/editor-specific display route is selected.
 
+## Dev Branch Compatibility Investigation
+
+Date: 2026-05-29.
+
+Context: local `dev` / `origin/dev` had moved to `1f9820a` with newer work around Windows managed sidecar process containment, runtime terminal-row persistence, queued follow-up UI, code-block gutter fixes, and SampleHost pane runtime persistence. The user warned that latest `dev` may contain active bugs, so this investigation treats it as design signal rather than known-good integration authority.
+
+High-level conclusion:
+
+- The newer `dev` work does **not** change the manual external WSL plan dramatically.
+- The conservative WSL decisions remain valid: manual external WSL first, managed WSL launch out of scope, explicit execution target, target-aware server path, target/endpoint/server-path-aware exact recovery, no hidden global WSL toggle, no external endpoint auth/secret persistence.
+- The newer work does require careful future integration because it overlaps runtime contracts, runtime persistence identity, SampleHost pane wiring, and docs/tests.
+- The main strategic adjustment is not a WSL architecture change: dev's terminal/runtime persistence should respect the same target-aware identity rules introduced here, especially for manual external WSL endpoints.
+
+Two-wave read-only investigation summary:
+
+1. **Phase 1 high-level comparison** reviewed runtime/Core/sidecar contracts, SampleHost state/persistence, and Controls/docs/test surface. It identified five integration risk areas: runtime path/contracts, SampleHost state/persistence, Controls transcript behavior, sidecar containment boundary, and docs/tests.
+2. **Phase 2 targeted review** investigated each risk area in more detail. It found the designs are compatible but need deliberate integration work once `dev` stabilizes.
+
+Required future integration preservation checklist:
+
+- Preserve both public contract additions: `OpenCodeRuntimeConfiguration.ServerWorkspacePath` from this branch and `OpenCodeMessageMetadata.CompletedAt` from `dev`.
+- Preserve `_requestWorkspacePath` for external endpoint request headers, streaming diagnostics probes, session/catalog/child filtering, and existing-session attach validation.
+- Keep `ServerWorkspacePath` fail-closed when supplied without `ServerEndpoint`; do not let WSL server paths enter built-in managed sidecar lease identity.
+- Keep manual WSL exact-session restore gated by target kind, non-empty authority/distro, sanitized endpoint URL, and server path; missing binding metadata remains compatible only for legacy local/current-RID state.
+- Port dev's pane runtime persistence wiring (`StorageRoot`, `PanePersistenceOptions`, and `ConfigurePanePersistence`) without losing WSL runtime config (`ServerEndpoint`, `ServerWorkspacePath`, `ExistingSessionId`, and disabled autosave restore on exact replay).
+- Keep model catalog bootstrap target-aware for manual WSL primary workspaces; do not regress to `ServerEndpoint = null` for WSL targets.
+- Preserve dev queued follow-up behavior: visible composer label remains `Send`, queued adornment is projection-only, `CompletedAt` participates in queue completion, and `tool-call(s)` finish reasons remain non-terminal for queued-follow-up purposes.
+- Preserve dev code-block gutter/scroll fixes and transcript projection docs/tests.
+- Preserve dev Windows managed sidecar process containment for built-in sidecars while keeping advanced external `ServerEndpoint` as a hard bypass; manual WSL external servers remain host/operator-owned.
+- Preserve this WSL investigation plan and add dev's new plan/decision records during future docs reconciliation.
+
+Likely future breakage modes if merged naively:
+
+- External WSL server receives a Windows/display path instead of Linux `ServerWorkspacePath` in `x-opencode-directory`.
+- `ServerWorkspacePath` is lost or no longer fails closed without `ServerEndpoint`.
+- Exact WSL session recovery regresses to path-only or missing-binding replay.
+- Runtime terminal-row persistence keys only by display/local path, allowing external WSL endpoint/server-path collisions.
+- `CompletedAt` is overwritten or parser support is lost, breaking queued follow-up clearing.
+- Dev pane persistence setup is dropped from SampleHost pane wiring.
+- Manual external WSL is accidentally treated as a managed sidecar path covered by Windows process containment.
+- Docs overclaim managed WSL support or lose the dev containment/queued-follow-up/runtime-persistence truth.
+
+Future validation matrix after integrating stabilized `dev`:
+
+- Hygiene: `git diff --check`, unresolved-conflict check, and conflict-marker scan over changed C#/Markdown/AXAML/project files.
+- Build: `dotnet build OpenCodeAvalonia.sln -m:1`.
+- Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- WSL runtime contract tests: external `ServerWorkspacePath` header/matching, root path preservation, all-slash rejection, and built-in fail-closed behavior.
+- WSL SampleHost tests: manual WSL target persistence, blank-authority fallback, endpoint/server-path binding mismatch, missing-binding fail-closed behavior, menu/detail display, and pane persistence coexistence.
+- Dev runtime/control tests: `CompletedAt`, queued adornment, stable `Send` label, code-block gutter, prompt-scoped terminal-row persistence, and exact-session terminal-row restore.
+- Sidecar boundary tests: managed Windows process containment source tests plus external `ServerEndpoint` bypass tests.
+- Manual/live WSL external server smoke remains `not run` unless explicitly authorized and available; user-facing WSL support beyond source-tested experimental/manual route still needs live proof.
+
+Open integration decisions:
+
+- Whether terminal-row persistence for explicit external targets should be keyed by endpoint + server path + session id, as recommended by the review lanes, or by display/local path for host-local UX continuity. Conservative default is endpoint + server path + session id to avoid cross-target collisions.
+- External endpoint auth remains undecided and out of scope.
+- Managed WSL built-in sidecar support remains unaccepted and out of scope.
+
 ## Done Ledger
 
 - [x] Created exclusive task worktree `ai/wsl-windows-sidecar-investigation` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-windows-sidecar`.
@@ -434,6 +493,7 @@ Defaulted follow-up questions after review:
 - [x] Added focused runtime and SampleHost tests for server-path headers/matching, fail-closed built-in misuse, target-aware persistence, session-binding mismatch, and menu/detail display.
 - [x] Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the manual external WSL target slice.
 - [x] Fixed final review policy-alignment issue so manual WSL workspace references require non-empty persisted distro/authority; blank-authority restored state falls back to local and drops exact-session replay.
+- [x] Recorded two-wave read-only compatibility investigation against local `dev` / `origin/dev` at `1f9820a`, including high-level conclusion, integration checklist, likely breakage modes, validation matrix, and remaining integration decisions.
 
 Read-only investigation lanes used as evidence:
 
@@ -446,6 +506,14 @@ Read-only investigation lanes used as evidence:
 - Max-confidence SampleHost UX/state review: `session-id-0726`.
 - Max-confidence path semantics review: `session-id-0725`.
 - Max-confidence validation/handoff review: `session-id-0724`.
+- Dev compatibility phase-1 runtime/Core/sidecar comparison: `session-id-0711`.
+- Dev compatibility phase-1 SampleHost/state comparison: `session-id-0710`.
+- Dev compatibility phase-1 Controls/docs/test comparison: `session-id-0709`.
+- Dev compatibility phase-2 runtime/path targeted review: `session-id-0708`.
+- Dev compatibility phase-2 SampleHost/persistence targeted review: `session-id-0705`.
+- Dev compatibility phase-2 Controls/transcript targeted review: `session-id-0704`.
+- Dev compatibility phase-2 sidecar-boundary targeted review: `session-id-0703`.
+- Dev compatibility phase-2 docs/tests targeted review: `session-id-0702`.
 
 ## Manual Blocker And Bypass Ledger
 
