@@ -24,7 +24,7 @@ public partial class OpenCodeControl
         _modelPicker.IsEnabled = AllowUserInput;
         _variantPicker.IsEnabled = AllowUserInput;
         _cancelButton.IsEnabled = _viewModel.CanCancel;
-        _submitButton.IsEnabled = _viewModel.CanSubmit && _viewModel.HasNoPendingInteraction;
+        _submitButton.IsEnabled = CanSubmitCurrentDraft() && _viewModel.HasNoPendingInteraction;
         _suppressSelectionEvents = true;
         try
         {
@@ -40,6 +40,7 @@ public partial class OpenCodeControl
 
         UpdateThinkingAnimation();
         SyncComposerAttachmentVisibility();
+        UpdateWorkspaceMenuState();
         RefreshComposerSuggestions();
         if (_commandPaletteCard.IsVisible)
         {
@@ -51,7 +52,7 @@ public partial class OpenCodeControl
 
     private void ApplyStartupOverlayState()
     {
-        if (_viewModel.ShowStartupOverlay)
+        if (StartupMode == OpenCodeControlStartupMode.HostManaged && _viewModel.ShowStartupOverlay)
         {
             _startupOverlayHideTimer.Stop();
             _startupOverlay.IsVisible = true;
@@ -82,6 +83,26 @@ public partial class OpenCodeControl
         {
             _startupOverlayHideTimer.Start();
         }
+    }
+
+    private bool CanSubmitCurrentDraft()
+    {
+        if (_viewModel.CanSubmit)
+        {
+            return true;
+        }
+
+        if (StartupMode != OpenCodeControlStartupMode.Automatic || !AllowUserInput || _shutdownCts.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        if (_activeSession is not null || _viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
+        {
+            return false;
+        }
+
+        return !string.IsNullOrWhiteSpace(_composerTextBox.Text) || _composerAttachments.Count > 0;
     }
 
     private void OnStartupOverlayHideTimerTick(object? sender, EventArgs e)

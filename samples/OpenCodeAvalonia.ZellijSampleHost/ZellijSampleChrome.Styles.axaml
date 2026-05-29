@@ -24,7 +24,11 @@
   </Style>
   <Style Selector="Button.zellijWorkspaceSelect">
     <Setter Property="HorizontalContentAlignment" Value="Left" />
-    <Setter Property="Padding" Value="9,2" />
+    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.zellijWorkspaceSelect:pointerover">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
@@ -32,6 +36,51 @@
     <Setter Property="Foreground" Value="#F3F7FC" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabInactive:pointerover">
+    <Setter Property="Background" Value="#111A27" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabActive.zellijWorkspaceHorizontalTab">
+    <Setter Property="Background" Value="#121D2D" />
+    <Setter Property="BorderBrush" Value="#2D466E" />
+    <Setter Property="BorderThickness" Value="1,1,1,0" />
+    <Setter Property="CornerRadius" Value="8,8,0,0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabActive.zellijWorkspaceVerticalTab">
+    <Setter Property="Background" Value="#121D2D" />
+    <Setter Property="BorderBrush" Value="#2D466E" />
+    <Setter Property="BorderThickness" Value="1,1,0,1" />
+    <Setter Property="CornerRadius" Value="8,0,0,8" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceHorizontalTab.zellijWorkspaceDividerAfter">
+    <Setter Property="BorderBrush" Value="#263244" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceVerticalTab.zellijWorkspaceDividerAfter">
+    <Setter Property="BorderBrush" Value="#263244" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceSelect">
+    <Setter Property="Foreground" Value="#F8FAFC" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceHoldClose">
+    <Setter Property="Foreground" Value="#D7DEE8" />
+  </Style>
+  <Style Selector="PathIcon.zellijWorkspaceIcon">
+    <Setter Property="Foreground" Value="#9AA6B4" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab:pointerover PathIcon.zellijWorkspaceIcon">
+    <Setter Property="Foreground" Value="#E8ECF2" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijChromeActive PathIcon.zellijWorkspaceIcon">
+    <Setter Property="Foreground" Value="#D9E7FF" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTabBubble">
     <Setter Property="Background" Value="#0E1622" />
@@ -51,9 +100,6 @@
   </Style>
   <Style Selector="Border.zellijStackedPaneTabBubble">
     <Setter Property="Background" Value="#101A28" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTabBubble.zellijWorkspaceHorizontalSeparated">
-    <Setter Property="BorderBrush" Value="#2B384A" />
   </Style>
   <Style Selector="Button.zellijWorkspaceAction">
     <Setter Property="Foreground" Value="#9AA6B4" />
@@ -75,6 +121,9 @@
     <Setter Property="Foreground" Value="#FCA5A5" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceHoldClose:pointerover">
+    <Setter Property="Foreground" Value="#FCA5A5" />
   </Style>
   <Style Selector="Button.zellijWorkspaceHoldClose:focus">
     <Setter Property="BorderBrush" Value="#7AA2F7" />

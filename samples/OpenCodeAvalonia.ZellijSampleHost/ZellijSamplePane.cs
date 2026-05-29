@@ -34,6 +34,7 @@ public sealed class ZellijSamplePane
         WorkspaceOverride = workspaceOverride;
         Control = new OpenCodeControl
         {
+            StartupMode = OpenCodeControlStartupMode.HostManaged,
             HeaderTitle = title,
             PlaceholderText = $"Prompt {title}",
             AllowUserInput = true,

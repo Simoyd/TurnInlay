@@ -475,12 +475,18 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public bool ShowStartupProgress => IsStarting || State != OpenCodeSessionState.Uninitialized;
 
-    public string StartupOverlayTitle => IsStarting || State != OpenCodeSessionState.Uninitialized ? "Starting OpenCode" : "OpenCode is off";
+    public string StartupOverlayTitle => IsStarting || State != OpenCodeSessionState.Uninitialized ? "Starting OpenCode" : "OpenCode not started";
 
     public string StartupOverlayDetail => IsStarting
         || State != OpenCodeSessionState.Uninitialized
         ? "Preparing the runtime and connecting the control."
-        : "Call StartAsync() when the host is ready to bring this session online.";
+        : "Use the host start control when you are ready to bring this session online.";
+
+    public void SetControlStatus(string statusText, string? errorText)
+    {
+        StatusText = statusText;
+        ErrorText = errorText;
+    }
 
     public string ThinkingIndicatorText
     {

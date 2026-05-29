@@ -54,6 +54,8 @@
                             </Border>
                           </StackPanel>
 
+                          <controls:OpenCodeWorkspaceSelector x:Name="WorkspaceSelector" />
+
                           <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Actions" />
                             <Button x:Name="CommandPaletteButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
@@ -289,14 +291,14 @@
                                   <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding DetailText}" />
                                   <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyTextBlockClick" CommandParameter="{Binding}" Content="Copy context" automation:AutomationProperties.Name="Copy generated context" />
                                 </DockPanel>
-                                 <SelectableTextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ExpandedText}" TextWrapping="Wrap" />
+                                  <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ExpandedText}" TextWrapping="Wrap" />
                                </StackPanel>
                              </Border>
-                             <SelectableTextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                              </StackPanel>
 
                            <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
-                             <SelectableTextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
                            </Border>
 
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
@@ -321,12 +323,12 @@
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                    <StackPanel Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
-                                     <SelectableTextBlock Classes="ocaChrome markdownText" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                                     <SelectableTextBlock Classes="ocaChrome markdownHeading" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                      <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                      <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
-                                       <SelectableTextBlock Classes="ocaChrome markdownText" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      </Border>
-                                     <SelectableTextBlock Classes="ocaChrome markdownText" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                      <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                     <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
                                     <Border x:Name="MarkdownCodeBlock" IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
                                       <StackPanel Spacing="0">
@@ -349,7 +351,7 @@
                                                      </ItemsControl.ItemsPanel>
                                                      <ItemsControl.ItemTemplate>
                                                        <DataTemplate>
-                                                          <SelectableTextBlock Classes="ocaChrome codeBlockToken" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}" Text="{Binding Text}" />
+                                                           <SelectableTextBlock Classes="ocaChrome codeBlockToken transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}" Text="{Binding Text}" />
                                                        </DataTemplate>
                                                      </ItemsControl.ItemTemplate>
                                                    </ItemsControl>
@@ -383,14 +385,14 @@
                         <Border x:Name="PromptErrorBlock" IsVisible="{Binding IsPromptError}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Prompt result error">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="Prompt failed" />
-                            <SelectableTextBlock FontSize="13" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
 
                         <Border x:Name="PromptInterruptedBlock" IsVisible="{Binding IsPromptInterrupted}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Interrupted prompt result">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Interrupted" />
-                            <SelectableTextBlock FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
 
@@ -413,14 +415,14 @@
                                 <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Reasoning trace" />
                                 <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding CopyTarget}" Content="Copy reasoning" automation:AutomationProperties.Name="Copy reasoning trace" />
                               </DockPanel>
-                              <SelectableTextBlock FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
                             </StackPanel>
                           </Border>
                         </StackPanel>
 
                         <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalAlignment="Right">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
-                             <SelectableTextBlock FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                             <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
 
@@ -441,15 +443,15 @@
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <Grid IsVisible="{Binding Tool.HasTitle}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Title" />
-                              <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Title}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Title}" TextWrapping="Wrap" />
                             </Grid>
                             <Grid IsVisible="{Binding Tool.HasCallId}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Call id" />
-                              <SelectableTextBlock Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.CallId}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.CallId}" TextWrapping="Wrap" />
                             </Grid>
                             <Grid ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
-                              <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextWrapping="Wrap" />
                             </Grid>
                             <StackPanel IsVisible="{Binding Tool.HasPatchProgress}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Patch progress" />
@@ -457,19 +459,19 @@
                                 <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                   <Grid ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Phase" />
-                                    <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding PhaseText}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding PhaseText}" TextWrapping="Wrap" />
                                   </Grid>
                                   <Grid ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Scope" />
-                                    <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding SummaryText}" TextWrapping="Wrap" />
                                   </Grid>
                                   <ItemsControl IsVisible="{Binding HasFiles}" ItemsSource="{Binding Files}">
                                     <ItemsControl.ItemTemplate>
                                       <DataTemplate>
                                         <Grid Margin="{DynamicResource OpenCodeControlTranscriptDetailItemMargin}" ColumnDefinitions="82,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                           <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Action}" />
-                                          <SelectableTextBlock Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Path}" TextWrapping="Wrap" />
-                                          <SelectableTextBlock Grid.Column="2" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ChangeText}" />
+                                          <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Path}" TextWrapping="Wrap" />
+                                          <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="2" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ChangeText}" />
                                         </Grid>
                                       </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -483,7 +485,7 @@
                                 <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.InputCopyTarget}" Content="Copy input" IsVisible="{Binding Tool.CanCopyInput}" automation:AutomationProperties.Name="Copy tool input" />
                               </DockPanel>
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
-                                <SelectableTextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Input}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Input}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasOutput}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
@@ -492,7 +494,7 @@
                                 <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.OutputCopyTarget}" Content="Copy output" IsVisible="{Binding Tool.CanCopyOutput}" automation:AutomationProperties.Name="Copy tool output" />
                               </DockPanel>
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
-                                <SelectableTextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Output}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Output}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasError}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
@@ -501,7 +503,7 @@
                                 <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.ErrorCopyTarget}" Content="Copy error" IsVisible="{Binding Tool.CanCopyError}" automation:AutomationProperties.Name="Copy tool error" />
                               </DockPanel>
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
-                                <SelectableTextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding Tool.ErrorText}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding Tool.ErrorText}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
                             <ItemsControl IsVisible="{Binding Tool.HasDetails}" ItemsSource="{Binding Tool.Details}">
@@ -509,7 +511,7 @@
                                 <DataTemplate>
                                   <Grid Margin="{DynamicResource OpenCodeControlTranscriptDetailItemMargin}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Label}" />
-                                    <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
                                   </Grid>
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
@@ -532,15 +534,15 @@
 
                         <Border x:Name="CompactionMarkerBlock" IsVisible="{Binding IsCompaction}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
                         <Grid ColumnDefinitions="*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Compaction}">
-                          <SelectableTextBlock FontStyle="Italic" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                          <SelectableTextBlock Classes="transcriptSelectableHitArea" FontStyle="Italic" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
                         </Grid>
                       </Border>
 
                         <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding ChildSession}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
-                            <SelectableTextBlock Classes="ocaChrome" FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
-                            <SelectableTextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
+                            <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
                           </StackPanel>
                           <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open child session" />
                         </Grid>
@@ -548,7 +550,7 @@
 
                         <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}" DataContext="{Binding File}">
-                          <SelectableTextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                          <SelectableTextBlock Classes="transcriptSelectableHitArea" VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
                           <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open file part" />
                         </Grid>
                       </Border>
@@ -571,10 +573,10 @@
                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionSummary}" ClipToBounds="False">
                              <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
                                 <TextBlock IsVisible="{Binding CompactionSummary.IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
-                                 <SelectableTextBlock IsVisible="{Binding CompactionSummary.HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding CompactionSummary.RecallNoticeText}" TextWrapping="Wrap" />
-                                 <SelectableTextBlock IsVisible="{Binding CompactionSummary.ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding CompactionSummary.EmptyRecallText}" TextWrapping="Wrap" />
+                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding CompactionSummary.RecallNoticeText}" TextWrapping="Wrap" />
+                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding CompactionSummary.EmptyRecallText}" TextWrapping="Wrap" />
                                 <StackPanel IsVisible="{Binding CompactionSummary.HasRecallError}" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                                   <SelectableTextBlock FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
+                                   <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
                                   <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
                                 </StackPanel>
                                 <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
@@ -865,7 +867,7 @@
                             SelectionChanged="OnAgentSelectionChanged">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="core:OpenCodeAgentOption">
-                        <TextBlock Classes="ocaChrome" Text="{Binding Name}" />
+                        <TextBlock Classes="ocaChrome" LineHeight="{DynamicResource OpenCodeControlComposerSelectorLineHeight}" Text="{Binding Name}" />
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
@@ -876,7 +878,7 @@
                           automation:AutomationProperties.Name="Run target selector">
                     <Button.Content>
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerRunTargetContentGap}" MaxWidth="{DynamicResource OpenCodeControlComposerRunTargetMaxWidth}">
-                        <TextBlock Classes="ocaChrome" Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="ocaChrome" LineHeight="{DynamicResource OpenCodeControlComposerSelectorLineHeight}" Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
                         <Path Grid.Column="1" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.8" StrokeLineCap="Round" Fill="{x:Null}" Data="M4,6 L8,10 L12,6" />
                       </Grid>
                     </Button.Content>

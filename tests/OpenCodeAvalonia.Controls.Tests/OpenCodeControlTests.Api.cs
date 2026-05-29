@@ -84,8 +84,57 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
+                "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
             ],
             exported);
+    }
+
+    [Fact]
+    public void WorkspaceSelectorExposesNarrowReusableSurface()
+    {
+        var publicMembers = typeof(OpenCodeWorkspaceSelector)
+            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(member => member.MemberType is MemberTypes.Event or MemberTypes.Field or MemberTypes.Method or MemberTypes.Property)
+            .Where(member => !member.Name.StartsWith("get_", StringComparison.Ordinal)
+                             && !member.Name.StartsWith("set_", StringComparison.Ordinal)
+                             && !member.Name.StartsWith("add_", StringComparison.Ordinal)
+                             && !member.Name.StartsWith("remove_", StringComparison.Ordinal)
+                             && !string.Equals(member.Name, "InitializeComponent", StringComparison.Ordinal))
+            .Select(member => member.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                nameof(OpenCodeWorkspaceSelector.ApplyRequested),
+                nameof(OpenCodeWorkspaceSelector.BrowseRequested),
+                nameof(OpenCodeWorkspaceSelector.CanApply),
+                nameof(OpenCodeWorkspaceSelector.CanApplyProperty),
+                nameof(OpenCodeWorkspaceSelector.CanBrowse),
+                nameof(OpenCodeWorkspaceSelector.CanBrowseProperty),
+                nameof(OpenCodeWorkspaceSelector.CanCancel),
+                nameof(OpenCodeWorkspaceSelector.CanCancelProperty),
+                nameof(OpenCodeWorkspaceSelector.CanChange),
+                nameof(OpenCodeWorkspaceSelector.CanChangeProperty),
+                nameof(OpenCodeWorkspaceSelector.CanUseHome),
+                nameof(OpenCodeWorkspaceSelector.CanUseHomeProperty),
+                nameof(OpenCodeWorkspaceSelector.CancelRequested),
+                nameof(OpenCodeWorkspaceSelector.ChangeRequested),
+                nameof(OpenCodeWorkspaceSelector.CurrentPath),
+                nameof(OpenCodeWorkspaceSelector.CurrentPathProperty),
+                nameof(OpenCodeWorkspaceSelector.EditorPath),
+                nameof(OpenCodeWorkspaceSelector.EditorPathProperty),
+                nameof(OpenCodeWorkspaceSelector.FocusEditor),
+                nameof(OpenCodeWorkspaceSelector.HomeRequested),
+                nameof(OpenCodeWorkspaceSelector.IsEditing),
+                nameof(OpenCodeWorkspaceSelector.IsEditingProperty),
+                nameof(OpenCodeWorkspaceSelector.IsStatusError),
+                nameof(OpenCodeWorkspaceSelector.IsStatusErrorProperty),
+                nameof(OpenCodeWorkspaceSelector.StatusText),
+                nameof(OpenCodeWorkspaceSelector.StatusTextProperty),
+            ],
+            publicMembers);
     }
 
     [Fact]
@@ -118,9 +167,11 @@ public sealed partial class OpenCodeControlTests
                 nameof(OpenCodeControl.RoutePendingRequestsToHostBridgeProperty),
                 nameof(OpenCodeControl.RuntimeConfigurationProperty),
                 nameof(OpenCodeControl.SessionProperty),
+                nameof(OpenCodeControl.StartupModeProperty),
                 nameof(OpenCodeControl.StorageRootProperty),
                 nameof(OpenCodeControl.ToolbarContentProperty),
                 nameof(OpenCodeControl.ToolbarDetailContentProperty),
+                nameof(OpenCodeControl.WorkspacePathProperty),
             ],
             propertyFields.Select(field => field.Name));
 
@@ -156,6 +207,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(control.ToolbarDetailContent);
             Assert.True(control.DiagnosticsEnabled);
             Assert.Equal(OpenCodeFeatureToggles.Default, control.FeatureToggles);
+            Assert.Equal(OpenCodeControlStartupMode.Automatic, control.StartupMode);
+            Assert.False(string.IsNullOrWhiteSpace(control.WorkspacePath));
             return true;
         }, CancellationToken.None);
     }
@@ -225,6 +278,8 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RoutePendingRequestsToHostBridge))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.DiagnosticsEnabled))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FeatureToggles))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StartupMode))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.WorkspacePath))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,

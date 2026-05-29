@@ -46,10 +46,12 @@ Plans are dated execution records. They are not automatically current authority 
 | DebugHost usability/layout pass | `plans/2026-05-03-debug-host-usability-pass-plan.md` |
 | Zellij sample percent layout sizing fix | `plans/2026-05-07-zellij-percent-layout-fix-plan.md` |
 | Zellij workspace tab chrome cleanup | `plans/2026-05-21-zellij-tab-chrome-plan.md` |
+| Zellij Chrome-inspired workspace tabs and icon picker planning | `plans/2026-05-29-zellij-chrome-like-tabs-icon-plan.md` |
+| Zellij workspace tab-to-pane no-gap polish | `plans/2026-05-29-zellij-tab-pane-no-gap-plan.md` |
 | Zellij SampleHost default shell-state persistence, simplified workspace default model UX, and exact-session run-target metadata | `plans/2026-05-25-zellij-samplehost-default-persistence-plan.md`, `plans/2026-05-25-samplehost-simplified-default-model-ux-plan.md`, and restored exact-session run-target fix plan in `plans/2026-05-25-samplehost-restored-run-target-plan.md` |
 | Zellij SampleHost persistence/recovery crash-hardening investigation | `plans/2026-05-25-samplehost-persistence-recovery-investigation.md` |
 | Zellij SampleHost startup model catalog selector follow-up | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md` |
-| Zellij SampleHost parallel catalog and pane startup planning | `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` |
+| Control workspace/type-first startup and Zellij startup follow-up | Implemented locally by `plans/2026-05-29-control-workspace-type-first-startup-plan.md`; narrower predecessor `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` is planning evidence for the Zellij catalog/pane-startup sub-slice |
 | Zellij SampleHost responsive workspace/layout/pane refresh planning | `plans/2026-05-29-zellij-responsive-refresh-plan.md` |
 | Variant picker `Default` option | `plans/2026-05-25-variant-default-option-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |

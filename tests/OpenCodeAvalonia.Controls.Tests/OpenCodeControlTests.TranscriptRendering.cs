@@ -1251,7 +1251,13 @@ public sealed partial class OpenCodeControlTests
                 .ToArray();
 
             Assert.NotEmpty(markdownLeaves);
-            Assert.All(markdownLeaves, block => Assert.IsType<SelectableTextBlock>(block));
+            Assert.All(markdownLeaves.Select(block => Assert.IsType<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
+
+            var codeBlockLabel = Assert.Single(transcriptTextBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Classes.Contains("codeBlockLabel")));
+            Assert.IsNotType<SelectableTextBlock>(codeBlockLabel);
+            AssertNoTranscriptSelectableHitArea(codeBlockLabel);
 
             markdownWindow.Close();
             await markdownControl.ResetAsync();
@@ -1272,14 +1278,17 @@ public sealed partial class OpenCodeControlTests
             toolWindow.Show();
             await WaitForLayoutAsync(4);
 
-            AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}");
-            AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1");
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}"));
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1"));
 
             var toolToggle = FindToolDetailToggle(toolWindow, "bash");
             Assert.NotNull(toolToggle);
             Assert.DoesNotContain(toolToggle!.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
-            AssertVisibleNonSelectableText(toolWindow, "Input");
-            AssertVisibleNonSelectableText(toolWindow, "Output");
+            Assert.All(
+                toolToggle.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible),
+                AssertNoTranscriptSelectableHitArea);
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Input"));
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Output"));
 
             toolWindow.Close();
             await toolControl.ResetAsync();

@@ -14,6 +14,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Testing;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
@@ -23,11 +24,27 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
-    public async Task ControlShowsOffOverlayBeforeSessionStarts()
+    public async Task AutomaticControlStartsInBackgroundWithoutBlockingComposer()
     {
         await _session.Dispatch(async () =>
         {
-            var control = new OpenCodeControl();
+            using var workspace = TemporaryDirectory.Create();
+            var startupCount = 0;
+            var startupRelease = new TaskCompletionSource<IOpenCodeSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((configuration, _, _, _) =>
+                {
+                    Interlocked.Increment(ref startupCount);
+                    Assert.Equal(Path.GetFullPath(workspace.Path), configuration.WorkspacePath);
+                    Assert.False(configuration.CreateSessionOnStart);
+                    return startupRelease.Task;
+                }));
             var window = new Window
             {
                 Width = 900,
@@ -36,41 +53,175 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await WaitForLayoutAsync(2);
+            await WaitUntilAsync(() => startupCount == 1, TimeSpan.FromSeconds(2));
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             var overlay = control.FindControl<Grid>("StartupOverlay");
-            var startupButton = control.FindControl<Button>("StartupOverlayButton");
-            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
-            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
-            var spinner = control.FindControl<Grid>("StartupSpinner");
-            var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var submit = control.FindControl<Button>("SubmitButton");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
-            Assert.NotNull(startupButton);
-            Assert.NotNull(snapshot);
-            Assert.NotNull(powerIcon);
-            Assert.NotNull(spinner);
-            Assert.NotNull(title);
+            Assert.NotNull(composer);
+            Assert.NotNull(submit);
             Assert.NotNull(contextSize);
-            Assert.True(overlay!.IsVisible);
-            Assert.Equal(1, overlay.Opacity);
-            Assert.True(overlay.IsHitTestVisible);
-            Assert.True(startupButton!.IsEnabled);
-            Assert.True(startupButton.Focusable);
-            Assert.Equal("Start OpenCode session", AutomationProperties.GetName(startupButton));
+            Assert.False(overlay!.IsHitTestVisible);
             Assert.True(chromeRoot!.IsEnabled);
             Assert.True(chromeRoot.IsHitTestVisible);
-            Assert.True(snapshot!.IsVisible);
-            Assert.True(powerIcon!.IsVisible);
-            Assert.False(spinner!.IsVisible);
-            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
-            Assert.Equal("OpenCode is off", title!.Text);
+            Assert.True(composer!.IsEnabled);
+            composer.Text = "hello";
+            await WaitUntilAsync(() => submit!.IsEnabled, TimeSpan.FromSeconds(2));
+            Assert.True(submit!.IsEnabled);
             Assert.Equal("--", contextSize!.Text);
 
+            startupRelease.SetResult(FakeSession.CreateRuntimeReadyNoActiveSession());
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
             window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AutomaticStartupFailureShowsActionableWorkspaceSelectorErrorAndRaisesError()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var raisedErrors = new List<string>();
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            control.ErrorRaised += (_, args) => raisedErrors.Add(args.Message);
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) =>
+                    throw new InvalidOperationException("provider credentials missing")));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitUntilAsync(() => raisedErrors.Count == 1, TimeSpan.FromSeconds(2));
+
+            var selector = control.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector");
+            Assert.NotNull(selector);
+            Assert.Equal("Startup failed", ReadStringProperty(ReadNonPublicField<object>(control, "_viewModel"), "StatusText"));
+            Assert.Contains("provider credentials missing", selector!.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Change workspace", selector.StatusText, StringComparison.Ordinal);
+            Assert.True(selector.IsStatusError);
+            Assert.Contains("provider credentials missing", raisedErrors[0], StringComparison.Ordinal);
+            var selectorStatus = selector.FindControl<TextBlock>("StatusTextBlock");
+            var homeButton = selector.FindControl<Button>("HomeButton");
+            var browseButton = selector.FindControl<Button>("BrowseButton");
+            var cancelButton = selector.FindControl<Button>("CancelButton");
+            Assert.NotNull(selectorStatus);
+            Assert.Contains("error", selectorStatus!.Classes);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(selector.StatusText, ToolTip.GetTip(selectorStatus));
+            Assert.Equal("Shows workspace availability, picker errors, and startup validation guidance.", AutomationProperties.GetHelpText(selectorStatus));
+            AssertBrushColor(selectorStatus.Foreground, "#FFB7C8", "Workspace selector error status foreground");
+            Assert.Equal("Replace the editor path with the current user's home directory.", AutomationProperties.GetHelpText(homeButton!));
+            Assert.Equal("Open the host folder picker to select an existing workspace directory.", AutomationProperties.GetHelpText(browseButton!));
+            Assert.Equal("Close the workspace editor without changing the current workspace.", AutomationProperties.GetHelpText(cancelButton!));
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostProvidedSessionKeepsWorkspaceSelectorReadOnlyAndCannotSwitchWorkspace()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var initialWorkspace = TemporaryDirectory.Create();
+            using var replacementWorkspace = TemporaryDirectory.Create();
+            var startupCount = 0;
+            var hostSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = initialWorkspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) =>
+                {
+                    startupCount++;
+                    return Task.FromResult<IOpenCodeSession>(FakeSession.CreateRuntimeReadyNoActiveSession());
+                }));
+            var selector = control.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector");
+            Assert.NotNull(selector);
+
+            InvokeNonPublicHandler(control, "OnWorkspaceChangeClick", null, EventArgs.Empty);
+            Assert.True(selector!.IsEditing);
+
+            control.Session = hostSession;
+            selector.EditorPath = replacementWorkspace.Path;
+            var applyMethod = typeof(OpenCodeControl).GetMethod("ApplyWorkspacePathAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(applyMethod);
+            await (Task)applyMethod!.Invoke(control, null)!;
+
+            Assert.False(selector.IsEditing);
+            Assert.False(selector.CanChange);
+            Assert.False(selector.CanUseHome);
+            Assert.False(selector.CanBrowse);
+            Assert.False(selector.CanApply);
+            Assert.Same(hostSession, control.Session);
+            Assert.Same(hostSession, ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession"));
+            Assert.Equal(initialWorkspace.Path, control.WorkspacePath);
+            Assert.Equal(0, startupCount);
+            Assert.Contains("host-provided session", selector.StatusText, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            await hostSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AutomaticFirstSubmitRevalidatesWorkspaceAfterRuntimeReadyStartup()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var runtimeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupCount = 0;
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) =>
+                {
+                    startupCount++;
+                    return Task.FromResult<IOpenCodeSession>(runtimeSession);
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
+            Directory.Delete(workspace.Path, recursive: true);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("first prompt after startup"));
+
+            var selector = control.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector");
+            Assert.NotNull(selector);
+            Assert.Equal(1, startupCount);
+            Assert.Equal(0, runtimeSession.SubmitAsyncCallCount);
+            Assert.Contains("Workspace path must be an existing directory", error.Message, StringComparison.Ordinal);
+            Assert.Contains("workspace menu", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Workspace path must be an existing directory", selector!.StatusText, StringComparison.Ordinal);
+            Assert.Contains("workspace menu", selector.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.True(selector.IsStatusError);
+
+            window.Close();
+            await control.ResetAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -81,7 +232,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var requested = 0;
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             control.StartupRequested += (_, _) => requested++;
             var window = new Window
             {
@@ -119,11 +270,13 @@ public sealed partial class OpenCodeControlTests
         {
             var started = new TaskCompletionSource<IOpenCodeSession>(TaskCreationOptions.RunContinuationsAsynchronously);
             var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            using var workspace = TemporaryDirectory.Create();
             var control = new OpenCodeControl
             {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
                 RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                 {
-                    WorkspacePath = "C:/repo",
+                    WorkspacePath = workspace.Path,
                 },
             };
             SetNonPublicField(
@@ -196,12 +349,14 @@ public sealed partial class OpenCodeControlTests
             var entered = 0;
             var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var workspaces = Enumerable.Range(0, ControlCount).Select(_ => TemporaryDirectory.Create()).ToArray();
             var controls = Enumerable.Range(0, ControlCount)
                 .Select(index => new OpenCodeControl
                 {
+                    StartupMode = OpenCodeControlStartupMode.HostManaged,
                     RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                     {
-                        WorkspacePath = $"C:/repo-{index}",
+                        WorkspacePath = workspaces[index].Path,
                     },
                 })
                 .ToArray();
@@ -246,6 +401,11 @@ public sealed partial class OpenCodeControlTests
                 await control.ResetAsync();
             }
 
+            foreach (var workspace in workspaces)
+            {
+                workspace.Dispose();
+            }
+
             return true;
         }, CancellationToken.None);
     }
@@ -259,12 +419,14 @@ public sealed partial class OpenCodeControlTests
             var entered = 0;
             var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var workspaces = Enumerable.Range(0, ControlCount).Select(_ => TemporaryDirectory.Create()).ToArray();
             var controls = Enumerable.Range(0, ControlCount)
                 .Select(index => new OpenCodeControl
                 {
+                    StartupMode = OpenCodeControlStartupMode.HostManaged,
                     RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                     {
-                        WorkspacePath = $"C:/repo-failure-{index}",
+                        WorkspacePath = workspaces[index].Path,
                     },
                 })
                 .ToArray();
@@ -308,6 +470,11 @@ public sealed partial class OpenCodeControlTests
                 await control.ResetAsync();
             }
 
+            foreach (var workspace in workspaces)
+            {
+                workspace.Dispose();
+            }
+
             return true;
         }, CancellationToken.None);
     }
@@ -317,7 +484,7 @@ public sealed partial class OpenCodeControlTests
     {
         await _session.Dispatch(async () =>
         {
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             var window = new Window
             {
                 Width = 900,
@@ -356,7 +523,7 @@ public sealed partial class OpenCodeControlTests
     {
         await _session.Dispatch(async () =>
         {
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             var window = new Window
             {
                 Width = 900,
@@ -528,7 +695,7 @@ public sealed partial class OpenCodeControlTests
         {
             var ownedSession = FakeSession.CreateBaseline();
             var hostSession = FakeSession.CreateRich();
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
 
             BindOwnedSession(control, ownedSession);
 
@@ -553,7 +720,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var ownedSession = FakeSession.CreateBaseline();
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             var window = new Window
             {
                 Width = 900,
@@ -645,7 +812,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var ownedSession = FakeSession.CreateBaseline();
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             var window = new Window
             {
                 Width = 900,
@@ -723,11 +890,13 @@ public sealed partial class OpenCodeControlTests
             var startupReleased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var shutdownCancelledStartup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            using var workspace = TemporaryDirectory.Create();
             var control = new OpenCodeControl
             {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
                 RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                 {
-                    WorkspacePath = "C:/repo",
+                    WorkspacePath = workspace.Path,
                 },
             };
             SetNonPublicField(
@@ -861,7 +1030,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var ownedSession = FakeSession.CreateBaseline();
-            var control = new OpenCodeControl();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
             var window = new Window
             {
                 Width = 900,
@@ -1480,4 +1649,5 @@ public sealed partial class OpenCodeControlTests
             return true;
         }, CancellationToken.None);
     }
+
 }

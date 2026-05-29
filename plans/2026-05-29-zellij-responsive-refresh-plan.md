@@ -4,9 +4,9 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: implementation checkpoint captured for resume; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, and close-blocking slices are implemented in the task worktree; Phase 4 lazy control ownership remains deferred.
-- Current confidence: high for the sample-local responsive framework; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
-- Next action: resume from the task worktree branch, run final validation/review, then create or update the local handoff commit; do not claim visual snappiness until manual/profiling evidence exists.
+- Phase: paused after the final review-fix and final validation evidence were recorded for the resolved `origin/dev` merge on `ai/responsive-refresh-plan`; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, close-blocking, stacked retained-slot, close stack-selection race, close-save hydration restart, shutdown mutation blocking, and hydration-CTS cleanup slices are implemented in the task worktree; Phase 4 lazy control ownership remains deferred.
+- Current confidence: high for the sample-local responsive framework after focused regression validation and the full fast suite were reported passing; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
+- Next action: if no further issues are found, create the local task-branch handoff commit from the current staged/resolved worktree state; do not continue feature implementation or claim visual snappiness until manual/profiling evidence exists.
 - Human decisions: none for the conservative default route.
 
 ## Goal
@@ -28,9 +28,9 @@ The desired operator experience is:
 - Tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` and control/runtime tests only where a later measured `src/` change is made.
 - Possible reusable-control follow-up only when the bottleneck is intrinsic to one visible `OpenCodeControl` and cannot be solved by sample-local scheduling/diffing/lazy ownership.
 
-## Out Of Scope For The Current Checkpoint
+## Out Of Scope For This Resumed Lane
 
-- Further implementation beyond the currently recorded checkpoint unless explicitly resumed.
+- Further implementation beyond the resumed final integration/fix scope unless explicitly requested.
 - New `samples/OpenCodeAvalonia.SampleOrchestration` or an equivalent shared sample orchestration layer.
 - Public reusable shell/workspace/layout APIs for host apps.
 - Provider/account UI, destructive retention/archive/delete semantics, official/ambient sidecars, arbitrary sidecar negotiation, or broader RC release claims.
@@ -45,7 +45,7 @@ This checkpoint was added so work can be resumed after restarting OpenCode.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan`
 - Branch: `ai/responsive-refresh-plan`
 - Base planning commit already on branch: `d729fe0 docs: plan responsive Zellij refresh`
-- Current state before this checkpoint update: uncommitted implementation changes in:
+- Earlier pre-integration state before the current `origin/dev` merge: uncommitted implementation changes in:
   - `plans/2026-05-29-zellij-responsive-refresh-plan.md`
   - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
   - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
@@ -88,6 +88,31 @@ This checkpoint was added so work can be resumed after restarting OpenCode.
   - workspace, stacked-tab, and placeholder badges update from existing eager `OpenCodeControl` events;
   - hidden activity chrome updates do not force transcript UI hydration.
 
+### Resume Integration Result 2026-05-29
+
+- Merged current `origin/dev` into the task branch with `--no-commit` and resolved conflicts in `plans/README.md` and `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`.
+- Preserved upstream Zellij workspace icon/tab polish, tab-to-pane no-gap polish, control workspace/type-first startup changes, and related docs/tests while keeping the responsive-refresh behavior.
+- Replaced a stale upstream `RenderActiveTab()` call in workspace icon changes with `RequestRender("workspace icon changed")` so the merged SampleHost keeps the responsive render scheduler.
+- Fixed stacked retained-host refresh by deriving the actual pane slot assignments from the resolved layout tree; stacked layouts now retain and hydrate only the selected stack child slot instead of requiring hosts for every logical `VisiblePanes` entry.
+- Fixed started stacked-pane close selection by computing the fallback from the pre-removal arrangement immediately before removal and skipping fallback overwrite when the user selected another stack member while shutdown awaited.
+- Fixed old hydration cancellation-source cleanup by disposing canceled render hydration CTS instances after their render task completes, with internal test-only accounting.
+- Confirmed eager hidden `OpenCodeControl` construction remains deliberately deferred/out of scope for this lane.
+- Kept changes sample-local except for upstream work already present in `origin/dev`; no public `src` APIs, runtime/sidecar behavior, provider/account UI, SampleOrchestration, lazy control ownership, runner-backed hidden ownership, transcript virtualization, or GUI smoke were added by this resumed responsive-refresh lane.
+
+### Abort Restart Checkpoint 2026-05-29 After First Implementation Pass
+
+- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan`.
+- Branch: `ai/responsive-refresh-plan`.
+- Merge state: current `origin/dev` was merged with `--no-commit`; conflicts were resolved; `git status` reports `All conflicts fixed but you are still merging` and the merge commit has not been created.
+- User instruction at this checkpoint: abort after documentation so a restarted agent can resume; do not continue implementation, broad validation, handoff commit, push, merge-to-dev, or cleanup in this lane.
+- Direct responsive-resume changed files to review first: `docs/architecture/current-state.md`, `plans/2026-05-29-zellij-responsive-refresh-plan.md`, `plans/README.md`, `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, and `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`.
+- The staged merge result also includes current `origin/dev` changes in the full staged file set below; do not treat every staged file as authored by the responsive-resume lane.
+- Full staged changed-file set at checkpoint: `NOTICE`, `README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/compatibility-versioning.md`, `docs/reference/control-contract.md`, `plans/2026-05-29-align-composer-bottom-baseline-plan.md`, `plans/2026-05-29-control-workspace-type-first-startup-plan.md`, `plans/2026-05-29-match-composer-button-widths-plan.md`, `plans/2026-05-29-tighten-composer-buttons-plan.md`, `plans/2026-05-29-transcript-selectable-hit-target-plan.md`, `plans/2026-05-29-zellij-chrome-like-tabs-icon-plan.md`, `plans/2026-05-29-zellij-responsive-refresh-plan.md`, `plans/2026-05-29-zellij-tab-pane-no-gap-plan.md`, `plans/README.md`, `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml`, `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellState.cs`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellStateStore.cs`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs`, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijWorkspaceIconCatalog.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.AutomaticStartup.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.Composer.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.SessionLifecycle.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.StartupOverlay.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.WorkspaceMenu.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControlStartupMode.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs`, `src/OpenCodeAvalonia.Controls/OpenCodeWorkspaceSelector.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeWorkspaceSelector.axaml.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Api.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.BaselineLayout.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Lifecycle.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Shared.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`, `tests/OpenCodeAvalonia.DebugHost.Tests/DebugHostTests.cs`, and `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`.
+- Validation already reported for the resumed implementation lane: passed `git diff --check`; passed anchored conflict-marker scan over C#/Markdown/AXAML files; passed focused responsive regression filter with 3 tests; passed focused stacked/close regression filter with 3 tests; passed full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project with 154 tests.
+- Validation not run for the resumed implementation lane: full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, GUI/manual smoke, and profiling/timing proof.
+- Known deferrals remain lazy hidden `OpenCodeControl` ownership, runner-backed hidden session ownership, and transcript virtualization.
+- Next action after restart: verify the assigned worktree/branch/status, inspect this checkpoint and staged merge result, decide whether to run final validation, then either commit the resolved merge result for local handoff or fix only a failing in-scope issue and update this plan before committing.
+
 ### Validation Evidence So Far
 
 Recorded from implementation lanes before this checkpoint:
@@ -101,18 +126,37 @@ Recorded from implementation lanes before this checkpoint:
 - Passed: focused retained-host/focus/close-blocking filters and full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project after review-fix slice.
 - Passed in each implementation lane: `git diff --check` after that lane.
 
-Validation still required after resume:
+Validation from resumed integration lane:
 
-- Run `git diff --check` and conflict-marker scan on the final worktree state.
-- Run full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` once from the final combined state if time permits.
-- Rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` before clean completion or commit handoff if feasible; if it flakes, rerun exact failures and document honestly.
+- Passed: `git diff --check` after conflict resolution.
+- Passed: anchored conflict-marker scan over C#/Markdown/AXAML files after conflict resolution.
+- Failed before tests, then fixed: focused responsive regression test build initially failed because merged upstream workspace-icon code called removed `RenderActiveTab()`; replaced with `RequestRender("workspace icon changed")`.
+- Failed, then fixed: full Zellij SampleHost test project initially failed `StackedSelectionFallsBackAfterCloseAndPrunesWhenLayoutChanges` because the first close-race fix computed fallback after removal; recomputed from the pre-removal arrangement before removal.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~NewRenderCancelsAndDisposesPriorHydrationTokenAfterBlockedGateCompletes|FullyQualifiedName~StackedSelectedPaneChromeRenderKeepsRetainedSlotAndMountedControl|FullyQualifiedName~StartedStackedPaneCloseDoesNotOverwriteNewerStackSelectionAfterShutdownAwait"`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~StackedSelectionFallsBackAfterCloseAndPrunesWhenLayoutChanges|FullyQualifiedName~StartedStackedPaneCloseDoesNotOverwriteNewerStackSelectionAfterShutdownAwait|FullyQualifiedName~StackedSelectedPaneChromeRenderKeepsRetainedSlotAndMountedControl"`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` with 154 passed.
+
+Final review-fix and validation evidence reported before handoff:
+
+- Fixed final review bug: close-time save failure no longer cancels render hydration too early; close cleanup failure restarts render hydration after cancellation instead of leaving the shell visually stale.
+- Fixed final review bug: stacked sub-tab mutation is blocked during `_shutdownStarted`, preserving shutdown mutation blocking while close/save cleanup is in progress.
+- Clarified plan wording so local handoff is the next action and manual/profiling proof is not claimed.
+- Fix review reported no blockers after these scoped fixes.
+- Passed: `git diff --check`.
+- Passed: anchored conflict-marker scan over `*.cs`, `*.md`, and `*.axaml`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~CloseSaveFailureDoesNotCancelInFlightRenderHydration|FullyQualifiedName~CloseCleanupFailureRestartsRenderHydrationAfterCancel|FullyQualifiedName~NewRenderCancelsAndDisposesPriorHydrationTokenAfterBlockedGateCompletes"` with 3 passed.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; reported project totals were LspBroker 13, Core 16, Runtime 399, Controls 259, ZellijSampleHost 157, and DebugHost 25.
+
+Validation still required before stronger claims:
+
 - Manual Windows/Zellij UI smoke is still not run and is required before claiming visual snappiness.
+- Profiling/timing proof is still not run and is required before claiming quantified latency improvements.
 
 ### Known Gaps And Explicit Deferrals
 
 - Phase 4 lazy `OpenCodeControl` creation and runner-backed hidden session ownership are deliberately deferred. A read-only architecture review concluded they are feasible mostly sample-locally through existing runner seams, but too broad/risky for this checkpoint because they cut through session identity, drafts, persistence, active events, and many tests.
 - Transcript virtualization/deferred transcript realization remains deferred until measurement proves one visible `OpenCodeControl` with a large transcript still exceeds the frame budget after sample-local scheduling/diffing.
-- No public `src` APIs were added.
+- No public `src` APIs were added by the responsive-refresh lane.
 - No sidecar policy/runtime behavior changes were made.
 - No GUI/manual smoke or profiling proof has been run.
 
@@ -120,7 +164,7 @@ Validation still required after resume:
 
 1. Start in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan` on branch `ai/responsive-refresh-plan`.
 2. Verify state with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-3. Review this checkpoint, then inspect the implementation diff for the six changed files listed above.
+3. Review this checkpoint, then inspect the staged merge result and the direct responsive-resume files named in the abort restart checkpoint.
 4. Run final validation as listed in this checkpoint.
 5. If validation is acceptable, create a local task-branch handoff commit. If validation fails, fix only the failing in-scope issue and update this checkpoint/ledger before committing.
 
@@ -393,7 +437,7 @@ Future decisions only if later implementation evidence shows the default route i
 - Tests for add/close pane during pending hydration/start and for workspace removal during active navigation.
 - Tests for async shell-state save coalescing, retry, dirty-generation handling, and close-time barrier behavior.
 - Tests for hidden badge updates without hidden transcript control hydration once runner-backed hidden sessions are introduced.
-- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after implementation.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after implementation. Final validation before the current handoff reported this passed; rerun only if the staged work changes or the coordinator requires fresher proof.
 - Run matching slow risk groups only for touched areas, such as `Risk=TranscriptScroll` / `Risk=TranscriptRendering` for transcript virtualization or `Risk=RuntimeSidecar` for runtime/shared-sidecar behavior changes.
 - Manual Windows Zellij SampleHost smoke remains required before claiming visual snappiness: cold start, slow catalog, multiple active panes, long transcript pane, rapid workspace/layout switches, add/close pane, remove workspace, close during startup/save, and persistence enabled.
 
@@ -423,14 +467,24 @@ Future decisions only if later implementation evidence shows the default route i
 - Added Zellij SampleHost tests proving hidden workspace activity and gated placeholder approval badges update without hydrating hidden transcript controls.
 - Implemented required review fixes from `session-id-0660`: unchanged pane-grid topology now refreshes existing retained slot hosts instead of clearing the entire pane grid, already-mounted visible `OpenCodeControl` instances are not detached/reattached by chrome-only renders, pane-control focus is captured/restored separately from sample chrome focus, and close-time shutdown state is set before the durable save barrier so shell mutations are blocked while save is pending.
 - Added deterministic headless coverage for retained visible-control attachment across chrome-only renders, focused pane-control preservation across background chrome render, and close-time mutation blocking while a gated shell-state save is pending.
+- Integrated current `origin/dev` into the task branch without creating the later handoff commit, resolved merge conflicts, and preserved both upstream Zellij/control startup polish and responsive-refresh behavior.
+- Fixed resumed-review risks: stacked retained-slot refresh now checks actual rendered slot assignments, started stacked-pane close no longer overwrites a newer stack selection after shutdown awaits, old render hydration cancellation sources are disposed after their render tasks complete, and workspace icon changes use the responsive render scheduler.
+- Added regression coverage for hydration CTS cleanup, stacked selected-pane retained-host refresh, and started stacked-pane close selection race.
+- Added an abort/restart checkpoint after the first resumed implementation pass so a restarted agent can resume from the exact staged mid-merge state without continuing implementation in this lane.
+- Fixed final review issues after the restart checkpoint: close save failure no longer cancels in-flight render hydration too early, close cleanup failure restarts render hydration after cancellation, and stacked sub-tab mutation remains blocked during `_shutdownStarted`.
+- Recorded final fix-review and final validation evidence: fix review found no blockers; `git diff --check`, anchored conflict-marker scan, focused close/render regression filter, and full `Speed!=Slow` solution fast-suite were reported passing.
 
 ## Manual Blocker And Bypass Ledger
 
 - Implementation: render-transaction and Phase 3 persistence-scheduler slices performed in the assigned task worktree only; transcript virtualization, lazy `OpenCodeControl` creation, public APIs, and runtime/sidecar behavior remain out of scope for this lane.
 - Phase 4 deferral: lazy `OpenCodeControl` creation and runner-backed hidden session ownership remain deliberately deferred/out of scope for this implementation lane.
 - Automated build/test validation: Zellij SampleHost test project passed after the Phase 3 implementation; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` completed with one unrelated runtime diagnostic failure that passed on exact rerun.
-- Automated build/test validation for Phase 5 lane: focused lifecycle filter and the full Zellij SampleHost test project passed in the assigned task worktree; full solution fast-suite recheck is still pending for a later coordinator/full-validation pass.
+- Automated build/test validation for Phase 5 lane: focused lifecycle filter and the full Zellij SampleHost test project passed in the assigned task worktree; the full solution fast-suite recheck was still pending at that point and is superseded by the final review-fix validation entry below.
 - Automated build/test validation for hidden badge lane: focused hidden-badge filter passed, then full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project passed in the assigned task worktree.
+- Automated validation for resumed integration lane: `git diff --check` passed; anchored conflict-marker scan over C#/Markdown/AXAML files passed; focused responsive/stacked regression filters passed after fixes; full Zellij SampleHost test project passed with 154 tests.
+- Automated validation for final review-fix lane: `git diff --check` passed; anchored conflict-marker scan over `*.cs`, `*.md`, and `*.axaml` passed; focused close/render regression filter passed with 3 tests; full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with reported project totals LspBroker 13, Core 16, Runtime 399, Controls 259, ZellijSampleHost 157, and DebugHost 25.
+- Handoff/merge state: current resumed integration and final review-fix result remains uncommitted because this documentation-only lane was instructed not to create the final handoff commit; if no further issues are found, the next action is a local task-branch handoff commit.
+- Documentation checkpoint lanes: only this active plan was updated to record the paused restart state and later final review-fix/final validation evidence; no handoff commit, push, merge-to-dev, cleanup, product-code edit, test run, build run, or GUI launch was performed by this documentation-only lane.
 - Profiler/timing proof: not run; future implementation must measure before claiming quantified latency improvements.
 - Manual Windows/Zellij UI smoke: not run; future implementation should request/operator-run it before claiming visual snappiness.
 - Live current-RID sidecar proof: not run; required only if future implementation changes runtime/shared-sidecar behavior or makes stronger runtime claims.

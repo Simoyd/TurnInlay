@@ -151,6 +151,7 @@ public partial class OpenCodeControl
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
+        _isAttachedToVisualTree = true;
         EnsureTranscriptScrollViewer();
         _transcriptFollowQueued = false;
         QueueTranscriptAutoFollow();
@@ -165,6 +166,7 @@ public partial class OpenCodeControl
         _ = QueueDelayedInitialTranscriptFollowAsync();
         UpdateThinkingAnimation();
         QueueStartupBackdropRefresh();
+        ScheduleAutomaticStartup();
     }
 
     private async Task QueueDelayedInitialTranscriptFollowAsync()
@@ -182,6 +184,7 @@ public partial class OpenCodeControl
 
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
+        _isAttachedToVisualTree = false;
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
         ClearStartupBackdropSnapshot();
@@ -538,6 +541,19 @@ public partial class OpenCodeControl
 
     private void RaiseError(Exception ex)
     {
+        if (_activeSession is null)
+        {
+            PostOnUiThread(() =>
+            {
+                if (!_viewModel.HasError || !string.Equals(_viewModel.ErrorText, ex.Message, StringComparison.Ordinal))
+                {
+                    _viewModel.SetControlStatus("Error", ex.Message);
+                }
+
+                ApplyPropertyState();
+            });
+        }
+
         RaiseOnUiThread(ErrorRaised, new OpenCodeErrorRaisedEventArgs(ex.Message));
     }
 

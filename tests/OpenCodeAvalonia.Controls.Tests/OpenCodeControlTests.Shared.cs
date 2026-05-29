@@ -67,6 +67,30 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             OpenCodeMessageActionAvailability.None);
     }
 
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        private TemporaryDirectory(string path)
+        {
+            Path = path;
+            Directory.CreateDirectory(path);
+        }
+
+        public string Path { get; }
+
+        public static TemporaryDirectory Create()
+        {
+            return new TemporaryDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenCodeAvalonia.Controls.Tests", Guid.NewGuid().ToString("N")));
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path))
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+        }
+    }
+
     private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
@@ -1695,20 +1719,33 @@ var value = {index};
         return Assert.Single(bubbles)!;
     }
 
-    private static void AssertVisibleSelectableText(Window window, string text)
+    private static SelectableTextBlock AssertVisibleSelectableText(Window window, string text)
     {
         var block = Assert.Single(window.GetVisualDescendants()
             .OfType<SelectableTextBlock>()
             .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(candidate.Text, text, StringComparison.Ordinal)));
         Assert.Equal(text, block.Text);
+        return block;
     }
 
-    private static void AssertVisibleNonSelectableText(Window window, string text)
+    private static TextBlock AssertVisibleNonSelectableText(Window window, string text)
     {
         var block = Assert.Single(window.GetVisualDescendants()
             .OfType<TextBlock>()
             .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(candidate.Text, text, StringComparison.Ordinal)));
         Assert.IsNotType<SelectableTextBlock>(block);
+        return block;
+    }
+
+    private static void AssertTranscriptSelectableHitArea(SelectableTextBlock block)
+    {
+        Assert.Contains("transcriptSelectableHitArea", block.Classes);
+        Assert.Equal(Colors.Transparent, BrushColor(block.Background));
+    }
+
+    private static void AssertNoTranscriptSelectableHitArea(TextBlock block)
+    {
+        Assert.DoesNotContain("transcriptSelectableHitArea", block.Classes);
     }
 
     private static Border AssertVisibleInlineThinkingIndicator(Window window)
