@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: final-validation-lane-recorded
 - Last updated: 2026-05-29
-- Current confidence: high for a narrow option-1 implementation; medium until headless/manual input proof confirms the exact perceived gap.
-- Next action: implement only the transparent-background hit-test affordance for existing transcript selectable leaves.
+- Current confidence: high for the narrow option-1 class/style implementation; medium for exact perceived manual slack selection until manual UI proof or a stable behavioral pointer-selection test is added.
+- Next action: coordinator/handoff lane review and local task-branch commit if accepted; this lane intentionally did not commit.
 
 ## Goal
 
@@ -114,6 +114,73 @@ Not required unless explicitly delegated:
 - GUI/sample app launch.
 - Full unfiltered solution suite.
 
+## Implementation Lane Addendum
+
+Implementation lane date: 2026-05-29.
+
+Implemented option 1 only:
+
+- Added the explicit `transcriptSelectableHitArea` class to the existing transcript `SelectableTextBlock` leaves in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
+- Added one narrow style in `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`: `SelectableTextBlock.transcriptSelectableHitArea` sets only `Background="Transparent"`.
+- Left transcript architecture, `ScrollViewer#TranscriptScrollViewer`, `ItemsRepeater#TranscriptItems`, `NonVirtualizingStackLayout`, scroll code, copy buttons, toggle buttons, selection theming, line-height resources, spacing, padding, margins, templates, and code renderer architecture unchanged.
+
+Selectable leaves receiving the affordance:
+
+- Generated-context expanded and preview text.
+- Protocol notice text.
+- Markdown paragraph, heading, quote, list item, and code-token selectable leaves.
+- Prompt error/interrupted terminal notice text.
+- Reasoning detail text.
+- Original prompt text.
+- Tool detail values: title, call id, status, patch phase/scope/files, input, output, error, and detail values.
+- Compaction marker and compaction-summary recall notice/empty/error text.
+- Child-session title/description text.
+- File-part display text.
+
+Excluded surfaces stayed excluded:
+
+- Toggle/button chrome, copy/open/retry buttons, field labels such as `Input` and `Output`, code-block labels, top-level chrome, parent borders/panels, spacing between controls, markdown block gaps, bubble/row gaps, and code-row trailing area outside token controls.
+
+Test proof quality:
+
+- Updated `TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome` to assert representative markdown/code/tool selectable leaves are `SelectableTextBlock`s with the `transcriptSelectableHitArea` class and transparent background.
+- The same test asserts representative non-selectable chrome stays non-selectable and does not receive the hit-area class.
+- This is structural/style proof, not a behavioral drag-selection proof. A stable headless pointer-selection test was not added in this lane because exact line-height slack coordinates and selection state are font/platform dependent; manual UI proof was not delegated.
+
+Validation results from this lane:
+
+- `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome"`: passed; 1 controls test passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`: passed; 10 controls tests passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed; 15 controls tests passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed in the earlier implementation lane; Core 16, Controls 250, Runtime 399, DebugHost 25, ZellijSampleHost 135, LspBroker 13 tests passed.
+- `git diff --check`: passed; no output.
+- Conflict-marker scan over changed files: passed; no conflict markers found.
+- GUI/sample app launch: not run; out of scope unless explicitly delegated.
+
+Final validation lane evidence:
+
+- Verdict: validated.
+- Changed files observed: expected five modified tracked files and no untracked files:
+  - `plans/2026-05-29-transcript-selectable-hit-target-plan.md`
+  - `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`
+  - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`
+  - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Shared.cs`
+  - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`
+- `git rev-parse --show-toplevel`: passed; `/home/operator/source/repos/worktrees/OpenCodeAvalonia-transcript-selectable-hit-plan`.
+- `git branch --show-current`: passed; `ai/transcript-selectable-hit-plan`.
+- `git status --short --untracked-files=all`: passed; only the expected five modified tracked files listed above.
+- `git diff --name-status`: passed; only the expected five modified tracked files listed above.
+- `git diff --name-only --diff-filter=U`: passed; no unmerged files.
+- `git diff --check`: passed; no output.
+- Conflict-marker scan over changed files: passed; no output.
+- `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome"`: passed; 1 test passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`: passed; 10 tests passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed; 15 tests passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: failed once due `OpenCodeAvalonia.ZellijSampleHost.Tests.ZellijSampleHostTests.WorkspaceRemovalHoldShutsDownStartedPanesAndDisablesFinalWorkspaceRemoval` with an Avalonia headless cross-thread access error outside the changed controls transcript files.
+- `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~OpenCodeAvalonia.ZellijSampleHost.Tests.ZellijSampleHostTests.WorkspaceRemovalHoldShutsDownStartedPanesAndDisablesFinalWorkspaceRemoval"`: passed on exact rerun; 1 test passed.
+- GUI/sample app launch: not run; out of scope and not delegated.
+- Behavioral manual drag-selection proof: not run; out of scope and not delegated.
+
 Manual smoke checklist if delegated:
 
 - Drag-select from line-height slack inside a wrapped transcript paragraph.
@@ -121,17 +188,16 @@ Manual smoke checklist if delegated:
 - Confirm copy buttons and expander/toggle clicks still work.
 - Confirm no visible spacing/theming change.
 
-## Implementation Handoff
+## Current Implementation Handoff
 
-Recommended implementation sequence:
+Current handoff state:
 
-1. Start from this plan in a write-mode task branch/worktree.
-2. Add the explicit selectable-hit-area class to current transcript `SelectableTextBlock` leaves only.
-3. Add the scoped transparent background style for that class.
-4. Add the focused test(s), starting with a real headless pointer path if stable.
-5. Run focused, rendering, scroll, and fast-suite validation.
-6. Update this plan or the earlier investigation record with final validation evidence if implementation proceeds.
-7. Commit the implementation on the task branch for handoff.
+1. Option-1 implementation has been applied in this write-mode task worktree and is summarized in the implementation lane addendum.
+2. Focused structural coverage and implementation validation evidence are recorded above.
+3. A stable behavioral drag-selection proof from line-height slack was not added; that residual risk remains explicit in this plan.
+4. GUI/sample app launch and manual UI proof were not delegated or run.
+5. Final validation lane verdict is recorded as validated, with the one-time fast-suite Zellij SampleHost failure and exact rerun pass listed separately from earlier implementation-lane evidence.
+6. Remaining coordinator-owned handoff is review and local task-branch commit if accepted; this plan-only docs-fix lane intentionally did not stage or commit.
 
 ## Lifecycle Ledger
 
@@ -142,11 +208,16 @@ Recommended implementation sequence:
 | Ran xhigh/read-only review lanes | Done | Four `investigate` lanes listed in Synthesized Review Findings. |
 | Synthesized defaults and human decisions | Done | Human decisions: none; option-1 class/style approach selected as default. |
 | Created durable plan artifact | Done | This file. |
+| Implemented option-1 class/style affordance | Done | `transcriptSelectableHitArea` class on transcript selectable leaves; one scoped transparent-background style. |
+| Added focused structural coverage | Done | Updated transcript selectable-text test asserts hit-area class/background on representative selectable leaves and absence from representative chrome. |
+| Ran implementation validation | Done | Focused test, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Speed!=Slow`, `git diff --check`, and changed-file conflict-marker scan passed. |
+| Recorded final validation lane | Done | Final verdict `validated`; fast suite failed once on unrelated Zellij SampleHost headless cross-thread access error and exact rerun passed. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Blocker or bypass | Status | Handling |
 | --- | --- | --- |
-| Manual UI proof | Not run | Planning only; no GUI/sample app launch. Later implementation may report manual smoke as not run unless delegated. |
-| Runtime/build/test proof | Not run | Planning only; implementation validation strategy is recorded above. |
+| Manual UI proof | Not run | No GUI/sample app launch was delegated or run; manual UI proof remains not run and out of scope for this plan-only docs-fix lane. |
+| Runtime/build/test proof | Passed with qualified fast-suite evidence | Implementation lane fast suite passed cleanly; final validation lane recorded focused, transcript rendering, transcript scroll, one-time fast-suite Zellij SampleHost failure, and exact rerun pass. |
 | Exact font/platform hit-gap reproduction | Residual uncertainty | Use headless pointer proof if stable and manual smoke if explicitly delegated. |
+| Behavioral pointer-selection proof | Bypassed | Structural/style proof was added instead; exact headless selection coordinates are font/platform brittle and manual UI launch was out of scope. |
