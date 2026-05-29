@@ -44,6 +44,8 @@ public sealed record ZellijSampleShellTabState(
     IReadOnlyList<ZellijSampleShellPaneState> Panes)
 {
     public OpenCodeModelSelection? WorkspaceDefaultModel { get; init; }
+
+    public string? WorkspaceIconId { get; init; }
 }
 
 public sealed record ZellijSampleShellPaneState(

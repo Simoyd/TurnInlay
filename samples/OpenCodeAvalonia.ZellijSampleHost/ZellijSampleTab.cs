@@ -23,6 +23,8 @@ public sealed class ZellijSampleTab
 
     public OpenCodeModelSelection? WorkspaceDefaultModel { get; set; }
 
+    public string WorkspaceIconId { get; set; } = ZellijWorkspaceIconCatalog.DefaultIconId;
+
     public List<ZellijSamplePane> Panes { get; }
 
     internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);

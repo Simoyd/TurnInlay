@@ -865,7 +865,7 @@
                             SelectionChanged="OnAgentSelectionChanged">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="core:OpenCodeAgentOption">
-                        <TextBlock Classes="ocaChrome" Text="{Binding Name}" />
+                        <TextBlock Classes="ocaChrome" LineHeight="{DynamicResource OpenCodeControlComposerSelectorLineHeight}" Text="{Binding Name}" />
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
@@ -876,7 +876,7 @@
                           automation:AutomationProperties.Name="Run target selector">
                     <Button.Content>
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerRunTargetContentGap}" MaxWidth="{DynamicResource OpenCodeControlComposerRunTargetMaxWidth}">
-                        <TextBlock Classes="ocaChrome" Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="ocaChrome" LineHeight="{DynamicResource OpenCodeControlComposerSelectorLineHeight}" Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
                         <Path Grid.Column="1" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.8" StrokeLineCap="Round" Fill="{x:Null}" Data="M4,6 L8,10 L12,6" />
                       </Grid>
                     </Button.Content>

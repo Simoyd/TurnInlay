@@ -365,7 +365,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(new Thickness(0, 0, 0, 3), ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsItemMargin"));
             Assert.Equal(8, ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"));
             Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerActionGap"));
-            Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"));
+            Assert.Equal(2, ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"));
             Assert.Equal(Color.Parse("#111821"), ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupBackgroundBrush").Color);
             Assert.Equal(Color.Parse("#2F4053"), ReadResource<SolidColorBrush>(control, "OpenCodeControlToolStrokeBrush").Color);
             Assert.Equal(new CornerRadius(999), ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"));
