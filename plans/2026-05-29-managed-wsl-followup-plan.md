@@ -4,9 +4,10 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: planning / ready for next implementation discussion after compaction.
+- Phase: max-confidence reviewed / ready for separate implementation prompt.
 - Current branch context: follows the manual external WSL target slice on `ai/wsl-windows-sidecar-investigation`.
 - Current recommendation: implement the managed WSL happy path next, while preserving the existing manual external WSL route as an operator-owned fallback/exploration path.
+- Current confidence: high for implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
 
 ## Goal
 
@@ -54,16 +55,23 @@ Required shape:
 
 - Explicit target kind remains `WSL: <distro>`; no hidden global WSL mode.
 - Connection/acquisition mode becomes managed WSL, not external HTTP.
-- Runtime/lease identity includes target kind, distro/authority, managed sidecar identity, endpoint, and server path as appropriate.
+- Execution target and acquisition mode stay separate: target identity is Windows/current-RID or WSL distro/authority; acquisition mode is built-in Windows, managed WSL, or operator-owned external HTTP.
+- Managed WSL must not be represented by public `ServerEndpoint`; generated endpoint/auth/process details stay runtime-owned and ephemeral.
+- Runtime process lease identity includes acquisition mode, target kind, distro/authority, selected Linux sidecar/provenance, and launch-environment facts. Per-workspace identity includes the Linux server path for request headers, catalog/session filtering, recovery, and persistence; generated endpoint/auth must not be persisted as workspace identity.
 - Built-in Windows sidecar and managed WSL sidecar remain separate compatible lease buckets.
 - WSL launch must not reuse or weaken the existing Windows current-RID-only built-in path by accident.
+- Startup failure latching must be scoped by target/acquisition bucket so a WSL startup failure cannot poison unrelated Windows built-in panes.
+- Catalog bootstrap, global event subscriptions, terminal-row persistence, autosave/snapshot identity, and exact recovery must all use target-aware identity, or any unsupported recovery path must fail closed for the first slice.
+- Managed cleanup must stop only the exact runtime-owned WSL process/process group on normal close, cancellation, readiness timeout, and endpoint/auth validation failure. Do not use broad distro termination or broad `opencode` process cleanup.
+- Managed WSL credentials must be generated/runtime-owned, redacted from diagnostics, never persisted, and not passed through command-line arguments.
 
 Open implementation questions:
 
 - How to build or locate the repo-selected Linux custom sidecar inside WSL.
 - Whether the Windows `SidecarEnsure` tool should grow a WSL/Linux target mode or a separate WSL ensure helper should own that route.
-- How to capture endpoint/auth from the WSL-launched process without exposing managed internals publicly.
-- How to prove process cleanup from Windows reliably enough for first managed support.
+- How to pass generated credentials and capture readiness/endpoint/auth from the WSL-launched process without command-line secret exposure or public managed internals.
+- How to prove process cleanup from Windows reliably enough for first managed support without killing unrelated WSL work.
+- Whether the selected WSL distro has the required build/runtime prerequisites; the first slice should fail clearly when it does not.
 
 ### P1: External endpoint auth
 
@@ -150,8 +158,12 @@ Do not spend the next slice building these unless required to make the happy pat
 - Windows SampleHost can start a managed WSL OpenCode server for one selected distro/workspace happy path.
 - Windows and WSL panes can coexist without sharing the wrong sidecar/server.
 - WSL requests send the Linux server path in `x-opencode-directory`.
+- Built-in Windows, managed WSL, and manual external WSL remain distinct acquisition modes and failure scopes.
+- Startup failure latches, catalog bootstrap, global event subscriptions, terminal rows, autosave/snapshot identity, and exact recovery are target-aware or fail closed where intentionally unsupported.
 - Existing target-aware session recovery remains fail-closed across target/endpoint/server-path mismatches.
 - WSL managed launch does not add public sidecar internals, arbitrary sidecar negotiation, official/ambient fallback, or secret persistence.
+- Generated managed credentials are not stored in SampleHost shell state, not exposed through public contracts, not written to diagnostics, and not passed in command-line arguments.
+- Normal close/cancel/startup-failure paths clean up only the runtime-owned WSL process/process group; no broad distro termination or broad process kill is used.
 - Failures show clear user-facing error messages and record enough diagnostics for developers/operators.
 - Manual external WSL route remains available and accurately documented as operator-owned unless explicitly changed.
 
@@ -160,7 +172,9 @@ Do not spend the next slice building these unless required to make the happy pat
 Source/test validation:
 
 - Focused runtime tests for managed WSL target identity, lease separation, endpoint/auth handoff, server-path headers, and fail-closed recovery.
-- Focused SampleHost tests for target selection, persisted target identity, pane overrides, catalog bootstrap, menu/detail text, and basic error messages.
+- Focused runtime tests for scoped startup failure latches, global event isolation, target-aware autosave/snapshot identity, terminal-row persistence, and fake-launcher cleanup paths.
+- Focused SampleHost tests for target selection, persisted target identity without managed secrets, pane overrides, target-aware catalog bootstrap, menu/detail text, and basic error messages.
+- Tests that manual external endpoint behavior remains an explicit bypass/fallback and that `ServerWorkspacePath` remains invalid without `ServerEndpoint` unless a separate managed target model is introduced.
 - `dotnet build OpenCodeAvalonia.sln -m:1`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - Relevant risk groups, especially runtime sidecar and SampleHost persistence groups.
@@ -173,6 +187,42 @@ Live/manual validation needed before stronger support claims:
 - Linux custom sidecar provenance/version/RID proof.
 
 Manual/live GUI and WSL validation must be explicitly authorized for the exact run before an agent launches UI or WSL/server processes.
+
+## Max-Confidence Review Synthesis
+
+Review date: 2026-05-29.
+
+Read-only lanes used:
+
+| Lane | Session | Lens |
+| --- | --- | --- |
+| 1 | `session-id-0696` | Product/user outcome, scope boundary, managed-vs-manual UX semantics. |
+| 2 | `session-id-0695` | Runtime architecture, public contracts, target-aware lease identity. |
+| 3 | `session-id-0694` | WSL launch, sidecar ensure/provenance, endpoint discovery, process lifecycle. |
+| 4 | `session-id-0693` | State persistence, exact recovery, pane/session/catalog/terminal identity, concurrency. |
+| 5 | `session-id-0692` | Security, credentials/auth, network exposure, process/data safety. |
+| 6 | `session-id-0691` | Validation strategy, proof quality, docs/workflow handoff readiness. |
+
+Synthesized defaults:
+
+- No new human decision is needed for implementation if the next slice lands as managed WSL happy-path work without making a first-RC support claim.
+- A human/product decision is required before claiming first-RC managed WSL support, allowing non-loopback/WSL-IP fallback, persisting any secret, or treating official/user-started WSL OpenCode as managed support.
+- Implement managed WSL as a new runtime-owned acquisition mode, not by reusing public `ServerEndpoint` or weakening current Windows current-RID behavior.
+- Keep generated endpoint/auth/process details private and ephemeral; persist target/acquisition mode, distro/authority, server path, session ids, and non-secret provenance only when needed.
+- Default networking to Windows-reachable loopback with generated auth; fail clearly if unavailable and leave manual external WSL as the operator-owned fallback.
+- Use a WSL-specific Linux sidecar ensure/provenance route or a sharply isolated `SidecarEnsure` target mode; do not make `run-windows.cmd` silently build Linux artifacts.
+- Avoid command-line secret handoff. Use a WSL-specific wrapper/supervisor or equivalent internal mechanism that can return readiness/auth details with redaction.
+- Do not propagate Windows provider/OpenCode credential environment into WSL by default; WSL and Windows remain separate provider/tool/config environments.
+- Treat `/mnt/<drive>/...` as an explicit WSL path with warning/labeling, and keep UNC paths as Windows-target paths.
+
+Material gaps found and folded into this plan:
+
+- Current runtime config has no managed target/acquisition model; `ServerEndpoint` bypasses the built-in lease path and `ServerWorkspacePath` is external-endpoint-only.
+- Current shared sidecar lease and startup-failure latch are not target/distro-scoped enough for managed WSL.
+- Current snapshot/autosave and global event paths still rely on normalized host workspace path in places; managed WSL needs target/server-path-aware identity or fail-closed behavior.
+- Current SampleHost catalog bootstrap/default model path can use one workspace environment for all panes; Windows and WSL provider/tool environments must not be conflated.
+- Windows Job Object containment does not prove Linux child cleanup; cleanup needs an owned WSL-side process/process-group strategy.
+- Live Windows+WSL networking, Linux artifact provenance, concurrent Windows+WSL isolation, and process cleanup remain unproven until explicitly authorized live validation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -191,3 +241,4 @@ Manual/live GUI and WSL validation must be explicitly authorized for the exact r
 - [x] Clarified that host-side WSL open/reveal is optional UI polish, not required for WSL agent execution.
 - [x] Recorded user preference: happy path first, clear error messages for error paths, rich failure flows later.
 - [x] Recorded that implementation should wait until after compaction / next prompt.
+- [x] Ran six-lane read-only max-confidence review and folded synthesis into this plan.
