@@ -50,6 +50,7 @@
     <controls:OpenCodeControl
         x:Name="OpenCodeSurface"
         Grid.Column="0"
+        StartupMode="HostManaged"
         AutomationProperties.Name="Embedded OpenCode control" />
 
     <Border Grid.Column="1" Background="{StaticResource DebugHostPanelBrush}" BorderBrush="{StaticResource DebugHostBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="14">

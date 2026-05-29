@@ -4,10 +4,10 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: ready-for-implementation planning; no product implementation in this plan task.
+- Phase: implementation in progress in task worktree; coordinator handoff/commit remains separate.
 - Last updated: 2026-05-29.
-- Current confidence: high for desired product shape and risk map; implementation remains cross-cutting and must be validated heavily.
-- Next action: implement in a separate explicit implementation prompt from this plan.
+- Current confidence: high for implemented product shape after focused latest-review regressions and full fast-suite validation; manual UI acceptance remains coordinator/operator follow-up.
+- Next action: coordinator review and handoff commit.
 
 ## Goal
 
@@ -266,12 +266,32 @@ Recommended sequence:
 - [x] Created this durable plan artifact.
 - [x] Updated `plans/README.md` current routing for the broader control workspace/type-first startup route.
 - [x] Passed planning-doc validation: `git diff --check` and changed-file conflict-marker scan over this plan plus `plans/README.md`.
+- [x] Added `OpenCodeControlStartupMode`, `StartupMode`, and `WorkspacePath` public control API.
+- [x] Implemented automatic bare-control background startup, shared first-operation await-start sequencing, workspace validation, background exception observation/surfacing, and shutdown cancellation.
+- [x] Added session-menu workspace display/change/home/browse/apply/cancel affordances with local-path validation and pre-user-content switching gate.
+- [x] Set DebugHost and Zellij SampleHost pane controls to `HostManaged` to preserve host-owned startup/workspace policy.
+- [x] Updated focused control, DebugHost, and Zellij tests for API/defaults, automatic startup/first prompt, and sample HostManaged opt-outs.
+- [x] Updated README, control contract, product-boundary, current-state, compatibility/versioning, and plan routing docs for the new public API and default behavior.
+- [x] Passed local focused validation listed in this implementation record: serial solution build; focused controls API/startup tests; focused DebugHost and Zellij HostManaged tests.
+- [x] Fixed review gap 1: first composer submit now clears/restores only when the submitted draft version is still current, so newer draft text typed while startup is pending is preserved while the captured draft submits once.
+- [x] Fixed review gap 2: automatic startup failures remain surfaced as startup failures, raise `ErrorRaised`, and show actionable detail in the reusable workspace selector/menu status.
+- [x] Fixed review gap 3: `/new` is enabled for automatic control-owned sessions through owned-session/interface/state gates instead of requiring public `RuntimeConfiguration`.
+- [x] Fixed review gap 4: workspace menu UI is now backed by reusable public `OpenCodeWorkspaceSelector` under `src/OpenCodeAvalonia.Controls`, with current path, edit, home, browse, apply, cancel, status/error, focus, and accessibility names retained.
+- [x] Fixed review gap 5: Zellij SampleHost default startup now begins catalog loading and catalog-independent seeded pane startup concurrently, deferring only fresh panes that still need catalog/default repair.
+- [x] Passed focused follow-up validation for the review fixes: serial solution build; focused controls regression/API tests; focused Zellij seeded-startup concurrency tests.
+- [x] Fixed latest review risk 1: prompt-history classification for submitted drafts now runs after automatic startup/capability resolution, with regression coverage for first automatic runtime slash command and runtime action submissions.
+- [x] Fixed latest review risk 2: workspace folder browse now catches picker/path exceptions, keeps an actionable workspace-menu error visible, and raises the existing error event path.
+- [x] Fixed latest review accessibility/style risk: workspace selector status now exposes help/tooltip text and visible error foreground/weight; Home/Browse/Cancel have help text.
+- [x] Passed latest-review validation: focused controls regressions for autostart command/action history and selector error affordances; full fast suite with `dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow"`.
+- [x] Fixed final review blocker 1: host-provided `Session` mode now makes the workspace selector read-only/disabled and rejects workspace apply/reset/autostart replacement attempts.
+- [x] Fixed final review blocker 2: automatic control-owned sessions revalidate the workspace path at first submission/command/action send time after runtime-ready startup, fail closed with workspace-menu guidance, and do not submit when the directory disappeared.
+- [x] Passed final-blocker focused validation: new host-provided session and deleted-workspace send-time regressions, plus related automatic startup lifecycle tests, with `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter ...`.
 
 ## Manual Blocker And Bypass Ledger
 
-- Implementation: not performed; user explicitly requested a plan only.
-- Build/tests: not run for this planning-only docs task; implementation validation is listed above.
-- Manual UI smoke: not run; later implementation needs operator-authorized visual review if required.
-- Real current-RID sidecar proof: not run; later implementation should run only if it changes runtime/sidecar claims or needs live startup proof.
+- Implementation: performed in this task worktree; not committed by instruction.
+- Build/tests: focused local implementation validation passed before review; follow-up focused validation passed after review fixes; latest-review focused controls regressions and full fast suite passed in this lane. Final-blocker focused controls validation passed in this lane. Risk-targeted slow groups were not rerun because the latest fixes stayed in control composer/workspace-selector behavior already covered by the fast control tests.
+- Manual UI smoke: not run; agents were not authorized to launch DebugHost/Zellij GUI apps.
+- Real current-RID sidecar proof: not run as a live app smoke; build refreshed/proved app-local sidecar ensure as part of normal build output, but no interactive runtime/provider proof is claimed.
 - WSL selector/path work: not inspected or touched because it is in progress on another branch/worktree; this plan keeps WSL provider behavior out of current scope.
 - Product decision bypasses: none. User direction in this conversation is recorded as accepting the default no-off/type-first/home-workspace control behavior.

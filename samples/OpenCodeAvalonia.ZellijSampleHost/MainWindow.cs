@@ -825,8 +825,8 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            await EnsureStartupModelCatalogAsync(forceRefresh: false, _defaultStartupCts.Token).ConfigureAwait(true);
-            await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
+            var startupCatalogTask = EnsureStartupModelCatalogAsync(forceRefresh: false, _defaultStartupCts.Token);
+            await StartSeededPanesAsync(_defaultStartupCts.Token, startupCatalogTask).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
         {
@@ -1836,7 +1836,7 @@ public sealed class MainWindow : Window
         };
     }
 
-    private async Task StartSeededPanesAsync(CancellationToken cancellationToken)
+    private async Task StartSeededPanesAsync(CancellationToken cancellationToken, Task? startupCatalogTask = null)
     {
         var orderedSeededPanes = _seededPanes
             .Select(pane => new
@@ -1851,6 +1851,7 @@ public sealed class MainWindow : Window
 
         var candidates = new List<ZellijSamplePane>();
         var blockedFreshPanes = new List<(ZellijSamplePane Pane, ZellijSampleTab OwnerTab)>();
+        var catalogDeferredFreshPanes = new List<(ZellijSamplePane Pane, ZellijSampleTab OwnerTab)>();
         var skipped = 0;
         foreach (var pane in orderedSeededPanes)
         {
@@ -1883,6 +1884,12 @@ public sealed class MainWindow : Window
 
             if (NeedsExplicitFreshModel(pane))
             {
+                if (startupCatalogTask is not null && _modelCatalog.Status == ZellijSampleModelCatalogStatus.Loading)
+                {
+                    catalogDeferredFreshPanes.Add((pane, ownerTab));
+                    continue;
+                }
+
                 MarkPaneConfigurationBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
                 blockedFreshPanes.Add((pane, ownerTab));
                 continue;
@@ -1891,7 +1898,42 @@ public sealed class MainWindow : Window
             candidates.Add(pane);
         }
 
-        var results = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        var initialResults = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        var deferredResults = Array.Empty<(ZellijSamplePane Pane, bool Started)>();
+        if (startupCatalogTask is not null)
+        {
+            await startupCatalogTask.ConfigureAwait(true);
+            var repairedDeferredCandidates = new List<ZellijSamplePane>();
+            foreach (var (pane, ownerTab) in catalogDeferredFreshPanes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_shutdownStarted)
+                {
+                    _statusText = "Default pane startup stopped because sample host shutdown has started.";
+                    return;
+                }
+
+                if (!TryFindPaneOwner(pane, out _))
+                {
+                    skipped++;
+                    _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                    continue;
+                }
+
+                if (NeedsExplicitFreshModel(pane))
+                {
+                    MarkPaneConfigurationBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
+                    blockedFreshPanes.Add((pane, ownerTab));
+                    continue;
+                }
+
+                repairedDeferredCandidates.Add(pane);
+            }
+
+            deferredResults = await Task.WhenAll(repairedDeferredCandidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        }
+
+        var results = initialResults.Concat(deferredResults).ToArray();
         var started = results.Count(static result => result.Started);
         skipped += results.Count(static result => !result.Started && !result.Pane.StartupFailed);
         var runtimeStartupFailedPanes = results

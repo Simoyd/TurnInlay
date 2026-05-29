@@ -47,6 +47,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
             Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
             Assert.Null(window.ControlSurface.Session);
+            Assert.Equal(OpenCodeControlStartupMode.HostManaged, window.ControlSurface.StartupMode);
             Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
             Assert.False(window.HostDialogRoutingEnabled);
             Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);

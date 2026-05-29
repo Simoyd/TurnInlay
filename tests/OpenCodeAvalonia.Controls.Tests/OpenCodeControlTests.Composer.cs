@@ -16,6 +16,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Testing;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
@@ -1629,20 +1630,118 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task FirstPromptSubmissionAwaitsAutomaticStartupAndSubmitsOnce()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupCount = 0;
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    Interlocked.Increment(ref startupCount);
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            var submitTask = control.SubmitPromptAsync("first prompt");
+            await Task.Delay(100);
+            Assert.False(submitTask.IsCompleted);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            startupRelease.SetResult();
+            await submitTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => fakeSession.SubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, startupCount);
+            Assert.Equal("first prompt", fakeSession.LastSubmittedText);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstComposerSubmitPreservesNewerDraftTypedWhileAutomaticStartupIsPending()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "send this";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            composer.Text = "keep this newer draft";
+            composer.CaretIndex = composer.Text.Length;
+
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.SubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("send this", fakeSession.LastSubmittedText);
+            Assert.Equal("keep this newer draft", composer.Text);
+            Assert.Equal("keep this newer draft", control.GetDraftText());
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerExecutesNewAsControlOwnedBuiltinCommand()
     {
         await _session.Dispatch(async () =>
         {
             var firstSession = FakeSession.CreatePowerUser();
             var startConfigurations = new List<OpenCodeRuntimeConfiguration>();
+            using var workspace = TemporaryDirectory.Create();
+            using var storage = TemporaryDirectory.Create();
             var control = new OpenCodeControl
             {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
                 RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                 {
-                    WorkspacePath = "C:/repo",
+                    WorkspacePath = workspace.Path,
                     ExistingSessionId = "ses-existing",
                 },
-                StorageRoot = "C:/storage",
+                StorageRoot = storage.Path,
                 PersistenceOptions = new OpenCodePersistenceOptions
                 {
                     Enabled = true,
@@ -1668,7 +1767,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             composer!.Text = "/";
             composer.CaretIndex = composer.Text.Length;
-            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/README.md", "text/markdown", "README.md")]);
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment($"file:///{workspace.Path}/README.md", "text/markdown", "README.md")]);
             await Task.Delay(75);
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
@@ -1695,6 +1794,42 @@ public sealed partial class OpenCodeControlTests
             Assert.Empty(firstSession.Messages);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachments.IsVisible);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerExecutesNewForAutomaticControlOwnedSessionWithoutPublicRuntimeConfiguration()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(fakeSession)));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
+            Assert.Null(control.RuntimeConfiguration);
+
+            composer!.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Null(control.RuntimeConfiguration);
+            Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
             await control.ResetAsync();
@@ -2142,6 +2277,106 @@ public sealed partial class OpenCodeControlTests
 
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstAutomaticComposerRuntimeCommandDoesNotEnterPromptHistory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
+            Assert.Equal("branch", fakeSession.LastCommandInvocation.Arguments);
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.CaretIndex = 0;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstAutomaticComposerRuntimeActionDoesNotEnterPromptHistory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+
+            composer.CaretIndex = 0;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
             return true;
         }, CancellationToken.None);
     }

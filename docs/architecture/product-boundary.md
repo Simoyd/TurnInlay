@@ -70,6 +70,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
+| Single-control default workspace selection | owns broader shell/workspace policy, tabs, recents, persistence, and cross-control identity | may choose a local workspace path for one automatic bare control before recorded user content | validates and uses the selected path for runtime scoping |
 | Shared sidecar lifecycle | chooses host process and shell layout; may opt into advanced external endpoint only | acquires/releases built-in runtime leases automatically | owns compatible custom sidecar manager, startup coalescing, provenance, and reference-counted process lifetime |
 | Run loop | host initiates through control methods and callbacks | surfaces state only | yes |
 | Built-in tool execution and activity | no host override in the supported v1 path | renders tool activity and tool results | executes built-in OpenCode tools in black-box mode |
@@ -85,6 +86,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.
 - The control should expose a primary black-box API so normal hosts do not need to manage a visible session adapter directly.
+- A bare `OpenCodeControl` may own a narrow default-home workspace choice and session-menu workspace switcher for one automatic control instance. Host apps still own workspace chrome, recents, persistence, tabs/panes, primary workspace policy, cross-control identity, and business workflow.
 - The control should support two mutually exclusive integration modes: built-in black-box startup and an advanced host-provided runtime or session escape hatch, with the black-box path remaining the real supported path.
 - Lower-level runtime seams should still be preservable as internal or advanced surfaces so power users have an escape hatch later.
 - The public `Session` escape hatch should remain preview/deferred until it is separately hardened.
