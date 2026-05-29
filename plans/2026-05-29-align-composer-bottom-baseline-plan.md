@@ -46,6 +46,9 @@ Out of scope: GUI app/manual smoke launches, runtime/contracts/sample-host behav
 - Passed: `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"` -> Core 16 passed, Runtime 399 passed, Controls 250 passed, DebugHost 25 passed, Zellij SampleHost 135 passed, LspBroker 13 passed; 838 total passed, 0 failed.
 - Passed: `git diff --check` -> no output.
 - Passed: conflict-marker scan with `rg -n "^(<<<<<<<|=======|>>>>>>>)" . --glob '!**/bin/**' --glob '!**/obj/**' --glob '!artifacts/**' --glob '!upstream/**'` -> no matches.
+- Post-integration update: `origin/dev` moved to `19c7f32f172152688c45b9744cf641b8b8f2d09e` before push closeout, so it was merged cleanly into this task branch.
+- Passed after merging latest `origin/dev`: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerBottomControlsUseComposerLocalDensityResources|FullyQualifiedName~ComposerCompactSecondaryActionsKeepAgentAndRunTargetTogetherWhenTheyFit"` -> 2 passed, 0 failed.
+- Passed after merging latest `origin/dev`: `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"` -> Core 16 passed, Runtime 399 passed, Controls 250 passed, DebugHost 25 passed, Zellij SampleHost 137 passed, LspBroker 13 passed; 840 total passed, 0 failed.
 
 ## Manual Blocker And Bypass Ledger
 
