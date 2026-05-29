@@ -1,0 +1,336 @@
+# Zellij SampleHost Responsive Refresh Plan
+
+Date: 2026-05-29
+
+## Status
+
+- Phase: planning / ready for implementation handoff
+- Current confidence: high for the sample-local responsive framework; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
+- Next action: promote this plan into a separate implementation task. Do not implement from this file without that explicit implementation prompt.
+- Human decisions: none for the conservative default route.
+
+## Goal
+
+Make Zellij SampleHost pane/workspace/layout interactions feel immediate even when many panes have active sessions or long transcripts.
+
+The desired operator experience is:
+
+- workspace/layout/pane chrome reacts immediately;
+- pane areas can show greyed placeholders, skeletons, or spinners while heavier controls hydrate;
+- slow pane/session/persistence work does not freeze unrelated shell interaction;
+- rapid switch-switch-back, layout cycling, add/close churn, and stale async completions are safe;
+- active sessions continue unless the user explicitly starts a lifecycle operation such as pane close, workspace removal, reset, or shutdown.
+
+## Scope
+
+- Sample-local responsive operation framework under `samples/OpenCodeAvalonia.ZellijSampleHost`.
+- Workspace selection, layout selection/cycling, stacked-pane selection, add/close pane, add/remove workspace, workspace rename/path/default-model changes, pane workspace retarget, startup/catalog loading, shell-state persistence, close/shutdown, hidden active-session events, and rapid repeated operations.
+- Tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` and control/runtime tests only where a later measured `src/` change is made.
+- Possible reusable-control follow-up only when the bottleneck is intrinsic to one visible `OpenCodeControl` and cannot be solved by sample-local scheduling/diffing/lazy ownership.
+
+## Out Of Scope
+
+- Implementation in this planning turn.
+- New `samples/OpenCodeAvalonia.SampleOrchestration` or an equivalent shared sample orchestration layer.
+- Public reusable shell/workspace/layout APIs for host apps.
+- Provider/account UI, destructive retention/archive/delete semantics, official/ambient sidecars, arbitrary sidecar negotiation, or broader RC release claims.
+- Agent-run GUI smoke. Windows/Zellij visual validation remains manual/operator-owned unless explicitly delegated later.
+
+## Authority Inputs
+
+- `AGENTS.md` product/workflow boundary, especially Zellij SampleHost sample-owned shell behavior and no `SampleOrchestration`.
+- `docs/architecture/current-state.md` current Zellij SampleHost status.
+- `docs/architecture/product-boundary.md` host-owned shell/workspace/persistence boundary.
+- `docs/reference/control-contract.md` for `OpenCodeControl`, `OpenCodeRuntime`, and `OpenCodeRuntimeSessionRunner` seams.
+- Existing startup-slice plan: `plans/2026-05-29-parallel-catalog-pane-startup-plan.md`.
+- Five read-only `investigate` review lanes:
+  - `session-id-0677`: product/UX scenario matrix.
+  - `session-id-0676`: Avalonia scheduling and lazy hydration.
+  - `session-id-0675`: control lifecycle, transcript, and runner boundaries.
+  - `session-id-0674`: persistence, runtime lifecycle, races, and failure handling.
+  - `session-id-0673`: architecture, sequencing, tests, and acceptance.
+
+## Current Hot Zones
+
+1. Synchronous full shell rebuild.
+   - `SelectTab(...)`, `SelectLayout(...)`, `CycleLayout(...)`, and `AddPaneToActiveTab()` call `RenderActiveTab()` synchronously in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`.
+   - `RenderActiveTab()` rebuilds workspace headers, refreshes layout selector items, arranges layout, detaches controls, clears the pane grid, and rebuilds layout nodes in one UI-thread pass.
+   - `DetachPaneControls()` scans every pane in every tab and removes any parented `OpenCodeControl`, even when only the active layout changed.
+
+2. Heavy control attach/reattach amplification.
+   - `ZellijSamplePane` eagerly creates an `OpenCodeControl` in its constructor.
+   - `OpenCodeControl` construction loads XAML, resolves many named controls, attaches handlers/timers, and binds the transcript view model.
+   - `OpenCodeControl.OnAttachedToVisualTree(...)` queues transcript follow work, delayed dispatcher work, thinking animation updates, and startup backdrop refresh.
+   - Transcript rendering currently uses `ItemsRepeater` with `NonVirtualizingStackLayout`; one visible large transcript can still be a single-control jank source after shell scheduling is fixed.
+
+3. UI-thread persistence stalls.
+   - Active-session events mark shell state dirty with immediate urgency.
+   - The current save path exports state, fingerprints it, serializes JSON, writes with `FileOptions.WriteThrough`, and flushes to disk from the UI-thread path.
+
+4. Lifecycle waits that block shell perception.
+   - Started-pane close and workspace removal wait for graceful shutdown before final removal.
+   - Workspace removal currently serializes shutdown work for target panes.
+   - Startup/catalog loading has a separate plan, but this broader plan must integrate it so panes can show useful wait states immediately.
+
+## Responsive Framework
+
+### Core Terms
+
+- **Arranged pane**: a pane selected by the current workspace/layout/stack arrangement.
+- **Mounted pane**: an arranged pane whose real `OpenCodeControl` is currently attached to the visual tree.
+- **Pane placeholder**: a lightweight sample-owned visual slot showing title, workspace/model/status, spinner or disabled state, and badges for approval/question/error/session activity.
+- **Render generation**: a monotonically increasing token representing the latest workspace/layout/stack visual intent.
+- **Operation generation**: a pane/workspace-specific token for lifecycle actions such as start, close, reset, workspace retarget, save, or removal.
+
+### Render Transaction Model
+
+Replace direct hot-path calls to `RenderActiveTab()` with a coalescing `RequestRender(...)`-style model.
+
+1. Mutate cheap sample model state synchronously for the user action.
+2. Increment the render generation and cancel the prior visual-hydration token.
+3. Commit immediate chrome state in the same UI turn: active workspace header, layout selector selection, status text, disabled actions, and pane placeholders.
+4. Yield/post so Avalonia can render the immediate placeholders before heavy pane hydration starts.
+5. Hydrate real controls progressively under the latest generation.
+6. Check the generation before and after every awaited step. Stale render completions must be silent no-ops.
+
+Important default: visual-tree mutation remains UI-thread-only. “Parallel” means parallel non-visual work plus chunked/sequential UI-thread attachment.
+
+### Incremental Layout And Retained Hosts
+
+- Keep lightweight pane slot hosts keyed by pane id plus layout/stack role where needed.
+- Diff the previous and next arrangement.
+- Reuse still-mounted controls when the same pane remains visible and does not need reparenting.
+- Detach only controls that are no longer mounted in the latest generation; do not scan and detach every pane in every tab.
+- Build placeholders for all arranged panes immediately.
+- Hydrate one heavy control per dispatcher slice at first; tune later only with measurement.
+- For stacked layouts, hydrate only the selected stack member plus always-visible siblings. Unselected stack members remain tabs/status badges, not hidden mounted controls.
+- Background hydration must not steal keyboard focus from the currently focused control or placeholder.
+
+### Lazy Pane Control Ownership
+
+Default future implementation path:
+
+1. Stop treating `ZellijSamplePane` as “always has an `OpenCodeControl`”. Make pane model state independent from control instance state.
+2. Create `OpenCodeControl` lazily for panes that become mounted.
+3. Preserve host-owned pane metadata on the pane model: id, title, workspace override, preferred model, started/operation/failure flags, observed/restored session identity, run target, toolbar/action state, pending-removal state, and lightweight event badges.
+4. Keep offscreen active sessions alive through `OpenCodeRuntimeSessionRunner` where possible, then attach a visible `OpenCodeControl` to the runner-owned session when mounted.
+5. If runner conversion is too large for the first slice, first ship the render-generation/placeholders/diff framework while retaining current controls, then convert hidden active sessions to runner ownership as the next slice.
+
+Do not use full session snapshots as visual freeze placeholders. A placeholder should use a cheap sample-owned read model, not persistence/recovery DTOs.
+
+### Pane Hydration Ordering
+
+Hydrate in this priority order:
+
+1. The focused/current/source-candidate pane in the active workspace.
+2. The selected stacked pane.
+3. Other visible/arranged panes in visual order.
+4. Optional hidden prehydration only if later measurement proves it helps and does not reintroduce jank; default is no hidden-tab hydration.
+
+Each hydration step must verify:
+
+- the render generation is still current;
+- the workspace still exists and is still the active intended workspace;
+- the pane still exists and is still arranged for mounting;
+- the pane is not pending removal/shutdown unless the placeholder is intentionally showing shutdown state;
+- no newer operation generation owns the pane.
+
+### Persistence Scheduler
+
+Replace UI-thread write-through autosave with a coalescing save scheduler.
+
+- Capture an immutable `ZellijSampleShellState` snapshot on the UI thread.
+- Serialize, fingerprint, write, flush, and replace/move on a background task.
+- Preserve temp-file, write-through, lock, replace/move, retry, and fail-closed behavior.
+- Structural “immediate” saves should mean “schedule as soon as the UI turn yields,” not “write synchronously on the interaction path.”
+- Use a shell-state generation. A save completion may clear dirty state only if its captured generation is still latest.
+- If a save is already running, mark a follow-up save pending instead of surfacing “save already in progress” as an interaction error.
+- Dirty only when the persisted projection changes. Session-state event storms should not write shell state for status churn that is not persisted.
+- App close remains a durable barrier: cancel visual hydration, block new shell mutations, flush the latest save generation, then perform pane shutdown. Close-time save failure keeps the existing fail-closed modal behavior.
+
+### Runtime Lifecycle And Destructive-Intent Handling
+
+- Add pane: update model and placeholder immediately; select the pane if the layout stacks it; start/hydrate only if the pane still exists in the latest operation/render generation.
+- Close not-started pane: remove immediately and cancel pending hydration/start for that pane.
+- Close started pane: replace with a “Shutting down...” placeholder immediately, disable pane actions, and keep durable shell-state membership until graceful shutdown succeeds. If shutdown fails, restore a visible pane/error placeholder and re-enable safe actions.
+- Workspace removal: mark the workspace pending removal and disable target-workspace mutations; allow navigation and unrelated actions elsewhere. Shutdown target panes with bounded concurrency. Commit durable removal only after all target shutdowns succeed.
+- Startup/catalog: integrate `plans/2026-05-29-parallel-catalog-pane-startup-plan.md`; start what is startable while catalog/default work proceeds, show configuration-blocked placeholders for panes waiting on catalog/default repair, and keep runtime sidecar coordination runtime-owned.
+- Pane workspace retarget/reset: capture workspace id and pane id before async work; do not use ambient `ActiveTab` after awaits. If the pane is hidden during retarget, show badge/placeholder state and apply completion only to the captured target if it still exists.
+
+### Hidden Active Session Events
+
+- Hidden active sessions should update lightweight pane/workspace badges for approval, question, error, running/thinking, or completed state.
+- Hidden events should not force transcript UI hydration.
+- Selecting a pane with a badge should prioritize that pane’s hydration.
+- Persist only stable binding metadata, session id, run target, and pane/workspace model state; do not persist transient status churn unless already part of the shell-state contract.
+
+### Control-Level Follow-Ups If Measurement Requires Them
+
+After sample-local scheduling/diffing/lazy ownership is in place, measure one visible `OpenCodeControl` hydrate with a large transcript.
+
+If one control still blocks beyond the acceptance budget, promote narrow `src/OpenCodeAvalonia.Controls` work:
+
+- transcript virtualization or tail-first/deferred transcript realization;
+- per-frame/session-sync batching for transcript projection and property changes;
+- startup backdrop snapshot throttling or skipping during hydration;
+- title/toolbar update coalescing;
+- public suspend/resume visual hydration API only if existing runner/session attachment cannot satisfy host needs.
+
+Transcript virtualization is high risk because it can affect scroll anchoring, selection, expansion state, and transcript rendering expectations; it should be its own measured slice, not bundled with the sample shell scheduler.
+
+## Scenario Matrix
+
+| Scenario | Immediate shell response | Deferred work | Race/failure rule |
+| --- | --- | --- | --- |
+| Initial open/recovered state | Show workspace chrome and placeholder grid. | Start catalog and startable visible panes; hydrate active arranged panes first. | Catalog/default failures produce configuration-blocked placeholders, not fake defaults. |
+| Select workspace | Active header and placeholder layout update immediately. | Cancel previous hydration; hydrate latest active workspace only. | Stale previous-workspace completions are ignored. |
+| Rapid workspace switching | Every click updates selected chrome quickly. | Only latest render generation mounts controls. | No modal/status overwrite for stale cancellation. |
+| Select/cycle layout | Selector/status reflect latest valid choice. | Coalesce intermediate render requests; hydrate latest arrangement only. | Invalid layouts keep prior arrangement and show blocked status. |
+| Rapid layout cycling | Layout chrome keeps up with latest user intent. | Do not attach controls for intermediate layouts that lose the generation race. | Last valid selection wins. |
+| Stacked pane switch | Stack tab/badge changes immediately. | Hydrate selected stack member; unselected members stay lightweight. | Removed selected pane falls to deterministic neighbor. |
+| Add pane | New pane placeholder appears immediately. | Start/hydrate if pane still exists and latest generation wants it. | Startup failure marks pane off/error without host-level reset. |
+| Close not-started pane | Pane disappears immediately. | Cancel pending visual/start work. | No runtime shutdown claim. |
+| Close started pane | Pane becomes shutting-down placeholder. | Graceful shutdown runs off interaction path. | Durable removal only after success; failure restores/error-shows pane. |
+| Remove workspace | Workspace marked pending/removing; other workspaces remain usable. | Bounded concurrent shutdown for target panes. | Workspace remains durable until shutdown succeeds. |
+| Add workspace | Header and first placeholder appear immediately. | Catalog/default validation then start/hydrate new pane. | Invalid path/title keeps current dialog/status behavior. |
+| Rename workspace | Header text changes immediately. | No pane hydration required. | Dialog applies to captured workspace id only. |
+| Change workspace path | Workspace metadata/status updates; eligible panes show pending retarget. | Empty/eligible panes may reset/start under operation generation. | Started panes keep applied workspace until explicit eligible switch/restart. |
+| Change default model | Metadata/status updates. | Future fresh panes use default; existing panes are not silently retargeted. | Catalog invalid keeps retry/status path. |
+| Pane workspace switch | Pane shows switching/disabled placeholder or detail state. | Reset/start work applies to captured pane id. | Failure restores prior config/draft where current behavior requires it. |
+| Startup overlay request | Pane enters starting spinner/off state. | Runtime start continues even if pane becomes hidden, unless pane is removed. | Runtime fail-stop remains app/host-level reset only. |
+| Hidden approval/question/error | Workspace/pane badge updates. | Transcript UI waits until pane is selected/hydrated. | No hidden control hydration solely for badge. |
+| Prompt/cancel during shell refresh | Visible pane command remains responsive. | Background hydration yields to active control input. | Control error path remains existing `ErrorRaised`/status flow. |
+| Dialog open then selection changes | Dialog remains tied to captured id. | Apply rejects if target disappeared/pending removal. | Cancel is no-op. |
+| Header placement toggle/window resize | Chrome reflows immediately. | Avoid pane hydration unless arrangement truly changes. | Focus restored by stable id, not label text. |
+| Shell-state autosave burst | UI stays responsive; status may show save pending/failed. | Saves coalesce and write off UI thread. | Dirty state retries; close-time failure blocks close. |
+| App close with pending work | Cancel view hydration and block new shell mutations. | Flush latest save, then shutdown started/pending panes. | Failure keeps window open; no force-kill/delete claim. |
+
+## Implementation Sequence
+
+### Phase 0: Baseline And Instrumentation
+
+- Add sample-local diagnostics for render request count, coalesced render count, render generation, placeholder commit latency, per-pane hydration duration, stale completion drops, save queue latency, save write duration, and UI-thread warning durations.
+- Add a debug-visible status/diagnostic route only if existing test hooks are insufficient; avoid public product APIs.
+- Do not claim performance improvement until manual/profiling evidence exists.
+
+### Phase 1: Render Generation And Placeholder Commit
+
+- Introduce render generation/cancellation and replace direct `RenderActiveTab()` hot-path calls with a request/coalescing model.
+- Commit workspace/layout chrome and pane placeholders synchronously.
+- Yield before heavy hydration.
+- Add tests with gated hydration proving rapid workspace/layout changes are last-writer-wins.
+
+### Phase 2: Incremental Diff And Scoped Detach
+
+- Split arrangement calculation from control mounting.
+- Keep retained pane slot hosts and update only changed slots.
+- Replace all-tab `DetachPaneControls()` with scoped detach/unmount for panes not mounted by the latest arrangement.
+- Hydrate mounted panes one per dispatcher slice, prioritized by current/source/stack selection.
+
+### Phase 3: Async Shell-State Save Scheduler
+
+- Capture immutable shell state on UI thread, then fingerprint/serialize/write on background work.
+- Add save generation and follow-up pending-save behavior.
+- Preserve close-time durable save barrier and failure modal.
+- Add tests with gated save tasks proving UI operations remain possible while save is blocked.
+
+### Phase 4: Lazy Control Creation And Hidden Session Ownership
+
+- Decouple `ZellijSamplePane` model state from eager `OpenCodeControl` construction.
+- Lazily create controls for mounted panes.
+- Move hidden active sessions toward `OpenCodeRuntimeSessionRunner` ownership where needed.
+- Add lightweight hidden badges/read models for session activity without transcript hydration.
+
+### Phase 5: Lifecycle Concurrency And Optimistic Pending States
+
+- Optimistically show pending placeholders for started-pane close and workspace removal.
+- Keep durable model membership until graceful shutdown succeeds.
+- Bound concurrent shutdown for workspace/global shutdown paths.
+- Guard every async start/shutdown/reset/status completion by captured id plus operation generation.
+
+### Phase 6: Measured Control-Level Work Only If Needed
+
+- Measure single visible-control hydrate with large transcripts after Phases 1-5.
+- If still janky, split separate `src/OpenCodeAvalonia.Controls` work for deferred transcript realization/virtualization, sync batching, or overlay throttling.
+
+### Phase 7: UX Polish, Accessibility, And Manual Proof
+
+- Ensure placeholders/spinners have clear automation names, status text, disabled reasons, and keyboard/focus behavior.
+- Request/operator-run Windows Zellij SampleHost manual smoke when implementation is ready.
+- Record manual evidence in the active implementation plan before claiming visual snappiness.
+
+## Defaults And Decisions Made
+
+- Keep the main framework sample-local first.
+- Keep active runtime sessions alive when panes are hidden; do not cancel real sessions just because visual hydration was canceled.
+- Do not prehydrate hidden tabs by default.
+- Do not make visual removal durable before graceful shutdown succeeds.
+- Keep shell-state write-through safety; move work off the UI path rather than weakening persistence semantics.
+- Treat `OpenCodeRuntimeSessionRunner` as the preferred existing seam for hidden session continuity.
+- Defer public reusable control API decisions until after measurement proves existing seams are insufficient.
+
+## Human Decisions
+
+None for the conservative default route.
+
+Future decisions only if later implementation evidence shows the default route is insufficient:
+
+- Whether to expose a public reusable control suspend/resume hydration API under `src/`.
+- Whether to accept a destructive semantic change where close/remove is durable before graceful shutdown succeeds. Current default rejects this.
+- Whether to authorize agent-run GUI smoke. Current default keeps UI smoke manual/operator-owned.
+
+## Gaps, Concerns, And Blockers
+
+- No planning blocker found.
+- The unmeasured risk is one visible `OpenCodeControl` with a large non-virtualized transcript still exceeding the frame budget after shell-level chunking.
+- “Parallel hydration” must not be interpreted as background-thread visual-tree mutation. Avalonia control mutation stays on the UI thread.
+- Runner-backed hidden panes must preserve session identity, run target, draft/focus/scroll expectations, and exact shell-state recovery semantics.
+- Persistence refactor must not lose fail-closed close behavior or exact persisted pane/session bindings.
+
+## Acceptance Criteria For Future Implementation
+
+- Workspace/layout/pane chrome visibly responds within one dispatcher turn; target budget is approximately 100 ms for visible feedback, not for runtime/provider completion.
+- Rapid workspace switching, rapid layout cycling, and stack selection churn are last-writer-wins with no stale visual resurrection.
+- Adding a pane displays a placeholder immediately and does not block existing visible pane input.
+- Closing/removing started panes shows pending state immediately while preserving durable recovery until shutdown success.
+- Shell-state saves do not block unrelated workspace/layout/pane interaction while disk write is gated or slow.
+- Hidden active-session events update badges/status without hydrating hidden transcript UI.
+- Long-transcript visible pane hydration is measured; if it still janks, a separate control-level plan/slice is opened.
+- Existing persistence/recovery, workspace-removal, pane-start, and shutdown correctness tests continue to pass.
+
+## Validation Strategy For Future Implementation
+
+- Unit/headless tests with gated render/hydration operations proving latest-generation wins and stale completions are ignored.
+- Tests for rapid tab/layout/stack selection while catalog/start/save tasks are intentionally blocked.
+- Tests for add/close pane during pending hydration/start and for workspace removal during active navigation.
+- Tests for async shell-state save coalescing, retry, dirty-generation handling, and close-time barrier behavior.
+- Tests for hidden badge updates without hidden transcript control hydration once runner-backed hidden sessions are introduced.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after implementation.
+- Run matching slow risk groups only for touched areas, such as `Risk=TranscriptScroll` / `Risk=TranscriptRendering` for transcript virtualization or `Risk=RuntimeSidecar` for runtime/shared-sidecar behavior changes.
+- Manual Windows Zellij SampleHost smoke remains required before claiming visual snappiness: cold start, slow catalog, multiple active panes, long transcript pane, rapid workspace/layout switches, add/close pane, remove workspace, close during startup/save, and persistence enabled.
+
+## Implementation Handoff Notes
+
+- Start with Phases 0-2 before touching runtime/session ownership. That isolates the render scheduler/diff benefit and reduces risk.
+- Keep code shape data-first: pane/workspace state records plus narrow procedural services/helpers; avoid a generic sample orchestration layer.
+- Prefer internal sample-local types such as render requests, render generation, pane placeholder state, hydration queue item, save scheduler state, and operation generation.
+- Every awaited operation must capture ids and generation tokens; never mutate current UI state after an await by reading ambient `ActiveTab` alone.
+- Keep docs current if public control contracts, persistence semantics, or current repo truth change during implementation.
+
+## Done Ledger
+
+- Created a dedicated responsive-refresh planning artifact.
+- Recorded the current hot zones from source investigation.
+- Recorded five read-only subagent review lane ids, lenses, and synthesized findings.
+- Defined the sample-local responsive render/hydration/persistence/lifecycle framework.
+- Covered workspace, layout, stack, pane, workspace-management, startup, persistence, hidden-event, dialog, resize, and close scenarios.
+- Recorded implementation sequencing, acceptance criteria, validation strategy, defaults, human-decision status, and known risks.
+
+## Manual Blocker And Bypass Ledger
+
+- Implementation: not performed; this is a planning-only handoff.
+- Automated build/test validation: not run because no product implementation changed and this plan is docs-only.
+- Profiler/timing proof: not run; future implementation must measure before claiming quantified latency improvements.
+- Manual Windows/Zellij UI smoke: not run; future implementation should request/operator-run it before claiming visual snappiness.
+- Live current-RID sidecar proof: not run; required only if future implementation changes runtime/shared-sidecar behavior or makes stronger runtime claims.
+- Public API decision: not promoted; default route avoids new public reusable control APIs until measurement proves necessity.
