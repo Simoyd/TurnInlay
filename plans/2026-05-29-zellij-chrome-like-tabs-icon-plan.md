@@ -1,7 +1,7 @@
 # Zellij Chrome-Inspired Workspace Tab And Icon Plan
 
 Date: 2026-05-29
-Status: Planning/research handoff only; no product/sample implementation has started in this branch.
+Status: Implementation, review, fix, and validation evidence recorded for local task-branch handoff.
 
 ## Requested Outcome
 
@@ -198,6 +198,32 @@ Rejected alternatives:
   - conflict-marker scan over edited Markdown.
 - Manual UI validation remains required for final subjective polish: top strip, left rail, long titles, high DPI, hover, focus, close hold, context menu, and icon choice appearance.
 
+## Implementation Evidence To Date
+
+- Flattened `CreateWorkspaceHeaderHost(...)` so the workspace header uses a flat strip/rail with only content-facing border thickness and no rounded outer card/bubble.
+- Reworked workspace tab classes from the old `zellijWorkspaceTabBubble` semantics to `zellijWorkspaceTab`, orientation, active/inactive, and explicit `zellijWorkspaceDividerAfter` classes while leaving stacked pane tab bubble styling intact.
+- Added parent tab hover styles so the workspace title and hold-close `X` brighten together, with direct close hover remaining stronger/red.
+- Added a sample-local `ZellijWorkspaceIconCatalog` backed by a small Bootstrap Icons MIT path-data subset, context-menu icon submenu, rendered workspace tab icons, safe default fallback, and `WorkspaceIconId` persistence.
+- Added Bootstrap Icons attribution to `NOTICE`.
+- Updated headless Zellij SampleHost tests for flattened top/left host structure, tab classes/divider logic, icon submenu choices, icon targeting without selection, persistence, and unknown persisted icon fallback.
+
+## Review And Fix Evidence
+
+- Review lane found the direct close-hover selector was not specific enough to reliably beat parent tab hover for `Button.zellijWorkspaceHoldClose:pointerover`.
+- Fix lane narrowed the close-hover style to `Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceHoldClose:pointerover`, preserving the stronger/red direct close hover without broad style churn.
+- Review lane found the copied Bootstrap Icons path data needed the full MIT notice, not only a short attribution.
+- Fix lane expanded `NOTICE` with the Bootstrap Icons repository, MIT license name, copyright, permission grant, and warranty disclaimer.
+
+## Final Validation Evidence
+
+- Preflight/status checks ran in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-tab-pane-polish-plan` on branch `ai/tab-pane-polish-plan`.
+
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed: 137 passed, 0 failed, 0 skipped.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 16, LspBroker 13, DebugHost 25, Zellij SampleHost 137, Runtime 399, Controls 250; 840 total passed, 0 failed, 0 skipped.
+- Final `git diff --check` after the handoff evidence edit passed with no output.
+- Final conflict-marker scan over intended task files, including the new `ZellijWorkspaceIconCatalog.cs`, passed with no output.
+- Manual UI validation was not run because this lane was not authorized to launch the interactive Zellij SampleHost UI; subjective visual acceptance remains operator-owned.
+
 ## Human Decisions And Defaults
 
 - Default recommendation: use Bootstrap Icons curated vector paths, not emoji, unless the user specifically prefers emoji after seeing this tradeoff.
@@ -213,15 +239,19 @@ Rejected alternatives:
 - [x] Dispatched three read-only online investigation subagents for Chrome-like tab styling, Avalonia tab mechanics, and workspace icon options.
 - [x] Inspected current Zellij SampleHost tab/header/menu/persistence code and prior related plans.
 - [x] Recorded this implementation plan and recommendation synthesis in the repo.
-- [ ] Implementation has not started.
-- [ ] Automated product/sample tests have not been run for implementation because no product/sample code changed in this planning slice.
+- [x] Implemented sample-local flattened workspace header chrome, browser-like tab classes/styles, divider logic, and icon picker/persistence.
+- [x] Updated matching Zellij SampleHost structural and persistence tests.
+- [x] Addressed review findings for direct close-hover specificity and Bootstrap Icons MIT notice text.
+- [x] Ran focused Zellij SampleHost test project successfully for implementation evidence.
+- [x] Ran repo fast suite successfully.
+- [x] Recorded final handoff validation evidence and manual UI not-run status honestly.
 - [ ] Manual UI validation has not been run and remains operator-owned unless explicitly delegated.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Manual visual acceptance | Final subjective Chrome-inspired polish, exact spacing/radius/color feel | Operator screenshot/manual UI review | Agents are not authorized to launch the SampleHost UI for this task | Use headless structural tests for implementation and request/await operator visual review for final taste | Not yet requested for implementation | Pending/not run | Implement conservative defaults later, then request visual review. |
-| Exact icon preference | Whether to use Bootstrap vectors or emoji despite tradeoffs | User may prefer emoji aesthetics over consistency | This is taste/product preference, not a technical blocker | Default to Bootstrap Icons curated vector subset | Default not yet explicitly accepted | Open but defaultable | Proceed with Bootstrap subset unless user redirects. |
+| Manual visual acceptance | Final subjective Chrome-inspired polish, exact spacing/radius/color feel | Operator screenshot/manual UI review | Agents are not authorized to launch the SampleHost UI for this task | Used headless structural tests for implementation; request/await operator visual review for final taste | Not yet requested for implementation | Pending/not run | Coordinator should route manual UI review if desired. |
+| Exact icon preference | Whether to use Bootstrap vectors or emoji despite tradeoffs | User may prefer emoji aesthetics over consistency | This is taste/product preference, not a technical blocker | Defaulted to Bootstrap Icons curated vector subset | Default applied in implementation | Resolved for this lane unless user redirects | Coordinator can request visual/taste review of the curated set. |
 | Runtime/sidecar proof | None for this planning slice | None | Not applicable | No bypass | Not needed | Not applicable | No action. |
 | Bypasses used | None | None | None | None | Not needed | Clear | Continue with normal implementation workflow when authorized. |

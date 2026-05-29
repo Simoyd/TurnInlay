@@ -284,6 +284,7 @@ internal static class ZellijSampleShellStateStore
                 panes)
             {
                 WorkspaceDefaultModel = ReadModelSelection(tabElement, "workspaceDefaultModel"),
+                WorkspaceIconId = TryReadOptionalString(tabElement, "workspaceIconId"),
             });
         }
 
