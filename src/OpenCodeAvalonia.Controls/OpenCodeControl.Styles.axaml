@@ -48,6 +48,8 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerPrimaryActionPadding}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinHeight}" />
     <Setter Property="MinWidth" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinWidth}" />
+    <Setter Property="Width" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinWidth}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
