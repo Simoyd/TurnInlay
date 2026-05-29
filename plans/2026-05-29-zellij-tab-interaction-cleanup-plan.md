@@ -1,7 +1,7 @@
 # Zellij Workspace Tab Interaction Cleanup Plan
 
 Date: 2026-05-29
-Status: Planning/research handoff only; implementation not started in this branch.
+Status: Max-confidence review complete; ready for separate implementation prompt.
 
 ## Requested Outcome
 
@@ -40,6 +40,19 @@ Three read-only `investigate` subagents were used. They were instructed not to m
 | Tab visual states | `session-id-0666` | No vertical separators and no double/inner hover state | Only add divider classes when headers are horizontal. Remove parent-hover child-brightening selectors and neutralize workspace select button pointer-over/template hover so inactive hover is tab-surface-only. |
 | UX/accessibility review | `session-id-0665` | Desktop/browser-like interaction, accessibility, context menu | Whole visible tab should select except close target. Keep select button as keyboard/automation action, keep close as separate focusable control, add context menu to tab body with a separate menu instance, and keep the tab border non-focusable to avoid duplicate keyboard stops. |
 
+## Max-Confidence Review Synthesis
+
+Four additional read-only `investigate` lanes reviewed this plan under the `max-confidence` procedure. No lane mutated files or ran validation.
+
+| Lane | Task id | Scope | Material synthesis |
+| --- | --- | --- | --- |
+| Hit testing review | `session-id-0659` | Pointer routing, close target exclusion, context menu, focus | Keep the shell pointer fallback, but guard close exclusion by visual ancestry and bounds/slot because disabled close buttons may not be the event source. Explicitly prevent close-target context requests from opening the parent tab menu. Preserve focus visuals when neutralizing hover. |
+| Visual states review | `session-id-0658` | Hover selectors, template precedence, stacked-tab overlap | Scope hover neutralizers to workspace-header tabs because stacked pane tabs also use `zellijWorkspaceSelect`. Keep top dividers, remove left dividers, remove parent-hover child brightening, and keep direct close hover stronger/red. |
+| Tests/validation review | `session-id-0657` | Headless proof strategy and regression coverage | Use real Avalonia headless pointer input rather than direct `Button.ClickEvent` for whole-tab body and close-target tests. Add shell context-menu ownership/targeting proof and template presenter hover assertions where practical. |
+| UX/accessibility review | `session-id-0656` | User outcome, keyboard/menu behavior, human decisions | No human decisions needed. Keep sample-local scope, non-focusable tab shell, keyboard/automation select button, sibling close button, no parent close hover brightening, and explicit close-menu exclusion. |
+
+Max-confidence outcome: no true blockers and no human-needed decisions. The plan is ready for implementation with the tightened defaults below.
+
 ## Recommended Implementation Shape
 
 ### 1. Keep the current composite structure
@@ -64,6 +77,8 @@ Add a pointer handler to the tab `Border` or its child `Grid` in `BuildWorkspace
 - Handle only primary/left `PointerPressed` events.
 - Do not register with `handledEventsToo`; child buttons should keep their own input.
 - Ignore events whose original/source visual is inside `HoldToCloseButton`.
+- Also exclude the close-button visual slot by bounds when possible, because a disabled `HoldToCloseButton` may not become the pointer event source even though the user clicked the visible `X` area.
+- Prefer ignoring pointer events that originate from any child `Button`; the shell fallback should cover blank tab surface/padding/shoulders, while select and close buttons keep their own input behavior.
 - If the workspace is removal-pending/disabled, do not select.
 - Focus the existing select button before `SelectTabById(tabId)` so focus restore works after render.
 - Mark the event handled only after the tab shell fallback actually selects.
@@ -86,7 +101,7 @@ item.ContextMenu = CreateWorkspaceContextMenu(tab);
 
 Do not share a single `ContextMenu` instance between two owners. This lets right-click on blank tab surface open the workspace menu while preserving existing select-button keyboard access.
 
-Default decision: right-click directly on the close `X` should remain a close target area and should not be required to open the tab menu.
+Default decision: right-click directly on the close `X` should remain a close target area and should not be required to open the tab menu. Implement this exclusion explicitly; do not assume a parent `ContextMenu` on the tab `Border` will skip descendant close-button context requests.
 
 ### 4. Remove left/vertical tab separators
 
@@ -116,9 +131,12 @@ Style recommendations:
 
 - Keep `Border.zellijWorkspaceTab.zellijWorkspaceTabInactive:pointerover` as the primary hover background.
 - Remove parent-hover descendant brightening for `Button.zellijWorkspaceSelect` and `PathIcon.zellijWorkspaceIcon` if the goal is tab-surface-only hover.
-- Keep or revisit close `X` direct hover separately. Default: direct `X` hover may remain stronger/red because it is a distinct destructive close affordance; parent tab hover should not independently brighten the `X` if the user wants only whole-tab surface hover.
-- Override workspace select button pointer-over so the generic `Button.zellijChromeButton:pointerover` does not create an inner hover plate:
+- Remove parent-hover brightening for `Button.zellijWorkspaceHoldClose`; keep direct `X` hover stronger/red because it is a distinct destructive close affordance.
+- Scope workspace select hover neutralizers to workspace-header tabs, not every `Button.zellijWorkspaceSelect`, because stacked pane subtabs also use `zellijWorkspaceSelect`.
+- Override workspace header select button pointer-over so the generic `Button.zellijChromeButton:pointerover` does not create an inner hover plate:
   - `Button.zellijWorkspaceSelect:pointerover` should set `Foreground`, `Background`, and `BorderBrush` to the non-hover workspace-select values.
+  - Active-tab hover should preserve the active foreground rather than dimming to inactive text color.
+  - Focused select buttons must still show a visible focus cue while pointer-over is neutralized; do not mask the focus border with a later transparent `BorderBrush` setter.
   - Add a template-part override for Fluent content presenter hover if needed:
     `Button.zellijWorkspaceSelect:pointerover /template/ ContentPresenter#PART_ContentPresenter` with transparent background/border.
 
@@ -132,7 +150,9 @@ Important: Avalonia style order and selector specificity matter. Put workspace-s
 - Clicking blank tab body/padding/shoulders selects the workspace.
 - Clicking the title/select button still selects the workspace and remains keyboard/automation accessible.
 - Clicking/holding the close `X` does not first select the inactive workspace as a side effect.
+- Clicking the disabled close `X` area, if visible, also does not select the inactive workspace as a side effect.
 - Right-clicking blank tab body opens the same workspace menu as right-clicking the select button.
+- Right-clicking the close `X` target does not open the tab-body workspace menu unless a later explicit UX decision changes that default.
 - `Apps`/`Shift+F10` on the focused select button still opens the workspace menu.
 - Tab border remains non-focusable so keyboard users do not get duplicate stops for the same selection action.
 - Existing workspace rename/path/default-model/icon/remove/add behavior is preserved.
@@ -143,13 +163,18 @@ Update `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`:
 
 - In `WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState`, replace the current vertical inactive-tab expectation from `Contains("zellijWorkspaceDividerAfter")` to `DoesNotContain(...)`, and assert no child `Border` in the left header buttons has the divider class.
 - Add a top-mode or left-mode test for whole-tab shell click:
-  - find an inactive workspace item `Border`, raise a primary pointer press/click equivalent on its blank shell area, and assert `window.ActiveTab.Title` changes.
+  - find an inactive workspace item `Border`, use Avalonia Headless mouse input at a point inside the tab shell but outside the select and close buttons, and assert `window.ActiveTab.Title` changes.
   - assert focus restores to the target workspace select button.
-- Add/keep coverage that close button remains a separate `HoldToCloseButton`, and a normal click/short interaction on close does not select or remove.
+- Add/keep coverage that close button remains a separate `HoldToCloseButton`, and pointer input on the close target does not select or remove unless a real hold completes.
+- Include a disabled-close-target case if practical, because disabled controls may not be the routed event source.
 - Add a context-menu assertion for the outer tab shell if context menu is attached there, verifying menu item labels match the select button menu and target the clicked workspace without selecting it.
+- Add proof that the outer tab shell menu is a separate `ContextMenu` instance from the select button menu.
+- Add proof that the close target does not invoke the parent tab context menu by default.
 - Add style/resource assertions where practical:
   - no vertical divider class in left mode,
-  - workspace select pointer-over neutralizer exists indirectly through style behavior if test infrastructure can inspect it reliably.
+  - workspace header select pointer-over neutralizer exists indirectly through style behavior if test infrastructure can inspect it reliably,
+  - Fluent `PART_ContentPresenter` hover plate remains transparent for workspace header select buttons,
+  - stacked pane subtab hover behavior is not unintentionally removed by broad `zellijWorkspaceSelect` selectors.
 
 Validation commands after implementation:
 
@@ -170,11 +195,14 @@ Manual UI validation remains recommended for hover feel, hit target feel, contex
 - **Close target size**: default is to keep the current compact `HoldToCloseButton.CompactSize`; increasing it is accessibility-positive but changes density and is not required by this request.
 - **Close direct hover color**: default is to keep direct close `X` hover stronger/red, but remove parent tab hover brightening of the close glyph unless implementation/user review prefers the browser-style close glyph brightening.
 - **Exact hover colors**: implementation can choose conservative existing colors; final taste remains manual screenshot review.
+- **Human decisions after max-confidence review**: none. All implementation choices above have safe conservative defaults.
 
 ## Flat Done Ledger
 
 - [x] Created exclusive task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-zellij-tab-interaction-plan` on branch `ai/zellij-tab-interaction-plan`.
 - [x] Dispatched three read-only investigate subagents for Avalonia hit areas, tab visual states, and UX/accessibility.
+- [x] Ran four additional read-only max-confidence review lanes covering hit testing, visual states, validation, and UX/accessibility.
+- [x] Synthesized max-confidence findings into this plan.
 - [x] Inspected current workspace tab implementation, styles, and tests.
 - [x] Recorded this implementation plan and validation route.
 - [ ] Implementation has not started.
@@ -186,6 +214,6 @@ Manual UI validation remains recommended for hover feel, hit target feel, contex
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Manual visual acceptance | Subjective tab hover and whole-tab hit feel | Operator screenshot/manual UI review | UI launch is not authorized for this planning task | Use headless structural tests during implementation and report manual UI as not run | Not requested | Pending/not run | Ask for/operator-run visual review after implementation if needed. |
-| Exact close hover behavior | Whether parent tab hover should brighten close glyph or only direct close hover should | Product/taste decision | Both are technically feasible | Default to no parent close brightening; keep direct close hover stronger | Not explicitly confirmed | Defaultable | Implement default unless user redirects. |
+| Exact close hover behavior | Whether parent tab hover should brighten close glyph or only direct close hover should | None needed before implementation | Safe conservative default exists | Default to no parent close brightening; keep direct close hover stronger | Not needed | Defaulted | Implement default unless user redirects. |
 | Runtime/sidecar proof | None | None | Not applicable | None | Not needed | Not applicable | No action. |
 | Bypasses used | None | None | None | None | Not needed | Clear | Continue normal implementation workflow when authorized. |
