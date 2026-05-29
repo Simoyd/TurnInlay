@@ -1695,6 +1695,22 @@ var value = {index};
         return Assert.Single(bubbles)!;
     }
 
+    private static void AssertVisibleSelectableText(Window window, string text)
+    {
+        var block = Assert.Single(window.GetVisualDescendants()
+            .OfType<SelectableTextBlock>()
+            .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(candidate.Text, text, StringComparison.Ordinal)));
+        Assert.Equal(text, block.Text);
+    }
+
+    private static void AssertVisibleNonSelectableText(Window window, string text)
+    {
+        var block = Assert.Single(window.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(candidate.Text, text, StringComparison.Ordinal)));
+        Assert.IsNotType<SelectableTextBlock>(block);
+    }
+
     private static Border AssertVisibleInlineThinkingIndicator(Window window)
     {
         return Assert.Single(window.GetVisualDescendants()
