@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -11,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using System.Text;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
@@ -34,11 +36,18 @@ public sealed class MainWindow : Window
     private const double StackedPaneTabMaxWidth = 156;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
+    private static readonly OpenCodePersistenceOptions PanePersistenceOptions = new()
+    {
+        Enabled = true,
+        AutosaveEnabled = false,
+        MaxAutosaveSnapshots = 1,
+    };
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
     private readonly List<ZellijSampleTab> _tabs;
     private readonly ZellijSampleHostSettings _settings;
+    private readonly string? _paneStorageRoot;
     private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
@@ -104,6 +113,7 @@ public sealed class MainWindow : Window
     public MainWindow(ZellijSampleHostSettings settings)
     {
         _settings = settings;
+        _paneStorageRoot = ResolvePaneStorageRoot(settings);
         _shellStateAutosaveTimer.Tick += OnShellStateAutosaveTimerTick;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
@@ -340,7 +350,7 @@ public sealed class MainWindow : Window
 
     internal Task StartPaneAsync(string paneId)
     {
-        return StartPaneAsync(FindPane(paneId), allowCatalogRefresh: true);
+        return StartPaneAsync(FindPane(paneId), allowCatalogRefresh: true, showFailureDialog: true);
     }
 
     internal Task ResetPaneAsync(string paneId)
@@ -644,7 +654,7 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            var paneStarted = await StartPaneAsync(pane, cancellationToken, allowCatalogRefresh: false).ConfigureAwait(true);
+            var paneStarted = await StartPaneAsync(pane, cancellationToken, allowCatalogRefresh: false, showFailureDialog: true).ConfigureAwait(true);
             if (paneStarted)
             {
                 _statusText = $"Added and started {pane.Title} in {tab.Title} with workspace '{pane.AppliedWorkspacePath}'.";
@@ -652,7 +662,11 @@ public sealed class MainWindow : Window
             else if (pane.StartupFailed)
             {
                 var startupStatus = _statusText;
-                _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Use the center start affordance to retry.";
+                _statusText = HasRuntimeStartupFailed(pane)
+                    ? $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+                    : HasExternalRuntimeStartupFailed(pane)
+                    ? $"Added {pane.Title} to {tab.Title}, but external server startup failed. {startupStatus} Check the external OpenCode server endpoint/path, then try startup again."
+                    : $"Added {pane.Title} to {tab.Title}, but startup is blocked. {startupStatus}";
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -662,10 +676,13 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
+            MarkPaneRuntimeStartupFailed(pane, ex);
             pane.IsOperationInProgress = false;
             UpdatePaneButtons(pane);
-            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Use the center start affordance to retry.";
+            _statusText = HasRuntimeStartupFailed(pane)
+                ? $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+                : $"Added {pane.Title} to {tab.Title}, but external server startup failed. {ex.Message} Check the external OpenCode server endpoint/path, then try startup again.";
+            await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
         }
     }
 
@@ -851,11 +868,16 @@ public sealed class MainWindow : Window
             return;
         }
 
+        if (!IsVisible)
+        {
+            return;
+        }
+
         var dialog = new Window
         {
             Title = message.Title,
-            Width = 560,
-            Height = 260,
+            Width = 620,
+            Height = string.IsNullOrWhiteSpace(message.Details) ? 260 : 360,
             MinWidth = 460,
             MinHeight = 220,
             CanResize = false,
@@ -867,12 +889,23 @@ public sealed class MainWindow : Window
 
     private static Control BuildModalMessageContent(ZellijSampleModalMessage message, Window dialog)
     {
+        var copyDetailsButton = new Button
+        {
+            Content = "Copy Details",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MinWidth = 116,
+            IsVisible = !string.IsNullOrWhiteSpace(message.Details),
+        };
+        AutomationProperties.SetName(copyDetailsButton, "Copy dialog details");
+
         var closeButton = new Button
         {
             Content = "OK",
             HorizontalAlignment = HorizontalAlignment.Right,
             MinWidth = 84,
         };
+        AutomationProperties.SetName(closeButton, "Close dialog");
+        var buttonRow = CreateDialogButtonRow(copyDetailsButton, closeButton);
         var panel = new StackPanel
         {
             Spacing = 14,
@@ -890,8 +923,28 @@ public sealed class MainWindow : Window
                     Text = message.Message,
                     TextWrapping = TextWrapping.Wrap,
                 },
-                closeButton,
+                buttonRow,
             },
+        };
+        if (!string.IsNullOrWhiteSpace(message.Details))
+        {
+            panel.Children.Insert(2, new TextBox
+            {
+                Text = message.Details,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                MinHeight = 120,
+                MaxHeight = 160,
+            });
+        }
+
+        copyDetailsButton.Click += async (_, _) =>
+        {
+            if (dialog.Clipboard is not null && !string.IsNullOrWhiteSpace(message.Details))
+            {
+                await dialog.Clipboard.SetTextAsync(message.Details).ConfigureAwait(true);
+            }
         };
         closeButton.Click += (_, _) => dialog.Close();
         return panel;
@@ -1089,7 +1142,7 @@ public sealed class MainWindow : Window
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
-            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
+            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed built-in startups require app restart or a host-level runtime reset before another attempt.{pendingText}{removalText}";
             _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
                 ? renderStatus
                 : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
@@ -1723,7 +1776,7 @@ public sealed class MainWindow : Window
 
     private async Task EnsureStartupModelCatalogAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
-        if (!forceRefresh && _modelCatalog.Status is ZellijSampleModelCatalogStatus.Loaded or ZellijSampleModelCatalogStatus.Empty or ZellijSampleModelCatalogStatus.Failed)
+        if (!forceRefresh && _modelCatalog.Status is ZellijSampleModelCatalogStatus.Loaded or ZellijSampleModelCatalogStatus.Empty or ZellijSampleModelCatalogStatus.Failed or ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed or ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
         {
             return;
         }
@@ -1739,6 +1792,18 @@ public sealed class MainWindow : Window
 
     private void RepairWorkspaceDefaultsAfterCatalogLoad()
     {
+        if (_modelCatalog.Status == ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed)
+        {
+            _statusText = $"Could not start the built-in OpenCode sidecar while loading the model catalog. {_modelCatalog.ErrorMessage} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
+            return;
+        }
+
+        if (_modelCatalog.Status == ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
+        {
+            _statusText = $"Could not load the model catalog from the external OpenCode server. {_modelCatalog.ErrorMessage}";
+            return;
+        }
+
         if (_modelCatalog.Status == ZellijSampleModelCatalogStatus.Failed)
         {
             _statusText = "Could not load the model catalog. Retry after checking provider configuration.";
@@ -1811,6 +1876,8 @@ public sealed class MainWindow : Window
         {
             ZellijSampleModelCatalogStatus.Loading => $"Start blocked for {ownerTab.Title} while the model catalog is loading.",
             ZellijSampleModelCatalogStatus.Empty => $"Start blocked for {ownerTab.Title} because OpenCode did not report any provider/model options. Retry after checking provider configuration.",
+            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Start blocked for {ownerTab.Title} because built-in OpenCode sidecar startup failed while loading the model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
+            ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed => $"Start blocked for {ownerTab.Title} because the external OpenCode server model catalog failed to load. {_modelCatalog.ErrorMessage}",
             ZellijSampleModelCatalogStatus.Failed => $"Start blocked for {ownerTab.Title} because the model catalog failed to load. Retry after checking provider configuration.",
             _ => $"Start blocked for {ownerTab.Title} until a catalog-backed workspace default model is selected.",
         };
@@ -1863,7 +1930,7 @@ public sealed class MainWindow : Window
 
             if (NeedsExplicitFreshModel(pane))
             {
-                pane.StartupFailed = true;
+                MarkPaneCatalogBootstrapBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
                 blockedFreshPanes.Add((pane, ownerTab));
                 continue;
             }
@@ -1874,21 +1941,52 @@ public sealed class MainWindow : Window
         var results = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
         var started = results.Count(static result => result.Started);
         skipped += results.Count(static result => !result.Started && !result.Pane.StartupFailed);
-        var failedPanes = results
-            .Where(static result => !result.Started && result.Pane.StartupFailed)
+        var runtimeStartupFailedPanes = results
+            .Where(static result => !result.Started && HasRuntimeStartupFailed(result.Pane))
             .Select(static result => result.Pane.Title)
-            .Concat(blockedFreshPanes.Select(static result => result.Pane.Title))
+            .Concat(blockedFreshPanes.Where(static result => HasRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane.Title))
             .ToArray();
+        var externalRuntimeStartupFailedPanes = results
+            .Where(static result => !result.Started && HasExternalRuntimeStartupFailed(result.Pane))
+            .Select(static result => result.Pane.Title)
+            .Concat(blockedFreshPanes.Where(static result => HasExternalRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane.Title))
+            .ToArray();
+        var configurationBlockedPanes = results
+            .Where(static result => !result.Started && result.Pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked)
+            .Select(static result => result.Pane.Title)
+            .Concat(blockedFreshPanes.Where(static result => result.Pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked).Select(static result => result.Pane.Title))
+            .ToArray();
+        var failedPanes = runtimeStartupFailedPanes.Concat(externalRuntimeStartupFailedPanes).Concat(configurationBlockedPanes).ToArray();
 
         if (failedPanes.Length > 0)
         {
-            if (blockedFreshPanes.Count > 0)
+            if (runtimeStartupFailedPanes.Length > 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasRuntimeStartupFailed(result.Pane)))
             {
-                _statusText = $"Default pane startup blocked {blockedFreshPanes.Count} fresh pane(s) until the model catalog/default is resolved. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
+                _statusText = $"Default pane startup blocked {runtimeStartupFailedPanes.Length} pane(s) after built-in sidecar catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
                 return;
             }
 
-            _statusText = $"Default pane startup finished with {started} started, {failedPanes.Length} failed ({string.Join(", ", failedPanes)}), and {skipped} skipped.";
+            if (externalRuntimeStartupFailedPanes.Length > 0 && runtimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasExternalRuntimeStartupFailed(result.Pane)))
+            {
+                _statusText = $"Default pane startup blocked {externalRuntimeStartupFailedPanes.Length} pane(s) after external OpenCode server catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
+                return;
+            }
+
+            if (runtimeStartupFailedPanes.Length == 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length > 0)
+            {
+                var blockReason = blockedFreshPanes.Count > 0
+                    ? CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)
+                    : "Check workspace paths and pane configuration before starting again.";
+                _statusText = $"Default pane startup blocked {configurationBlockedPanes.Length} pane(s) until configuration is resolved. {blockReason}";
+                return;
+            }
+
+            var runtimeFailureCount = runtimeStartupFailedPanes.Length + externalRuntimeStartupFailedPanes.Length;
+            var runtimeFailureTitles = string.Join(", ", runtimeStartupFailedPanes.Concat(externalRuntimeStartupFailedPanes));
+            _statusText = configurationBlockedPanes.Length > 0
+                ? $"Default pane startup finished with {started} started, {runtimeFailureCount} failed ({runtimeFailureTitles}), {configurationBlockedPanes.Length} configuration-blocked ({string.Join(", ", configurationBlockedPanes)}), and {skipped} skipped."
+                : $"Default pane startup finished with {started} started, {runtimeFailureCount} failed ({runtimeFailureTitles}), and {skipped} skipped.";
+            await ShowSeededStartupFailuresAsync(results.Where(static result => !result.Started && (HasRuntimeStartupFailed(result.Pane) || HasExternalRuntimeStartupFailed(result.Pane))).Select(static result => result.Pane)).ConfigureAwait(true);
             return;
         }
 
@@ -1896,12 +1994,16 @@ public sealed class MainWindow : Window
 
         async Task<(ZellijSamplePane Pane, bool Started)> StartSeededPaneAsync(ZellijSamplePane pane)
         {
-            var paneStarted = await StartPaneAsync(pane, cancellationToken, allowCatalogRefresh: false).ConfigureAwait(true);
+            var paneStarted = await StartPaneAsync(pane, cancellationToken, allowCatalogRefresh: false, showFailureDialog: false).ConfigureAwait(true);
             return (pane, paneStarted);
         }
     }
 
-    private async Task<bool> StartPaneAsync(ZellijSamplePane pane, CancellationToken cancellationToken = default, bool allowCatalogRefresh = true)
+    private async Task<bool> StartPaneAsync(
+        ZellijSamplePane pane,
+        CancellationToken cancellationToken = default,
+        bool allowCatalogRefresh = true,
+        bool showFailureDialog = false)
     {
         if (TryBlockPaneWorkspaceRemovalPending(pane, "Start"))
         {
@@ -1924,7 +2026,12 @@ public sealed class MainWindow : Window
             if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
             {
                 _statusText = errorMessage ?? string.Empty;
-                pane.StartupFailed = true;
+                MarkPaneCatalogBootstrapBlocked(pane, errorMessage);
+                if (showFailureDialog)
+                {
+                    await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
+                }
+
                 return false;
             }
 
@@ -1932,7 +2039,7 @@ public sealed class MainWindow : Window
             await pane.ResetControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             pane.IsStarted = true;
-            pane.StartupFailed = false;
+            ClearPaneStartupFailure(pane);
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
@@ -1941,21 +2048,119 @@ public sealed class MainWindow : Window
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = false;
+            ClearPaneStartupFailure(pane);
             _statusText = $"Canceled startup for {pane.Title}.";
             throw;
         }
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
+            MarkPaneRuntimeStartupFailed(pane, ex);
             _statusText = $"Failed to start {pane.Title}: {ex.Message}";
+            if (showFailureDialog)
+            {
+                await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
+            }
+
             return false;
         }
         finally
         {
             EndPaneOperation(pane);
         }
+    }
+
+    private Task ShowPaneStartupFailureAsync(ZellijSamplePane pane)
+    {
+        var message = HasRuntimeStartupFailed(pane)
+            ? $"{pane.Title} did not start. The pane is off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+            : HasExternalRuntimeStartupFailed(pane)
+            ? $"{pane.Title} did not start. The pane is off; check the external OpenCode server endpoint/path, then try startup again."
+            : $"{pane.Title} did not start because configuration is not ready. The pane is off; resolve the model catalog/default or workspace configuration, then start it again.";
+        return ShowModalMessageAsync(new ZellijSampleModalMessage(
+            $"Failed to start {pane.Title}",
+            message,
+            pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
+    }
+
+    private Task ShowSeededStartupFailuresAsync(IEnumerable<ZellijSamplePane> failedPanes)
+    {
+        var failures = failedPanes.ToArray();
+        if (failures.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var titles = string.Join(", ", failures.Select(static pane => pane.Title));
+        var details = string.Join(
+            Environment.NewLine + Environment.NewLine + "---" + Environment.NewLine + Environment.NewLine,
+            failures.Select(pane => pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
+        return ShowModalMessageAsync(new ZellijSampleModalMessage(
+            "Default pane startup failures",
+            failures.All(HasRuntimeStartupFailed)
+                ? $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed panes are off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+                : failures.All(HasExternalRuntimeStartupFailed)
+                ? $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed external endpoint panes are off; check the external OpenCode server endpoint/path, then try startup again."
+                : $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed built-in sidecar panes require app restart or a host-level runtime reset; external endpoint panes can be retried after checking the external OpenCode server endpoint/path.",
+            details));
+    }
+
+    private string CreateStartupFailureDetails(ZellijSamplePane pane, Exception? exception, string? message = null)
+    {
+        var configuration = pane.Control.RuntimeConfiguration;
+        var builder = new StringBuilder();
+        builder.AppendLine($"Pane: {pane.Title} ({pane.Id})");
+        if (TryFindPaneOwner(pane, out var ownerTab))
+        {
+            builder.AppendLine($"Workspace: {ownerTab.Title} ({ownerTab.Id})");
+            builder.AppendLine($"Workspace path: {ownerTab.WorkspacePath}");
+        }
+
+        builder.AppendLine($"Pane workspace override: {pane.WorkspaceOverride ?? "(none)"}");
+        builder.AppendLine($"Applied workspace path: {pane.AppliedWorkspacePath ?? "(none)"}");
+        builder.AppendLine($"App base path: {AppContext.BaseDirectory}");
+        builder.AppendLine($"Pane storage root: {_paneStorageRoot ?? "(disabled)"}");
+        if (configuration is not null)
+        {
+            builder.AppendLine($"Runtime workspace path: {configuration.WorkspacePath}");
+            builder.AppendLine($"Runtime server endpoint: {(configuration.ServerEndpoint is null ? "built-in sidecar" : "host-supplied endpoint")}");
+            if (configuration.ServerEndpoint is not null)
+            {
+                builder.AppendLine($"Runtime external endpoint URL: {configuration.ServerEndpoint}");
+                builder.AppendLine($"Runtime external server path: {configuration.ServerWorkspacePath ?? "(none)"}");
+            }
+
+            builder.AppendLine($"Runtime hostname: {configuration.Hostname}");
+            builder.AppendLine($"Runtime port: {configuration.Port}");
+            builder.AppendLine($"Runtime pure mode: {configuration.PureMode}");
+            builder.AppendLine($"Runtime existing session: {configuration.ExistingSessionId ?? "(none)"}");
+            builder.AppendLine($"Runtime create session on start: {configuration.CreateSessionOnStart}");
+            builder.AppendLine($"Runtime restore latest autosave: {configuration.RestoreLatestAutosaveOnStart}");
+            builder.AppendLine($"Runtime preferred model: {FormatModelSelection(configuration.PreferredModel)}");
+            builder.AppendLine($"Runtime preferred agent: {configuration.PreferredAgent ?? "(none)"}");
+        }
+        else
+        {
+            builder.AppendLine("Runtime configuration: (not applied)");
+        }
+
+        builder.AppendLine($"Message: {message ?? exception?.Message ?? "Startup failed."}");
+        if (exception is not null)
+        {
+            builder.AppendLine("Exception:");
+            builder.AppendLine(exception.ToString());
+        }
+
+        return builder.ToString();
+    }
+
+    private static string FormatModelSelection(OpenCodeModelSelection? selection)
+    {
+        return selection is null
+            ? "(none)"
+            : string.IsNullOrWhiteSpace(selection.Variant)
+                ? $"{selection.ProviderId}/{selection.ModelId}"
+                : $"{selection.ProviderId}/{selection.ModelId} ({selection.Variant})";
     }
 
     private async Task ResetPaneAsync(ZellijSamplePane pane)
@@ -1975,7 +2180,7 @@ public sealed class MainWindow : Window
             _statusText = $"Resetting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = false;
-            pane.StartupFailed = false;
+            ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
@@ -2350,6 +2555,8 @@ public sealed class MainWindow : Window
         var previousAppliedWorkspacePath = pane.AppliedWorkspacePath;
         var previousAppliedWorkspace = pane.AppliedWorkspace;
         var previousStartupFailed = pane.StartupFailed;
+        var previousStartupFailureKind = pane.StartupFailureKind;
+        var previousStartupErrorDetails = pane.LastStartupErrorDetails;
         var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
         var wasStarted = pane.IsStarted;
         var draft = pane.Control.GetDraftText();
@@ -2371,6 +2578,8 @@ public sealed class MainWindow : Window
                     pane.AppliedWorkspace = previousAppliedWorkspace;
                     pane.IsStarted = wasStarted;
                     pane.StartupFailed = previousStartupFailed;
+                    pane.StartupFailureKind = previousStartupFailureKind;
+                    pane.LastStartupErrorDetails = previousStartupErrorDetails;
                     pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
                     pane.Control.SetDraftText(draft);
                     _statusText = $"Failed to switch {pane.Title} workspace: reset failed and the existing started pane was kept. {ex.Message}";
@@ -2378,7 +2587,7 @@ public sealed class MainWindow : Window
                 }
 
                 pane.IsStarted = false;
-                pane.StartupFailed = false;
+                ClearPaneStartupFailure(pane);
                 pane.HasRecordedUserPrompt = false;
             }
 
@@ -2400,7 +2609,7 @@ public sealed class MainWindow : Window
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspace);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
-            pane.StartupFailed = false;
+            ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             TrackPaneSessionIdentity(pane);
@@ -2411,7 +2620,7 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
+            MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             _statusText = $"Failed to switch {pane.Title} workspace: {ex.Message}";
@@ -2962,6 +3171,8 @@ public sealed class MainWindow : Window
         {
             ZellijSampleModelCatalogStatus.Loading => "Loading model catalog from OpenCode...",
             ZellijSampleModelCatalogStatus.Empty => "OpenCode did not report any provider/model options for this workspace.",
+            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => "Built-in OpenCode sidecar startup failed while loading the model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
+            ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed => $"External OpenCode server model catalog failed to load. {_modelCatalog.ErrorMessage}",
             ZellijSampleModelCatalogStatus.Failed => "Could not load the model catalog. Retry after checking provider configuration.",
             _ when tab.WorkspaceDefaultModel is not null && !_modelCatalog.TryResolveSelection(tab.WorkspaceDefaultModel, out _) =>
                 "The persisted default is no longer in the loaded catalog. Choose a valid replacement before applying.",
@@ -3353,9 +3564,19 @@ public sealed class MainWindow : Window
 
     private void WirePaneControl(ZellijSamplePane pane)
     {
+        ConfigurePanePersistence(pane);
         pane.Control.AddHandler(InputElement.PointerPressedEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.AddHandler(InputElement.KeyDownEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
-        pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
+        pane.Control.StartupRequested += async (_, _) =>
+        {
+            if (HasRuntimeStartupFailed(pane))
+            {
+                _statusText = $"{pane.Title} startup already failed. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
+                return;
+            }
+
+            await StartPaneAsync(pane, showFailureDialog: true).ConfigureAwait(true);
+        };
         pane.Control.PromptSubmitted += (_, _) =>
         {
             TrackPaneSessionIdentity(pane);
@@ -3366,7 +3587,7 @@ public sealed class MainWindow : Window
             pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
             if (pane.IsStarted)
             {
-                pane.StartupFailed = false;
+                ClearPaneStartupFailure(pane);
             }
 
             UpdatePaneToolbarDetail(pane);
@@ -3389,6 +3610,28 @@ public sealed class MainWindow : Window
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"error raised for {pane.Id}", ShellStateSaveUrgency.Immediate);
         };
+    }
+
+    private void ConfigurePanePersistence(ZellijSamplePane pane)
+    {
+        pane.Control.StorageRoot = _paneStorageRoot;
+        pane.Control.PersistenceOptions = _paneStorageRoot is null
+            ? OpenCodePersistenceOptions.Disabled
+            : PanePersistenceOptions;
+    }
+
+    private static string? ResolvePaneStorageRoot(ZellijSampleHostSettings settings)
+    {
+        if (!settings.ShellStateEnabled || string.IsNullOrWhiteSpace(settings.ShellStatePath))
+        {
+            return null;
+        }
+
+        var shellStatePath = Path.GetFullPath(settings.ShellStatePath);
+        var shellStateRoot = Path.GetDirectoryName(shellStatePath);
+        return string.IsNullOrWhiteSpace(shellStateRoot)
+            ? null
+            : Path.Combine(shellStateRoot, "runtime-storage");
     }
 
     private void TrackPaneSessionIdentity(ZellijSamplePane pane)
@@ -3424,7 +3667,64 @@ public sealed class MainWindow : Window
     {
         return !pane.IsOperationInProgress
             && !pane.HasRecordedUserPrompt
-            && (pane.IsStarted || pane.StartupFailed);
+            && pane.IsStarted;
+    }
+
+    private static bool HasRuntimeStartupFailed(ZellijSamplePane pane)
+    {
+        return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.RuntimeStartupFailed;
+    }
+
+    private static bool HasExternalRuntimeStartupFailed(ZellijSamplePane pane)
+    {
+        return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed;
+    }
+
+    private void MarkPaneConfigurationBlocked(ZellijSamplePane pane, string? message)
+    {
+        MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ConfigurationBlocked, message);
+    }
+
+    private void MarkPaneCatalogBootstrapBlocked(ZellijSamplePane pane, string? message)
+    {
+        if (_modelCatalog.Status == ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed)
+        {
+            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.RuntimeStartupFailed, message);
+            return;
+        }
+
+        if (_modelCatalog.Status == ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
+        {
+            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, message);
+            return;
+        }
+
+        MarkPaneConfigurationBlocked(pane, message);
+    }
+
+    private void MarkPaneStartupFailed(ZellijSamplePane pane, ZellijSampleStartupFailureKind kind, string? message)
+    {
+        pane.IsStarted = false;
+        pane.StartupFailed = true;
+        pane.StartupFailureKind = kind;
+        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, message);
+    }
+
+    private void MarkPaneRuntimeStartupFailed(ZellijSamplePane pane, Exception exception)
+    {
+        pane.IsStarted = false;
+        pane.StartupFailed = true;
+        pane.StartupFailureKind = pane.Control.RuntimeConfiguration?.ServerEndpoint is null
+            ? ZellijSampleStartupFailureKind.RuntimeStartupFailed
+            : ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed;
+        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, exception);
+    }
+
+    private static void ClearPaneStartupFailure(ZellijSamplePane pane)
+    {
+        pane.StartupFailed = false;
+        pane.StartupFailureKind = ZellijSampleStartupFailureKind.None;
+        pane.LastStartupErrorDetails = null;
     }
 
     private static bool TryNormalizeExistingWorkspacePath(string? workspacePath, out string normalizedWorkspacePath, out string? errorMessage)

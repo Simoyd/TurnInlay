@@ -14,9 +14,9 @@ internal interface IOpenCodeServerProcess : IAsyncDisposable
 
 internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 {
-    private readonly Process _process;
+    private readonly IOpenCodeManagedSidecarProcessHandle _process;
 
-    private OpenCodeServerProcess(Process process, Uri endpoint)
+    private OpenCodeServerProcess(IOpenCodeManagedSidecarProcessHandle process, Uri endpoint)
     {
         _process = process;
         Endpoint = endpoint;
@@ -62,6 +62,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
@@ -92,6 +93,10 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     supportedSidecar.Version,
                     CreateLaunchLabel()),
                 credentials);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex) when (devSourceLaunchEnabled)
         {
@@ -221,12 +226,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new StringBuilder();
 
-        var process = new Process
-        {
-            StartInfo = startInfo,
-            EnableRaisingEvents = true,
-        };
-
         void HandleOutput(string? line)
         {
             if (string.IsNullOrWhiteSpace(line))
@@ -254,29 +253,19 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             }
         }
 
-        process.OutputDataReceived += (_, args) => HandleOutput(args.Data);
-        process.ErrorDataReceived += (_, args) => HandleOutput(args.Data);
-        process.Exited += (_, _) =>
+        IOpenCodeManagedSidecarProcessHandle process;
+        try
         {
-            if (ready.Task.IsCompleted)
-            {
-                return;
-            }
-
-            lock (output)
-            {
-                ready.TrySetException(new InvalidOperationException(
-                    $"OpenCode server exited before startup completed using {description}. Output:{Environment.NewLine}{output}"));
-            }
-        };
-
-        if (!process.Start())
+            process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, description);
+        }
+        catch (Exception ex)
         {
-            throw new InvalidOperationException("Failed to start the OpenCode server process.");
+            throw new InvalidOperationException($"Failed to start the OpenCode server process using {description}.", ex);
         }
 
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        var standardOutputTask = DrainOutputAsync(process.StandardOutput, HandleOutput, ready);
+        var standardErrorTask = DrainOutputAsync(process.StandardError, HandleOutput, ready);
+        _ = CompleteStartupOnProcessExitAsync(process, description, output, ready, standardOutputTask, standardErrorTask);
 
         using var registration = cancellationToken.Register(() =>
         {
@@ -288,14 +277,26 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         {
             endpoint = await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         }
+        catch (TimeoutException ex)
+        {
+            var diagnosticOutput = GetDiagnosticOutput(output);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            throw new InvalidOperationException(
+                $"Timed out waiting for the OpenCode server readiness marker using {description}. Redacted startup output:{Environment.NewLine}{diagnosticOutput}",
+                ex);
+        }
         catch
         {
             try
             {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
+                await process.DisposeAsync().ConfigureAwait(false);
             }
             catch
             {
@@ -305,6 +306,75 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         return new OpenCodeServerProcess(process, endpoint);
+    }
+
+    private static async Task DrainOutputAsync(
+        StreamReader reader,
+        Action<string?> handleOutput,
+        TaskCompletionSource<Uri> ready)
+    {
+        try
+        {
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                handleOutput(line);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (IOException) when (ready.Task.IsCompleted)
+        {
+        }
+        catch (Exception ex)
+        {
+            ready.TrySetException(new InvalidOperationException("Failed to read OpenCode server startup output.", ex));
+        }
+    }
+
+    private static async Task CompleteStartupOnProcessExitAsync(
+        IOpenCodeManagedSidecarProcessHandle process,
+        string description,
+        StringBuilder output,
+        TaskCompletionSource<Uri> ready,
+        Task standardOutputTask,
+        Task standardErrorTask)
+    {
+        try
+        {
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (ready.Task.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(standardOutputTask, standardErrorTask).WaitAsync(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        lock (output)
+        {
+            ready.TrySetException(new InvalidOperationException(
+                $"OpenCode server exited before startup completed using {description}. Exit code: {process.ExitCode?.ToString() ?? "unknown"}. Redacted startup output:{Environment.NewLine}{GetDiagnosticOutput(output)}"));
+        }
+    }
+
+    private static string GetDiagnosticOutput(StringBuilder output)
+    {
+        lock (output)
+        {
+            return output.Length == 0 ? "(no output captured)" : output.ToString();
+        }
     }
 
     private static (ProcessStartInfo StartInfo, string Description)? TryCreateUpstreamLaunch(
@@ -561,20 +631,19 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         return !string.IsNullOrWhiteSpace(path) && File.Exists(path);
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try
         {
             if (!_process.HasExited)
             {
-                _process.Kill(entireProcessTree: true);
+                _process.Kill();
             }
         }
         catch
         {
         }
 
-        _process.Dispose();
-        return ValueTask.CompletedTask;
+        await _process.DisposeAsync().ConfigureAwait(false);
     }
 }

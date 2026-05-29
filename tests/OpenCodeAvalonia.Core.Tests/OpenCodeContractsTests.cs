@@ -58,6 +58,18 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void MessageMetadataCarriesAssistantCompletionFact()
+    {
+        var completedAt = DateTimeOffset.UtcNow;
+        var metadata = new OpenCodeMessageMetadata(null, "build")
+        {
+            CompletedAt = completedAt,
+        };
+
+        Assert.Equal(completedAt, metadata.CompletedAt);
+    }
+
+    [Fact]
     public void SessionChangeKindSupportsMultiLaneFlags()
     {
         var kind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;

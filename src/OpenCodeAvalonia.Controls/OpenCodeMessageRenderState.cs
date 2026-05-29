@@ -11,7 +11,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowCompactionRecall,
     bool ShowDiagnostics,
     bool ShowMessageActions,
-    IReadOnlySet<string> CompleteFinalOutputMessageIds)
+    IReadOnlySet<string> CompleteFinalOutputMessageIds,
+    IReadOnlySet<string> QueuedUserMessageIds)
 {
     public static OpenCodeMessageRenderOptions Create(
         OpenCodeSessionCapabilities capabilities,
@@ -26,7 +27,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowCompactionRecall && capabilities.SupportsCompactionRecall,
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
             toggles.ShowMessageActions && capabilities.SupportsMessageActions,
-            completeFinalOutputMessageIds);
+            completeFinalOutputMessageIds,
+            new HashSet<string>(StringComparer.Ordinal));
     }
 }
 
@@ -61,6 +63,7 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeExternalTargetViewItem? primaryExternalTarget,
         bool isSummaryMessage,
         bool canHostPendingPromptActivityIndicator,
+        bool isQueued,
         bool usesTightTrailingSpacing,
         string? turnFooterText)
     {
@@ -82,6 +85,7 @@ internal sealed class OpenCodeMessageRenderState
         PrimaryExternalTarget = primaryExternalTarget;
         IsSummaryMessage = isSummaryMessage;
         CanHostPendingPromptActivityIndicator = canHostPendingPromptActivityIndicator;
+        IsQueued = isQueued;
         UsesTightTrailingSpacing = usesTightTrailingSpacing;
         TurnFooterText = turnFooterText;
     }
@@ -121,6 +125,8 @@ internal sealed class OpenCodeMessageRenderState
     public bool IsSummaryMessage { get; }
 
     public bool CanHostPendingPromptActivityIndicator { get; }
+
+    public bool IsQueued { get; }
 
     public bool UsesTightTrailingSpacing { get; }
 
@@ -169,6 +175,7 @@ internal sealed class OpenCodeMessageRenderState
                 null,
                 false,
                 false,
+                false,
                 true,
                 null);
         }
@@ -211,6 +218,7 @@ internal sealed class OpenCodeMessageRenderState
                 false,
                 false,
                 false,
+                false,
                 null);
         }
 
@@ -236,6 +244,7 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
                 null,
+                false,
                 false,
                 false,
                 false,
@@ -390,6 +399,7 @@ internal sealed class OpenCodeMessageRenderState
             primaryExternalTarget,
             message.Metadata.IsSummaryMessage,
             DetermineCanHostPendingPromptActivityIndicator(message),
+            options.QueuedUserMessageIds.Contains(message.Id),
             false,
             CreateTurnFooterText(message, options));
     }
@@ -461,7 +471,7 @@ internal sealed class OpenCodeMessageRenderState
                || options.CompleteFinalOutputMessageIds.Contains(message.Id);
     }
 
-    private static bool IsAcceptedTerminalFinish(string? finishReason)
+    internal static bool IsAcceptedTerminalFinish(string? finishReason)
     {
         if (string.IsNullOrWhiteSpace(finishReason))
         {
@@ -629,10 +639,12 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(message.Metadata.IsSummaryMessage);
         hash.Add(message.Metadata.Agent, StringComparer.Ordinal);
         hash.Add(message.Metadata.FinishReason, StringComparer.Ordinal);
+        hash.Add(message.Metadata.CompletedAt?.UtcTicks ?? 0L);
         hash.Add(message.Metadata.Model?.ProviderId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.ModelId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.Variant, StringComparer.Ordinal);
         hash.Add(options.CompleteFinalOutputMessageIds.Contains(message.Id));
+        hash.Add(options.QueuedUserMessageIds.Contains(message.Id));
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
         hash.Add(options.ShowMarkdown);
         hash.Add(options.ShowReasoning);

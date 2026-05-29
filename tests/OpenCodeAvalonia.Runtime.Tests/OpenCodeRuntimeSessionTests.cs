@@ -1154,6 +1154,143 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(before, server.CountRequests($"/session/{session.SessionId}/prompt_async"));
     }
 
+    [Fact]
+    public async Task ExactSessionActiveRunPromptFollowUpPromptPostFailureDoesNotClosePreviousPromptOrPersistTerminalRow()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
+            server.SetStatus(server.SessionId, new { type = "busy" });
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+            server.FailNextPrompt();
+
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("rejected follow-up", Array.Empty<OpenCodePromptAttachment>())));
+
+            Assert.Contains("prompt failed", session.LastError, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, "msg-active-root", StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "rejected follow-up"));
+            Assert.DoesNotContain(session.Messages, message => message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsSynthetic));
+            Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+            Assert.Empty(GetRuntimeTerminalPromptRowFiles(storageRoot));
+
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            await InvokeRefreshAllAsync(
+                session,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
+                CancellationToken.None);
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root"))
+                    && GetRuntimeTerminalPromptRowFiles(storageRoot).Length == 1,
+                TimeSpan.FromSeconds(3));
+
+            var interrupted = Assert.Single(session.Messages.Where(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root")));
+            Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
+            Assert.Contains("Previous run did not finish", interrupted.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactSessionOrdinaryPromptPostFailureAfterPriorTurnDoesNotPersistTerminalRowForPriorPrompt()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            server.SetMessages(server.SessionId,
+            [
+                server.CreateUserMessage("msg-prior", "prior prompt"),
+                server.CreateAssistantMessage("msg-prior-final", "prior answer", "msg-prior", "stop"),
+            ]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+            server.FailNextPrompt();
+
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                session.SubmitAsync(new OpenCodePromptSubmission("rejected ordinary prompt", Array.Empty<OpenCodePromptAttachment>())));
+
+            Assert.Contains("prompt failed", session.LastError, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, "msg-prior", StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "rejected ordinary prompt"));
+            Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+            Assert.Empty(GetRuntimeTerminalPromptRowFiles(storageRoot));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AcceptedActiveRunPromptFollowUpTerminalFailurePersistsForFollowUpPrompt()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
+            server.SetStatus(server.SessionId, new { type = "busy" });
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                restoreLatestAutosaveOnStart: false);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+            await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("accepted follow-up", Array.Empty<OpenCodePromptAttachment>()));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var followUpPromptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(followUpPromptMessageId));
+            server.SetStatus(session.SessionId, new { type = "idle" });
+
+            server.PushEvent("session.error", new
+            {
+                sessionID = session.SessionId,
+                error = "Bad Request",
+                detail = "follow-up failed",
+            });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", followUpPromptMessageId!))
+                    && GetRuntimeTerminalPromptRowFiles(storageRoot).Length == 1,
+                TimeSpan.FromSeconds(3));
+
+            Assert.DoesNotContain(session.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", "msg-active-root"));
+            var terminal = Assert.Single(session.Messages.Where(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", followUpPromptMessageId!)));
+            Assert.StartsWith("oca-runtime-terminal-error-", terminal.Id, StringComparison.Ordinal);
+            Assert.Contains("Bad Request", terminal.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
     private static string ReadPromptMessageId(string bodyJson)
     {
         using var body = JsonDocument.Parse(bodyJson);
@@ -1781,6 +1918,46 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimePreservesAssistantCompletedTimeInMessageMetadata()
+    {
+        var completedAt = DateTimeOffset.Parse("2026-05-28T12:34:56Z", CultureInfo.InvariantCulture);
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-completed",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    agent = "build",
+                    time = new
+                    {
+                        created = completedAt.AddSeconds(-5).ToUnixTimeMilliseconds(),
+                        completed = completedAt.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "done",
+                    },
+                },
+            },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        var message = Assert.Single(session.Messages);
+        Assert.Null(message.Metadata.FinishReason);
+        Assert.NotNull(message.Metadata.CompletedAt);
+        Assert.Equal(completedAt.ToUnixTimeMilliseconds(), message.Metadata.CompletedAt!.Value.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
     public async Task RuntimePreservesAssistantNestedModelShapeInMessageMetadata()
     {
         using var server = new FakeOpenCodeServer();
@@ -2285,6 +2462,270 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await session.SubmitAsync("after reattach");
         Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "after reattach"));
+    }
+
+    [Fact]
+    public async Task ReattachedIdleUnfinishedFollowUpClassifiesLatestFollowUpPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-active-root", "start work"),
+            server.CreateAssistantMessage("msg-active-tool", "Using tools", "msg-active-root", "tool-calls"),
+            server.CreateUserMessage("msg-follow-up", "steer unfinished work"),
+        ]);
+        server.SetStatus(server.SessionId, new { type = "idle" });
+
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-follow-up")),
+            TimeSpan.FromSeconds(3));
+
+        Assert.DoesNotContain(session.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root"));
+        var interrupted = Assert.Single(session.Messages.Where(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-follow-up")));
+        Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
+        Assert.Contains("Previous run did not finish", interrupted.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreMergesPersistedRuntimeTerminalErrorBeforeGenericInterruptedRow()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        const string promptText = "use unsupported model before restart";
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var promptMessageId = await PersistRuntimePromptErrorRowAsync(server, storageRoot, promptText);
+            server.SetMessages(server.SessionId, [server.CreateUserMessage(promptMessageId, promptText)]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+
+            await using var attached = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => attached.State == OpenCodeSessionState.Ready
+                    && attached.Messages.Any(message => message.Role == OpenCodeMessageRole.Assistant
+                        && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Bad Request", StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(3));
+
+            var terminal = Assert.Single(attached.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))));
+            Assert.Equal("error", terminal.Metadata.FinishReason);
+            Assert.DoesNotContain(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal)));
+            Assert.DoesNotContain("SECRET_token", terminal.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+
+            await InvokeRefreshAllAsync(attached, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+            Assert.Single(attached.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreKeepsGenericInterruptedRowWhenOnlyOlderPromptHasPersistedTerminalError()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        const string olderPromptText = "older unsupported model before restart";
+        const string latestPromptText = "latest unfinished prompt before restart";
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var olderPromptMessageId = await PersistRuntimePromptErrorRowAsync(server, storageRoot, olderPromptText);
+            server.SetMessages(server.SessionId,
+            [
+                server.CreateUserMessage(olderPromptMessageId, olderPromptText),
+                server.CreateUserMessage("msg-latest-unfinished", latestPromptText),
+            ]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+
+            await using var attached = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => attached.State == OpenCodeSessionState.Ready
+                    && attached.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Bad Request", StringComparison.Ordinal)))
+                    && attached.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Previous run did not finish", StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(3));
+
+            var terminalError = Assert.Single(attached.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal))));
+            Assert.Equal("error", terminalError.Metadata.FinishReason);
+            Assert.Contains(terminalError.Parts.OfType<OpenCodeTextMessagePart>(), part => part.Metadata.TryGetValue("prompt_message_id", out var promptMessageId)
+                && string.Equals(promptMessageId, olderPromptMessageId, StringComparison.Ordinal));
+
+            var interrupted = Assert.Single(attached.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal))));
+            Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
+            Assert.Contains(interrupted.Parts.OfType<OpenCodeTextMessagePart>(), part => part.Text.Contains("Previous run did not finish", StringComparison.Ordinal)
+                && part.Metadata.TryGetValue("prompt_message_id", out var promptMessageId)
+                && string.Equals(promptMessageId, "msg-latest-unfinished", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreSkipsPersistedRuntimeTerminalErrorWhenPromptIsMissing()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await PersistRuntimePromptErrorRowAsync(server, storageRoot, "missing prompt before restart");
+            server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-other-prompt", "different unfinished prompt")]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+
+            await using var attached = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => attached.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                    && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(3));
+
+            Assert.DoesNotContain(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Bad Request", StringComparison.Ordinal)));
+            Assert.DoesNotContain(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)));
+            Assert.Contains(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Previous run did not finish", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreSkipsPersistedRuntimeTerminalErrorWhenUpstreamAlreadyCompletedPrompt()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        const string promptText = "upstream already completed prompt";
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var promptMessageId = await PersistRuntimePromptErrorRowAsync(server, storageRoot, promptText);
+            server.SetMessages(server.SessionId,
+            [
+                server.CreateUserMessage(promptMessageId, promptText),
+                server.CreateAssistantMessage("msg-upstream-terminal", "upstream terminal output", promptMessageId, "error"),
+            ]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+
+            await using var attached = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => attached.State == OpenCodeSessionState.Ready
+                    && attached.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "upstream terminal output")),
+                TimeSpan.FromSeconds(3));
+
+            Assert.DoesNotContain(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)));
+            Assert.DoesNotContain(attached.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
+                && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactSessionRestoreScopesPersistedRuntimeTerminalRowsByExternalEndpointAndServerPath()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        const string displayPath = @"\\wsl.localhost\Ubuntu\home\operator\repo";
+        const string promptText = "external WSL terminal row identity";
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var promptMessageId = await PersistRuntimePromptErrorRowAsync(
+                server,
+                storageRoot,
+                promptText,
+                workspacePath: displayPath,
+                serverEndpoint: new Uri("http://localhost:4096"),
+                serverWorkspacePath: "/home/operator/repo-a");
+            server.SetMessages(server.SessionId, [server.CreateUserMessage(promptMessageId, promptText)]);
+            server.SetStatus(server.SessionId, new { type = "idle" });
+
+            await using var mismatchedServerPath = await server.CreateSessionAsync(
+                workspacePath: displayPath,
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false,
+                serverEndpoint: new Uri("http://localhost:4096"),
+                serverWorkspacePath: "/home/operator/repo-b");
+
+            await WaitUntilAsync(
+                () => mismatchedServerPath.State == OpenCodeSessionState.Ready
+                    && mismatchedServerPath.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", promptMessageId)),
+                TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain(mismatchedServerPath.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", promptMessageId));
+
+            await using var mismatchedEndpoint = await server.CreateSessionAsync(
+                workspacePath: displayPath,
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false,
+                serverEndpoint: new Uri("http://localhost:4097"),
+                serverWorkspacePath: "/home/operator/repo-a");
+
+            await WaitUntilAsync(
+                () => mismatchedEndpoint.State == OpenCodeSessionState.Ready
+                    && mismatchedEndpoint.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", promptMessageId)),
+                TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain(mismatchedEndpoint.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", promptMessageId));
+
+            await using var matchedServerPath = await server.CreateSessionAsync(
+                workspacePath: displayPath,
+                storageRoot: storageRoot,
+                persistenceOptions: CreateTerminalRowPersistenceOptions(),
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false,
+                serverEndpoint: new Uri("http://localhost:4096"),
+                serverWorkspacePath: "/home/operator/repo-a");
+
+            await WaitUntilAsync(
+                () => matchedServerPath.State == OpenCodeSessionState.Ready
+                    && matchedServerPath.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", promptMessageId)),
+                TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain(matchedServerPath.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", promptMessageId));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
     }
 
     [Fact]
@@ -10262,6 +10703,83 @@ public sealed class OpenCodeRuntimeSessionTests
             : Array.Empty<string>();
     }
 
+    private static string[] GetRuntimeTerminalPromptRowFiles(string storageRoot)
+    {
+        return Directory.Exists(storageRoot)
+            ? Directory.GetFiles(storageRoot, "terminal-rows.json", SearchOption.AllDirectories)
+            : Array.Empty<string>();
+    }
+
+    private static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message)
+    {
+        return TryGetRuntimeTerminalPromptMetadata(message, out _, out _);
+    }
+
+    private static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message, string expectedSource, string expectedPromptMessageId)
+    {
+        return TryGetRuntimeTerminalPromptMetadata(message, out var source, out var promptMessageId)
+            && string.Equals(source, expectedSource, StringComparison.Ordinal)
+            && string.Equals(promptMessageId, expectedPromptMessageId, StringComparison.Ordinal);
+    }
+
+    private static bool TryGetRuntimeTerminalPromptMetadata(OpenCodeMessage message, out string source, out string promptMessageId)
+    {
+        source = string.Empty;
+        promptMessageId = string.Empty;
+        if (message.Role != OpenCodeMessageRole.Assistant)
+        {
+            return false;
+        }
+
+        var textPart = message.Parts.OfType<OpenCodeTextMessagePart>().FirstOrDefault(part =>
+            part.Metadata.TryGetValue("source", out var candidateSource)
+            && (string.Equals(candidateSource, "opencodeavalonia_runtime_prompt_error", StringComparison.Ordinal)
+                || string.Equals(candidateSource, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal)));
+        if (textPart is null)
+        {
+            return false;
+        }
+
+        source = textPart.Metadata["source"];
+        promptMessageId = textPart.Metadata.TryGetValue("prompt_message_id", out var value) ? value : string.Empty;
+        return !string.IsNullOrWhiteSpace(promptMessageId);
+    }
+
+    private static async Task<string> PersistRuntimePromptErrorRowAsync(
+        FakeOpenCodeServer server,
+        string storageRoot,
+        string promptText,
+        string? workspacePath = null,
+        Uri? serverEndpoint = null,
+        string? serverWorkspacePath = null)
+    {
+        await using var session = await server.CreateSessionAsync(
+            workspacePath: workspacePath,
+            storageRoot: storageRoot,
+            persistenceOptions: CreateTerminalRowPersistenceOptions(),
+            restoreLatestAutosaveOnStart: false,
+            serverEndpoint: serverEndpoint,
+            serverWorkspacePath: serverWorkspacePath);
+        await session.SubmitAsync(promptText);
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+        server.SetMessages(session.SessionId, [server.CreateUserMessage(promptMessageId!, promptText)]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Bad Request",
+            detail = "The selected model is not supported. Authorization: Bearer SECRET_token api_key=SECRET_key",
+        });
+
+        await WaitUntilAsync(
+            () => GetRuntimeTerminalPromptRowFiles(storageRoot).Length == 1,
+            TimeSpan.FromSeconds(3));
+        return promptMessageId!;
+    }
+
     private static OpenCodeSessionSnapshot CreateReadySnapshot(OpenCodeSessionCapabilities capabilities)
     {
         return new OpenCodeSessionSnapshot(
@@ -10412,6 +10930,16 @@ public sealed class OpenCodeRuntimeSessionTests
             Enabled = true,
             AutosaveEnabled = true,
             MaxAutosaveSnapshots = maxSnapshots,
+        };
+    }
+
+    private static OpenCodePersistenceOptions CreateTerminalRowPersistenceOptions()
+    {
+        return new OpenCodePersistenceOptions
+        {
+            Enabled = true,
+            AutosaveEnabled = false,
+            MaxAutosaveSnapshots = 1,
         };
     }
 
@@ -11013,7 +11541,9 @@ public sealed class OpenCodeRuntimeSessionTests
             OpenCodeModelSelection? preferredModel = null,
             string? existingSessionId = null,
             bool createSessionOnStart = true,
-            bool restoreLatestAutosaveOnStart = true)
+            bool restoreLatestAutosaveOnStart = true,
+            Uri? serverEndpoint = null,
+            string? serverWorkspacePath = null)
         {
             var client = new HttpClient(_handler)
             {
@@ -11028,6 +11558,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 ExistingSessionId = existingSessionId,
                 CreateSessionOnStart = createSessionOnStart,
                 RestoreLatestAutosaveOnStart = restoreLatestAutosaveOnStart,
+                ServerEndpoint = serverEndpoint,
+                ServerWorkspacePath = serverWorkspacePath,
             }, client, storageRoot, persistenceOptions);
             await session.InitializeAsync();
             if (!string.IsNullOrWhiteSpace(session.SessionId))

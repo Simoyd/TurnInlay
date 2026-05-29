@@ -223,14 +223,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (SetField(ref _canSubmitActiveRunFollowUp, value))
             {
-                OnPropertyChanged(nameof(SubmitButtonText));
                 OnPropertyChanged(nameof(SubmitButtonHelpText));
                 OnPropertyChanged(nameof(SubmitButtonAutomationName));
             }
         }
     }
-
-    public string SubmitButtonText => CanSubmitActiveRunFollowUp ? "Follow up" : "Send";
 
     public string SubmitButtonHelpText => CanSubmitActiveRunFollowUp
         ? "Send follow-up to active run"
@@ -1176,6 +1173,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+        renderOptions = renderOptions with { QueuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState) };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
@@ -1220,6 +1218,77 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         _contextTokenCount = ExtractLatestContextTokenCount(source);
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private static IReadOnlySet<string> GetQueuedUserMessageIds(
+        IReadOnlyList<OpenCodeMessage> messages,
+        OpenCodeSessionState sessionState)
+    {
+        if (sessionState is not (OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool)
+            || messages.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var nextAssistantIndexes = new int[messages.Count];
+        var nextAssistantIndex = -1;
+        for (var index = messages.Count - 1; index >= 0; index--)
+        {
+            nextAssistantIndexes[index] = nextAssistantIndex;
+            if (messages[index].Role == OpenCodeMessageRole.Assistant)
+            {
+                nextAssistantIndex = index;
+            }
+        }
+
+        var latestUnfinishedAssistantIndex = -1;
+        var queuedIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < messages.Count; index++)
+        {
+            var message = messages[index];
+            if (message.Role == OpenCodeMessageRole.Assistant)
+            {
+                latestUnfinishedAssistantIndex = IsAssistantMessageComplete(message) ? -1 : index;
+                continue;
+            }
+
+            if (message.Role == OpenCodeMessageRole.User
+                && latestUnfinishedAssistantIndex >= 0
+                && nextAssistantIndexes[index] < 0
+                && IsRealPromptMessage(message))
+            {
+                queuedIds.Add(message.Id);
+            }
+        }
+
+        return queuedIds;
+    }
+
+    private static bool IsAssistantMessageComplete(OpenCodeMessage message)
+    {
+        if (message.Role != OpenCodeMessageRole.Assistant)
+        {
+            return false;
+        }
+
+        if (message.Metadata.CompletedAt is not null)
+        {
+            return true;
+        }
+
+        return OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason);
+    }
+
+    private static bool IsRealPromptMessage(OpenCodeMessage message)
+    {
+        return message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+               || message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part =>
+                   !string.IsNullOrWhiteSpace(part.Text)
+                   && !part.IsSynthetic
+                   && !part.IsCompactionContinue
+                   && !part.IsCompactionReplay
+                   && (!part.Metadata.TryGetValue("source", out var source)
+                       || !string.Equals(source, "host_visible_context", StringComparison.Ordinal)));
     }
 
     private bool HasSameMessageOrder(IReadOnlyList<OpenCodeMessage> projected)

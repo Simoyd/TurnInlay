@@ -300,6 +300,21 @@
                           </Border>
 
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
+                            <Border x:Name="QueuedFollowUpIndicator"
+                                    IsVisible="{Binding $parent[ItemsControl].DataContext.IsQueued}"
+                                    HorizontalAlignment="Right"
+                                    Padding="{DynamicResource OpenCodeControlQueuedIndicatorPadding}"
+                                    Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}"
+                                    BorderBrush="{StaticResource OpenCodeControlInfoCardStrokeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}"
+                                    automation:AutomationProperties.Name="Queued follow-up status"
+                                    automation:AutomationProperties.HelpText="Follow-up is queued behind active assistant output">
+                              <TextBlock FontSize="11"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                                         Text="{Binding $parent[ItemsControl].DataContext.QueuedStatusText}" />
+                            </Border>
                             <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
                             <ItemsControl ItemsSource="{Binding TextBlocks}">
@@ -321,25 +336,27 @@
                                             <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
                                           </DockPanel>
                                         </Border>
-                                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False" Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
-                                          <ItemsControl ItemsSource="{Binding CodeLines}">
-                                            <ItemsControl.ItemTemplate>
-                                              <DataTemplate>
-                                                <ItemsControl MinHeight="{DynamicResource OpenCodeControlCodeBlockLineMinHeight}" ItemsSource="{Binding Tokens}">
-                                                  <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                      <StackPanel Orientation="Horizontal" Spacing="0" />
-                                                    </ItemsPanelTemplate>
-                                                  </ItemsControl.ItemsPanel>
-                                                  <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                      <TextBlock Classes="ocaChrome codeBlockToken" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}" Text="{Binding Text}" />
-                                                    </DataTemplate>
-                                                  </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                              </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                          </ItemsControl>
+                                          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
+                                           <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
+                                             <ItemsControl ItemsSource="{Binding CodeLines}">
+                                               <ItemsControl.ItemTemplate>
+                                                 <DataTemplate>
+                                                   <ItemsControl MinHeight="{DynamicResource OpenCodeControlCodeBlockLineMinHeight}" ItemsSource="{Binding Tokens}">
+                                                     <ItemsControl.ItemsPanel>
+                                                       <ItemsPanelTemplate>
+                                                         <StackPanel Orientation="Horizontal" Spacing="0" />
+                                                       </ItemsPanelTemplate>
+                                                     </ItemsControl.ItemsPanel>
+                                                     <ItemsControl.ItemTemplate>
+                                                       <DataTemplate>
+                                                         <TextBlock Classes="ocaChrome codeBlockToken" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}" Text="{Binding Text}" />
+                                                       </DataTemplate>
+                                                     </ItemsControl.ItemTemplate>
+                                                   </ItemsControl>
+                                                 </DataTemplate>
+                                               </ItemsControl.ItemTemplate>
+                                             </ItemsControl>
+                                           </Border>
                                         </ScrollViewer>
                                       </StackPanel>
                                     </Border>
@@ -931,7 +948,7 @@
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
                   <Button x:Name="CancelButton" Classes="ocaChrome danger composerPrimaryAction" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="{Binding SubmitButtonText}" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
+                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
                 </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>

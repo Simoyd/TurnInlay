@@ -463,11 +463,33 @@ Future validation matrix after integrating stabilized `dev`:
 - Sidecar boundary tests: managed Windows process containment source tests plus external `ServerEndpoint` bypass tests.
 - Manual/live WSL external server smoke remains `not run` unless explicitly authorized and available; user-facing WSL support beyond source-tested experimental/manual route still needs live proof.
 
-Open integration decisions:
+Integration decisions after merge reconciliation:
 
-- Whether terminal-row persistence for explicit external targets should be keyed by endpoint + server path + session id, as recommended by the review lanes, or by display/local path for host-local UX continuity. Conservative default is endpoint + server path + session id to avoid cross-target collisions.
+- Terminal-row persistence for explicit external targets is keyed by endpoint plus request/server path plus session id, not by display/local path, to avoid cross-target collisions.
 - External endpoint auth remains undecided and out of scope.
 - Managed WSL built-in sidecar support remains unaccepted and out of scope.
+
+## 2026-05-29 Merge Reconciliation Implementation
+
+Merge target: fetched `origin/dev` at `b1b4901f3c31fb1ce1ad0f21dae8f48835c331bc` and merged it into `ai/wsl-windows-sidecar-investigation` in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-windows-sidecar`.
+
+Textual conflict encountered:
+
+- `docs/architecture/current-state.md` conflicted between the manual external WSL SampleHost capability wording and latest dev's built-in startup failure UX wording. The resolution preserves both: SampleHost target/path references and manual WSL `ServerWorkspacePath` remain documented, while latest dev's no sample-local built-in reset/retry chrome and modal startup-failure UX also remain documented.
+
+Semantic reconciliation completed:
+
+- `OpenCodeRuntimeConfiguration.ServerWorkspacePath` remains present with fail-closed validation when supplied without `ServerEndpoint`.
+- External endpoints still bypass built-in lease acquisition, Windows process containment, and built-in fail-stop latching; built-in paths keep the managed sidecar launcher, containment diagnostics, launch-resolution coalescing, and fail-stop reset API from latest dev.
+- `_requestWorkspacePath` remains the server-request path for external endpoints, including `x-opencode-directory`, streaming diagnostics probe setup, session/catalog/child filtering, and attach matching.
+- Manual external WSL SampleHost workspace references still require explicit target kind, authority/distro, sanitized endpoint URL, display path, and absolute Linux server path; `/` is preserved and all-slash paths remain rejected.
+- Pane runtime persistence from latest dev (`StorageRoot`, `PanePersistenceOptions`, `ConfigurePanePersistence`) remains wired while exact manual WSL session replay stays target/authority/endpoint/server-path gated.
+- Runtime terminal prompt-row persistence now keys explicit external endpoints by endpoint plus request/server workspace path plus session id; built-in/local behavior remains keyed by normalized workspace path plus session id.
+- SampleHost model catalog bootstrap remains target-aware and passes `ServerEndpoint`/`ServerWorkspacePath` for manual WSL workspaces.
+- Latest dev's queued follow-up UI/control behavior, `OpenCodeMessageMetadata.CompletedAt`, code-block rendering fixes, pane/catalog parallel startup, runtime active-run terminal-row persistence, and docs/plans/decisions were incorporated through the merge.
+- Merge follow-up fixes preserved runtime prompt failure attribution, scoped SampleHost built-in vs manual external failure handling, surfaced catalog bootstrap fail-stop/external diagnostics, kept external endpoint terminal-row persistence identity target-aware, and updated README wording for the manual external WSL route.
+
+No GUI app, WSL command, external sidecar, or server launch was run.
 
 ## Done Ledger
 
@@ -494,6 +516,16 @@ Open integration decisions:
 - [x] Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the manual external WSL target slice.
 - [x] Fixed final review policy-alignment issue so manual WSL workspace references require non-empty persisted distro/authority; blank-authority restored state falls back to local and drops exact-session replay.
 - [x] Recorded two-wave read-only compatibility investigation against local `dev` / `origin/dev` at `1f9820a`, including high-level conclusion, integration checklist, likely breakage modes, validation matrix, and remaining integration decisions.
+- [x] Merge reconciliation fetched and merged `origin/dev` at `b1b4901f3c31fb1ce1ad0f21dae8f48835c331bc` into `ai/wsl-windows-sidecar-investigation`.
+- [x] Resolved the `docs/architecture/current-state.md` conflict by preserving manual external WSL truth and latest dev SampleHost built-in startup failure UX truth.
+- [x] Reconciled latest dev runtime terminal-row persistence with manual external WSL identity by keying explicit external rows by endpoint plus request/server workspace path plus session id.
+- [x] Added focused runtime coverage for explicit external terminal-row persistence identity across endpoint/server-path mismatches.
+- [x] Fixed merge-review prompt POST failure attribution so ordinary submit failures require the attempted prompt id before terminal-row recovery, preventing prior prompt terminal-row persistence.
+- [x] Scoped SampleHost built-in sidecar fail-stop UX to built-in runtime configuration only; manual WSL external endpoint failures remain retryable and include endpoint/server-path diagnostics without secrets.
+- [x] Preserved built-in sidecar startup failure identity through runtime startup exceptions so catalog bootstrap failures can surface built-in fail-stop diagnostics instead of generic provider/catalog failure.
+- [x] Reconciled latest `origin/dev` Windows sidecar containment, fail-stop diagnostics/reset, launch coalescing, pane persistence, parallel catalog/pane startup, terminal-row persistence, `CompletedAt`, queued indicator, stable `Send` label, and code-block gutter changes with the manual external WSL work.
+- [x] Accepted post-fix runtime review `session-id-0698`.
+- [x] Accepted final SampleHost/docs review `session-id-0697`.
 
 Read-only investigation lanes used as evidence:
 
@@ -514,6 +546,8 @@ Read-only investigation lanes used as evidence:
 - Dev compatibility phase-2 Controls/transcript targeted review: `session-id-0704`.
 - Dev compatibility phase-2 sidecar-boundary targeted review: `session-id-0703`.
 - Dev compatibility phase-2 docs/tests targeted review: `session-id-0702`.
+- Merge reconciliation runtime review accepted after fixes: `session-id-0698`.
+- Merge reconciliation final SampleHost/docs review accepted: `session-id-0697`.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -526,6 +560,8 @@ Read-only investigation lanes used as evidence:
 | External endpoint auth model | Open | Current advanced endpoint has no public credential/header contract. |
 | Runtime target/server path seam | Implemented for external endpoints | `ServerWorkspacePath` preserves the server-side path through `x-opencode-directory` and exact external session/catalog matching; it fails closed without `ServerEndpoint`. |
 | Bypasses used | Source-test-only manual route proof | No live Windows+WSL external server smoke, WSL launch, or GUI launch was run; the manual route remains experimental/operator-owned until live proof is performed. |
+| Merge reconciliation live proof | Blocked/not run by scope | This implementation lane ran source/headless tests only; no GUI app, WSL, external sidecar, or server launch was authorized or run. |
+| `Risk=RuntimeSidecar` validation | Blocked by missing runtime asset root | Attempted after explicit authorization; command result was 11 failed, 7 passed, 18 total because the environment lacks `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` and the current-RID app-local sidecar path/executable required by those tests. |
 
 ## Validation Notes
 
@@ -552,6 +588,21 @@ Validation run during implementation:
 - Final policy-alignment validation for explicit manual WSL authority: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStateWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession|PaneOverrideWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession|ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration|ShellStatePersistsManualWslRootServerPath" -m:1` passed: 4 tests.
 - Final policy-alignment normal validation: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 378, Controls 243, DebugHost 25, ZellijSampleHost 140, LspBroker 13.
 - Final policy-alignment hygiene validation: `git diff --check` passed, `git diff --name-only --diff-filter=U` returned no files, and repo-wide C#/Markdown conflict-marker scan returned no files.
+- Merge reconciliation focused runtime validation: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "ExternalServerEndpointUsesServerWorkspacePathHeaderAndWorkspaceMatching|ExternalServerEndpointPreservesRootServerWorkspacePath|ExternalServerEndpointRejectsServerWorkspacePathThatNormalizesEmpty|BuiltInRuntimeIgnoresServerWorkspacePathByFailingClosedBeforeLeaseAcquire|ExactSessionRestoreScopesPersistedRuntimeTerminalRowsByExternalEndpointAndServerPath" -m:1` passed: 5 tests.
+- Merge reconciliation focused SampleHost validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration|ShellStatePersistsManualWslRootServerPath|ExactSessionRestoreDropsManualWslSessionWhenBindingIsMissing|ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers|ExactSessionRestoreDropsBindingWhenEndpointDiffers|ShellStatePersistenceConfiguresPaneRuntimeStorageRoot|WorkspaceAndPaneMenusShowTargetAuthorityAndServerPath" -m:1` passed: 6 tests; one filter term was stale and did not match.
+- Merge reconciliation missed SampleHost persistence validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ShellStateRecoveryConfiguresPaneRuntimePersistenceWithoutLatestAutosaveRestore|ShellStateWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession|PaneOverrideWithBlankManualWslAuthorityFallsBackToLocalAndDropsExactSession" -m:1` passed: 3 tests.
+- Merge reconciliation hygiene validation: `git diff --check`, `git diff --cached --check`, and `git diff --name-only --diff-filter=U` passed with no output; anchored conflict-marker scans over `*.cs`, `*.md`, and `*.axaml` returned no files.
+- Merge-review targeted runtime prompt validation: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "ExactSessionOrdinaryPromptPostFailureAfterPriorTurnDoesNotPersistTerminalRowForPriorPrompt|ExactSessionActiveRunPromptFollowUpPromptPostFailureDoesNotClosePreviousPromptOrPersistTerminalRow|AcceptedActiveRunPromptFollowUpTerminalFailurePersistsForFollowUpPrompt" -m:1` passed: 3 tests after the new ordinary-prompt regression was corrected to use a completed prior turn.
+- Merge-review targeted SampleHost validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "ManualWslExternalEndpointStartupFailureDoesNotEnterBuiltInFailStopAndCanRetry|BuiltInSidecarCatalogBootstrapFailureUsesFailStopStatusInsteadOfProviderFailure|StartupCatalogFailureBlocksFreshPaneStartupWithoutGhostDefaults|RuntimeStartupFailureHidesWorkspaceButtonAndBlocksWorkspaceChange" -m:1` passed: 4 tests.
+- Merge-review sidecar latch validation: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "LaunchResolutionFailureLatchesUntilExplicitReset|StartupFailureLatchesUntilExplicitReset|ConcurrentLaunchResolutionFailureWaveDoesNotCreateFreshAttemptsAfterLatch|ConcurrentStartupFailureWaveDoesNotStartFreshAttemptsAfterLatch|ParallelDistinctKeyStartupFailureRejectsSuccessfulInFlightLeaseAfterLatch|DirectLaunchResolutionCancellationWithoutManagerCancellationLatchesStartupFailure|ExitedProcessBeforeLeaseLatchesStartupFailure|BuiltInLeaseRejectsReportedEndpointPortMismatchForFixedPort" -m:1` passed: 8 tests.
+- Merge-review endpoint validation: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "BuiltInLeaseRejectsNonLoopbackReportedEndpoint|BuiltInLeaseRejectsReportedEndpointPortMismatchForFixedPort" -m:1` passed: 2 tests.
+- Merge-review build validation: `dotnet build OpenCodeAvalonia.sln -m:1` passed.
+- Merge-review fast-suite validation: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed one unrelated headless-thread ownership error in `DefaultCorruptShellStateQuarantinesStateRootEntriesAndPreservesBackupDirectories`; exact rerun of that test passed: 1 test; final rerun of `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 16, Runtime 405, Controls 249, DebugHost 25, ZellijSampleHost 145, LspBroker 13.
+- Merge-review final staged hygiene validation: `git diff --check`, `git diff --cached --check`, `git diff --name-only --diff-filter=U`, and staged-file conflict-marker scan passed with no output.
+- Final reconciliation validation passed: hygiene checks and conflict scans; focused runtime/Core tests; focused SampleHost tests; focused Controls tests; `dotnet build OpenCodeAvalonia.sln -m:1`; and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` with 854 total tests.
+- Final reconciliation risk validation passed: `Risk=TranscriptRendering` 9 tests, `Risk=TranscriptScroll` 15 tests, `Risk=ControlRichSurface` 7 tests, and `Risk=RuntimePolling` 2 tests.
+- Final reconciliation `Risk=RuntimeSidecar` validation was blocked after explicit authorization: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` reported 11 failed, 7 passed, 18 total, with common failure text requiring `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` and the current-RID app-local sidecar path/executable.
+- No GUI validation, manual WSL external server smoke, or managed WSL launch was run.
 
 Future implementation validation should be option-split:
 

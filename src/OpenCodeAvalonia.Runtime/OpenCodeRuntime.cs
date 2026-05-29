@@ -4,6 +4,11 @@ namespace OpenCodeAvalonia.Runtime;
 
 public static class OpenCodeRuntime
 {
+    public static void ResetBuiltInSidecarStartupFailure()
+    {
+        OpenCodeSharedSidecarLeaseManager.Shared.ResetBuiltInSidecarStartupFailure();
+    }
+
     public static async Task<IOpenCodeSession> StartSessionAsync(
         OpenCodeRuntimeConfiguration configuration,
         string? storageRoot = null,

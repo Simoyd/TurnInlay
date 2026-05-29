@@ -130,6 +130,7 @@
   <sys:Double x:Key="OpenCodeControlTranscriptDisclosureSpacing">2</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptToggleContentGap">6</sys:Double>
   <Thickness x:Key="OpenCodeControlTranscriptTextPadding">3,0,3,2</Thickness>
+  <Thickness x:Key="OpenCodeControlQueuedIndicatorPadding">5,1</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptDetailBubblePadding">4,2</Thickness>
   <CornerRadius x:Key="OpenCodeControlTranscriptBubbleCornerRadius">4</CornerRadius>
   <CornerRadius x:Key="OpenCodeControlTranscriptDetailBubbleCornerRadius">4</CornerRadius>

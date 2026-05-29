@@ -729,6 +729,7 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 ParentMessageId = GetOptionalString(info, "parentID") ?? GetOptionalString(info, "parentId"),
                 FinishReason = finishReason,
+                CompletedAt = ParseOptionalTime(info, "completed", "completedAt", "timeCompleted"),
                 IsSummaryMessage = GetOptionalBoolean(info, "summary") ?? false,
             },
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),

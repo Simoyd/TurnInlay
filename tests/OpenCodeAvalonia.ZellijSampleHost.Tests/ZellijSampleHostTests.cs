@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Testing;
+using System.Reflection;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
@@ -413,8 +414,179 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(1, catalogLoadAttempts);
             Assert.Equal(0, startAttempts);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.StartupFailed));
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind));
             Assert.Equal(ZellijSampleModelCatalogStatus.Failed, window.ModelCatalogForTesting.Status);
             Assert.All(window.Tabs, tab => Assert.Null(tab.WorkspaceDefaultModel));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuiltInSidecarCatalogBootstrapFailureUsesFailStopStatusInsteadOfProviderFailure()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogLoadAttempts = 0;
+            var startAttempts = 0;
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) =>
+                {
+                    catalogLoadAttempts++;
+                    throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. catalog fake sidecar failure");
+                },
+            };
+            StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
+            {
+                startAttempts++;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var pane = window.Tabs[0].Panes[0];
+
+            Assert.Equal(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, window.ModelCatalogForTesting.Status);
+            Assert.Contains("built-in OpenCode sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, catalogLoadAttempts);
+            Assert.Equal(0, startAttempts);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), failedPane =>
+            {
+                Assert.True(failedPane.StartupFailed);
+                Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, failedPane.StartupFailureKind);
+            });
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+
+            Assert.Equal(1, catalogLoadAttempts);
+            Assert.Equal(0, startAttempts);
+            Assert.Contains("startup already failed", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManualWslCatalogBootstrapFailureShowsExternalDiagnosticsAndRemainsRetryable()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var model = new OpenCodeModelSelection("test-provider", "test-model");
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogLoadAttempts = 0;
+            var startAttempts = 0;
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (configuration, _) =>
+                {
+                    catalogLoadAttempts++;
+                    Assert.Equal(new Uri("http://localhost:4096/"), configuration.ServerEndpoint);
+                    Assert.Equal("/home/operator/repo", configuration.ServerWorkspacePath);
+                    return catalogLoadAttempts == 1
+                        ? throw new InvalidOperationException("manual WSL endpoint unavailable")
+                        : Task.FromResult(CreateCapabilities(model));
+                },
+            };
+            window.Tabs[0].Workspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                "/home/operator/repo",
+                new Uri("http://localhost:4096/"));
+            StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
+            {
+                startAttempts++;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var pane = window.Tabs[0].Panes[0];
+
+            Assert.Equal(ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed, window.ModelCatalogForTesting.Status);
+            Assert.Equal(1, catalogLoadAttempts);
+            Assert.Equal(0, startAttempts);
+            Assert.True(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, pane.StartupFailureKind);
+            Assert.Contains("external OpenCode server", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Runtime external server path: /home/operator/repo", window.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Runtime external server path: /home/operator/repo", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+            await WaitUntilAsync(() => pane.IsStarted && !pane.IsOperationInProgress);
+
+            Assert.Equal(2, catalogLoadAttempts);
+            Assert.Equal(1, startAttempts);
+            Assert.False(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.None, pane.StartupFailureKind);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupRequestedAfterCatalogBlockRefreshesCatalogAndStartsPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogLoadAttempts = 0;
+            var startAttempts = 0;
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) =>
+                {
+                    catalogLoadAttempts++;
+                    return catalogLoadAttempts == 1
+                        ? throw new InvalidOperationException("provider unavailable")
+                        : Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
+                },
+            };
+            StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
+            {
+                startAttempts++;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var pane = window.Tabs[0].Panes[0];
+
+            Assert.True(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind);
+            Assert.Equal(0, startAttempts);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+            await WaitUntilAsync(() => pane.IsStarted && !pane.IsOperationInProgress);
+
+            Assert.Equal(2, catalogLoadAttempts);
+            Assert.Equal(1, startAttempts);
+            Assert.False(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.None, pane.StartupFailureKind);
 
             window.Close();
             return true;
@@ -919,6 +1091,62 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task ShellStateRecoveryConfiguresPaneRuntimePersistenceWithoutLatestAutosaveRestore()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "runtime-persistence-state.json");
+        var paneDefault = new OpenCodeModelSelection("pane-provider", "pane-model");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 3,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    3,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Exact", null, "ses-exact") { PreferredModel = paneDefault },
+                        new ZellijSampleShellPaneState("a-2", "Fresh", null, null) { PreferredModel = paneDefault },
+                    ])
+                {
+                    WorkspaceDefaultModel = paneDefault,
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var startedPanes = new Dictionary<string, (string? StorageRoot, OpenCodePersistenceOptions PersistenceOptions, OpenCodeRuntimeConfiguration Configuration)>(StringComparer.Ordinal);
+            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
+            {
+                startedPanes[pane.Id] = (control.StorageRoot, control.PersistenceOptions, control.RuntimeConfiguration!);
+                return Task.CompletedTask;
+            });
+
+            recovered.Show();
+            await WaitForDefaultStartupAsync(recovered);
+
+            var expectedStorageRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "runtime-storage");
+            AssertPaneRuntimePersistence(startedPanes["a-1"], expectedStorageRoot);
+            AssertPaneRuntimePersistence(startedPanes["a-2"], expectedStorageRoot);
+            Assert.Equal("ses-exact", startedPanes["a-1"].Configuration.ExistingSessionId);
+            Assert.Null(startedPanes["a-2"].Configuration.ExistingSessionId);
+            Assert.False(startedPanes["a-1"].Configuration.RestoreLatestAutosaveOnStart);
+            Assert.False(startedPanes["a-2"].Configuration.RestoreLatestAutosaveOnStart);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ShellStateWithoutModelDefaultsLoadsWithoutQuarantine()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -1177,6 +1405,78 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal("http://localhost:4096/", sessionState.Tabs[0].Panes[0].SessionBinding?.EndpointUrl);
 
             recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManualWslExternalEndpointStartupFailureDoesNotEnterBuiltInFailStopAndCanRetry()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var model = new OpenCodeModelSelection("test-provider", "test-model");
+
+        await _session.Dispatch(async () =>
+        {
+            var messages = new List<ZellijSampleModalMessage>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(model)),
+                ModalDialogForTesting = (_, message) =>
+                {
+                    messages.Add(message);
+                    return Task.CompletedTask;
+                },
+            };
+            window.Tabs[0].Workspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                "/home/operator/repo",
+                new Uri("http://localhost:4096/"));
+            window.Tabs[0].WorkspaceDefaultModel = model;
+            foreach (var pane in window.Tabs[0].Panes)
+            {
+                pane.PreferredModel = model;
+            }
+
+            var startAttempts = 0;
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+            {
+                if (pane.Id == "a-1")
+                {
+                    startAttempts++;
+                    return startAttempts == 1
+                        ? throw new InvalidOperationException("external endpoint unavailable")
+                        : Task.CompletedTask;
+                }
+
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var failedPane = window.Tabs[0].Panes[0];
+
+            Assert.True(failedPane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, failedPane.StartupFailureKind);
+            Assert.Contains("external endpoint unavailable", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Runtime external server path: /home/operator/repo", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            var message = Assert.Single(messages);
+            Assert.DoesNotContain("host-level runtime reset", message.Message, StringComparison.OrdinalIgnoreCase);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(failedPane.Control));
+            startupRequested.Invoke(failedPane.Control, EventArgs.Empty);
+            await WaitUntilAsync(() => failedPane.IsStarted && !failedPane.IsOperationInProgress);
+
+            Assert.Equal(2, startAttempts);
+            Assert.False(failedPane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.None, failedPane.StartupFailureKind);
+
+            window.Close();
             return true;
         }, CancellationToken.None);
     }
@@ -1888,6 +2188,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             var attempts = new List<string>();
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
             {
                 attempts.Add(pane.Id);
@@ -1901,8 +2207,55 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id), attempts);
             Assert.True(window.Tabs[0].Panes[0].StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, window.Tabs[0].Panes[0].StartupFailureKind);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.IsStarted));
             Assert.Contains("7 started, 1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Default pane startup failures", message.Title, StringComparison.Ordinal);
+            Assert.Contains("Operator", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("seeded failure", message.Details, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupReportsActualFailureWhenFreshPanesAreModelBlocked()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var messages = new List<ZellijSampleModalMessage>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => throw new InvalidOperationException("catalog unavailable"),
+                ModalDialogForTesting = (_, message) =>
+                {
+                    messages.Add(message);
+                    return Task.CompletedTask;
+                },
+            };
+            window.Tabs[0].Panes[0].RestoredSessionId = "ses-restored-failing";
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) => pane.Id == "a-1"
+                ? throw new InvalidOperationException("restored seeded failure")
+                : Task.CompletedTask);
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.True(window.Tabs[0].Panes[0].StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, window.Tabs[0].Panes[0].StartupFailureKind);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind));
+            Assert.Contains("1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("configuration-blocked", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Default pane startup failures", message.Title, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("restored seeded failure", message.Details, StringComparison.Ordinal);
+            Assert.DoesNotContain("Reviewer", message.Message, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -2954,20 +3307,32 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task AddPaneAutoStartFailureKeepsRetryFallbackWithoutRealSidecar()
+    public async Task AddPaneAutoStartFailureDoesNotAdvertiseCenterRetryWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
             var pane = window.AddPaneToActiveTab();
             Assert.NotNull(pane);
+            var startAttempts = 0;
             StubPaneLifecycle(pane, startOverride: (_, _, _) => throw new InvalidOperationException("dynamic fake startup failure"));
+            pane.StartControlAsync = (_, _) =>
+            {
+                startAttempts++;
+                throw new InvalidOperationException("dynamic fake startup failure");
+            };
 
             await WaitUntilAsync(() => pane.StartupFailed && !pane.IsOperationInProgress);
 
@@ -2976,9 +3341,29 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains(pane.Control, window.VisibleControls);
             Assert.Contains("but startup failed", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("dynamic fake startup failure", window.StatusText, StringComparison.Ordinal);
-            Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
-            await WaitUntilAsync(() => pane.CurrentWorkspaceButton?.IsVisible == true);
-            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.DoesNotContain("center start affordance", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is not null);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.False(await window.ChangePaneWorkspaceAsync(pane.Id, workspace.Path));
+            Assert.Equal(1, startAttempts);
+            var message = Assert.Single(messages);
+            Assert.Contains("Failed to start Pane 6", message.Title, StringComparison.Ordinal);
+            Assert.DoesNotContain("center start affordance", message.Message, StringComparison.Ordinal);
+            Assert.Contains("host-level runtime reset", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Pane: Pane 6", message.Details, StringComparison.Ordinal);
+            Assert.Contains("dynamic fake startup failure", message.Details, StringComparison.Ordinal);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+            await Task.Delay(50);
+
+            Assert.Equal(1, startAttempts);
+            Assert.True(pane.StartupFailed);
+            Assert.Contains("startup already failed", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -3782,6 +4167,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             var pane = window.Tabs[0].Panes[0];
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => throw new InvalidOperationException("fake startup failure");
@@ -3790,7 +4181,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.False(pane.IsStarted);
             Assert.False(pane.IsOperationInProgress);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
             Assert.Contains("Failed to start Operator: fake startup failure", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Failed to start Operator", message.Title, StringComparison.Ordinal);
+            Assert.Contains("The pane is off", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("fake startup failure", message.Details, StringComparison.Ordinal);
 
             pane.IsStarted = true;
             pane.ResetControlAsync = (_, _) => throw new InvalidOperationException("fake reset failure");
@@ -3813,29 +4210,39 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WorkspaceButtonShowsAfterStartupFailureAndValidatesTypedPathBeforeApplying()
+    public async Task RuntimeStartupFailureHidesWorkspaceButtonAndBlocksWorkspaceChange()
     {
         using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.ModalDialogForTesting = (_, _) => Task.CompletedTask;
+            var startAttempts = 0;
             StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
-                pane.Id == "a-1"
-                    ? throw new InvalidOperationException("fake startup failure")
-                    : Task.CompletedTask);
+            {
+                startAttempts++;
+                if (pane.Id == "a-1")
+                {
+                    throw new InvalidOperationException("fake startup failure");
+                }
+
+                return Task.CompletedTask;
+            });
             window.Show();
             await WaitForDefaultStartupAsync(window);
             var pane = window.Tabs[0].Panes[0];
 
             Assert.True(pane.StartupFailed);
-            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
-            var missingPath = Path.Combine(workspace.Path, "missing");
-            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", missingPath));
+            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
 
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
-            Assert.Contains("Workspace path must be an existing directory", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Count(), startAttempts);
+            Assert.Contains("Workspace change is available", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -4113,11 +4520,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(ownerWorkspace));
+            window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
             var pane = window.Tabs[0].Panes[0];
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => Task.CompletedTask;
 
             await window.StartPaneAsync("a-1");
+
+            Assert.True(pane.IsStarted);
 
             Assert.True(await window.ChangePaneWorkspaceAsync("a-1", alternateWorkspace));
 
@@ -4831,6 +5241,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await File.ReadAllTextAsync(statePath),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         return Assert.IsType<ZellijSampleShellState>(state);
+    }
+
+    private static void AssertPaneRuntimePersistence(
+        (string? StorageRoot, OpenCodePersistenceOptions PersistenceOptions, OpenCodeRuntimeConfiguration Configuration) pane,
+        string expectedStorageRoot)
+    {
+        Assert.Equal(expectedStorageRoot, pane.StorageRoot);
+        Assert.True(pane.PersistenceOptions.Enabled);
+        Assert.False(pane.PersistenceOptions.AutosaveEnabled);
+        Assert.Equal(1, pane.PersistenceOptions.MaxAutosaveSnapshots);
     }
 
     private static ZellijSampleShellState CreateSinglePaneState(string workspacePath, bool headersOnLeft)

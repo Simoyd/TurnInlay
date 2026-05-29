@@ -604,6 +604,8 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
 
     public string? FinishReason { get; init; }
 
+    public DateTimeOffset? CompletedAt { get; init; }
+
     public bool IsSummaryMessage { get; init; }
 }
 

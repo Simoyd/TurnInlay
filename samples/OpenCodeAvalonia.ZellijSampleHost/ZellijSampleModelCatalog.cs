@@ -8,6 +8,8 @@ internal enum ZellijSampleModelCatalogStatus
     Loading,
     Loaded,
     Empty,
+    BuiltInSidecarStartupFailed,
+    ExternalRuntimeStartupFailed,
     Failed,
 }
 
@@ -51,6 +53,12 @@ internal sealed record ZellijSampleModelCatalog(
 
     public static ZellijSampleModelCatalog Failed(string errorMessage) =>
         new(ZellijSampleModelCatalogStatus.Failed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
+
+    public static ZellijSampleModelCatalog BuiltInSidecarStartupFailed(string errorMessage) =>
+        new(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
+
+    public static ZellijSampleModelCatalog ExternalRuntimeStartupFailed(string errorMessage) =>
+        new(ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
 
     public OpenCodeModelSelection? ResolveStartupDefault(out bool usedFirstRowFallback)
     {
@@ -130,8 +138,29 @@ internal static class ZellijSampleModelCatalogLoader
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (configuration.ServerEndpoint is not null)
+            {
+                return ZellijSampleModelCatalog.ExternalRuntimeStartupFailed(CreateExternalRuntimeStartupFailureMessage(configuration, ex));
+            }
+
+            if (IsBuiltInSidecarStartupFailure(ex))
+            {
+                return ZellijSampleModelCatalog.BuiltInSidecarStartupFailed(ex.Message);
+            }
+
             return ZellijSampleModelCatalog.Failed(ex.Message);
         }
+    }
+
+    private static string CreateExternalRuntimeStartupFailureMessage(OpenCodeRuntimeConfiguration configuration, Exception exception)
+    {
+        return string.Join(
+            " ",
+            "External OpenCode server catalog bootstrap failed.",
+            "Check the external OpenCode server endpoint/path, then try startup again.",
+            $"Runtime external endpoint URL: {configuration.ServerEndpoint}.",
+            $"Runtime external server path: {configuration.ServerWorkspacePath ?? "(none)"}.",
+            $"Message: {exception.Message}");
     }
 
     private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(ZellijSampleWorkspaceReference workspace) => new()
@@ -153,5 +182,12 @@ internal static class ZellijSampleModelCatalogLoader
         await using var session = new OpenCodeRuntimeSession(configuration, null, OpenCodePersistenceOptions.Disabled);
         await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
         return session.Capabilities;
+    }
+
+    private static bool IsBuiltInSidecarStartupFailure(Exception exception)
+    {
+        return exception.GetType().FullName == "OpenCodeAvalonia.Runtime.OpenCodeBuiltInSidecarStartupException"
+            || exception.Message.Contains("Built-in OpenCode sidecar", StringComparison.OrdinalIgnoreCase)
+            || exception.Message.Contains("Further built-in sidecar startup attempts are disabled", StringComparison.OrdinalIgnoreCase);
     }
 }

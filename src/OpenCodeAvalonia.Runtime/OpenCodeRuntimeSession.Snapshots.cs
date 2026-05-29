@@ -1270,6 +1270,156 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
+    private async Task PersistRuntimeTerminalPromptMessageAsync(OpenCodeMessage message, CancellationToken cancellationToken)
+    {
+        if (!CanPersistRuntimeTerminalPromptRows()
+            || !TryCreateRuntimeTerminalPromptRowRecord(message, out var row))
+        {
+            return;
+        }
+
+        try
+        {
+            var filePath = GetSessionRuntimeTerminalPromptRowsFilePath();
+            if (filePath is null)
+            {
+                return;
+            }
+
+            var directory = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(directory);
+            var existingRows = await LoadRuntimeTerminalPromptRowsAsync(cancellationToken).ConfigureAwait(false);
+            var rows = existingRows
+                .Where(existing => !string.Equals(existing.MessageId, row.MessageId, StringComparison.Ordinal))
+                .Append(row)
+                .OrderBy(existing => existing.CreatedAtUtc)
+                .ThenBy(existing => existing.MessageId, StringComparer.Ordinal)
+                .TakeLast(MaxRuntimeTerminalPromptRowsPerSession)
+                .ToReadOnly();
+            var document = new RuntimeTerminalPromptRowsDocument(
+                RuntimeTerminalPromptRowsSchemaVersion,
+                GetRuntimeTerminalPromptWorkspaceIdentity(),
+                SessionId,
+                rows);
+            var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
+            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
+        {
+        }
+    }
+
+    private async Task<IReadOnlyList<RuntimeTerminalPromptRowRecord>> LoadRuntimeTerminalPromptRowsAsync(CancellationToken cancellationToken)
+    {
+        if (!CanPersistRuntimeTerminalPromptRows())
+        {
+            return Array.Empty<RuntimeTerminalPromptRowRecord>();
+        }
+
+        var filePath = GetSessionRuntimeTerminalPromptRowsFilePath();
+        if (filePath is null || !File.Exists(filePath))
+        {
+            return Array.Empty<RuntimeTerminalPromptRowRecord>();
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(filePath);
+            var document = await JsonSerializer.DeserializeAsync<RuntimeTerminalPromptRowsDocument>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
+            if (document is null
+                || document.SchemaVersion != RuntimeTerminalPromptRowsSchemaVersion
+                || !string.Equals(document.SessionId, SessionId, StringComparison.Ordinal)
+                || !string.Equals(document.WorkspacePath, GetRuntimeTerminalPromptWorkspaceIdentity(), StringComparison.Ordinal)
+                || document.Rows is null)
+            {
+                return Array.Empty<RuntimeTerminalPromptRowRecord>();
+            }
+
+            return document.Rows
+                .Where(IsSafeRuntimeTerminalPromptRowRecord)
+                .TakeLast(MaxRuntimeTerminalPromptRowsPerSession)
+                .ToReadOnly();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Array.Empty<RuntimeTerminalPromptRowRecord>();
+        }
+    }
+
+    private bool TryCreateRuntimeTerminalPromptRowRecord(OpenCodeMessage message, out RuntimeTerminalPromptRowRecord row)
+    {
+        row = default!;
+        if (!IsRuntimeTerminalPromptMessage(message)
+            || !TryGetRuntimeTerminalPromptMessageId(message, out var promptMessageId))
+        {
+            return false;
+        }
+
+        var textPart = message.Parts.OfType<OpenCodeTextMessagePart>().FirstOrDefault(IsRuntimeTerminalPromptTextPart);
+        if (textPart is null)
+        {
+            return false;
+        }
+
+        var kind = message.Metadata.FinishReason switch
+        {
+            "error" => "error",
+            "interrupted" => "interrupted",
+            _ when textPart.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source)
+                && string.Equals(source, RuntimeTerminalPromptErrorSource, StringComparison.Ordinal) => "error",
+            _ when textPart.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source)
+                && string.Equals(source, RuntimeTerminalPromptInterruptedSource, StringComparison.Ordinal) => "interrupted",
+            _ => null,
+        };
+        if (kind is null
+            || !TryParseRuntimeTerminalPromptKind(kind, out var parsedKind)
+            || !string.Equals(message.Id, CreateRuntimeTerminalPromptMessageId(parsedKind, promptMessageId), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var safeText = NormalizeRuntimeOwnedErrorText(textPart.Text);
+        if (!string.Equals(textPart.Text, safeText, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        row = new RuntimeTerminalPromptRowRecord(
+            RuntimeTerminalPromptRowsSchemaVersion,
+            SessionId,
+            promptMessageId,
+            message.Id,
+            kind,
+            safeText,
+            message.CreatedAt);
+        return true;
+    }
+
+    private static bool IsSafeRuntimeTerminalPromptRowRecord(RuntimeTerminalPromptRowRecord row)
+    {
+        return row.SchemaVersion == RuntimeTerminalPromptRowsSchemaVersion
+            && !string.IsNullOrWhiteSpace(row.SessionId)
+            && !string.IsNullOrWhiteSpace(row.PromptMessageId)
+            && !string.IsNullOrWhiteSpace(row.MessageId)
+            && (string.Equals(row.Kind, "error", StringComparison.Ordinal)
+                || string.Equals(row.Kind, "interrupted", StringComparison.Ordinal))
+            && !string.IsNullOrWhiteSpace(row.Text)
+            && IsSafeSnapshotOwnedText(row.SessionId)
+            && IsSafeSnapshotOwnedText(row.PromptMessageId)
+            && IsSafeSnapshotOwnedText(row.MessageId)
+            && IsSafeSnapshotOwnedText(row.Kind)
+            && IsSafeSnapshotOwnedText(row.Text);
+    }
+
     private static async Task WriteSnapshotAtomicallyAsync(string filePath, string json, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException("Snapshot path must include a directory.");
@@ -1324,6 +1474,13 @@ public sealed partial class OpenCodeRuntimeSession
                && !string.IsNullOrWhiteSpace(_storageRoot);
     }
 
+    private bool CanPersistRuntimeTerminalPromptRows()
+    {
+        return _persistenceOptions.Enabled
+               && !string.IsNullOrWhiteSpace(_storageRoot)
+               && !string.IsNullOrWhiteSpace(SessionId);
+    }
+
     private string? GetWorkspaceAutosaveRootDirectory()
     {
         if (string.IsNullOrWhiteSpace(_storageRoot))
@@ -1344,6 +1501,37 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return Path.Combine(workspaceAutosaveRoot, SessionId);
+    }
+
+    private string? GetSessionRuntimeTerminalPromptRowsFilePath()
+    {
+        if (string.IsNullOrWhiteSpace(_storageRoot) || string.IsNullOrWhiteSpace(SessionId))
+        {
+            return null;
+        }
+
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetRuntimeTerminalPromptWorkspaceIdentity()))).ToLowerInvariant();
+        return Path.Combine(
+            _storageRoot,
+            "OpenCodeAvalonia",
+            "runtime-terminal-rows",
+            workspaceHash,
+            SessionId,
+            "terminal-rows.json");
+    }
+
+    private string GetRuntimeTerminalPromptWorkspaceIdentity()
+    {
+        if (_configuration.ServerEndpoint is null)
+        {
+            return _normalizedWorkspacePath;
+        }
+
+        var endpoint = _configuration.ServerEndpoint;
+        var host = string.IsNullOrWhiteSpace(endpoint.IdnHost) ? endpoint.Host : endpoint.IdnHost;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"external:{endpoint.Scheme.ToLowerInvariant()}://{host.ToLowerInvariant()}:{endpoint.Port}|{_requestWorkspacePath}");
     }
 
     private static void TrimWorkspaceAutosaveFiles(string workspaceAutosaveRoot, int maxSnapshots)
@@ -1399,4 +1587,19 @@ public sealed partial class OpenCodeRuntimeSession
     private sealed record SnapshotImportPlan(
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries,
         IReadOnlyList<OpenCodeSnapshotNotice> Notices);
+
+    private sealed record RuntimeTerminalPromptRowsDocument(
+        int SchemaVersion,
+        string WorkspacePath,
+        string SessionId,
+        IReadOnlyList<RuntimeTerminalPromptRowRecord> Rows);
+
+    private sealed record RuntimeTerminalPromptRowRecord(
+        int SchemaVersion,
+        string SessionId,
+        string PromptMessageId,
+        string MessageId,
+        string Kind,
+        string Text,
+        DateTimeOffset CreatedAtUtc);
 }

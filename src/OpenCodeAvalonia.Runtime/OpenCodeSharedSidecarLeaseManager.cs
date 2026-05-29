@@ -36,6 +36,16 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string StreamDiagnosticsSchemaMarker,
     string LaunchEnvironmentFingerprint);
 
+internal sealed record OpenCodeSidecarLaunchResolutionKey(
+    string Hostname,
+    int Port,
+    bool PureMode,
+    bool StreamDiagnosticsEnabled,
+    string StreamDiagnosticsSchemaMarker,
+    string DevSourceWorkspacePath,
+    string RuntimeAssetRoot,
+    string LaunchEnvironmentFingerprint);
+
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
     string Description,
@@ -94,7 +104,9 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
     private static readonly OpenCodeSharedSidecarLeaseManager SharedInstance = new(new OpenCodeServerProcessFactory());
     private readonly object _sync = new();
     private readonly Dictionary<OpenCodeSidecarLeaseKey, LeaseEntry> _entries = new();
+    private readonly Dictionary<OpenCodeSidecarLaunchResolutionKey, LaunchResolutionEntry> _launchResolutions = new();
     private readonly IOpenCodeSidecarProcessFactory _processFactory;
+    private StartupFailureLatch? _startupFailureLatch;
     private long _startedProcessCount;
 
     public OpenCodeSharedSidecarLeaseManager(IOpenCodeSidecarProcessFactory processFactory)
@@ -122,12 +134,14 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         cancellationToken.ThrowIfCancellationRequested();
 
         var normalizedRequest = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
+        ThrowIfStartupFailureLatched();
         var normalizedWorkspacePath = NormalizeWorkspacePath(normalizedRequest.NormalizedWorkspacePath);
-        var launch = await _processFactory.CreateLaunchAsync(normalizedRequest, cancellationToken).ConfigureAwait(false);
+        var launch = await AcquireLaunchAsync(normalizedRequest, normalizedWorkspacePath, cancellationToken).ConfigureAwait(false);
         LeaseEntry entry;
         WorkspaceLeaseState workspaceState;
         lock (_sync)
         {
+            ThrowIfStartupFailureLatchedLocked();
             if (_entries.TryGetValue(launch.LeaseKey, out var existing) && existing.CanAcquire)
             {
                 entry = existing;
@@ -154,10 +168,27 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             throw;
         }
 
-        if (!process.IsRunning)
+        InvalidOperationException? latchedFailure = null;
+        lock (_sync)
+        {
+            if (_startupFailureLatch is not null)
+            {
+                latchedFailure = _startupFailureLatch.CreateException();
+            }
+        }
+
+        if (latchedFailure is not null)
         {
             await ReleaseAsync(entry, workspaceState).ConfigureAwait(false);
-            throw new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
+            throw latchedFailure;
+        }
+
+        if (!process.IsRunning)
+        {
+            var startupFailure = new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
+            var latchedStartupFailure = TryLatchStartupFailure("process readiness", startupFailure);
+            await ReleaseAsync(entry, workspaceState).ConfigureAwait(false);
+            throw latchedStartupFailure ?? startupFailure;
         }
 
         OpenCodeGlobalEventHub globalEventHub;
@@ -176,9 +207,125 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             entry.Provenance);
     }
 
+    private async Task<OpenCodeSidecarLaunch> AcquireLaunchAsync(
+        OpenCodeSidecarLeaseRequest request,
+        string normalizedWorkspacePath,
+        CancellationToken cancellationToken)
+    {
+        var key = CreateLaunchResolutionKey(request, normalizedWorkspacePath);
+        LaunchResolutionEntry entry;
+        lock (_sync)
+        {
+            ThrowIfStartupFailureLatchedLocked();
+            if (!_launchResolutions.TryGetValue(key, out entry!) || entry.IsAbandoned)
+            {
+                entry = new LaunchResolutionEntry(key);
+                _launchResolutions[key] = entry;
+                entry.Task = CreateAndTrackLaunchAsync(request, entry);
+            }
+
+            entry.WaiterCount++;
+        }
+
+        try
+        {
+            return await entry.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseLaunchResolutionWaiter(entry);
+        }
+    }
+
+    private async Task<OpenCodeSidecarLaunch> CreateAndTrackLaunchAsync(OpenCodeSidecarLeaseRequest request, LaunchResolutionEntry entry)
+    {
+        try
+        {
+            return await _processFactory.CreateLaunchAsync(request, entry.Cancellation.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            var startupFailure = TryLatchStartupFailure("launch resolution", ex, entry.Cancellation.Token);
+            if (startupFailure is not null && !ReferenceEquals(startupFailure, ex))
+            {
+                throw startupFailure;
+            }
+
+            throw;
+        }
+        finally
+        {
+            var disposeCancellation = false;
+            lock (_sync)
+            {
+                if (_launchResolutions.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry))
+                {
+                    _launchResolutions.Remove(entry.Key);
+                }
+
+                disposeCancellation = entry.WaiterCount == 0 && entry.TryMarkCancellationDisposed();
+            }
+
+            if (disposeCancellation)
+            {
+                entry.Cancellation.Dispose();
+            }
+        }
+    }
+
+    private void ReleaseLaunchResolutionWaiter(LaunchResolutionEntry entry)
+    {
+        var disposeCancellation = false;
+        lock (_sync)
+        {
+            if (entry.WaiterCount > 0)
+            {
+                entry.WaiterCount--;
+            }
+
+            if (entry.WaiterCount == 0)
+            {
+                if (!entry.Task.IsCompleted)
+                {
+                    entry.IsAbandoned = true;
+                    if (_launchResolutions.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry))
+                    {
+                        _launchResolutions.Remove(entry.Key);
+                    }
+
+                    entry.TryCancelCancellation();
+                }
+                else
+                {
+                    disposeCancellation = entry.TryMarkCancellationDisposed();
+                }
+            }
+        }
+
+        if (disposeCancellation)
+        {
+            entry.Cancellation.Dispose();
+        }
+    }
+
     private async Task<IOpenCodeServerProcess> StartAndTrackAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
     {
-        var process = await _processFactory.StartAsync(launch, cancellationToken).ConfigureAwait(false);
+        IOpenCodeServerProcess process;
+        try
+        {
+            process = await _processFactory.StartAsync(launch, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            var startupFailure = TryLatchStartupFailure("process startup", ex, cancellationToken);
+            if (startupFailure is not null && !ReferenceEquals(startupFailure, ex))
+            {
+                throw startupFailure;
+            }
+
+            throw;
+        }
+
         try
         {
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
@@ -188,11 +335,103 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             Interlocked.Increment(ref _startedProcessCount);
             return process;
         }
-        catch
+        catch (Exception ex)
         {
             await process.DisposeAsync().ConfigureAwait(false);
+            var startupFailure = TryLatchStartupFailure("endpoint validation", ex, cancellationToken);
+            if (startupFailure is not null && !ReferenceEquals(startupFailure, ex))
+            {
+                throw startupFailure;
+            }
+
             throw;
         }
+    }
+
+    internal bool ResetBuiltInSidecarStartupFailure()
+    {
+        lock (_sync)
+        {
+            var hadFailure = _startupFailureLatch is not null;
+            _startupFailureLatch = null;
+            return hadFailure;
+        }
+    }
+
+    private void ThrowIfStartupFailureLatched()
+    {
+        lock (_sync)
+        {
+            ThrowIfStartupFailureLatchedLocked();
+        }
+    }
+
+    private void ThrowIfStartupFailureLatchedLocked()
+    {
+        if (_startupFailureLatch is not null)
+        {
+            throw _startupFailureLatch.CreateException();
+        }
+    }
+
+    private Exception? TryLatchStartupFailure(string stage, Exception exception, CancellationToken managerOwnedCancellationToken = default)
+    {
+        var startupFailure = CreateStartupFailureException(stage, exception, managerOwnedCancellationToken);
+        if (startupFailure is null)
+        {
+            return null;
+        }
+
+        lock (_sync)
+        {
+            _startupFailureLatch ??= new StartupFailureLatch(DateTimeOffset.UtcNow, stage, startupFailure);
+        }
+
+        return startupFailure;
+    }
+
+    private static Exception? CreateStartupFailureException(string stage, Exception exception, CancellationToken managerOwnedCancellationToken)
+    {
+        if (IsManagerOwnedCancellationFailure(exception, managerOwnedCancellationToken))
+        {
+            return null;
+        }
+
+        if (exception is OperationCanceledException)
+        {
+            return new OpenCodeBuiltInSidecarStartupException(
+                $"Built-in OpenCode sidecar {stage} was canceled before manager-owned cancellation was requested.",
+                exception);
+        }
+
+        return new OpenCodeBuiltInSidecarStartupException(
+            $"Built-in OpenCode sidecar {stage} failed. {exception.Message}",
+            exception);
+    }
+
+    private static bool IsManagerOwnedCancellationFailure(Exception exception, CancellationToken managerOwnedCancellationToken)
+    {
+        if (!managerOwnedCancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        return ContainsOperationCanceledException(exception);
+    }
+
+    private static bool ContainsOperationCanceledException(Exception exception)
+    {
+        if (exception is OperationCanceledException)
+        {
+            return true;
+        }
+
+        if (exception is AggregateException aggregate)
+        {
+            return aggregate.InnerExceptions.Any(ContainsOperationCanceledException);
+        }
+
+        return exception.InnerException is not null && ContainsOperationCanceledException(exception.InnerException);
     }
 
     private async ValueTask ReleaseAsync(LeaseEntry entry, WorkspaceLeaseState workspaceState)
@@ -271,6 +510,77 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
     {
         return Path.GetFullPath(path)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static OpenCodeSidecarLaunchResolutionKey CreateLaunchResolutionKey(OpenCodeSidecarLeaseRequest request, string normalizedWorkspacePath)
+    {
+        var devSourceEnabled = IsDevSourceLaunchEnabled();
+        return new OpenCodeSidecarLaunchResolutionKey(
+            request.Hostname.Trim().ToLowerInvariant(),
+            request.Port,
+            request.PureMode,
+            request.StreamDiagnosticsEnabled,
+            request.StreamDiagnosticsSchemaMarker,
+            devSourceEnabled ? normalizedWorkspacePath : string.Empty,
+            Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
+            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint());
+    }
+
+    private static bool IsDevSourceLaunchEnabled()
+    {
+        var value = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        return string.Equals(value, "1", StringComparison.Ordinal)
+               || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class LaunchResolutionEntry(OpenCodeSidecarLaunchResolutionKey key)
+    {
+        private bool _cancellationCancelRequested;
+        private bool _cancellationDisposed;
+
+        public OpenCodeSidecarLaunchResolutionKey Key { get; } = key;
+
+        public CancellationTokenSource Cancellation { get; } = new();
+
+        public Task<OpenCodeSidecarLaunch> Task { get; set; } = System.Threading.Tasks.Task.FromCanceled<OpenCodeSidecarLaunch>(new CancellationToken(true));
+
+        public int WaiterCount { get; set; }
+
+        public bool IsAbandoned { get; set; }
+
+        public void TryCancelCancellation()
+        {
+            if (_cancellationCancelRequested || _cancellationDisposed)
+            {
+                return;
+            }
+
+            _cancellationCancelRequested = true;
+            Cancellation.Cancel();
+        }
+
+        public bool TryMarkCancellationDisposed()
+        {
+            if (_cancellationDisposed)
+            {
+                return false;
+            }
+
+            _cancellationDisposed = true;
+            return true;
+        }
+    }
+
+    private sealed record StartupFailureLatch(DateTimeOffset FailedAtUtc, string Stage, Exception Exception)
+    {
+        public InvalidOperationException CreateException()
+        {
+            return new InvalidOperationException(
+                $"Built-in OpenCode sidecar startup failed at {FailedAtUtc:O} during {Stage}. "
+                + "Further built-in sidecar startup attempts are disabled until OpenCodeRuntime.ResetBuiltInSidecarStartupFailure() is called or the app restarts.",
+                Exception);
+        }
     }
 
     private sealed class LeaseEntry(OpenCodeSidecarLeaseKey key, OpenCodeSidecarConnectionCredentials? credentials, OpenCodeRuntimeDiagnosticSidecarProvenance provenance)
@@ -413,7 +723,7 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             CreateLaunchEnvironmentFingerprint());
     }
 
-    private static string CreateLaunchEnvironmentFingerprint()
+    internal static string CreateLaunchEnvironmentFingerprint()
     {
         var builder = new StringBuilder();
         foreach (var key in LaunchEnvironmentKeys.Order(StringComparer.Ordinal))
