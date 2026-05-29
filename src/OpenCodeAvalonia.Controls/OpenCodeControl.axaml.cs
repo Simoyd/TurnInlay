@@ -127,6 +127,20 @@ public partial class OpenCodeControl : UserControl
             (control, value) => control.FeatureToggles = value,
             OpenCodeFeatureToggles.Default);
 
+    public static readonly DirectProperty<OpenCodeControl, OpenCodeControlStartupMode> StartupModeProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodeControlStartupMode>(
+            nameof(StartupMode),
+            control => control.StartupMode,
+            (control, value) => control.StartupMode = value,
+            OpenCodeControlStartupMode.Automatic);
+
+    public static readonly DirectProperty<OpenCodeControl, string> WorkspacePathProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, string>(
+            nameof(WorkspacePath),
+            control => control.WorkspacePath,
+            (control, value) => control.WorkspacePath = value,
+            ResolveDefaultWorkspacePath());
+
     private readonly OpenCodeControlViewModel _viewModel = new();
     private readonly DispatcherTimer _thinkingAnimationTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
@@ -143,6 +157,7 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _toolbarDetailPresenter;
     private readonly Button _sessionMenuButton;
     private readonly StackPanel _toolbarDetailMenuSection;
+    private readonly OpenCodeWorkspaceSelector _workspaceSelector;
     private readonly Button _attachButton;
     private readonly Button _runTargetButton;
     private readonly Button _cancelButton;
@@ -181,6 +196,8 @@ public partial class OpenCodeControl : UserControl
     private object? _toolbarDetailContent;
     private bool _diagnosticsEnabled = true;
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
+    private OpenCodeControlStartupMode _startupMode = OpenCodeControlStartupMode.Automatic;
+    private string _workspacePath = ResolveDefaultWorkspacePath();
     private readonly object _syncGate = new();
     private readonly object _syncDiagnosticGate = new();
     private readonly object _presentationDiagnosticGate = new();
@@ -195,6 +212,13 @@ public partial class OpenCodeControl : UserControl
     private long _hostBridgeVersion;
     private bool _ownsSession;
     private Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>> _startBuiltInSessionAsync = OpenCodeRuntime.StartSessionAsync;
+    private Task? _automaticStartupTask;
+    private CancellationTokenSource? _automaticStartupCts;
+    private bool _workspaceEditorOpen;
+    private bool _workspaceOperationInProgress;
+    private string? _workspaceMenuStatusText;
+    private bool _workspaceMenuStatusIsError;
+    private bool _isAttachedToVisualTree;
     private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
     private bool _syncQueued;
     private long _syncDiagnosticSequence;
@@ -284,6 +308,12 @@ public partial class OpenCodeControl : UserControl
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
         _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");
+        _workspaceSelector = this.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector") ?? throw new InvalidOperationException("WorkspaceSelector was not found.");
+        _workspaceSelector.ChangeRequested += OnWorkspaceChangeClick;
+        _workspaceSelector.HomeRequested += OnWorkspaceHomeClick;
+        _workspaceSelector.BrowseRequested += OnWorkspaceBrowseClick;
+        _workspaceSelector.ApplyRequested += OnWorkspaceApplyClick;
+        _workspaceSelector.CancelRequested += OnWorkspaceCancelClick;
         _headerPresenter.IsVisible = false;
         _toolbarPresenter.IsVisible = false;
         _toolbarDetailPresenter.IsVisible = false;
@@ -357,7 +387,16 @@ public partial class OpenCodeControl : UserControl
     public OpenCodeRuntimeConfiguration? RuntimeConfiguration
     {
         get => _runtimeConfiguration;
-        set => SetAndRaise(RuntimeConfigurationProperty, ref _runtimeConfiguration, value);
+        set
+        {
+            SetAndRaise(RuntimeConfigurationProperty, ref _runtimeConfiguration, value);
+            if (!string.IsNullOrWhiteSpace(value?.WorkspacePath))
+            {
+                SetAndRaise(WorkspacePathProperty, ref _workspacePath, value.WorkspacePath.Trim());
+            }
+
+            ApplyPropertyState();
+        }
     }
 
     [EditorBrowsable(EditorBrowsableState.Advanced)]
@@ -373,6 +412,7 @@ public partial class OpenCodeControl : UserControl
 
             EnsureCanAssignSession(value);
             SetAndRaise(SessionProperty, ref _session, value);
+            CancelAutomaticStartup();
             BindSession(value, ownsSession: false);
         }
     }
@@ -517,6 +557,36 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    public OpenCodeControlStartupMode StartupMode
+    {
+        get => _startupMode;
+        set
+        {
+            SetAndRaise(StartupModeProperty, ref _startupMode, value);
+            if (value == OpenCodeControlStartupMode.HostManaged)
+            {
+                CancelAutomaticStartup();
+            }
+            else
+            {
+                ScheduleAutomaticStartup();
+            }
+
+            ApplyPropertyState();
+        }
+    }
+
+    public string WorkspacePath
+    {
+        get => _workspacePath;
+        set
+        {
+            var normalized = string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
+            SetAndRaise(WorkspacePathProperty, ref _workspacePath, normalized);
+            ApplyPropertyState();
+        }
+    }
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         using var startupCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdownCts.Token);
@@ -547,7 +617,8 @@ public partial class OpenCodeControl : UserControl
                     throw new InvalidOperationException("ResetAsync() is required before starting a new built-in session.");
                 }
 
-                configuration = WithHeaderTitleOverride(RuntimeConfiguration ?? throw new InvalidOperationException("RuntimeConfiguration is required for the built-in startup path."));
+                configuration = WithHeaderTitleOverride(ResolveEffectiveRuntimeConfiguration());
+                ValidateWorkspacePathForStart(configuration.WorkspacePath);
                 storageRoot = StorageRoot;
                 persistenceOptions = PersistenceOptions;
                 lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
@@ -602,6 +673,7 @@ public partial class OpenCodeControl : UserControl
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            CancelAutomaticStartup();
             _shutdownCts.Cancel();
 #if DEBUG
             timing.Mark("cancel-lifecycle");
@@ -660,6 +732,7 @@ public partial class OpenCodeControl : UserControl
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        CancelAutomaticStartup();
 
         (IOpenCodeSession? Session, bool OwnsSession) previous;
         if (Dispatcher.UIThread.CheckAccess())
@@ -713,6 +786,8 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
+        await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         var activeSession = EnsureSession();
         if (!AllowUserInput)
         {
@@ -894,6 +969,8 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
         if (string.IsNullOrWhiteSpace(invocation.Name))
         {
@@ -929,6 +1006,8 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
         if (_activeSession is not IOpenCodeShellCommandSession shellSession)
         {
@@ -946,6 +1025,8 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
         if (!_activeSession!.Capabilities.SupportsRuntimeActions)
         {

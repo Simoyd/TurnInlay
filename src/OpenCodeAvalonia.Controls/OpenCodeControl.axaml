@@ -54,6 +54,8 @@
                             </Border>
                           </StackPanel>
 
+                          <controls:OpenCodeWorkspaceSelector x:Name="WorkspaceSelector" />
+
                           <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Actions" />
                             <Button x:Name="CommandPaletteButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />

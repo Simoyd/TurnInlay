@@ -89,6 +89,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(1536, window.Width);
             Assert.Equal(832, window.Height);
             Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.Equal(OpenCodeControlStartupMode.HostManaged, pane.Control.StartupMode));
 
             window.Close();
             return true;
@@ -1411,8 +1412,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             });
             var root = Assert.IsType<Grid>(window.Content);
             Assert.Equal(ThinPaneThickness, root.Margin);
-            Assert.Equal(ThinPaneGap, root.RowSpacing);
-            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
+            Assert.Equal(0, root.RowSpacing);
+            Assert.Equal(0, root.ColumnSpacing);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Equal(ThinPaneGap, paneLayoutHost.RowSpacing);
             Assert.Equal(ThinPaneGap, paneLayoutHost.ColumnSpacing);
@@ -1503,6 +1504,58 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             releaseStartup.SetResult();
             await WaitForDefaultStartupAsync(window);
 
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsStarted));
+            Assert.Contains("Default pane startup finished with 8 started and 0 skipped", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupStartsCatalogIndependentPanesWhileCatalogLoads()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var catalogRelease = new TaskCompletionSource<OpenCodeSessionCapabilities>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = new List<string>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, cancellationToken) =>
+                {
+                    catalogEntered.SetResult();
+                    return catalogRelease.Task.WaitAsync(cancellationToken);
+                },
+            };
+            window.Tabs[0].Panes[0].RestoredSessionId = "ses-restored-a-1";
+            window.Tabs[0].Panes[1].PreferredModel = new OpenCodeModelSelection("test-provider", "test-model", "max");
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+            {
+                attempts.Add(pane.Id);
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await catalogEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => attempts.Contains("a-1", StringComparer.Ordinal)
+                && attempts.Contains("a-2", StringComparer.Ordinal));
+
+            Assert.Equal(["a-1", "a-2"], attempts);
+            Assert.True(window.Tabs[0].Panes[0].IsStarted);
+            Assert.True(window.Tabs[0].Panes[1].IsStarted);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(2), pane =>
+            {
+                Assert.False(pane.IsStarted);
+                Assert.False(pane.StartupFailed);
+            });
+
+            catalogRelease.SetResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model", "max")));
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id), attempts);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsStarted));
             Assert.Contains("Default pane startup finished with 8 started and 0 skipped", window.StatusText, StringComparison.Ordinal);
 
@@ -1667,7 +1720,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.HorizontalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(new Thickness(2, 2, 2, 0), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 0, 1), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.Equal(new CornerRadius(0), workspaceCard.CornerRadius);
             Assert.False(workspaceCard.ClipToBounds);
             Assert.False(workspaceCard.Focusable);
@@ -1772,8 +1825,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var root = Assert.IsType<Grid>(window.Content);
             Assert.Equal(ThinPaneThickness, root.Margin);
-            Assert.Equal(ThinPaneGap, root.RowSpacing);
-            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
+            Assert.Equal(0, root.RowSpacing);
+            Assert.Equal(0, root.ColumnSpacing);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Same(root, paneLayoutHost.Parent);
             Assert.Same(root, workspaceCard.Parent);
@@ -1925,8 +1978,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.HorizontalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(206, workspaceCard.Width);
-            Assert.Equal(new Thickness(4, 4, 3, 4), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 1, 0), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(4, 4, 0, 4), workspaceCard.Padding);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").Width);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MaxWidth);
@@ -2010,7 +2063,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(26, workspaceControlsSeparator.Height);
             Assert.True(double.IsNaN(workspaceCard.Width));
             Assert.Equal(new Thickness(2, 2, 2, 0), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 0, 1), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.True(double.IsNaN(FindButton(window, "Add pane to active sample tab").Width));
             Assert.Equal(0, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.True(double.IsPositiveInfinity(FindButton(window, "Add pane to active sample tab").MaxWidth));

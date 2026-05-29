@@ -721,8 +721,8 @@ public sealed class MainWindow : Window
             Margin = new Thickness(ThinPaneGap),
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = ThinPaneGap,
-            ColumnSpacing = ThinPaneGap,
+            RowSpacing = 0,
+            ColumnSpacing = 0,
         };
 
         var controls = BuildWorkspaceControls();
@@ -825,8 +825,8 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            await EnsureStartupModelCatalogAsync(forceRefresh: false, _defaultStartupCts.Token).ConfigureAwait(true);
-            await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
+            var startupCatalogTask = EnsureStartupModelCatalogAsync(forceRefresh: false, _defaultStartupCts.Token);
+            await StartSeededPanesAsync(_defaultStartupCts.Token, startupCatalogTask).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
         {
@@ -1954,7 +1954,7 @@ public sealed class MainWindow : Window
         };
     }
 
-    private async Task StartSeededPanesAsync(CancellationToken cancellationToken)
+    private async Task StartSeededPanesAsync(CancellationToken cancellationToken, Task? startupCatalogTask = null)
     {
         var orderedSeededPanes = _seededPanes
             .Select(pane => new
@@ -1969,6 +1969,7 @@ public sealed class MainWindow : Window
 
         var candidates = new List<ZellijSamplePane>();
         var blockedFreshPanes = new List<(ZellijSamplePane Pane, ZellijSampleTab OwnerTab)>();
+        var catalogDeferredFreshPanes = new List<(ZellijSamplePane Pane, ZellijSampleTab OwnerTab)>();
         var skipped = 0;
         foreach (var pane in orderedSeededPanes)
         {
@@ -2001,6 +2002,12 @@ public sealed class MainWindow : Window
 
             if (NeedsExplicitFreshModel(pane))
             {
+                if (startupCatalogTask is not null && _modelCatalog.Status == ZellijSampleModelCatalogStatus.Loading)
+                {
+                    catalogDeferredFreshPanes.Add((pane, ownerTab));
+                    continue;
+                }
+
                 MarkPaneConfigurationBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
                 blockedFreshPanes.Add((pane, ownerTab));
                 continue;
@@ -2009,7 +2016,42 @@ public sealed class MainWindow : Window
             candidates.Add(pane);
         }
 
-        var results = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        var initialResults = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        var deferredResults = Array.Empty<(ZellijSamplePane Pane, bool Started)>();
+        if (startupCatalogTask is not null)
+        {
+            await startupCatalogTask.ConfigureAwait(true);
+            var repairedDeferredCandidates = new List<ZellijSamplePane>();
+            foreach (var (pane, ownerTab) in catalogDeferredFreshPanes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_shutdownStarted)
+                {
+                    _statusText = "Default pane startup stopped because sample host shutdown has started.";
+                    return;
+                }
+
+                if (!TryFindPaneOwner(pane, out _))
+                {
+                    skipped++;
+                    _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                    continue;
+                }
+
+                if (NeedsExplicitFreshModel(pane))
+                {
+                    MarkPaneConfigurationBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
+                    blockedFreshPanes.Add((pane, ownerTab));
+                    continue;
+                }
+
+                repairedDeferredCandidates.Add(pane);
+            }
+
+            deferredResults = await Task.WhenAll(repairedDeferredCandidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        }
+
+        var results = initialResults.Concat(deferredResults).ToArray();
         var started = results.Count(static result => result.Started);
         skipped += results.Count(static result => !result.Started && !result.Pane.StartupFailed);
         var runtimeStartupFailedPanes = results
@@ -2656,8 +2698,8 @@ public sealed class MainWindow : Window
             _workspaceControlsSeparator.Height = 0;
             _workspaceControlsSeparator.Margin = new Thickness(0);
             _workspaceHeaderCard.Width = WorkspaceLeftRailWidth;
-            _workspaceHeaderCard.BorderThickness = new Thickness(0, 0, 1, 0);
-            _workspaceHeaderCard.Padding = new Thickness(4, 4, 3, 4);
+            _workspaceHeaderCard.BorderThickness = new Thickness(0);
+            _workspaceHeaderCard.Padding = new Thickness(4, 4, 0, 4);
             _addPaneButton.Width = WorkspaceAddPaneLeftWidth;
             _addPaneButton.MinWidth = WorkspaceAddPaneLeftWidth;
             _addPaneButton.MaxWidth = WorkspaceAddPaneLeftWidth;
@@ -2693,7 +2735,7 @@ public sealed class MainWindow : Window
             _workspaceControlsSeparator.Height = WorkspaceChromeRowHeight;
             _workspaceControlsSeparator.Margin = new Thickness(4, 0);
             _workspaceHeaderCard.Width = double.NaN;
-            _workspaceHeaderCard.BorderThickness = new Thickness(0, 0, 0, 1);
+            _workspaceHeaderCard.BorderThickness = new Thickness(0);
             _workspaceHeaderCard.Padding = new Thickness(2, 2, 2, 0);
             _addPaneButton.Width = double.NaN;
             _addPaneButton.MinWidth = 0;
@@ -3687,7 +3729,7 @@ public sealed class MainWindow : Window
         {
             Background = Brush.Parse("#090E15"),
             BorderBrush = Brush.Parse("#1D2734"),
-            BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(0),
             Padding = new Thickness(2, 2, 2, 0),
             ClipToBounds = false,
