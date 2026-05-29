@@ -5,6 +5,13 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
+internal enum ZellijSampleStartupFailureKind
+{
+    None,
+    ConfigurationBlocked,
+    RuntimeStartupFailed,
+}
+
 public sealed class ZellijSamplePane
 {
     private static readonly Thickness ThinPaneChromePadding = new(0);
@@ -40,6 +47,8 @@ public sealed class ZellijSamplePane
     public bool IsOperationInProgress { get; set; }
 
     public bool StartupFailed { get; set; }
+
+    internal ZellijSampleStartupFailureKind StartupFailureKind { get; set; }
 
     public string? LastStartupErrorDetails { get; set; }
 

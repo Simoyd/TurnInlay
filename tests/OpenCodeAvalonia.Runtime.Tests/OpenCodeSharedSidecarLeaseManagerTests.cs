@@ -177,13 +177,115 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
-    public async Task LaunchResolutionFailureIsRemovedAndRetryCreatesFreshLaunch()
+    public async Task WrappedLaunchResolutionCancellationDoesNotLatchStartupFailure()
+    {
+        var factory = new FakeSidecarProcessFactory
+        {
+            CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            WrapCreateGateCancellation = true,
+        };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        using var cancellation = new CancellationTokenSource();
+
+        var cancelledAcquire = manager.AcquireAsync(CreateRequest("workspace-a"), cancellation.Token);
+        await WaitUntilAsync(() => factory.CreateCount == 1, TimeSpan.FromSeconds(3));
+
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledAcquire);
+        await WaitUntilAsync(() => factory.WrappedCreateCancellationCount == 1, TimeSpan.FromSeconds(3));
+
+        factory.CreateGate.SetResult();
+        await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+
+        Assert.Equal(2, factory.CreateCount);
+        Assert.Equal(1, factory.StartCount);
+        Assert.True(Assert.Single(factory.Processes).IsRunning);
+    }
+
+    [Fact]
+    public async Task WrappedStartupCancellationDoesNotLatchStartupFailure()
+    {
+        var factory = new FakeSidecarProcessFactory
+        {
+            StartGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            WrapStartGateCancellation = true,
+        };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        using var cancellation = new CancellationTokenSource();
+
+        var cancelledAcquire = manager.AcquireAsync(CreateRequest("workspace-a"), cancellation.Token);
+        await WaitUntilAsync(() => factory.StartCount == 1, TimeSpan.FromSeconds(3));
+
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledAcquire);
+        await WaitUntilAsync(() => factory.WrappedStartCancellationCount == 1, TimeSpan.FromSeconds(3));
+
+        factory.StartGate.SetResult();
+        await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+
+        Assert.Equal(2, factory.StartCount);
+        Assert.Equal(new Uri("http://127.0.0.1:10002/"), lease.Endpoint);
+    }
+
+    [Fact]
+    public async Task DirectLaunchResolutionCancellationWithoutManagerCancellationLatchesStartupFailure()
+    {
+        var factory = new FakeSidecarProcessFactory { ThrowCreateOperationCanceled = true };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        var firstFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
+
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
+
+        Assert.Contains("launch resolution was canceled before manager-owned cancellation", firstFailure.Message, StringComparison.Ordinal);
+        Assert.IsType<OperationCanceledException>(firstFailure.InnerException);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(firstFailure, latchedFailure.InnerException);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(0, factory.StartCount);
+    }
+
+    [Fact]
+    public async Task ExitedProcessBeforeLeaseLatchesStartupFailure()
+    {
+        var factory = new FakeSidecarProcessFactory { ReturnExitedProcess = true };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var request = CreateRequest("workspace-a");
+
+        var firstFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+
+        Assert.Contains("exited before it could be leased", firstFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(firstFailure, latchedFailure.InnerException);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(0, manager.ActiveEntryCount);
+        var process = Assert.Single(factory.Processes);
+        Assert.False(process.IsRunning);
+        Assert.Equal(1, process.DisposeCount);
+    }
+
+    [Fact]
+    public async Task LaunchResolutionFailureLatchesUntilExplicitReset()
     {
         var factory = new FakeSidecarProcessFactory { FailNextCreate = true };
         var manager = new OpenCodeSharedSidecarLeaseManager(factory);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
+        var firstFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
 
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
+
+        Assert.Contains("fake launch creation failure", firstFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(firstFailure, latchedFailure.InnerException);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(0, factory.StartCount);
+
+        Assert.True(manager.ResetBuiltInSidecarStartupFailure());
         await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
 
         Assert.Equal(2, factory.CreateCount);
@@ -232,20 +334,94 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
-    public async Task StartupFailureRemovesEntryAndAllowsRetry()
+    public async Task StartupFailureLatchesUntilExplicitReset()
     {
         var factory = new FakeSidecarProcessFactory { FailNextStart = true };
         var manager = new OpenCodeSharedSidecarLeaseManager(factory);
         var request = CreateRequest("workspace-a");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+        var firstFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
         Assert.Equal(0, manager.ActiveEntryCount);
 
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+
+        Assert.Contains("fake startup failure", firstFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(firstFailure, latchedFailure.InnerException);
+        Assert.Equal(1, factory.StartCount);
+
+        Assert.True(manager.ResetBuiltInSidecarStartupFailure());
         await using var lease = await manager.AcquireAsync(request, CancellationToken.None);
 
         Assert.Equal(2, factory.StartCount);
         Assert.Equal(new Uri("http://127.0.0.1:10002/"), lease.Endpoint);
         Assert.Equal(1, manager.ActiveEntryCount);
+    }
+
+    [Fact]
+    public async Task ConcurrentLaunchResolutionFailureWaveDoesNotCreateFreshAttemptsAfterLatch()
+    {
+        var factory = new FakeSidecarProcessFactory { FailNextCreate = true };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        var acquireTasks = Enumerable.Range(0, 8)
+            .Select(index => manager.AcquireAsync(CreateRequest($"workspace-{index}"), CancellationToken.None))
+            .ToArray();
+
+        await Task.WhenAll(acquireTasks.Select(task => Assert.ThrowsAsync<InvalidOperationException>(() => task)));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-after-failure"), CancellationToken.None));
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(0, factory.StartCount);
+    }
+
+    [Fact]
+    public async Task ConcurrentStartupFailureWaveDoesNotStartFreshAttemptsAfterLatch()
+    {
+        var factory = new FakeSidecarProcessFactory { FailNextStart = true };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var request = CreateRequest("workspace-a");
+
+        var acquireTasks = Enumerable.Range(0, 8)
+            .Select(_ => manager.AcquireAsync(request, CancellationToken.None))
+            .ToArray();
+
+        await Task.WhenAll(acquireTasks.Select(task => Assert.ThrowsAsync<InvalidOperationException>(() => task)));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(1, factory.StartCount);
+    }
+
+    [Fact]
+    public async Task ParallelDistinctKeyStartupFailureRejectsSuccessfulInFlightLeaseAfterLatch()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var failingGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var successfulGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.StartGatesByPort[18080] = failingGate;
+        factory.StartGatesByPort[18081] = successfulGate;
+        factory.FailStartPorts.Add(18080);
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        var failingAcquire = manager.AcquireAsync(CreateRequest("workspace-a", port: 18080), CancellationToken.None);
+        var successfulAcquire = manager.AcquireAsync(CreateRequest("workspace-b", port: 18081), CancellationToken.None);
+
+        await WaitUntilAsync(() => factory.StartCount == 2, TimeSpan.FromSeconds(3));
+
+        failingGate.SetResult();
+        var firstFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => failingAcquire);
+
+        successfulGate.SetResult();
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => successfulAcquire);
+
+        Assert.Contains("fake startup failure", firstFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(firstFailure, latchedFailure.InnerException);
+        var process = Assert.Single(factory.Processes);
+        Assert.Equal(1, process.DisposeCount);
+        Assert.False(process.IsRunning);
+        Assert.Equal(0, manager.ActiveEntryCount);
     }
 
     [Fact]
@@ -260,6 +436,12 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await WaitUntilAsync(() => manager.ActiveEntryCount == 0, TimeSpan.FromSeconds(3));
         Assert.Equal(1, factory.StartCount);
         Assert.Empty(factory.Processes);
+
+        factory.StartGate.SetResult();
+        await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+
+        Assert.Equal(2, factory.StartCount);
+        Assert.Equal(new Uri("http://127.0.0.1:10002/"), lease.Endpoint);
     }
 
     [Fact]
@@ -480,13 +662,29 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
         public bool IgnoreCreateGateCancellation { get; init; }
 
+        public bool WrapCreateGateCancellation { get; init; }
+
+        public bool WrapStartGateCancellation { get; init; }
+
+        public bool ThrowCreateOperationCanceled { get; set; }
+
+        public bool ReturnExitedProcess { get; init; }
+
         public bool FailNextStart { get; set; }
 
         public bool FailNextCreate { get; set; }
 
+        public HashSet<int> FailStartPorts { get; } = [];
+
+        public Dictionary<int, TaskCompletionSource> StartGatesByPort { get; } = [];
+
         public int CreateCount { get; private set; }
 
         public int StartCount { get; private set; }
+
+        public int WrappedCreateCancellationCount { get; private set; }
+
+        public int WrappedStartCancellationCount { get; private set; }
 
         public List<FakeServerProcess> Processes { get; } = [];
 
@@ -503,13 +701,31 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
             if (CreateGate is not null)
             {
-                await CreateGate.Task.WaitAsync(IgnoreCreateGateCancellation ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await CreateGate.Task.WaitAsync(IgnoreCreateGateCancellation ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException ex) when (WrapCreateGateCancellation)
+                {
+                    lock (_sync)
+                    {
+                        WrappedCreateCancellationCount++;
+                    }
+
+                    throw new InvalidOperationException("fake wrapped launch creation cancellation", ex);
+                }
             }
 
             if (FailNextCreate)
             {
                 FailNextCreate = false;
                 throw new InvalidOperationException("fake launch creation failure");
+            }
+
+            if (ThrowCreateOperationCanceled)
+            {
+                ThrowCreateOperationCanceled = false;
+                throw new OperationCanceledException("fake launch resolution cancellation");
             }
 
             var key = new OpenCodeSidecarLeaseKey(
@@ -540,24 +756,52 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         public async Task<IOpenCodeServerProcess> StartAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
         {
             int startNumber;
+            TaskCompletionSource? startGate;
             lock (_sync)
             {
                 startNumber = ++StartCount;
+                startGate = StartGatesByPort.GetValueOrDefault(launch.LeaseKey.Port) ?? StartGate;
             }
 
-            if (StartGate is not null)
+            if (startGate is not null)
             {
-                await StartGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await startGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException ex) when (WrapStartGateCancellation)
+                {
+                    lock (_sync)
+                    {
+                        WrappedStartCancellationCount++;
+                    }
+
+                    throw new InvalidOperationException("fake wrapped startup cancellation", ex);
+                }
             }
 
-            if (FailNextStart)
+            var failStart = false;
+            lock (_sync)
             {
-                FailNextStart = false;
+                failStart = FailStartPorts.Remove(launch.LeaseKey.Port) || FailNextStart;
+                if (FailNextStart)
+                {
+                    FailNextStart = false;
+                }
+            }
+
+            if (failStart)
+            {
                 throw new InvalidOperationException("fake startup failure");
             }
 
             var port = launch.LeaseKey.Port == 0 ? 10000 + startNumber : launch.LeaseKey.Port;
             var process = new FakeServerProcess(NextEndpoint ?? new Uri($"http://127.0.0.1:{port}/"));
+            if (ReturnExitedProcess)
+            {
+                process.Exit();
+            }
+
             lock (_sync)
             {
                 Processes.Add(process);

@@ -640,7 +640,9 @@ public sealed class MainWindow : Window
             else if (pane.StartupFailed)
             {
                 var startupStatus = _statusText;
-                _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Use the center start affordance to retry.";
+                _statusText = HasRuntimeStartupFailed(pane)
+                    ? $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+                    : $"Added {pane.Title} to {tab.Title}, but startup is blocked. {startupStatus}";
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -650,11 +652,10 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
-            pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, ex);
+            MarkPaneRuntimeStartupFailed(pane, ex);
             pane.IsOperationInProgress = false;
             UpdatePaneButtons(pane);
-            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Use the center start affordance to retry.";
+            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
             await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
         }
     }
@@ -1115,7 +1116,7 @@ public sealed class MainWindow : Window
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
-            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
+            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed built-in startups require app restart or a host-level runtime reset before another attempt.{pendingText}{removalText}";
             _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
                 ? renderStatus
                 : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
@@ -1882,7 +1883,7 @@ public sealed class MainWindow : Window
 
             if (NeedsExplicitFreshModel(pane))
             {
-                pane.StartupFailed = true;
+                MarkPaneConfigurationBlocked(pane, CreateUnresolvedModelDefaultStatus(ownerTab));
                 blockedFreshPanes.Add((pane, ownerTab));
                 continue;
             }
@@ -1893,26 +1894,32 @@ public sealed class MainWindow : Window
         var results = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
         var started = results.Count(static result => result.Started);
         skipped += results.Count(static result => !result.Started && !result.Pane.StartupFailed);
-        var startupFailedPanes = results
-            .Where(static result => !result.Started && result.Pane.StartupFailed)
+        var runtimeStartupFailedPanes = results
+            .Where(static result => !result.Started && HasRuntimeStartupFailed(result.Pane))
             .Select(static result => result.Pane.Title)
             .ToArray();
-        var failedPanes = startupFailedPanes
+        var configurationBlockedPanes = results
+            .Where(static result => !result.Started && result.Pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked)
+            .Select(static result => result.Pane.Title)
             .Concat(blockedFreshPanes.Select(static result => result.Pane.Title))
             .ToArray();
+        var failedPanes = runtimeStartupFailedPanes.Concat(configurationBlockedPanes).ToArray();
 
         if (failedPanes.Length > 0)
         {
-            if (startupFailedPanes.Length == 0 && blockedFreshPanes.Count > 0)
+            if (runtimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length > 0)
             {
-                _statusText = $"Default pane startup blocked {blockedFreshPanes.Count} fresh pane(s) until the model catalog/default is resolved. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
+                var blockReason = blockedFreshPanes.Count > 0
+                    ? CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)
+                    : "Check workspace paths and pane configuration before starting again.";
+                _statusText = $"Default pane startup blocked {configurationBlockedPanes.Length} pane(s) until configuration is resolved. {blockReason}";
                 return;
             }
 
-            _statusText = blockedFreshPanes.Count > 0
-                ? $"Default pane startup finished with {started} started, {startupFailedPanes.Length} failed ({string.Join(", ", startupFailedPanes)}), {blockedFreshPanes.Count} model-blocked ({string.Join(", ", blockedFreshPanes.Select(static result => result.Pane.Title))}), and {skipped} skipped."
-                : $"Default pane startup finished with {started} started, {startupFailedPanes.Length} failed ({string.Join(", ", startupFailedPanes)}), and {skipped} skipped.";
-            await ShowSeededStartupFailuresAsync(results.Where(static result => !result.Started && result.Pane.StartupFailed).Select(static result => result.Pane)).ConfigureAwait(true);
+            _statusText = configurationBlockedPanes.Length > 0
+                ? $"Default pane startup finished with {started} started, {runtimeStartupFailedPanes.Length} failed ({string.Join(", ", runtimeStartupFailedPanes)}), {configurationBlockedPanes.Length} configuration-blocked ({string.Join(", ", configurationBlockedPanes)}), and {skipped} skipped."
+                : $"Default pane startup finished with {started} started, {runtimeStartupFailedPanes.Length} failed ({string.Join(", ", runtimeStartupFailedPanes)}), and {skipped} skipped.";
+            await ShowSeededStartupFailuresAsync(results.Where(static result => !result.Started && HasRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane)).ConfigureAwait(true);
             return;
         }
 
@@ -1952,8 +1959,7 @@ public sealed class MainWindow : Window
             if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
             {
                 _statusText = errorMessage ?? string.Empty;
-                pane.StartupFailed = true;
-                pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, errorMessage);
+                MarkPaneConfigurationBlocked(pane, errorMessage);
                 if (showFailureDialog)
                 {
                     await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
@@ -1966,8 +1972,7 @@ public sealed class MainWindow : Window
             await pane.ResetControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             pane.IsStarted = true;
-            pane.StartupFailed = false;
-            pane.LastStartupErrorDetails = null;
+            ClearPaneStartupFailure(pane);
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
@@ -1976,15 +1981,14 @@ public sealed class MainWindow : Window
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = false;
+            ClearPaneStartupFailure(pane);
             _statusText = $"Canceled startup for {pane.Title}.";
             throw;
         }
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
-            pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, ex);
+            MarkPaneRuntimeStartupFailed(pane, ex);
             _statusText = $"Failed to start {pane.Title}: {ex.Message}";
             if (showFailureDialog)
             {
@@ -2001,9 +2005,12 @@ public sealed class MainWindow : Window
 
     private Task ShowPaneStartupFailureAsync(ZellijSamplePane pane)
     {
+        var message = HasRuntimeStartupFailed(pane)
+            ? $"{pane.Title} did not start. The pane is off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+            : $"{pane.Title} did not start because configuration is not ready. The pane is off; resolve the model catalog/default or workspace configuration, then start it again.";
         return ShowModalMessageAsync(new ZellijSampleModalMessage(
             $"Failed to start {pane.Title}",
-            $"{pane.Title} did not start. The pane is off and can be retried from the center start affordance.",
+            message,
             pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
     }
 
@@ -2021,7 +2028,7 @@ public sealed class MainWindow : Window
             failures.Select(pane => pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
         return ShowModalMessageAsync(new ZellijSampleModalMessage(
             "Default pane startup failures",
-            $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed panes are off and retryable from their center start affordance.",
+            $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed panes are off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
             details));
     }
 
@@ -2094,8 +2101,7 @@ public sealed class MainWindow : Window
             _statusText = $"Resetting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = false;
-            pane.StartupFailed = false;
-            pane.LastStartupErrorDetails = null;
+            ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
@@ -2440,6 +2446,8 @@ public sealed class MainWindow : Window
         var previousConfiguration = pane.Control.RuntimeConfiguration;
         var previousAppliedWorkspacePath = pane.AppliedWorkspacePath;
         var previousStartupFailed = pane.StartupFailed;
+        var previousStartupFailureKind = pane.StartupFailureKind;
+        var previousStartupErrorDetails = pane.LastStartupErrorDetails;
         var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
         var wasStarted = pane.IsStarted;
         var draft = pane.Control.GetDraftText();
@@ -2459,6 +2467,8 @@ public sealed class MainWindow : Window
                     pane.AppliedWorkspacePath = previousAppliedWorkspacePath;
                     pane.IsStarted = wasStarted;
                     pane.StartupFailed = previousStartupFailed;
+                    pane.StartupFailureKind = previousStartupFailureKind;
+                    pane.LastStartupErrorDetails = previousStartupErrorDetails;
                     pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
                     pane.Control.SetDraftText(draft);
                     _statusText = $"Failed to switch {pane.Title} workspace: reset failed and the existing started pane was kept. {ex.Message}";
@@ -2466,7 +2476,7 @@ public sealed class MainWindow : Window
                 }
 
                 pane.IsStarted = false;
-                pane.StartupFailed = false;
+                ClearPaneStartupFailure(pane);
                 pane.HasRecordedUserPrompt = false;
             }
 
@@ -2480,8 +2490,7 @@ public sealed class MainWindow : Window
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
-            pane.StartupFailed = false;
-            pane.LastStartupErrorDetails = null;
+            ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             TrackPaneSessionIdentity(pane);
@@ -2492,8 +2501,7 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            pane.StartupFailed = true;
-            pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, ex);
+            MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             _statusText = $"Failed to switch {pane.Title} workspace: {ex.Message}";
@@ -3372,7 +3380,16 @@ public sealed class MainWindow : Window
         ConfigurePanePersistence(pane);
         pane.Control.AddHandler(InputElement.PointerPressedEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.AddHandler(InputElement.KeyDownEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
-        pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane, showFailureDialog: true).ConfigureAwait(true);
+        pane.Control.StartupRequested += async (_, _) =>
+        {
+            if (HasRuntimeStartupFailed(pane))
+            {
+                _statusText = $"{pane.Title} startup already failed. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
+                return;
+            }
+
+            await StartPaneAsync(pane, showFailureDialog: true).ConfigureAwait(true);
+        };
         pane.Control.PromptSubmitted += (_, _) =>
         {
             TrackPaneSessionIdentity(pane);
@@ -3383,7 +3400,7 @@ public sealed class MainWindow : Window
             pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
             if (pane.IsStarted)
             {
-                pane.StartupFailed = false;
+                ClearPaneStartupFailure(pane);
             }
 
             UpdatePaneToolbarDetail(pane);
@@ -3461,7 +3478,35 @@ public sealed class MainWindow : Window
     {
         return !pane.IsOperationInProgress
             && !pane.HasRecordedUserPrompt
-            && (pane.IsStarted || pane.StartupFailed);
+            && pane.IsStarted;
+    }
+
+    private static bool HasRuntimeStartupFailed(ZellijSamplePane pane)
+    {
+        return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.RuntimeStartupFailed;
+    }
+
+    private void MarkPaneConfigurationBlocked(ZellijSamplePane pane, string? message)
+    {
+        pane.IsStarted = false;
+        pane.StartupFailed = true;
+        pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
+        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, message);
+    }
+
+    private void MarkPaneRuntimeStartupFailed(ZellijSamplePane pane, Exception exception)
+    {
+        pane.IsStarted = false;
+        pane.StartupFailed = true;
+        pane.StartupFailureKind = ZellijSampleStartupFailureKind.RuntimeStartupFailed;
+        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, exception);
+    }
+
+    private static void ClearPaneStartupFailure(ZellijSamplePane pane)
+    {
+        pane.StartupFailed = false;
+        pane.StartupFailureKind = ZellijSampleStartupFailureKind.None;
+        pane.LastStartupErrorDetails = null;
     }
 
     private static bool TryNormalizeExistingWorkspacePath(string? workspacePath, out string normalizedWorkspacePath, out string? errorMessage)

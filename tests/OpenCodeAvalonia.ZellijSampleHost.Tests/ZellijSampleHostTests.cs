@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Testing;
+using System.Reflection;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
@@ -413,8 +414,58 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(1, catalogLoadAttempts);
             Assert.Equal(0, startAttempts);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.StartupFailed));
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind));
             Assert.Equal(ZellijSampleModelCatalogStatus.Failed, window.ModelCatalogForTesting.Status);
             Assert.All(window.Tabs, tab => Assert.Null(tab.WorkspaceDefaultModel));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupRequestedAfterCatalogBlockRefreshesCatalogAndStartsPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogLoadAttempts = 0;
+            var startAttempts = 0;
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) =>
+                {
+                    catalogLoadAttempts++;
+                    return catalogLoadAttempts == 1
+                        ? throw new InvalidOperationException("provider unavailable")
+                        : Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
+                },
+            };
+            StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
+            {
+                startAttempts++;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var pane = window.Tabs[0].Panes[0];
+
+            Assert.True(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind);
+            Assert.Equal(0, startAttempts);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+            await WaitUntilAsync(() => pane.IsStarted && !pane.IsOperationInProgress);
+
+            Assert.Equal(2, catalogLoadAttempts);
+            Assert.Equal(1, startAttempts);
+            Assert.False(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.None, pane.StartupFailureKind);
 
             window.Close();
             return true;
@@ -1488,6 +1539,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id), attempts);
             Assert.True(window.Tabs[0].Panes[0].StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, window.Tabs[0].Panes[0].StartupFailureKind);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.IsStarted));
             Assert.Contains("7 started, 1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
             var message = Assert.Single(messages);
@@ -1527,9 +1579,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForDefaultStartupAsync(window);
 
             Assert.True(window.Tabs[0].Panes[0].StartupFailed);
-            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.StartupFailed));
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, window.Tabs[0].Panes[0].StartupFailureKind);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind));
             Assert.Contains("1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
-            Assert.Contains("model-blocked", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("configuration-blocked", window.StatusText, StringComparison.Ordinal);
             var message = Assert.Single(messages);
             Assert.Contains("Default pane startup failures", message.Title, StringComparison.Ordinal);
             Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
@@ -2584,7 +2637,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task AddPaneAutoStartFailureKeepsRetryFallbackWithoutRealSidecar()
+    public async Task AddPaneAutoStartFailureDoesNotAdvertiseCenterRetryWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -2603,7 +2656,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var pane = window.AddPaneToActiveTab();
             Assert.NotNull(pane);
+            var startAttempts = 0;
             StubPaneLifecycle(pane, startOverride: (_, _, _) => throw new InvalidOperationException("dynamic fake startup failure"));
+            pane.StartControlAsync = (_, _) =>
+            {
+                startAttempts++;
+                throw new InvalidOperationException("dynamic fake startup failure");
+            };
 
             await WaitUntilAsync(() => pane.StartupFailed && !pane.IsOperationInProgress);
 
@@ -2612,13 +2671,29 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains(pane.Control, window.VisibleControls);
             Assert.Contains("but startup failed", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("dynamic fake startup failure", window.StatusText, StringComparison.Ordinal);
-            Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
-            await WaitUntilAsync(() => pane.CurrentWorkspaceButton?.IsVisible == true);
-            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.DoesNotContain("center start affordance", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is not null);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.False(await window.ChangePaneWorkspaceAsync(pane.Id, workspace.Path));
+            Assert.Equal(1, startAttempts);
             var message = Assert.Single(messages);
             Assert.Contains("Failed to start Pane 6", message.Title, StringComparison.Ordinal);
+            Assert.DoesNotContain("center start affordance", message.Message, StringComparison.Ordinal);
+            Assert.Contains("host-level runtime reset", message.Message, StringComparison.Ordinal);
             Assert.Contains("Pane: Pane 6", message.Details, StringComparison.Ordinal);
             Assert.Contains("dynamic fake startup failure", message.Details, StringComparison.Ordinal);
+
+            var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
+                .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(pane.Control));
+            startupRequested.Invoke(pane.Control, EventArgs.Empty);
+            await Task.Delay(50);
+
+            Assert.Equal(1, startAttempts);
+            Assert.True(pane.StartupFailed);
+            Assert.Contains("startup already failed", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -3436,6 +3511,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.False(pane.IsStarted);
             Assert.False(pane.IsOperationInProgress);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
             Assert.Contains("Failed to start Operator: fake startup failure", window.StatusText, StringComparison.Ordinal);
             var message = Assert.Single(messages);
             Assert.Contains("Failed to start Operator", message.Title, StringComparison.Ordinal);
@@ -3464,30 +3540,39 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WorkspaceButtonShowsAfterStartupFailureAndValidatesTypedPathBeforeApplying()
+    public async Task RuntimeStartupFailureHidesWorkspaceButtonAndBlocksWorkspaceChange()
     {
         using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             window.ModalDialogForTesting = (_, _) => Task.CompletedTask;
+            var startAttempts = 0;
             StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
-                pane.Id == "a-1"
-                    ? throw new InvalidOperationException("fake startup failure")
-                    : Task.CompletedTask);
+            {
+                startAttempts++;
+                if (pane.Id == "a-1")
+                {
+                    throw new InvalidOperationException("fake startup failure");
+                }
+
+                return Task.CompletedTask;
+            });
             window.Show();
             await WaitForDefaultStartupAsync(window);
             var pane = window.Tabs[0].Panes[0];
 
             Assert.True(pane.StartupFailed);
-            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
-            var missingPath = Path.Combine(workspace.Path, "missing");
-            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", missingPath));
+            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
 
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
-            Assert.Contains("Workspace path must be an existing directory", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Count(), startAttempts);
+            Assert.Contains("Workspace change is available", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -3765,11 +3850,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(ownerWorkspace));
+            window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
             var pane = window.Tabs[0].Panes[0];
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => Task.CompletedTask;
 
             await window.StartPaneAsync("a-1");
+
+            Assert.True(pane.IsStarted);
 
             Assert.True(await window.ChangePaneWorkspaceAsync("a-1", alternateWorkspace));
 

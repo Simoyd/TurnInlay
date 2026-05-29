@@ -62,6 +62,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
@@ -92,6 +93,10 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     supportedSidecar.Version,
                     CreateLaunchLabel()),
                 credentials);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex) when (devSourceLaunchEnabled)
         {

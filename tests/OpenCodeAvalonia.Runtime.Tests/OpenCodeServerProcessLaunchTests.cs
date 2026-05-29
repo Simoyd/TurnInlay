@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
@@ -53,6 +55,41 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         Assert.False(string.IsNullOrWhiteSpace(neutralStartupDirectory));
         Assert.True(Directory.Exists(neutralStartupDirectory));
+    }
+
+    [Fact]
+    public async Task CreateLaunchAsyncCancelledBeforeResolutionDoesNotWrapCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var request = new OpenCodeSidecarLeaseRequest(
+            Path.Combine(Path.GetTempPath(), "cancelled-launch", Guid.NewGuid().ToString("N")),
+            "127.0.0.1",
+            0,
+            PureMode: false);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => OpenCodeServerProcess.CreateLaunchAsync(request, cancellation.Token));
+    }
+
+    [Fact]
+    public void WindowsProcessInformationUsesRawHandlesForCreateProcessMarshalling()
+    {
+        var launcherType = typeof(OpenCodeManagedSidecarProcessLauncher).Assembly.GetType("OpenCodeAvalonia.Runtime.WindowsJobContainedProcessHandle");
+        Assert.NotNull(launcherType);
+        var processInformationType = launcherType!.GetNestedType("PROCESS_INFORMATION", BindingFlags.NonPublic);
+        Assert.NotNull(processInformationType);
+
+        var handleFields = processInformationType!
+            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(static field => field.Name is "hProcess" or "hThread")
+            .ToArray();
+
+        Assert.Equal(2, handleFields.Length);
+        Assert.All(handleFields, field =>
+        {
+            Assert.Equal(typeof(IntPtr), field.FieldType);
+            Assert.False(typeof(SafeHandle).IsAssignableFrom(field.FieldType));
+        });
     }
 
     [Fact]

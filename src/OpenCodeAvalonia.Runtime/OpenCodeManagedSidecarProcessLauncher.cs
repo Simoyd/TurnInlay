@@ -152,6 +152,8 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         SafeHGlobalHandle? inheritedHandleList = null;
         SafeProcThreadAttributeListHandle? attributeList = null;
         SafeHGlobalHandle? environmentHandle = null;
+        SafeProcessHandle? processHandle = null;
+        SafeFileHandle? threadHandle = null;
         Process? process = null;
         PROCESS_INFORMATION processInformation = default;
         var processCreated = false;
@@ -209,18 +211,21 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             }
 
             processCreated = true;
-            if (!AssignProcessToJobObject(jobHandle, processInformation.hProcess))
+            processHandle = TakeProcessHandle(ref processInformation.hProcess);
+            threadHandle = TakeThreadHandle(ref processInformation.hThread);
+
+            if (!AssignProcessToJobObject(jobHandle, processHandle))
             {
                 var error = Marshal.GetLastWin32Error();
-                TerminateProcess(processInformation.hProcess, 1);
+                TerminateProcess(processHandle, 1);
                 throw CreateStartupException("AssignProcessToJobObject", "Failed to assign the OpenCode server process to a Windows Job Object", description, error);
             }
 
-            if (ResumeThread(processInformation.hThread) == uint.MaxValue)
+            if (ResumeThread(threadHandle) == uint.MaxValue)
             {
                 var error = Marshal.GetLastWin32Error();
                 TerminateJobObject(jobHandle, 1);
-                TerminateProcess(processInformation.hProcess, 1);
+                TerminateProcess(processHandle, 1);
                 throw CreateStartupException("ResumeThread", "Failed to resume the contained OpenCode server process", description, error);
             }
 
@@ -247,10 +252,16 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                     TerminateJobObject(jobHandle, 1);
                 }
 
-                if (processInformation.hProcess is not null && !processInformation.hProcess.IsInvalid)
+                if (processHandle is not null && !processHandle.IsInvalid)
                 {
-                    TerminateProcess(processInformation.hProcess, 1);
-                    WaitForSingleObject(processInformation.hProcess, 5000);
+                    TerminateProcess(processHandle, 1);
+                    WaitForSingleObject(processHandle, 5000);
+                }
+                else if (IsValidKernelHandle(processInformation.hProcess))
+                {
+                    using var cleanupHandle = TakeProcessHandle(ref processInformation.hProcess);
+                    TerminateProcess(cleanupHandle, 1);
+                    WaitForSingleObject(cleanupHandle, 5000);
                 }
             }
 
@@ -266,8 +277,9 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             attributeList?.Dispose();
             inheritedHandleList?.Dispose();
             environmentHandle?.Dispose();
-            processInformation.hThread?.Dispose();
-            processInformation.hProcess?.Dispose();
+            threadHandle?.Dispose();
+            processHandle?.Dispose();
+            CloseRawProcessInformationHandles(ref processInformation);
         }
     }
 
@@ -529,6 +541,43 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         return builder.ToString();
     }
 
+    private static SafeProcessHandle TakeProcessHandle(ref IntPtr rawHandle)
+    {
+        var handle = new SafeProcessHandle(rawHandle, ownsHandle: true);
+        rawHandle = IntPtr.Zero;
+        return handle;
+    }
+
+    private static SafeFileHandle TakeThreadHandle(ref IntPtr rawHandle)
+    {
+        var handle = new SafeFileHandle(rawHandle, ownsHandle: true);
+        rawHandle = IntPtr.Zero;
+        return handle;
+    }
+
+    private static void CloseRawProcessInformationHandles(ref PROCESS_INFORMATION processInformation)
+    {
+        CloseRawKernelHandle(ref processInformation.hThread);
+        CloseRawKernelHandle(ref processInformation.hProcess);
+    }
+
+    private static void CloseRawKernelHandle(ref IntPtr rawHandle)
+    {
+        if (!IsValidKernelHandle(rawHandle))
+        {
+            rawHandle = IntPtr.Zero;
+            return;
+        }
+
+        CloseHandle(rawHandle);
+        rawHandle = IntPtr.Zero;
+    }
+
+    private static bool IsValidKernelHandle(IntPtr rawHandle)
+    {
+        return rawHandle != IntPtr.Zero && rawHandle != new IntPtr(-1);
+    }
+
     private static InvalidOperationException CreateStartupException(string stage, string message, string description)
     {
         return CreateStartupException(stage, message, description, Marshal.GetLastWin32Error());
@@ -600,6 +649,9 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct STARTUPINFO
     {
@@ -633,8 +685,8 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_INFORMATION
     {
-        public SafeProcessHandle hProcess;
-        public SafeFileHandle hThread;
+        public IntPtr hProcess;
+        public IntPtr hThread;
         public uint dwProcessId;
         public uint dwThreadId;
     }
