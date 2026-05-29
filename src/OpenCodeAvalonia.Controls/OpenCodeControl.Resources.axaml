@@ -61,8 +61,8 @@
   <media:SolidColorBrush x:Key="ScrollViewerScrollBarsSeparatorBackground" Color="#202835" />
   <Thickness x:Key="OpenCodeControlButtonPadding">12,7</Thickness>
   <sys:Double x:Key="OpenCodeControlButtonMinHeight">34</sys:Double>
-  <Thickness x:Key="OpenCodeControlComposerPrimaryActionPadding">6,1</Thickness>
-  <sys:Double x:Key="OpenCodeControlComposerPrimaryActionMinHeight">24</sys:Double>
+  <Thickness x:Key="OpenCodeControlComposerPrimaryActionPadding">5,0</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerPrimaryActionMinHeight">20</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerPrimaryActionMinWidth">46</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerSecondaryActionPadding">5,1</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerSecondaryActionMinHeight">24</sys:Double>
@@ -168,7 +168,7 @@
   <CornerRadius x:Key="OpenCodeControlComposerSurfaceCornerRadius">6</CornerRadius>
   <CornerRadius x:Key="OpenCodeControlComposerPromptCornerRadius">4</CornerRadius>
   <sys:Double x:Key="OpenCodeControlComposerActionGap">4</sys:Double>
-  <sys:Double x:Key="OpenCodeControlComposerPrimaryRailGap">4</sys:Double>
+  <sys:Double x:Key="OpenCodeControlComposerPrimaryRailGap">2</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerCardPadding">10</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerCardGap">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerCardActionGap">8</sys:Double>
