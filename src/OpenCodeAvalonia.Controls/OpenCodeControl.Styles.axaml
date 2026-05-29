@@ -1,19 +1,22 @@
 <Styles xmlns="https://github.com/avaloniaui">
-  <Style Selector="TextBlock.ocaChrome">
+  <Style Selector=":is(TextBlock).ocaChrome">
     <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
   </Style>
-  <Style Selector="TextBlock.ocaChrome.markdownText">
+  <Style Selector=":is(TextBlock).ocaChrome.markdownText">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlMarkdownTextLineHeight}" />
   </Style>
-  <Style Selector="TextBlock.ocaChrome.markdownHeading">
+  <Style Selector=":is(TextBlock).ocaChrome.markdownHeading">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlMarkdownHeadingLineHeight}" />
   </Style>
-  <Style Selector="TextBlock.ocaChrome.codeBlockLabel">
+  <Style Selector=":is(TextBlock).ocaChrome.codeBlockLabel">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlCodeBlockLabelLineHeight}" />
   </Style>
-  <Style Selector="TextBlock.ocaChrome.codeBlockToken">
+  <Style Selector=":is(TextBlock).ocaChrome.codeBlockToken">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlCodeBlockTokenLineHeight}" />
+  </Style>
+  <Style Selector="SelectableTextBlock.transcriptSelectableHitArea">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="Button.ocaChrome">
     <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
@@ -48,6 +51,8 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerPrimaryActionPadding}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinHeight}" />
     <Setter Property="MinWidth" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinWidth}" />
+    <Setter Property="Width" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinWidth}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>

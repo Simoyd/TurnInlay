@@ -58,7 +58,7 @@ public sealed class MainWindow : Window
     private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly SemaphoreSlim _workspaceRemovalGate = new(1, 1);
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
-    private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
+    private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly ScrollViewer _workspaceHeaderScroller;
     private readonly Border _workspaceControlsSeparator = new()
@@ -721,8 +721,8 @@ public sealed class MainWindow : Window
             Margin = new Thickness(ThinPaneGap),
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = ThinPaneGap,
-            ColumnSpacing = ThinPaneGap,
+            RowSpacing = 0,
+            ColumnSpacing = 0,
         };
 
         var controls = BuildWorkspaceControls();
@@ -1076,9 +1076,9 @@ public sealed class MainWindow : Window
         {
             _tabButtons.Children.Clear();
             _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
-            foreach (var tab in _tabs)
+            for (var index = 0; index < _tabs.Count; index++)
             {
-                _tabButtons.Children.Add(BuildWorkspaceHeaderItem(tab));
+                _tabButtons.Children.Add(BuildWorkspaceHeaderItem(index));
             }
 
             _tabButtons.Children.Add(CreateAddWorkspaceButton());
@@ -1128,22 +1128,26 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Control BuildWorkspaceHeaderItem(ZellijSampleTab tab)
+    private Control BuildWorkspaceHeaderItem(int tabIndex)
     {
+        var tab = _tabs[tabIndex];
         var tabId = tab.Id;
         var isActive = string.Equals(ActiveTab.Id, tabId, StringComparison.Ordinal);
         var removalPending = IsWorkspaceRemovalPending(tab);
         var isPrimaryWorkspace = IsPrimaryWorkspace(tab);
+        var icon = ZellijWorkspaceIconCatalog.Resolve(tab.WorkspaceIconId);
         var titleText = new TextBlock
         {
             Text = tab.Title,
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = _workspaceHeadersOnLeft ? WorkspaceLeftTitleMaxWidth : 180,
+            VerticalAlignment = VerticalAlignment.Center,
         };
+        var tabContent = CreateWorkspaceTabContent(tab, icon, titleText);
 
         var selectButton = new Button
         {
-            Content = titleText,
+            Content = tabContent,
             FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
             MinWidth = 0,
             MinHeight = WorkspaceChromeRowHeight,
@@ -1157,7 +1161,7 @@ public sealed class MainWindow : Window
             selectButton.Classes.Add("zellijChromeActive");
         }
 
-        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
+        var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
         SetFocusRestoreTarget(selectButton, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
@@ -1217,16 +1221,19 @@ public sealed class MainWindow : Window
             Child = itemContent,
         };
         item.Classes.Add("zellijWorkspaceRow");
-        item.Classes.Add("zellijWorkspaceTabBubble");
+        item.Classes.Add("zellijWorkspaceTab");
         item.Classes.Add(_workspaceHeadersOnLeft ? "zellijWorkspaceVerticalTab" : "zellijWorkspaceHorizontalTab");
-        if (!isActive && !_workspaceHeadersOnLeft)
+        item.Classes.Add(isActive ? "zellijWorkspaceTabActive" : "zellijWorkspaceTabInactive");
+        if (ShouldShowWorkspaceDividerAfter(tabIndex))
         {
-            item.Classes.Add("zellijWorkspaceHorizontalSeparated");
+            item.Classes.Add("zellijWorkspaceDividerAfter");
         }
 
         if (isActive)
         {
             item.Classes.Add("zellijChromeActive");
+            item.Margin = _workspaceHeadersOnLeft ? new Thickness(0, 0, -1, 0) : new Thickness(0, 0, 0, -1);
+            item.SetValue(Panel.ZIndexProperty, 1);
         }
 
         AutomationProperties.SetName(item, $"Workspace header item {tab.Title}");
@@ -1234,8 +1241,55 @@ public sealed class MainWindow : Window
         return item;
     }
 
-    private ContextMenu CreateWorkspaceContextMenu(string workspaceId, string title)
+    private Control CreateWorkspaceTabContent(ZellijSampleTab tab, ZellijWorkspaceIconDefinition icon, TextBlock titleText)
     {
+        if (icon.Geometry is null)
+        {
+            return titleText;
+        }
+
+        var iconControl = new PathIcon
+        {
+            Data = icon.Geometry,
+            Width = 14,
+            Height = 14,
+            Focusable = false,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        iconControl.Classes.Add("zellijWorkspaceIcon");
+        AutomationProperties.SetName(iconControl, $"{icon.AccessibilityLabel} for {tab.Title}");
+
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Focusable = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                iconControl,
+                titleText,
+            },
+        };
+    }
+
+    private bool ShouldShowWorkspaceDividerAfter(int tabIndex)
+    {
+        var tab = _tabs[tabIndex];
+        if (string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return tabIndex == _tabs.Count - 1
+            || !string.Equals(_tabs[tabIndex + 1].Id, ActiveTab.Id, StringComparison.Ordinal);
+    }
+
+    private ContextMenu CreateWorkspaceContextMenu(ZellijSampleTab tab)
+    {
+        var workspaceId = tab.Id;
+        var title = tab.Title;
         var removalPending = _workspacesPendingRemoval.Contains(workspaceId);
         var renameItem = new MenuItem { Header = "Rename workspace", IsEnabled = !removalPending };
         renameItem.Click += async (_, _) => await ShowWorkspaceRenameAsync(workspaceId).ConfigureAwait(true);
@@ -1249,10 +1303,74 @@ public sealed class MainWindow : Window
         modelItem.Click += async (_, _) => await ShowWorkspaceDefaultModelAsync(workspaceId).ConfigureAwait(true);
         AutomationProperties.SetName(modelItem, $"Change default model for {title}");
 
+        var iconItem = new MenuItem
+        {
+            Header = "Workspace icon",
+            IsEnabled = !removalPending,
+            ItemsSource = CreateWorkspaceIconMenuItems(tab),
+        };
+        AutomationProperties.SetName(iconItem, $"Choose workspace icon for {title}");
+
         return new ContextMenu
         {
-            ItemsSource = new[] { renameItem, pathItem, modelItem },
+            ItemsSource = new[] { renameItem, pathItem, modelItem, iconItem },
         };
+    }
+
+    private MenuItem[] CreateWorkspaceIconMenuItems(ZellijSampleTab tab)
+    {
+        var currentIconId = ZellijWorkspaceIconCatalog.NormalizeIconId(tab.WorkspaceIconId);
+        return ZellijWorkspaceIconCatalog.All.Select(icon =>
+        {
+            var item = new MenuItem
+            {
+                Header = icon.Label,
+                Tag = icon.Id,
+                IsChecked = string.Equals(icon.Id, currentIconId, StringComparison.Ordinal),
+            };
+            if (icon.Geometry is not null)
+            {
+                var iconControl = new PathIcon
+                {
+                    Data = icon.Geometry,
+                    Width = 14,
+                    Height = 14,
+                    Focusable = false,
+                    IsHitTestVisible = false,
+                };
+                iconControl.Classes.Add("zellijWorkspaceIcon");
+                item.Icon = iconControl;
+            }
+
+            item.Click += (_, _) => ChangeWorkspaceIcon(tab.Id, icon.Id);
+            AutomationProperties.SetName(item, $"Set workspace icon {icon.Label} for {tab.Title}");
+            AutomationProperties.SetHelpText(item, icon.AccessibilityLabel);
+            return item;
+        }).ToArray();
+    }
+
+    private bool ChangeWorkspaceIcon(string workspaceId, string iconId)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Workspace icon change blocked because the workspace is no longer open.";
+            return false;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Workspace icon change"))
+        {
+            return false;
+        }
+
+        var icon = ZellijWorkspaceIconCatalog.Resolve(iconId);
+        tab.WorkspaceIconId = icon.Id;
+        RenderActiveTab();
+        _statusText = string.Equals(icon.Id, ZellijWorkspaceIconCatalog.DefaultIconId, StringComparison.Ordinal)
+            ? $"Workspace icon for {tab.Title} reset to Default."
+            : $"Workspace icon for {tab.Title} set to {icon.Label}.";
+        MarkShellStateDirty("workspace icon changed");
+        return true;
     }
 
     private Button CreateAddWorkspaceButton()
@@ -2580,6 +2698,8 @@ public sealed class MainWindow : Window
             _workspaceControlsSeparator.Height = 0;
             _workspaceControlsSeparator.Margin = new Thickness(0);
             _workspaceHeaderCard.Width = WorkspaceLeftRailWidth;
+            _workspaceHeaderCard.BorderThickness = new Thickness(0);
+            _workspaceHeaderCard.Padding = new Thickness(4, 4, 0, 4);
             _addPaneButton.Width = WorkspaceAddPaneLeftWidth;
             _addPaneButton.MinWidth = WorkspaceAddPaneLeftWidth;
             _addPaneButton.MaxWidth = WorkspaceAddPaneLeftWidth;
@@ -2615,6 +2735,8 @@ public sealed class MainWindow : Window
             _workspaceControlsSeparator.Height = WorkspaceChromeRowHeight;
             _workspaceControlsSeparator.Margin = new Thickness(4, 0);
             _workspaceHeaderCard.Width = double.NaN;
+            _workspaceHeaderCard.BorderThickness = new Thickness(0);
+            _workspaceHeaderCard.Padding = new Thickness(2, 2, 2, 0);
             _addPaneButton.Width = double.NaN;
             _addPaneButton.MinWidth = 0;
             _addPaneButton.MaxWidth = double.PositiveInfinity;
@@ -3605,12 +3727,12 @@ public sealed class MainWindow : Window
     {
         return new Border
         {
-            Background = Brush.Parse("#0D131C"),
-            BorderBrush = Brush.Parse("#26303D"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(6, 4),
-            ClipToBounds = true,
+            Background = Brush.Parse("#090E15"),
+            BorderBrush = Brush.Parse("#1D2734"),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            Padding = new Thickness(2, 2, 2, 0),
+            ClipToBounds = false,
             Focusable = false,
         }.Also(border => AutomationProperties.SetName(border, automationName));
     }
@@ -3666,6 +3788,7 @@ public sealed class MainWindow : Window
             {
                 SelectedLayoutName = tabState.SelectedLayoutName,
                 WorkspaceDefaultModel = TryReadModelSelection(tabState.WorkspaceDefaultModel),
+                WorkspaceIconId = ZellijWorkspaceIconCatalog.NormalizeIconId(tabState.WorkspaceIconId),
             };
             tab.RestoreNextPaneOrdinal(tabState.NextPaneOrdinal);
             foreach (var selection in tabState.SelectedStackedPaneIds)
@@ -3715,6 +3838,7 @@ public sealed class MainWindow : Window
                 }).ToArray())
             {
                 WorkspaceDefaultModel = tab.WorkspaceDefaultModel,
+                WorkspaceIconId = ZellijWorkspaceIconCatalog.NormalizeIconId(tab.WorkspaceIconId),
             }).ToArray());
     }
 

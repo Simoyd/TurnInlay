@@ -1220,6 +1220,85 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var markdownSession = FakeSession.CreateMarkdownMessage();
+            var markdownControl = new OpenCodeControl
+            {
+                Session = markdownSession,
+            };
+            var markdownWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = markdownControl,
+            };
+
+            markdownWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptTextBubble = Assert.Single(markdownWindow.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptTextBlock" && IsEffectivelyVisible(border)));
+            var markdownLeaves = transcriptTextBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && (block.Classes.Contains("markdownText")
+                        || block.Classes.Contains("markdownHeading")
+                        || block.Classes.Contains("codeBlockToken")))
+                .ToArray();
+
+            Assert.NotEmpty(markdownLeaves);
+            Assert.All(markdownLeaves.Select(block => Assert.IsType<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
+
+            var codeBlockLabel = Assert.Single(transcriptTextBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Classes.Contains("codeBlockLabel")));
+            Assert.IsNotType<SelectableTextBlock>(codeBlockLabel);
+            AssertNoTranscriptSelectableHitArea(codeBlockLabel);
+
+            markdownWindow.Close();
+            await markdownControl.ResetAsync();
+            await markdownSession.DisposeAsync();
+
+            var toolSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var toolControl = new OpenCodeControl
+            {
+                Session = toolSession,
+            };
+            var toolWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = toolControl,
+            };
+
+            toolWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}"));
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1"));
+
+            var toolToggle = FindToolDetailToggle(toolWindow, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.DoesNotContain(toolToggle!.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
+            Assert.All(
+                toolToggle.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible),
+                AssertNoTranscriptSelectableHitArea);
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Input"));
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Output"));
+
+            toolWindow.Close();
+            await toolControl.ResetAsync();
+            await toolSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptBubbleDensityResourcesApplyToRepresentativeBorders()
     {
         await _session.Dispatch(async () =>
