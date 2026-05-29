@@ -72,6 +72,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(composerMinHeight, submitButton.MinHeight);
             Assert.Equal(composerMinWidth, cancelButton.MinWidth);
             Assert.Equal(composerMinWidth, submitButton.MinWidth);
+            Assert.Equal(composerMinWidth, cancelButton.Width);
+            Assert.Equal(composerMinWidth, submitButton.Width);
             Assert.Equal(composerRadius, cancelButton.CornerRadius);
             Assert.Equal(composerRadius, submitButton.CornerRadius);
             Assert.Equal(HorizontalAlignment.Center, cancelButton.HorizontalContentAlignment);
@@ -748,6 +750,7 @@ public sealed partial class OpenCodeControlTests
             var submitBounds = GetBoundsRelativeTo(submitButton!, control);
             var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
             var railGap = ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap");
+            var primaryActionWidth = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinWidth");
             var promptPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
             var expectedTwoLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight")
                 * ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines")
@@ -761,6 +764,8 @@ public sealed partial class OpenCodeControlTests
             Assert.InRange(Math.Abs(submitBounds.Left - cancelBounds.Left), 0, tolerance);
             Assert.InRange(Math.Abs(submitBounds.Width - cancelBounds.Width), 0, tolerance);
             Assert.InRange(Math.Abs(submitBounds.Right - cancelBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(submitBounds.Width - primaryActionWidth), 0, tolerance);
+            Assert.InRange(Math.Abs(cancelBounds.Width - primaryActionWidth), 0, tolerance);
             Assert.True(submitBounds.Top < cancelBounds.Top, "Compact rail should place Send above Stop.");
             Assert.InRange(Math.Abs(cancelBounds.Top - submitBounds.Bottom - railGap), 0, tolerance);
             Assert.True(railHeight <= expectedTwoLineHeight + tolerance, "Compact Stop/Send rail should fit within the two-line prompt height.");
@@ -811,6 +816,7 @@ public sealed partial class OpenCodeControlTests
             var disabledSubmitBounds = GetBoundsRelativeTo(disabledSubmitButton, disabledControl);
             var disabledCancelBounds = GetBoundsRelativeTo(disabledCancelButton, disabledControl);
             var disabledRailGap = ReadResource<double>(disabledControl, "OpenCodeControlComposerPrimaryRailGap");
+            var disabledPrimaryActionWidth = ReadResource<double>(disabledControl, "OpenCodeControlComposerPrimaryActionMinWidth");
             var disabledPromptPadding = ReadResource<Thickness>(disabledControl, "OpenCodeControlComposerTextBoxPadding");
             var disabledRailHeight = disabledSubmitBounds.Height + disabledRailGap + disabledCancelBounds.Height;
             var disabledExpectedTwoLineHeight = ReadResource<double>(disabledControl, "OpenCodeControlComposerTextBoxLineHeight")
@@ -824,6 +830,8 @@ public sealed partial class OpenCodeControlTests
             Assert.InRange(Math.Abs(disabledSubmitBounds.Left - disabledCancelBounds.Left), 0, tolerance);
             Assert.InRange(Math.Abs(disabledSubmitBounds.Width - disabledCancelBounds.Width), 0, tolerance);
             Assert.InRange(Math.Abs(disabledSubmitBounds.Right - disabledCancelBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Width - disabledPrimaryActionWidth), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledCancelBounds.Width - disabledPrimaryActionWidth), 0, tolerance);
             Assert.True(disabledSubmitBounds.Top < disabledCancelBounds.Top, "Compact disabled rail should place Send above Stop.");
             Assert.True(disabledRailHeight <= disabledExpectedTwoLineHeight + tolerance, "Compact disabled Stop/Send rail should fit within the two-line prompt height.");
             Assert.InRange(Math.Abs(disabledComposerBounds.Height - disabledExpectedTwoLineHeight), 0, tolerance);
