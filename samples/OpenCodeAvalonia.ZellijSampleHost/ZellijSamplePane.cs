@@ -41,6 +41,8 @@ public sealed class ZellijSamplePane
 
     public bool StartupFailed { get; set; }
 
+    public string? LastStartupErrorDetails { get; set; }
+
     public bool HasRecordedUserPrompt { get; set; }
 
     public OpenCodeSessionState LastKnownSessionState { get; set; } = OpenCodeSessionState.Uninitialized;

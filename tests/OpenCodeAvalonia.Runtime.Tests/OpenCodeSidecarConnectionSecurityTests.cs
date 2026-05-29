@@ -176,7 +176,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
 
-        Assert.Contains("Output:", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Redacted startup output:", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Basic <redacted>", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Basic+<redacted>", exception.Message, StringComparison.Ordinal);
         Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);

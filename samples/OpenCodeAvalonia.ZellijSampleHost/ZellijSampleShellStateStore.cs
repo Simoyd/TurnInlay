@@ -650,7 +650,7 @@ internal sealed record ZellijSampleShellStateStartupResult(
     public static ZellijSampleShellStateStartupResult FatalResult(string title, string message) => new(null, title, message, Fatal: true, SuppressSave: true);
 }
 
-internal sealed record ZellijSampleModalMessage(string Title, string Message);
+internal sealed record ZellijSampleModalMessage(string Title, string Message, string? Details = null);
 
 internal enum ZellijSampleShellStateStoreFaultPoint
 {

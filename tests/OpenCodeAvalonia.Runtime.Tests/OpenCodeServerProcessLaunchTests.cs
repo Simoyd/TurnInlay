@@ -77,6 +77,20 @@ public sealed class OpenCodeServerProcessLaunchTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task StartAsyncEarlyExitIncludesExitCodeAndRedactedOutput()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var launch = CreateFakeServerLaunch(CreateEarlyExitStartInfo(credentials.Password), credentials, expectedPort: 18080);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
+
+        Assert.Contains("exited before startup completed", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Exit code:", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
+    }
+
     private static string CreateFakeExecutablePath()
     {
         return OperatingSystem.IsWindows()
@@ -88,6 +102,14 @@ public sealed class OpenCodeServerProcessLaunchTests
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
         var startInfo = CreateFakeServerStartInfo(reportedEndpoint);
+        return CreateFakeServerLaunch(startInfo, credentials, expectedPort);
+    }
+
+    private static OpenCodeSidecarLaunch CreateFakeServerLaunch(
+        ProcessStartInfo startInfo,
+        OpenCodeSidecarConnectionCredentials credentials,
+        int expectedPort)
+    {
         var key = new OpenCodeSidecarLeaseKey(
             "127.0.0.1",
             expectedPort,
@@ -105,6 +127,22 @@ public sealed class OpenCodeServerProcessLaunchTests
             key,
             OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, OpenCodeRuntimeStreamDiagnostics.SchemaMarker, false),
             credentials);
+    }
+
+    private static ProcessStartInfo CreateEarlyExitStartInfo(string secret)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var startInfo = CreateCommonStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"));
+            startInfo.ArgumentList.Add("/c");
+            startInfo.ArgumentList.Add($"echo startup failed {secret} 1>&2 & exit /b 7");
+            return startInfo;
+        }
+
+        var shellStartInfo = CreateCommonStartInfo("/bin/sh");
+        shellStartInfo.ArgumentList.Add("-c");
+        shellStartInfo.ArgumentList.Add($"printf '%s\n' 'startup failed {secret}' >&2; exit 7");
+        return shellStartInfo;
     }
 
     private static ProcessStartInfo CreateFakeServerStartInfo(Uri reportedEndpoint)

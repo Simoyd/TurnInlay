@@ -36,6 +36,16 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string StreamDiagnosticsSchemaMarker,
     string LaunchEnvironmentFingerprint);
 
+internal sealed record OpenCodeSidecarLaunchResolutionKey(
+    string Hostname,
+    int Port,
+    bool PureMode,
+    bool StreamDiagnosticsEnabled,
+    string StreamDiagnosticsSchemaMarker,
+    string DevSourceWorkspacePath,
+    string RuntimeAssetRoot,
+    string LaunchEnvironmentFingerprint);
+
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
     string Description,
@@ -94,6 +104,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
     private static readonly OpenCodeSharedSidecarLeaseManager SharedInstance = new(new OpenCodeServerProcessFactory());
     private readonly object _sync = new();
     private readonly Dictionary<OpenCodeSidecarLeaseKey, LeaseEntry> _entries = new();
+    private readonly Dictionary<OpenCodeSidecarLaunchResolutionKey, LaunchResolutionEntry> _launchResolutions = new();
     private readonly IOpenCodeSidecarProcessFactory _processFactory;
     private long _startedProcessCount;
 
@@ -123,7 +134,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         var normalizedRequest = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
         var normalizedWorkspacePath = NormalizeWorkspacePath(normalizedRequest.NormalizedWorkspacePath);
-        var launch = await _processFactory.CreateLaunchAsync(normalizedRequest, cancellationToken).ConfigureAwait(false);
+        var launch = await AcquireLaunchAsync(normalizedRequest, normalizedWorkspacePath, cancellationToken).ConfigureAwait(false);
         LeaseEntry entry;
         WorkspaceLeaseState workspaceState;
         lock (_sync)
@@ -174,6 +185,96 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             entry.SlowLaneLimiter,
             entry.Credentials,
             entry.Provenance);
+    }
+
+    private async Task<OpenCodeSidecarLaunch> AcquireLaunchAsync(
+        OpenCodeSidecarLeaseRequest request,
+        string normalizedWorkspacePath,
+        CancellationToken cancellationToken)
+    {
+        var key = CreateLaunchResolutionKey(request, normalizedWorkspacePath);
+        LaunchResolutionEntry entry;
+        lock (_sync)
+        {
+            if (!_launchResolutions.TryGetValue(key, out entry!) || entry.IsAbandoned)
+            {
+                entry = new LaunchResolutionEntry(key);
+                _launchResolutions[key] = entry;
+                entry.Task = CreateAndTrackLaunchAsync(request, entry);
+            }
+
+            entry.WaiterCount++;
+        }
+
+        try
+        {
+            return await entry.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseLaunchResolutionWaiter(entry);
+        }
+    }
+
+    private async Task<OpenCodeSidecarLaunch> CreateAndTrackLaunchAsync(OpenCodeSidecarLeaseRequest request, LaunchResolutionEntry entry)
+    {
+        try
+        {
+            return await _processFactory.CreateLaunchAsync(request, entry.Cancellation.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            var disposeCancellation = false;
+            lock (_sync)
+            {
+                if (_launchResolutions.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry))
+                {
+                    _launchResolutions.Remove(entry.Key);
+                }
+
+                disposeCancellation = entry.WaiterCount == 0 && entry.TryMarkCancellationDisposed();
+            }
+
+            if (disposeCancellation)
+            {
+                entry.Cancellation.Dispose();
+            }
+        }
+    }
+
+    private void ReleaseLaunchResolutionWaiter(LaunchResolutionEntry entry)
+    {
+        var disposeCancellation = false;
+        lock (_sync)
+        {
+            if (entry.WaiterCount > 0)
+            {
+                entry.WaiterCount--;
+            }
+
+            if (entry.WaiterCount == 0)
+            {
+                if (!entry.Task.IsCompleted)
+                {
+                    entry.IsAbandoned = true;
+                    if (_launchResolutions.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry))
+                    {
+                        _launchResolutions.Remove(entry.Key);
+                    }
+
+                    entry.TryCancelCancellation();
+                }
+                else
+                {
+                    disposeCancellation = entry.TryMarkCancellationDisposed();
+                }
+            }
+        }
+
+        if (disposeCancellation)
+        {
+            entry.Cancellation.Dispose();
+        }
     }
 
     private async Task<IOpenCodeServerProcess> StartAndTrackAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
@@ -271,6 +372,66 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
     {
         return Path.GetFullPath(path)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static OpenCodeSidecarLaunchResolutionKey CreateLaunchResolutionKey(OpenCodeSidecarLeaseRequest request, string normalizedWorkspacePath)
+    {
+        var devSourceEnabled = IsDevSourceLaunchEnabled();
+        return new OpenCodeSidecarLaunchResolutionKey(
+            request.Hostname.Trim().ToLowerInvariant(),
+            request.Port,
+            request.PureMode,
+            request.StreamDiagnosticsEnabled,
+            request.StreamDiagnosticsSchemaMarker,
+            devSourceEnabled ? normalizedWorkspacePath : string.Empty,
+            Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
+            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint());
+    }
+
+    private static bool IsDevSourceLaunchEnabled()
+    {
+        var value = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        return string.Equals(value, "1", StringComparison.Ordinal)
+               || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class LaunchResolutionEntry(OpenCodeSidecarLaunchResolutionKey key)
+    {
+        private bool _cancellationCancelRequested;
+        private bool _cancellationDisposed;
+
+        public OpenCodeSidecarLaunchResolutionKey Key { get; } = key;
+
+        public CancellationTokenSource Cancellation { get; } = new();
+
+        public Task<OpenCodeSidecarLaunch> Task { get; set; } = System.Threading.Tasks.Task.FromCanceled<OpenCodeSidecarLaunch>(new CancellationToken(true));
+
+        public int WaiterCount { get; set; }
+
+        public bool IsAbandoned { get; set; }
+
+        public void TryCancelCancellation()
+        {
+            if (_cancellationCancelRequested || _cancellationDisposed)
+            {
+                return;
+            }
+
+            _cancellationCancelRequested = true;
+            Cancellation.Cancel();
+        }
+
+        public bool TryMarkCancellationDisposed()
+        {
+            if (_cancellationDisposed)
+            {
+                return false;
+            }
+
+            _cancellationDisposed = true;
+            return true;
+        }
     }
 
     private sealed class LeaseEntry(OpenCodeSidecarLeaseKey key, OpenCodeSidecarConnectionCredentials? credentials, OpenCodeRuntimeDiagnosticSidecarProvenance provenance)
@@ -413,7 +574,7 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             CreateLaunchEnvironmentFingerprint());
     }
 
-    private static string CreateLaunchEnvironmentFingerprint()
+    internal static string CreateLaunchEnvironmentFingerprint()
     {
         var builder = new StringBuilder();
         foreach (var key in LaunchEnvironmentKeys.Order(StringComparer.Ordinal))

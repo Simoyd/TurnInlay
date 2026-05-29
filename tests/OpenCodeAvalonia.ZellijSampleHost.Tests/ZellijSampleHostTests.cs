@@ -1469,6 +1469,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             var attempts = new List<string>();
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
             {
                 attempts.Add(pane.Id);
@@ -1484,6 +1490,51 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(window.Tabs[0].Panes[0].StartupFailed);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.IsStarted));
             Assert.Contains("7 started, 1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Default pane startup failures", message.Title, StringComparison.Ordinal);
+            Assert.Contains("Operator", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("seeded failure", message.Details, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupReportsActualFailureWhenFreshPanesAreModelBlocked()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var messages = new List<ZellijSampleModalMessage>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => throw new InvalidOperationException("catalog unavailable"),
+                ModalDialogForTesting = (_, message) =>
+                {
+                    messages.Add(message);
+                    return Task.CompletedTask;
+                },
+            };
+            window.Tabs[0].Panes[0].RestoredSessionId = "ses-restored-failing";
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) => pane.Id == "a-1"
+                ? throw new InvalidOperationException("restored seeded failure")
+                : Task.CompletedTask);
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.True(window.Tabs[0].Panes[0].StartupFailed);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.StartupFailed));
+            Assert.Contains("1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("model-blocked", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Default pane startup failures", message.Title, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("restored seeded failure", message.Details, StringComparison.Ordinal);
+            Assert.DoesNotContain("Reviewer", message.Message, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -2540,6 +2591,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
@@ -2558,6 +2615,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
             await WaitUntilAsync(() => pane.CurrentWorkspaceButton?.IsVisible == true);
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            var message = Assert.Single(messages);
+            Assert.Contains("Failed to start Pane 6", message.Title, StringComparison.Ordinal);
+            Assert.Contains("Pane: Pane 6", message.Details, StringComparison.Ordinal);
+            Assert.Contains("dynamic fake startup failure", message.Details, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -3361,6 +3422,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
             var pane = window.Tabs[0].Panes[0];
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => throw new InvalidOperationException("fake startup failure");
@@ -3370,6 +3437,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.False(pane.IsStarted);
             Assert.False(pane.IsOperationInProgress);
             Assert.Contains("Failed to start Operator: fake startup failure", window.StatusText, StringComparison.Ordinal);
+            var message = Assert.Single(messages);
+            Assert.Contains("Failed to start Operator", message.Title, StringComparison.Ordinal);
+            Assert.Contains("The pane is off", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Pane: Operator (a-1)", message.Details, StringComparison.Ordinal);
+            Assert.Contains("fake startup failure", message.Details, StringComparison.Ordinal);
 
             pane.IsStarted = true;
             pane.ResetControlAsync = (_, _) => throw new InvalidOperationException("fake reset failure");
@@ -3399,6 +3471,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.ModalDialogForTesting = (_, _) => Task.CompletedTask;
             StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
                 pane.Id == "a-1"
                     ? throw new InvalidOperationException("fake startup failure")

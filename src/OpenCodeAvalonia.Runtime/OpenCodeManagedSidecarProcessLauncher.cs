@@ -11,6 +11,8 @@ internal interface IOpenCodeManagedSidecarProcessHandle : IAsyncDisposable
 {
     bool HasExited { get; }
 
+    int? ExitCode { get; }
+
     StreamReader StandardOutput { get; }
 
     StreamReader StandardError { get; }
@@ -42,6 +44,8 @@ internal sealed class SystemDiagnosticsProcessHandle : IOpenCodeManagedSidecarPr
     }
 
     public bool HasExited => _process.HasExited;
+
+    public int? ExitCode => _process.HasExited ? _process.ExitCode : null;
 
     public StreamReader StandardOutput { get; }
 
@@ -126,6 +130,8 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
 
     public bool HasExited => _process.HasExited;
 
+    public int? ExitCode => _process.HasExited ? _process.ExitCode : null;
+
     public StreamReader StandardOutput { get; }
 
     public StreamReader StandardError { get; }
@@ -199,7 +205,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                     ref startupInfo,
                     out processInformation))
             {
-                throw CreateStartupException("Failed to create the OpenCode server process for Windows Job Object containment", description);
+                throw CreateStartupException("CreateProcessW", "Failed to create the OpenCode server process for Windows Job Object containment", description);
             }
 
             processCreated = true;
@@ -207,7 +213,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             {
                 var error = Marshal.GetLastWin32Error();
                 TerminateProcess(processInformation.hProcess, 1);
-                throw CreateStartupException("Failed to assign the OpenCode server process to a Windows Job Object", description, error);
+                throw CreateStartupException("AssignProcessToJobObject", "Failed to assign the OpenCode server process to a Windows Job Object", description, error);
             }
 
             if (ResumeThread(processInformation.hThread) == uint.MaxValue)
@@ -215,7 +221,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                 var error = Marshal.GetLastWin32Error();
                 TerminateJobObject(jobHandle, 1);
                 TerminateProcess(processInformation.hProcess, 1);
-                throw CreateStartupException("Failed to resume the contained OpenCode server process", description, error);
+                throw CreateStartupException("ResumeThread", "Failed to resume the contained OpenCode server process", description, error);
             }
 
             standardInput.DisposeLocalCopyOfClientHandle();
@@ -347,7 +353,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         var jobHandle = CreateJobObjectW(IntPtr.Zero, null);
         if (jobHandle.IsInvalid)
         {
-            throw CreateStartupException("Failed to create a Windows Job Object for OpenCode sidecar containment", description);
+            throw CreateStartupException("CreateJobObjectW", "Failed to create a Windows Job Object for OpenCode sidecar containment", description);
         }
 
         var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
@@ -364,7 +370,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                 ref limits,
                 (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
         {
-            var exception = CreateStartupException("Failed to configure kill-on-close for the OpenCode sidecar Windows Job Object", description);
+            var exception = CreateStartupException("SetInformationJobObject", "Failed to configure kill-on-close for the OpenCode sidecar Windows Job Object", description);
             jobHandle.Dispose();
             throw exception;
         }
@@ -464,7 +470,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                     lpPreviousValue: IntPtr.Zero,
                     lpReturnSize: IntPtr.Zero))
             {
-                throw CreateStartupException("Failed to configure the Windows sidecar inherited-handle allow-list", description);
+                throw CreateStartupException("UpdateProcThreadAttribute", "Failed to configure the Windows sidecar inherited-handle allow-list", description);
             }
 
             return attributeList;
@@ -523,14 +529,17 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         return builder.ToString();
     }
 
-    private static InvalidOperationException CreateStartupException(string message, string description)
+    private static InvalidOperationException CreateStartupException(string stage, string message, string description)
     {
-        return CreateStartupException(message, description, Marshal.GetLastWin32Error());
+        return CreateStartupException(stage, message, description, Marshal.GetLastWin32Error());
     }
 
-    private static InvalidOperationException CreateStartupException(string message, string description, int error)
+    private static InvalidOperationException CreateStartupException(string stage, string message, string description, int error)
     {
-        return new InvalidOperationException($"{message} using {description}.", new Win32Exception(error));
+        var native = new Win32Exception(error);
+        return new InvalidOperationException(
+            $"OpenCode sidecar Windows containment startup failed at stage '{stage}' using {description}. {message}. Native error {error}: {native.Message}",
+            native);
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -700,14 +709,14 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             _ = InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, dwFlags: 0, ref bytes);
             if (bytes == UIntPtr.Zero)
             {
-                throw CreateStartupException("Failed to size the Windows sidecar process attribute list", description);
+                throw CreateStartupException("InitializeProcThreadAttributeList(size)", "Failed to size the Windows sidecar process attribute list", description);
             }
 
             var attributeList = new SafeProcThreadAttributeListHandle();
             attributeList.SetHandle(Marshal.AllocHGlobal(checked((int)bytes.ToUInt64())));
             if (!InitializeProcThreadAttributeList(attributeList.handle, attributeCount, dwFlags: 0, ref bytes))
             {
-                var exception = CreateStartupException("Failed to initialize the Windows sidecar process attribute list", description);
+                var exception = CreateStartupException("InitializeProcThreadAttributeList", "Failed to initialize the Windows sidecar process attribute list", description);
                 attributeList.Dispose();
                 throw exception;
             }

@@ -248,7 +248,16 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             }
         }
 
-        var process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, description);
+        IOpenCodeManagedSidecarProcessHandle process;
+        try
+        {
+            process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, description);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Failed to start the OpenCode server process using {description}.", ex);
+        }
+
         var standardOutputTask = DrainOutputAsync(process.StandardOutput, HandleOutput, ready);
         var standardErrorTask = DrainOutputAsync(process.StandardError, HandleOutput, ready);
         _ = CompleteStartupOnProcessExitAsync(process, description, output, ready, standardOutputTask, standardErrorTask);
@@ -262,6 +271,21 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         try
         {
             endpoint = await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            var diagnosticOutput = GetDiagnosticOutput(output);
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            throw new InvalidOperationException(
+                $"Timed out waiting for the OpenCode server readiness marker using {description}. Redacted startup output:{Environment.NewLine}{diagnosticOutput}",
+                ex);
         }
         catch
         {
@@ -336,7 +360,15 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         lock (output)
         {
             ready.TrySetException(new InvalidOperationException(
-                $"OpenCode server exited before startup completed using {description}. Output:{Environment.NewLine}{output}"));
+                $"OpenCode server exited before startup completed using {description}. Exit code: {process.ExitCode?.ToString() ?? "unknown"}. Redacted startup output:{Environment.NewLine}{GetDiagnosticOutput(output)}"));
+        }
+    }
+
+    private static string GetDiagnosticOutput(StringBuilder output)
+    {
+        lock (output)
+        {
+            return output.Length == 0 ? "(no output captured)" : output.ToString();
         }
     }
 
