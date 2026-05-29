@@ -1411,8 +1411,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             });
             var root = Assert.IsType<Grid>(window.Content);
             Assert.Equal(ThinPaneThickness, root.Margin);
-            Assert.Equal(ThinPaneGap, root.RowSpacing);
-            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
+            Assert.Equal(0, root.RowSpacing);
+            Assert.Equal(0, root.ColumnSpacing);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Equal(ThinPaneGap, paneLayoutHost.RowSpacing);
             Assert.Equal(ThinPaneGap, paneLayoutHost.ColumnSpacing);
@@ -1667,7 +1667,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.HorizontalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(new Thickness(2, 2, 2, 0), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 0, 1), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.Equal(new CornerRadius(0), workspaceCard.CornerRadius);
             Assert.False(workspaceCard.ClipToBounds);
             Assert.False(workspaceCard.Focusable);
@@ -1772,8 +1772,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var root = Assert.IsType<Grid>(window.Content);
             Assert.Equal(ThinPaneThickness, root.Margin);
-            Assert.Equal(ThinPaneGap, root.RowSpacing);
-            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
+            Assert.Equal(0, root.RowSpacing);
+            Assert.Equal(0, root.ColumnSpacing);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Same(root, paneLayoutHost.Parent);
             Assert.Same(root, workspaceCard.Parent);
@@ -1925,8 +1925,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.HorizontalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(206, workspaceCard.Width);
-            Assert.Equal(new Thickness(4, 4, 3, 4), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 1, 0), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(4, 4, 0, 4), workspaceCard.Padding);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").Width);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MaxWidth);
@@ -2010,7 +2010,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(26, workspaceControlsSeparator.Height);
             Assert.True(double.IsNaN(workspaceCard.Width));
             Assert.Equal(new Thickness(2, 2, 2, 0), workspaceCard.Padding);
-            Assert.Equal(new Thickness(0, 0, 0, 1), workspaceCard.BorderThickness);
+            Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
             Assert.True(double.IsNaN(FindButton(window, "Add pane to active sample tab").Width));
             Assert.Equal(0, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.True(double.IsPositiveInfinity(FindButton(window, "Add pane to active sample tab").MaxWidth));
