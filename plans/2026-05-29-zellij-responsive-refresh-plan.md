@@ -4,9 +4,9 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: paused after the final review-fix and final validation evidence were recorded for the resolved `origin/dev` merge on `ai/responsive-refresh-plan`; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, close-blocking, stacked retained-slot, close stack-selection race, close-save hydration restart, shutdown mutation blocking, and hydration-CTS cleanup slices are implemented in the task worktree; Phase 4 lazy control ownership remains deferred.
+- Phase: local task-branch handoff commit `75e297044d9b44e929777ee776d983bb97761cab` exists for the resolved `origin/dev` merge and final review-fix on `ai/responsive-refresh-plan`; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, close-blocking, stacked retained-slot, close stack-selection race, close-save hydration restart, shutdown mutation blocking, and hydration-CTS cleanup slices are implemented; Phase 4 lazy control ownership remains deferred.
 - Current confidence: high for the sample-local responsive framework after focused regression validation and the full fast suite were reported passing; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
-- Next action: if no further issues are found, create the local task-branch handoff commit from the current staged/resolved worktree state; do not continue feature implementation or claim visual snappiness until manual/profiling evidence exists.
+- Next action: optional merge/push closeout only if explicitly authorized; do not continue feature implementation or claim visual snappiness until manual/profiling evidence exists.
 - Human decisions: none for the conservative default route.
 
 ## Goal
@@ -483,8 +483,8 @@ Future decisions only if later implementation evidence shows the default route i
 - Automated build/test validation for hidden badge lane: focused hidden-badge filter passed, then full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project passed in the assigned task worktree.
 - Automated validation for resumed integration lane: `git diff --check` passed; anchored conflict-marker scan over C#/Markdown/AXAML files passed; focused responsive/stacked regression filters passed after fixes; full Zellij SampleHost test project passed with 154 tests.
 - Automated validation for final review-fix lane: `git diff --check` passed; anchored conflict-marker scan over `*.cs`, `*.md`, and `*.axaml` passed; focused close/render regression filter passed with 3 tests; full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with reported project totals LspBroker 13, Core 16, Runtime 399, Controls 259, ZellijSampleHost 157, and DebugHost 25.
-- Handoff/merge state: current resumed integration and final review-fix result remains uncommitted because this documentation-only lane was instructed not to create the final handoff commit; if no further issues are found, the next action is a local task-branch handoff commit.
-- Documentation checkpoint lanes: only this active plan was updated to record the paused restart state and later final review-fix/final validation evidence; no handoff commit, push, merge-to-dev, cleanup, product-code edit, test run, build run, or GUI launch was performed by this documentation-only lane.
+- Handoff/merge state: local task-branch handoff commit `75e297044d9b44e929777ee776d983bb97761cab` exists for the current resumed integration and final review-fix result; optional merge/push closeout remains the next action only if explicitly authorized.
+- Documentation checkpoint lanes: only this active plan was updated to record the paused restart state and later final review-fix/final validation evidence before the handoff; no push, merge-to-dev, cleanup, product-code edit, test run, build run, or GUI launch was performed by this documentation-only correction lane.
 - Profiler/timing proof: not run; future implementation must measure before claiming quantified latency improvements.
 - Manual Windows/Zellij UI smoke: not run; future implementation should request/operator-run it before claiming visual snappiness.
 - Live current-RID sidecar proof: not run; required only if future implementation changes runtime/shared-sidecar behavior or makes stronger runtime claims.
