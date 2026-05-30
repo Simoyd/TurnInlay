@@ -162,11 +162,9 @@ Validation still required before stronger claims:
 
 ### Resume Instructions
 
-1. Start in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-responsive-refresh-plan` on branch `ai/responsive-refresh-plan`.
-2. Verify state with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-3. Review this checkpoint, then inspect the staged merge result and the direct responsive-resume files named in the abort restart checkpoint.
-4. Run final validation as listed in this checkpoint.
-5. If validation is acceptable, create a local task-branch handoff commit. If validation fails, fix only the failing in-scope issue and update this checkpoint/ledger before committing.
+Superseded/completed: these restart instructions are historical and no longer active. The resolved merge and final review-fix handoff already exists at local task-branch commit `75e297044d9b44e929777ee776d983bb97761cab`, and the follow-up docs correction already exists at local task-branch commit `5e01168aa860001b5b7f34259c4e08c361513fd0`.
+
+Current next action is optional merge/push closeout only if explicitly authorized. Do not rerun final validation or create another local handoff commit solely from this stale checkpoint. Manual Windows/Zellij UI smoke and profiling/timing proof remain not run and not claimed; do not claim visual snappiness or quantified latency improvements without that evidence.
 
 ## Authority Inputs
 
