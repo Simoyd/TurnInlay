@@ -36,6 +36,7 @@ public sealed class MainWindow : Window
     private const double StackedPaneTabMaxWidth = 156;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
+    private static readonly IBrush FocusCueBrush = Brush.Parse("#7AA2F7");
     private static readonly OpenCodePersistenceOptions PanePersistenceOptions = new()
     {
         Enabled = true,
@@ -261,6 +262,11 @@ public sealed class MainWindow : Window
 
     private void SelectTabById(string tabId)
     {
+        SelectTabById(tabId, CaptureFocusedRestoreTarget());
+    }
+
+    private void SelectTabById(string tabId, FocusRestoreTarget? focusedTarget)
+    {
         var index = FindTabIndexById(tabId);
         if (index < 0)
         {
@@ -268,7 +274,24 @@ public sealed class MainWindow : Window
             return;
         }
 
-        SelectTab(index);
+        SelectTab(index, focusedTarget);
+    }
+
+    private void SelectTab(int index, FocusRestoreTarget? focusedTarget)
+    {
+        if (index < 0 || index >= _tabs.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
+        {
+            return;
+        }
+
+        _activeTabIndex = index;
+        RenderActiveTab(focusedTarget);
+        MarkShellStateDirty("active workspace changed");
     }
 
     public void SelectLayout(string layoutName)
@@ -1057,11 +1080,11 @@ public sealed class MainWindow : Window
             && string.Equals(exact.LayoutName, arrangement.LayoutName, StringComparison.Ordinal);
     }
 
-    private void RenderActiveTab()
+    private void RenderActiveTab(FocusRestoreTarget? focusedTarget = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.InvokeAsync(RenderActiveTab).GetAwaiter().GetResult();
+            Dispatcher.UIThread.InvokeAsync(() => RenderActiveTab(focusedTarget)).GetAwaiter().GetResult();
             return;
         }
 
@@ -1070,7 +1093,7 @@ public sealed class MainWindow : Window
             return;
         }
 
-        var focusedTarget = CaptureFocusedRestoreTarget();
+        focusedTarget ??= CaptureFocusedRestoreTarget();
         _rendering = true;
         try
         {
@@ -1161,6 +1184,21 @@ public sealed class MainWindow : Window
             selectButton.Classes.Add("zellijChromeActive");
         }
 
+        selectButton.GotFocus += (_, _) =>
+        {
+            if (!selectButton.Classes.Contains("zellijWorkspaceFocus"))
+            {
+                selectButton.Classes.Add("zellijWorkspaceFocus");
+            }
+
+            selectButton.BorderBrush = FocusCueBrush;
+        };
+        selectButton.LostFocus += (_, _) =>
+        {
+            selectButton.Classes.Remove("zellijWorkspaceFocus");
+            selectButton.ClearValue(BorderBrushProperty);
+        };
+
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
@@ -1217,9 +1255,33 @@ public sealed class MainWindow : Window
         var item = new Border
         {
             MinHeight = WorkspaceChromeRowHeight,
+            Padding = new Thickness(2, 0),
             Focusable = false,
             Child = itemContent,
         };
+        item.ContextMenu = CreateWorkspaceContextMenu(tab);
+        item.PointerPressed += (_, e) =>
+        {
+            if (removalPending
+                || !e.GetCurrentPoint(item).Properties.IsLeftButtonPressed
+                || HasVisualAncestor<Button>(e.Source)
+                || IsPointerInCloseTarget(e, item, removeButton))
+            {
+                return;
+            }
+
+            SelectTabById(tabId, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
+            Dispatcher.UIThread.Post(() => FocusWorkspaceSelectById(tabId));
+            e.Handled = true;
+        };
+        item.AddHandler(InputElement.ContextRequestedEvent, (_, e) =>
+        {
+            if (HasVisualAncestor<HoldToCloseButton>(e.Source)
+                || IsContextRequestInCloseTarget(e, item, removeButton))
+            {
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
         item.Classes.Add("zellijWorkspaceRow");
         item.Classes.Add("zellijWorkspaceTab");
         item.Classes.Add(_workspaceHeadersOnLeft ? "zellijWorkspaceVerticalTab" : "zellijWorkspaceHorizontalTab");
@@ -1276,6 +1338,11 @@ public sealed class MainWindow : Window
 
     private bool ShouldShowWorkspaceDividerAfter(int tabIndex)
     {
+        if (_workspaceHeadersOnLeft)
+        {
+            return false;
+        }
+
         var tab = _tabs[tabIndex];
         if (string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
         {
@@ -1284,6 +1351,36 @@ public sealed class MainWindow : Window
 
         return tabIndex == _tabs.Count - 1
             || !string.Equals(_tabs[tabIndex + 1].Id, ActiveTab.Id, StringComparison.Ordinal);
+    }
+
+    private static bool HasVisualAncestor<T>(object? source)
+        where T : Visual
+    {
+        return source is Visual visual
+            && (visual is T || visual.GetVisualAncestors().OfType<T>().Any());
+    }
+
+    private static bool IsPointerInCloseTarget(PointerEventArgs e, Visual relativeTo, Control closeButton)
+    {
+        var point = e.GetPosition(relativeTo);
+        return IsPointInsideControl(point, relativeTo, closeButton);
+    }
+
+    private static bool IsContextRequestInCloseTarget(ContextRequestedEventArgs e, InputElement relativeTo, Control closeButton)
+    {
+        return e.TryGetPosition(relativeTo, out var point)
+            && IsPointInsideControl(point, relativeTo, closeButton);
+    }
+
+    private static bool IsPointInsideControl(Point point, Visual relativeTo, Control control)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), relativeTo);
+        if (topLeft is null)
+        {
+            return false;
+        }
+
+        return new Rect(topLeft.Value, control.Bounds.Size).Contains(point);
     }
 
     private ContextMenu CreateWorkspaceContextMenu(ZellijSampleTab tab)
@@ -2728,6 +2825,16 @@ public sealed class MainWindow : Window
             return;
         }
 
+        var control = EnumerateSampleFocusRestoreControls()
+            .FirstOrDefault(control => control.Focusable
+                && control.IsEnabled
+                && target.Equals(GetFocusRestoreTarget(control)));
+        control?.Focus();
+    }
+
+    private void FocusWorkspaceSelectById(string tabId)
+    {
+        var target = new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null);
         var control = EnumerateSampleFocusRestoreControls()
             .FirstOrDefault(control => control.Focusable
                 && control.IsEnabled

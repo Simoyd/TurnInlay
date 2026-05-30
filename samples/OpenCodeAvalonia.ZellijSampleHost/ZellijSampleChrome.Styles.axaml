@@ -28,14 +28,37 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Button.zellijWorkspaceSelect:pointerover">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-  </Style>
   <Style Selector="Button.zellijWorkspaceSelect.zellijChromeActive">
     <Setter Property="Foreground" Value="#F3F7FC" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:pointerover">
+    <Setter Property="Foreground" Value="#E8ECF2" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijChromeActive:pointerover">
+    <Setter Property="Foreground" Value="#F3F7FC" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus:pointerover">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:focus:pointerover">
+    <Setter Property="BorderBrush" Value="#7AA2F7" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTab">
     <Setter Property="Background" Value="Transparent" />
@@ -63,21 +86,8 @@
     <Setter Property="BorderBrush" Value="#263244" />
     <Setter Property="BorderThickness" Value="0,0,1,0" />
   </Style>
-  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceVerticalTab.zellijWorkspaceDividerAfter">
-    <Setter Property="BorderBrush" Value="#263244" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceSelect">
-    <Setter Property="Foreground" Value="#F8FAFC" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab:pointerover Button.zellijWorkspaceHoldClose">
-    <Setter Property="Foreground" Value="#D7DEE8" />
-  </Style>
   <Style Selector="PathIcon.zellijWorkspaceIcon">
     <Setter Property="Foreground" Value="#9AA6B4" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab:pointerover PathIcon.zellijWorkspaceIcon">
-    <Setter Property="Foreground" Value="#E8ECF2" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTab.zellijChromeActive PathIcon.zellijWorkspaceIcon">
     <Setter Property="Foreground" Value="#D9E7FF" />

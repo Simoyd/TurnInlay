@@ -1,7 +1,7 @@
 # Zellij Workspace Tab Interaction Cleanup Plan
 
 Date: 2026-05-29
-Status: Max-confidence review complete; ready for separate implementation prompt.
+Status: Review-approved implementation is ready for local task-branch handoff after final automated validation; manual GUI/UI validation was not run by instruction.
 
 ## Requested Outcome
 
@@ -205,15 +205,24 @@ Manual UI validation remains recommended for hover feel, hit target feel, contex
 - [x] Synthesized max-confidence findings into this plan.
 - [x] Inspected current workspace tab implementation, styles, and tests.
 - [x] Recorded this implementation plan and validation route.
-- [ ] Implementation has not started.
-- [ ] Automated implementation validation has not run because this branch is planning-only.
+- [x] Implemented sample-local tab shell pointer selection, close-target exclusion, shell context menu, vertical-divider removal, and workspace-header hover neutralization.
+- [x] Updated Zellij SampleHost tests for vertical divider removal, whole-tab shell click, close-target exclusion, shell context menu ownership/targeting, separate context menu instances, and practical style assertions.
+- [x] Ran focused implementation validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1 --filter "FullyQualifiedName~WorkspaceTabShellClick|FullyQualifiedName~WorkspaceHeaderSelectHover|FullyQualifiedName~WorkspaceSelectSurfaceContextMenu|FullyQualifiedName~WorkspaceTabShellContextRequest|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState|FullyQualifiedName~MainWindowRendersStackedLayoutAsPaneLocalSubTabsWithoutRealSidecar"` passed on 2026-05-29.
+- [x] Addressed review changes-requested items: preserved focused workspace select cue while hover is neutralized, fixed shell-click focus-restore assertion so it no longer mutates focus, and added direct headless blank-shell right-click/context-menu proof.
+- [x] Ran focused review-fix validation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1 --filter "FullyQualifiedName~WorkspaceTabShellClickSelectsBlankTabSurfaceAndRestoresSelectFocus|FullyQualifiedName~WorkspaceHeaderSelectHoverIsNeutralizedWhileCloseHoverStaysDistinct|FullyQualifiedName~WorkspaceSelectSurfaceContextMenuExposesWorkspaceActionsInOrderWithoutRejectedRows|FullyQualifiedName~WorkspaceTabShellContextRequestExcludesCloseTarget"` passed on 2026-05-29.
+- [x] Final review verdict was approve after review changes-requested items were addressed.
+- [x] Ran full Zellij SampleHost tests: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` passed on 2026-05-29 with 141 passed.
+- [x] Ran repo fast suite: initial `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed once in `StartupCleansOnlyStaleSampleOwnedTempFilesUnderLock` with an Avalonia headless thread ownership error after the isolated project had passed; exact failing test rerun passed with 1 passed, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed on rerun. Treat as transient/unreproduced.
+- [x] Ran `git diff --check`; passed on 2026-05-29.
+- [x] Ran conflict-marker scan over changed files; passed on 2026-05-29.
+- [x] Handoff lane verified final scope/safety checks; the local task-branch commit hash is reported in the handoff response because it cannot be known before commit creation.
 - [ ] Manual UI validation has not run.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Manual visual acceptance | Subjective tab hover and whole-tab hit feel | Operator screenshot/manual UI review | UI launch is not authorized for this planning task | Use headless structural tests during implementation and report manual UI as not run | Not requested | Pending/not run | Ask for/operator-run visual review after implementation if needed. |
+| Manual visual acceptance | Subjective tab hover and whole-tab hit feel | Operator screenshot/manual UI review | UI launch is not authorized for this implementation task | Used headless structural/pointer/style tests during implementation and report manual UI as not run | Not requested | Pending/not run | Ask for/operator-run visual review after implementation if needed. |
 | Exact close hover behavior | Whether parent tab hover should brighten close glyph or only direct close hover should | None needed before implementation | Safe conservative default exists | Default to no parent close brightening; keep direct close hover stronger | Not needed | Defaulted | Implement default unless user redirects. |
 | Runtime/sidecar proof | None | None | Not applicable | None | Not needed | Not applicable | No action. |
-| Bypasses used | None | None | None | None | Not needed | Clear | Continue normal implementation workflow when authorized. |
+| Bypasses used | Manual UI proof only | Operator review | User explicitly prohibited GUI/sample app launch | Automated headless tests, diff checks, and review evidence were used; manual UI remains not run | Accepted by prompt scope | Automated validation passed after transient fast-suite rerun; manual UI not run | Create local task-branch handoff commit, then optionally ask for/operator-run visual review later if needed. |
