@@ -66,6 +66,8 @@ public sealed record ZellijSampleShellTabState(
     public OpenCodeModelSelection? WorkspaceDefaultModel { get; init; }
 
     public ZellijSampleWorkspaceTargetState? WorkspaceTarget { get; init; }
+
+    public string? WorkspaceIconId { get; init; }
 }
 
 public sealed record ZellijSampleShellPaneState(

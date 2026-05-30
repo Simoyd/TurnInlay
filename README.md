@@ -72,7 +72,7 @@ The point is not that every team should choose Avalonia. It is that teams alread
 Think of it as a reusable AI operator surface plus runtime/session infrastructure for host software.
 
 - `src/OpenCodeAvalonia.Controls`
-  The embeddable `OpenCodeControl` UI component for one active OpenCode session, with transcript UI, status, cancellation, approvals, and message actions inside host software.
+  The embeddable `OpenCodeControl` UI component for one active OpenCode session, with default automatic bare-control startup, reusable session-menu workspace selection, transcript UI, status, cancellation, approvals, and message actions inside host software. Advanced hosts can set `StartupMode="HostManaged"` to keep explicit startup/workspace policy.
 
 - `src/OpenCodeAvalonia.Runtime`
   Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, automatic same-workspace and cross-workspace shared sidecar leasing for compatible built-in sessions, manager-owned global event fanout, coherent provider/agent/command bootstrap facts, route-backed session catalog/navigation facts, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
@@ -135,7 +135,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 
 ## Current Implementation State
 
-- working black-box control path
+- working black-box control path with automatic bare-control startup and host-managed opt-out
 - runtime-owned custom sidecar startup with app-local dev-sidecar support, automatic same-workspace and cross-workspace shared leasing for compatible built-in sessions, and fail-closed behavior when no supported custom sidecar is available
 - RID-aware resolver seams for Windows, Linux, and macOS, with first-RC runtime proof limited to the selected current-RID custom sidecar
 - transcript rendering, composer input, status, cancellation, approvals, and question handling

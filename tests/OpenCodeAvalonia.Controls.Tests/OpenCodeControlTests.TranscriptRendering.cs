@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -1211,6 +1212,232 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Heading", blockKinds);
             Assert.Contains("ListItem", blockKinds);
             Assert.Contains("CodeBlock", blockKinds);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableTextBlockSelectionSpansMultilineTextAndInlineRuns()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var multilineText = new SelectableTextBlock
+            {
+                Text = "alpha\nbeta\ngamma",
+            };
+            var inlineText = new SelectableTextBlock
+            {
+                Inlines = new InlineCollection
+                {
+                    new Run("alpha"),
+                    new LineBreak(),
+                    new Run("be"),
+                    new Run("ta"),
+                    new LineBreak(),
+                    new Run("gamma"),
+                },
+            };
+            var window = new Window
+            {
+                Width = 360,
+                Height = 180,
+                Content = new StackPanel
+                {
+                    Children =
+                    {
+                        multilineText,
+                        inlineText,
+                    },
+                },
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            multilineText.SelectionStart = 3;
+            multilineText.SelectionEnd = 10;
+            Assert.Equal("ha\nbeta", NormalizeNewlines(multilineText.SelectedText));
+            multilineText.SelectAll();
+            Assert.Equal("alpha\nbeta\ngamma", NormalizeNewlines(multilineText.SelectedText));
+            multilineText.Copy();
+            Assert.NotNull(window.Clipboard);
+            Assert.Equal("alpha\nbeta\ngamma", NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            inlineText.SelectionStart = 3;
+            inlineText.SelectionEnd = 10;
+            Assert.Equal("ha\nbeta", NormalizeNewlines(inlineText.SelectedText));
+            inlineText.SelectAll();
+            Assert.Equal("alpha\nbeta\ngamma", NormalizeNewlines(inlineText.SelectedText));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var markdownSession = FakeSession.CreateMarkdownMessage();
+            var markdownControl = new OpenCodeControl
+            {
+                Session = markdownSession,
+            };
+            var markdownWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = markdownControl,
+            };
+
+            markdownWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptTextBubble = Assert.Single(markdownWindow.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptTextBlock" && IsEffectivelyVisible(border)));
+            var markdownLeaves = transcriptTextBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && (block.Classes.Contains("markdownText")
+                        || block.Classes.Contains("markdownHeading")))
+                .ToArray();
+            var codeBlock = Assert.Single(transcriptTextBubble.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "MarkdownCodeBlock" && IsEffectivelyVisible(border)));
+            var codeContentOwner = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<SelectableCodeBlockText>()
+                .Where(IsEffectivelyVisible));
+
+            Assert.NotEmpty(markdownLeaves);
+            Assert.All(markdownLeaves.Select(block => Assert.IsType<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
+            AssertTranscriptSelectableHitArea(codeContentOwner);
+            Assert.Empty(codeBlock.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Classes.Contains("codeBlockToken")));
+
+            var codeBlockLabel = Assert.Single(transcriptTextBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Classes.Contains("codeBlockLabel")));
+            Assert.IsNotType<SelectableTextBlock>(codeBlockLabel);
+            AssertNoTranscriptSelectableHitArea(codeBlockLabel);
+
+            markdownWindow.Close();
+            await markdownControl.ResetAsync();
+            await markdownSession.DisposeAsync();
+
+            var toolSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var toolControl = new OpenCodeControl
+            {
+                Session = toolSession,
+            };
+            var toolWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = toolControl,
+            };
+
+            toolWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}"));
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1"));
+
+            var toolToggle = FindToolDetailToggle(toolWindow, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.DoesNotContain(toolToggle!.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
+            Assert.All(
+                toolToggle.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible),
+                AssertNoTranscriptSelectableHitArea);
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Input"));
+            AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Output"));
+
+            toolWindow.Close();
+            await toolControl.ResetAsync();
+            await toolSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task FencedCodeBlockRendersOneSelectableOwnerWithInlineSyntaxAndExactSelectableText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var longLine = "var longValue = \"" + new string('x', 150) + "\";";
+            var codeLines = new[]
+            {
+                "    var answer = 42;  ",
+                string.Empty,
+                "return answer;",
+                longLine,
+                string.Empty,
+            };
+            var expectedCode = string.Join("\n", codeLines);
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Before code.\n\n```csharp\n" + string.Join("\n", codeLines) + "\n```\n\nAfter code.");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var codeBlock = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "MarkdownCodeBlock" && IsEffectivelyVisible(border)));
+            var codeContentOwner = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<SelectableCodeBlockText>()
+                .Where(IsEffectivelyVisible));
+            var languageLabel = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.Classes.Contains("codeBlockLabel") && IsEffectivelyVisible(block)));
+            var copyButton = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Copy code")));
+
+            Assert.Equal("csharp", languageLabel.Text);
+            Assert.NotNull(copyButton);
+            Assert.Null(codeContentOwner.Text);
+            Assert.NotNull(codeContentOwner.Inlines);
+            Assert.Equal(expectedCode, codeContentOwner.Code);
+            AssertTranscriptSelectableHitArea(codeContentOwner);
+            Assert.Empty(codeBlock.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.Classes.Contains("codeBlockToken") && IsEffectivelyVisible(block)));
+
+            codeContentOwner.SelectAll();
+            Assert.Equal(expectedCode, NormalizeNewlines(codeContentOwner.SelectedText));
+
+            var rangeStart = expectedCode.IndexOf("answer", StringComparison.Ordinal);
+            var rangeEnd = expectedCode.IndexOf(longLine, StringComparison.Ordinal);
+            codeContentOwner.SelectionStart = rangeStart;
+            codeContentOwner.SelectionEnd = rangeEnd;
+            Assert.Equal("answer = 42;  \n\nreturn answer;\n", NormalizeNewlines(codeContentOwner.SelectedText));
+            Assert.True(codeContentOwner.Bounds.Height >= (codeLines.Length * 20) - 1, $"Expected code content to reserve a line box for each canonical code line. Lines={codeLines.Length}, Bounds={codeContentOwner.Bounds.Height}.");
+
+            var runs = codeContentOwner.Inlines!.OfType<Run>().ToArray();
+            var returnRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "return", StringComparison.Ordinal)));
+            var numberRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "42", StringComparison.Ordinal)));
+            var stringRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "\"" + new string('x', 150) + "\"", StringComparison.Ordinal)));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Keyword)), BrushColor(returnRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Number)), BrushColor(numberRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.String)), BrushColor(stringRun.Foreground));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2452,15 +2679,14 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await Task.Delay(100);
 
-            var codeTokenTextBlock = window.GetVisualDescendants()
-                .OfType<TextBlock>()
+            var codeContentOwner = window.GetVisualDescendants()
+                .OfType<SelectableCodeBlockText>()
                 .FirstOrDefault(block => block.IsVisible
-                    && block.Classes.Contains("codeBlockToken")
-                    && string.Equals(block.Text, "var", StringComparison.Ordinal));
+                    && block.Classes.Contains("codeBlockContent"));
 
-            Assert.NotNull(codeTokenTextBlock);
-            Assert.Equal(20, codeTokenTextBlock!.LineHeight);
-            Assert.True(codeTokenTextBlock.Bounds.Height >= 19, $"Expected code token text to reserve a non-clipping line box. Bounds={codeTokenTextBlock.Bounds.Height}");
+            Assert.NotNull(codeContentOwner);
+            Assert.Equal(20, codeContentOwner!.LineHeight);
+            Assert.True(codeContentOwner.Bounds.Height >= 39, $"Expected code content text to reserve non-clipping line boxes. Bounds={codeContentOwner.Bounds.Height}");
 
             window.Close();
             await fakeSession.DisposeAsync();

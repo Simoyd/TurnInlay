@@ -37,19 +37,35 @@ public partial class OpenCodeControl
             .ToArray();
 
         var submittedDraft = new ComposerDraftSnapshot(text, attachments);
-        var historyEntry = CreatePromptHistoryEntry(text, attachments);
-        var keepExactRuntimeActionDraft = TryGetExactEnabledRuntimeActionSlashCommand(text, out _, out _);
-        if (keepExactRuntimeActionDraft)
+        var submittedDraftVersion = _composerDraftVersion;
+        if (!string.IsNullOrWhiteSpace(text) || attachments.Length > 0)
         {
-            ClearComposerSuggestions();
-            ResetPromptHistoryNavigation();
-        }
-        else
-        {
-            ClearSubmittedComposerDraft();
+            await EnsureAutomaticStartupAsync().ConfigureAwait(false);
         }
 
-        var restoreVersion = _composerDraftVersion;
+        var keepExactRuntimeActionDraft = false;
+        var restoreSubmittedDraft = false;
+        var restoreVersion = 0L;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            keepExactRuntimeActionDraft = TryGetExactEnabledRuntimeActionSlashCommand(text, out _, out _);
+            if (_composerDraftVersion != submittedDraftVersion)
+            {
+                return;
+            }
+
+            restoreSubmittedDraft = true;
+            if (keepExactRuntimeActionDraft)
+            {
+                ClearComposerSuggestions();
+                ResetPromptHistoryNavigation();
+                restoreVersion = _composerDraftVersion;
+                return;
+            }
+
+            ClearSubmittedComposerDraft();
+            restoreVersion = _composerDraftVersion;
+        });
 
         try
         {
@@ -57,17 +73,21 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            if (restoreSubmittedDraft)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            }
             throw;
         }
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (keepExactRuntimeActionDraft)
+            if (keepExactRuntimeActionDraft && restoreSubmittedDraft)
             {
                 ClearSubmittedComposerDraftIfUnchanged(restoreVersion);
             }
 
+            var historyEntry = CreatePromptHistoryEntry(text, attachments);
             if (historyEntry is not null)
             {
                 AddPromptHistoryEntry(historyEntry.Value);
@@ -111,6 +131,12 @@ public partial class OpenCodeControl
 
     private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
     {
+        if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
+        {
+            return;
+        }
+
+        await EnsureAutomaticStartupAsync().ConfigureAwait(false);
         var isActiveRunFollowUp = IsActiveRunFollowUpComposerMode();
         if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
         {
@@ -664,6 +690,7 @@ public partial class OpenCodeControl
         if (e.Property == TextBox.TextProperty)
         {
             _composerDraftVersion++;
+            ApplyPropertyState();
         }
 
         if (e.Property == TextBox.TextProperty || e.Property == TextBox.CaretIndexProperty)
@@ -881,7 +908,6 @@ public partial class OpenCodeControl
                && _viewModel.HasNoPendingInteraction
                && _ownsSession
                && _activeSession is IOpenCodeConversationLifecycleSession
-               && RuntimeConfiguration is not null
                && _activeSession.State is OpenCodeSessionState.Ready or OpenCodeSessionState.Faulted;
     }
 

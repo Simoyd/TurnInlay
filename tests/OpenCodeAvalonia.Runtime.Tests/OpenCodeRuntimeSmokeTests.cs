@@ -168,6 +168,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             });
+            var runtimeSession = Assert.IsType<OpenCodeRuntimeSession>(session);
             var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
             var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
             var followUpPrompt = $"OCA active-run follow-up prompt {Guid.NewGuid():N}";
@@ -186,6 +187,10 @@ public sealed class OpenCodeRuntimeSmokeTests
                 () => session.Messages.Any(message =>
                     message.Role == OpenCodeMessageRole.User
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(firstPrompt, StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => HasCompletedSubmitReconciliation(runtimeSession),
                 TimeSpan.FromSeconds(30),
                 () => DescribeSession(session));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
@@ -1601,6 +1606,35 @@ public sealed class OpenCodeRuntimeSmokeTests
     private static string DescribeSession(IOpenCodeSession session)
     {
         return $"SessionId={session.SessionId}; State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}; Tools={session.ToolActivities.Count}";
+    }
+
+    private static bool HasCompletedSubmitReconciliation(OpenCodeRuntimeSession session)
+    {
+        var trace = session.ExportDiagnosticTraceWindows();
+        return EnumerateRefreshSummaries(trace).Any(static summary =>
+            string.Equals(summary.Source, "submit", StringComparison.Ordinal)
+            && string.Equals(summary.Status, "complete", StringComparison.Ordinal)
+            && summary.PendingLiveMessageCountAfterMerge == 0
+            && summary.PendingLivePartCountAfterMerge == 0);
+    }
+
+    private static IEnumerable<OpenCodeRuntimeDiagnosticRefreshSummary> EnumerateRefreshSummaries(OpenCodeRuntimeDiagnosticTraceSnapshot trace)
+    {
+        if (trace.Current is not null)
+        {
+            foreach (var summary in trace.Current.RefreshSummaries)
+            {
+                yield return summary;
+            }
+        }
+
+        foreach (var window in trace.Completed)
+        {
+            foreach (var summary in window.RefreshSummaries)
+            {
+                yield return summary;
+            }
+        }
     }
 
     private static bool Contains(string? value, string expected)

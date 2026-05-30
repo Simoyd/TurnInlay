@@ -16,6 +16,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Testing;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
@@ -60,6 +61,9 @@ public sealed partial class OpenCodeControlTests
             var composerMinHeight = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight");
             var defaultMinHeight = ReadResource<double>(control, "OpenCodeControlButtonMinHeight");
             var composerMinWidth = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinWidth");
+            var composerRadius = ReadResource<CornerRadius>(control, "OpenCodeControlComposerSurfaceCornerRadius");
+            Assert.Equal(new Thickness(5, 0), composerPadding);
+            Assert.Equal(20, composerMinHeight);
             Assert.True(composerPadding.Top < defaultPadding.Top);
             Assert.True(composerPadding.Bottom < defaultPadding.Bottom);
             Assert.True(composerMinHeight < defaultMinHeight);
@@ -69,6 +73,10 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(composerMinHeight, submitButton.MinHeight);
             Assert.Equal(composerMinWidth, cancelButton.MinWidth);
             Assert.Equal(composerMinWidth, submitButton.MinWidth);
+            Assert.Equal(composerMinWidth, cancelButton.Width);
+            Assert.Equal(composerMinWidth, submitButton.Width);
+            Assert.Equal(composerRadius, cancelButton.CornerRadius);
+            Assert.Equal(composerRadius, submitButton.CornerRadius);
             Assert.Equal(HorizontalAlignment.Center, cancelButton.HorizontalContentAlignment);
             Assert.Equal(HorizontalAlignment.Center, submitButton.HorizontalContentAlignment);
             Assert.Equal(VerticalAlignment.Center, cancelButton.VerticalContentAlignment);
@@ -189,6 +197,12 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetMaxWidth"), runTargetContent.MaxWidth);
             Assert.DoesNotContain(runTargetContent.Children.OfType<TextBlock>(), block => string.Equals(block.Text, "v", StringComparison.Ordinal));
             Assert.IsType<ShapePath>(runTargetContent.Children[1]);
+            var selectorLineHeight = ReadResource<double>(control, "OpenCodeControlComposerSelectorLineHeight");
+            var agentText = GetVisibleComposerSelectorText(agentPicker);
+            var runTargetText = GetVisibleComposerSelectorText(runTargetButton);
+            Assert.Equal(selectorLineHeight, agentText.LineHeight);
+            Assert.Equal(selectorLineHeight, runTargetText.LineHeight);
+            AssertComposerSelectorTextBaselinesAligned(agentPicker, runTargetButton, control, 1.0);
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), cancelButton!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), submitButton!.Padding);
@@ -742,12 +756,27 @@ public sealed partial class OpenCodeControlTests
             var composerBounds = GetBoundsRelativeTo(composer!, control);
             var submitBounds = GetBoundsRelativeTo(submitButton!, control);
             var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
+            var railGap = ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap");
+            var primaryActionWidth = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinWidth");
+            var promptPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
+            var expectedTwoLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight")
+                * ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines")
+                + promptPadding.Top
+                + promptPadding.Bottom
+                + composer!.BorderThickness.Top
+                + composer.BorderThickness.Bottom;
+            var railHeight = submitBounds.Height + railGap + cancelBounds.Height;
             Assert.True(submitBounds.Left >= composerBounds.Right - tolerance, "Compact Send should sit to the right of the prompt.");
             Assert.True(cancelBounds.Left >= composerBounds.Right - tolerance, "Compact Stop should sit to the right of the prompt.");
             Assert.InRange(Math.Abs(submitBounds.Left - cancelBounds.Left), 0, tolerance);
             Assert.InRange(Math.Abs(submitBounds.Width - cancelBounds.Width), 0, tolerance);
             Assert.InRange(Math.Abs(submitBounds.Right - cancelBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(submitBounds.Width - primaryActionWidth), 0, tolerance);
+            Assert.InRange(Math.Abs(cancelBounds.Width - primaryActionWidth), 0, tolerance);
             Assert.True(submitBounds.Top < cancelBounds.Top, "Compact rail should place Send above Stop.");
+            Assert.InRange(Math.Abs(cancelBounds.Top - submitBounds.Bottom - railGap), 0, tolerance);
+            Assert.True(railHeight <= expectedTwoLineHeight + tolerance, "Compact Stop/Send rail should fit within the two-line prompt height.");
+            Assert.InRange(Math.Abs(composerBounds.Height - expectedTwoLineHeight), 0, tolerance);
             Assert.InRange(Math.Abs(cancelBounds.Bottom - composerBounds.Bottom), 0, tolerance);
 
             composer.Focus();
@@ -793,12 +822,26 @@ public sealed partial class OpenCodeControlTests
             var disabledComposerBounds = GetBoundsRelativeTo(disabledComposer!, disabledControl);
             var disabledSubmitBounds = GetBoundsRelativeTo(disabledSubmitButton, disabledControl);
             var disabledCancelBounds = GetBoundsRelativeTo(disabledCancelButton, disabledControl);
+            var disabledRailGap = ReadResource<double>(disabledControl, "OpenCodeControlComposerPrimaryRailGap");
+            var disabledPrimaryActionWidth = ReadResource<double>(disabledControl, "OpenCodeControlComposerPrimaryActionMinWidth");
+            var disabledPromptPadding = ReadResource<Thickness>(disabledControl, "OpenCodeControlComposerTextBoxPadding");
+            var disabledRailHeight = disabledSubmitBounds.Height + disabledRailGap + disabledCancelBounds.Height;
+            var disabledExpectedTwoLineHeight = ReadResource<double>(disabledControl, "OpenCodeControlComposerTextBoxLineHeight")
+                * ReadResource<int>(disabledControl, "OpenCodeControlComposerTextBoxMinLines")
+                + disabledPromptPadding.Top
+                + disabledPromptPadding.Bottom
+                + disabledComposer!.BorderThickness.Top
+                + disabledComposer.BorderThickness.Bottom;
             Assert.True(disabledSubmitBounds.Left >= disabledComposerBounds.Right - tolerance, "Compact disabled Send should sit to the right of the prompt.");
             Assert.True(disabledCancelBounds.Left >= disabledComposerBounds.Right - tolerance, "Compact disabled Stop should sit to the right of the prompt.");
             Assert.InRange(Math.Abs(disabledSubmitBounds.Left - disabledCancelBounds.Left), 0, tolerance);
             Assert.InRange(Math.Abs(disabledSubmitBounds.Width - disabledCancelBounds.Width), 0, tolerance);
             Assert.InRange(Math.Abs(disabledSubmitBounds.Right - disabledCancelBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Width - disabledPrimaryActionWidth), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledCancelBounds.Width - disabledPrimaryActionWidth), 0, tolerance);
             Assert.True(disabledSubmitBounds.Top < disabledCancelBounds.Top, "Compact disabled rail should place Send above Stop.");
+            Assert.True(disabledRailHeight <= disabledExpectedTwoLineHeight + tolerance, "Compact disabled Stop/Send rail should fit within the two-line prompt height.");
+            Assert.InRange(Math.Abs(disabledComposerBounds.Height - disabledExpectedTwoLineHeight), 0, tolerance);
             Assert.InRange(Math.Abs(disabledCancelBounds.Bottom - disabledComposerBounds.Bottom), 0, tolerance);
             Assert.InRange(Math.Abs(disabledSubmitBounds.Width - submitBounds.Width), 0, tolerance);
             Assert.InRange(Math.Abs(disabledCancelBounds.Width - cancelBounds.Width), 0, tolerance);
@@ -965,6 +1008,7 @@ public sealed partial class OpenCodeControlTests
             Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
             Assert.True(attachBounds.Right + actionGap <= agentBounds.Left + tolerance, "Compact Attach should occupy the left column while the selector group starts in the right column.");
             Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
+            AssertComposerSelectorTextBaselinesAligned(agentPicker, runTargetButton, control, 1.0);
             Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Primary agent and run target should stay on one compact row while they fit together.");
             Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
             Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact secondary-row measure should contain every arranged control.");
@@ -1629,20 +1673,118 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task FirstPromptSubmissionAwaitsAutomaticStartupAndSubmitsOnce()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupCount = 0;
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    Interlocked.Increment(ref startupCount);
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            var submitTask = control.SubmitPromptAsync("first prompt");
+            await Task.Delay(100);
+            Assert.False(submitTask.IsCompleted);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            startupRelease.SetResult();
+            await submitTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => fakeSession.SubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, startupCount);
+            Assert.Equal("first prompt", fakeSession.LastSubmittedText);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstComposerSubmitPreservesNewerDraftTypedWhileAutomaticStartupIsPending()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "send this";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            composer.Text = "keep this newer draft";
+            composer.CaretIndex = composer.Text.Length;
+
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.SubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("send this", fakeSession.LastSubmittedText);
+            Assert.Equal("keep this newer draft", composer.Text);
+            Assert.Equal("keep this newer draft", control.GetDraftText());
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerExecutesNewAsControlOwnedBuiltinCommand()
     {
         await _session.Dispatch(async () =>
         {
             var firstSession = FakeSession.CreatePowerUser();
             var startConfigurations = new List<OpenCodeRuntimeConfiguration>();
+            using var workspace = TemporaryDirectory.Create();
+            using var storage = TemporaryDirectory.Create();
             var control = new OpenCodeControl
             {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
                 RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                 {
-                    WorkspacePath = "C:/repo",
+                    WorkspacePath = workspace.Path,
                     ExistingSessionId = "ses-existing",
                 },
-                StorageRoot = "C:/storage",
+                StorageRoot = storage.Path,
                 PersistenceOptions = new OpenCodePersistenceOptions
                 {
                     Enabled = true,
@@ -1668,7 +1810,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             composer!.Text = "/";
             composer.CaretIndex = composer.Text.Length;
-            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/README.md", "text/markdown", "README.md")]);
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment($"file:///{workspace.Path}/README.md", "text/markdown", "README.md")]);
             await Task.Delay(75);
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
@@ -1695,6 +1837,42 @@ public sealed partial class OpenCodeControlTests
             Assert.Empty(firstSession.Messages);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachments.IsVisible);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerExecutesNewForAutomaticControlOwnedSessionWithoutPublicRuntimeConfiguration()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(fakeSession)));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
+            Assert.Null(control.RuntimeConfiguration);
+
+            composer!.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Null(control.RuntimeConfiguration);
+            Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
             await control.ResetAsync();
@@ -2142,6 +2320,106 @@ public sealed partial class OpenCodeControlTests
 
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstAutomaticComposerRuntimeCommandDoesNotEnterPromptHistory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
+            Assert.Equal("branch", fakeSession.LastCommandInvocation.Arguments);
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.CaretIndex = 0;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstAutomaticComposerRuntimeActionDoesNotEnterPromptHistory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                {
+                    startupEntered.SetResult();
+                    await startupRelease.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(75);
+            startupRelease.SetResult();
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+
+            composer.CaretIndex = 0;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -3295,5 +3573,24 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static TextBlock GetVisibleComposerSelectorText(Control selector)
+    {
+        return Assert.Single(selector.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block => IsEffectivelyVisible(block) && !string.IsNullOrWhiteSpace(block.Text)));
+    }
+
+    private static void AssertComposerSelectorTextBaselinesAligned(ComboBox agentPicker, Button runTargetButton, Visual ancestor, double tolerance)
+    {
+        var agentText = GetVisibleComposerSelectorText(agentPicker);
+        var runTargetText = GetVisibleComposerSelectorText(runTargetButton);
+        var agentBounds = GetBoundsRelativeTo(agentText, ancestor);
+        var runTargetBounds = GetBoundsRelativeTo(runTargetText, ancestor);
+
+        Assert.InRange(Math.Abs(agentText.LineHeight - runTargetText.LineHeight), 0, tolerance);
+        Assert.InRange(Math.Abs(agentBounds.Top - runTargetBounds.Top), 0, tolerance);
+        Assert.InRange(Math.Abs(agentBounds.Height - runTargetBounds.Height), 0, tolerance);
     }
 }

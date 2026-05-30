@@ -13,6 +13,17 @@ internal enum ZellijSampleStartupFailureKind
     ExternalRuntimeStartupFailed,
 }
 
+internal enum ZellijSamplePaneOperationKind
+{
+    None,
+    Starting,
+    Resetting,
+    SwitchingWorkspace,
+    Closing,
+    WorkspaceRemoval,
+    Shutdown,
+}
+
 public sealed class ZellijSamplePane
 {
     private static readonly Thickness ThinPaneChromePadding = new(0);
@@ -25,6 +36,7 @@ public sealed class ZellijSamplePane
         WorkspaceOverrideReference = string.IsNullOrWhiteSpace(workspaceOverride) ? null : ZellijSampleWorkspaceReference.Local(workspaceOverride);
         Control = new OpenCodeControl
         {
+            StartupMode = OpenCodeControlStartupMode.HostManaged,
             HeaderTitle = title,
             PlaceholderText = $"Prompt {title}",
             AllowUserInput = true,
@@ -50,6 +62,10 @@ public sealed class ZellijSamplePane
 
     public bool IsOperationInProgress { get; set; }
 
+    internal long OperationGeneration { get; set; }
+
+    internal ZellijSamplePaneOperationKind OperationKind { get; set; }
+
     public bool StartupFailed { get; set; }
 
     internal ZellijSampleStartupFailureKind StartupFailureKind { get; set; }
@@ -58,7 +74,19 @@ public sealed class ZellijSamplePane
 
     public bool HasRecordedUserPrompt { get; set; }
 
+    public bool HasSubmittedPromptInCurrentRun { get; set; }
+
     public OpenCodeSessionState LastKnownSessionState { get; set; } = OpenCodeSessionState.Uninitialized;
+
+    public string LastKnownSessionStatusText { get; set; } = "Not started";
+
+    public bool HasPendingApprovalRequest { get; set; }
+
+    public bool HasPendingQuestionRequest { get; set; }
+
+    public bool HasRaisedError { get; set; }
+
+    public string? LastRaisedErrorMessage { get; set; }
 
     public bool ObservedActiveSessionInCurrentRun { get; set; }
 
