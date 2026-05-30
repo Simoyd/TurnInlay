@@ -6,6 +6,7 @@
 - Date: 2026-05-29.
 - Trigger: user manual screenshots after `5c42399` reported two regressions: normal transcript bubbles cannot select multiple visible lines, and fenced code blocks no longer allow pointer text selection at all.
 - Scope: plan the next fix for transcript text selection inside one visual transcript unit; do not implement in this lane.
+- Locked user decision, 2026-05-29: fenced code blocks must keep syntax highlighting and must become selectable. Plain-text code blocks are not an acceptable fallback; if the current inline-rich approach fails, the implementation must try another syntax-preserving design.
 
 ## Goal
 
@@ -32,7 +33,7 @@ Restore and improve user-visible pointer text selection in transcript content:
 | --- | --- | --- |
 | Manual UI proof | Required for final confidence | Current evidence includes user screenshots and source/test analysis. Agents must not launch DebugHost/Zellij SampleHost unless explicitly authorized for that exact UI launch. Implementation can add headless pointer tests, but final desktop feel should still be reported as manual/operator-owned unless delegated. |
 | Previous validation gap | Confirmed | Prior tests proved programmatic `SelectionStart`/`SelectionEnd`/`SelectAll` and structure, not real pointer-drag selection in the transcript. The recovery implementation must add pointer/input-oriented proof or explicitly record why headless pointer proof is blocked. |
-| Syntax highlighting versus robust selection | Open tradeoff, no fallback accepted yet | The preferred route is to preserve syntax highlighting and fix pointer selection. If Avalonia inline selection cannot be made pointer-selectable, ask before accepting a plain-text code fallback that loses token coloring. |
+| Syntax highlighting versus robust selection | User decision locked | Syntax highlighting is an absolute must and selection is also required. Plain-text code blocks are rejected as a fallback. If the current inline-rich selectable owner cannot support pointer selection, use another syntax-preserving design such as a selection-aware code control, an accessible layered text/visual design that keeps selected text precise, or another native/Avalonia approach that preserves token coloring. |
 | Whole-bubble markdown selection | Partially promoted by user report | User specifically says normal bubble cannot select multiple lines. Implement the smallest useful same-bubble prose/detail selection island first; do not silently expand to cross-bubble or prose-to-code selection. |
 
 ## Investigation Lanes
@@ -67,7 +68,7 @@ Restore and improve user-visible pointer text selection in transcript content:
 | --- | --- | --- | --- | --- |
 | Keep current structure and add more programmatic tests | Does not fix user-visible issue | None | High false confidence | Reject. |
 | Fix only code block pointer selection, leave markdown block fragmentation | Restores code, but user still cannot select multi-block normal bubbles | Small | Does not satisfy latest user report | Insufficient alone. |
-| Plain `SelectableTextBlock Text=Code` for code blocks | Likely restores code pointer selection | Loses syntax colors | Medium product tradeoff | Fallback only after proof/approval. |
+| Plain `SelectableTextBlock Text=Code` for code blocks | Likely restores code pointer selection | Loses syntax colors | Violates locked user decision | Rejected as fallback. |
 | Read-only multiline `TextBox` for code/prose islands | Robust native pointer selection/copy | Caret/focus/template/chrome differences, syntax loss | Medium-high | Spike only if `SelectableTextBlock` cannot be made reliable. |
 | Bubble-level hidden/overlay selectable plain text over styled visuals | Can select full plain text while visuals remain styled | Alignment, selection highlight, accessibility, copy mapping risks | High | Avoid for first fix. |
 | Custom selection host for transcript islands | Full control over selection and styling | Large new input/rendering surface | High | Later only if native controls fail. |
@@ -93,9 +94,11 @@ Recommended first implementation attempts:
 
 1. Keep `SelectableCodeBlockText` but test whether using a canonical `Text` value plus styled spans is possible without clearing `Text`, or whether Avalonia selection requires `Text` to be set for pointer selection.
 2. Test whether changing the horizontal scroll container interaction is enough: keep scrollbars and wheel/trackpad behavior, but do not let drag over text be treated as horizontal scroll input.
-3. If inline-only pointer selection remains broken, pause before switching to plain text. The fallback is one plain multiline `SelectableTextBlock Text={Binding Code}` that preserves exact selection and copy but loses token colors.
+3. If inline-only pointer selection remains broken, do **not** switch to plain text. Try another syntax-preserving route: a selection-aware code control, a layered visible-token plus precise selectable-text design with correct hit testing/accessibility, or a native Avalonia text surface that can keep token foregrounds and real selection.
 
 Do **not** implement custom whole-code copy on arbitrary selected ranges; it would hide a broken selection model and fail the user's precision-selection need.
+
+Do **not** treat loss of token coloring as an acceptable product tradeoff for code blocks. The fallback space is syntax-preserving alternatives, not plain code text.
 
 ### Phase 3: Fix Normal Bubble Same-Island Selection Conservatively
 
@@ -121,6 +124,7 @@ During implementation, update:
 Automated acceptance:
 
 - Pointer-oriented test proves rendered code block selection produces non-empty selected text across at least two lines.
+- Rendered code blocks preserve representative syntax highlighting while selection works; tests should check at least keyword/number/string or equivalent token foreground evidence after the selected implementation path.
 - Pointer-oriented test proves rendered normal prose/detail selection can span multiple visible/wrapped lines inside one intended selectable island.
 - Selected-copy path copies only selected text for both prose/detail and code, not the whole bubble/code block unless `SelectAll` is used.
 - Copy-code button still copies exact whole code.
@@ -149,6 +153,7 @@ Start from this planning branch or a fresh worktree from current `origin/dev`, t
 
 1. Add failing pointer-oriented tests for current code/prose behavior.
 2. Fix code-block pointer selection first, because the latest change regressed prior code selection behavior.
-3. Add same-island normal bubble selection for non-code prose/detail text.
-4. Update docs/current-state and plan routing.
-5. Validate with focused tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Speed!=Slow`, docs checks, and manual smoke if explicitly delegated.
+3. Preserve syntax highlighting as non-negotiable; if one syntax-preserving approach fails, try another rather than downgrading code blocks to plain text.
+4. Add same-island normal bubble selection for non-code prose/detail text.
+5. Update docs/current-state and plan routing.
+6. Validate with focused tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Speed!=Slow`, docs checks, and manual smoke if explicitly delegated.

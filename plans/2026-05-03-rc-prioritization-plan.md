@@ -10,6 +10,8 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 
 Current status note, 2026-05-28: active-run follow-up steering has a local normalized control/runtime implementation by explicit user promotion and max-confidence review. It keeps ordinary submit ready-only, adds a separate prompt-only follow-up path, and has linux-x64 current-RID selected-sidecar proof through `Risk=RuntimeSidecar`; broader Windows/current-RID WU11 release evidence remains later.
 
+Current status note, 2026-05-29: transcript text selection recovery is a visible pre-RC quality gate after user screenshots showed normal bubbles cannot select multiple visible lines and fenced code blocks cannot be pointer-selected. Route through `plans/2026-05-29-transcript-selection-recovery-plan.md`. User decision is locked: code blocks must keep syntax highlighting and must support selection; plain-text code blocks are not an acceptable fallback.
+
 Earlier status note, 2026-05-03: the broad read-only research step requested by this plan is recorded in `plans/2026-05-03-rc-broad-research-synthesis-plan.md`. That synthesis raises implementation confidence and records validation matrices, but it does not implement or validate the remaining pre-RC work units.
 
 ## Review Input
