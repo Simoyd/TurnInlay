@@ -34,8 +34,10 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
     private const double StackedPaneTabMaxWidth = 156;
+    private const int MaxConcurrentPaneShutdowns = 3;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
+    private static readonly IBrush FocusCueBrush = Brush.Parse("#7AA2F7");
     private static readonly OpenCodePersistenceOptions PanePersistenceOptions = new()
     {
         Enabled = true,
@@ -52,12 +54,16 @@ public sealed class MainWindow : Window
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private readonly DispatcherTimer _shellStateAutosaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
-    private readonly SemaphoreSlim _shellStateSaveGate = new(1, 1);
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
     private IReadOnlyList<ComboBoxItem> _layoutSelectorItems = Array.Empty<ComboBoxItem>();
     private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly SemaphoreSlim _workspaceRemovalGate = new(1, 1);
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
+    private readonly Dictionary<string, Border> _paneSlotHosts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenCodeControl> _mountedPaneControls = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TextBlock> _workspaceActivityBadges = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<TextBlock>> _paneActivityBadges = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TextBlock> _panePlaceholderStatusBlocks = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly ScrollViewer _workspaceHeaderScroller;
@@ -76,12 +82,24 @@ public sealed class MainWindow : Window
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
     private bool _rendering;
+    private long _renderGeneration;
+    private string _paneGridLayoutFingerprint = string.Empty;
+    private CancellationTokenSource? _renderHydrationCts;
+    private Task _renderHydrationTask = Task.CompletedTask;
+    private FocusRestoreTarget? _lastRenderFocusRestoreTarget;
+    private int _renderHydrationCancellationDisposalCount;
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
     private bool _defaultStartupStarted;
     private bool _startupFatal;
     private bool _suppressShellStateSave;
     private bool _shellStateDirty;
+    private long _shellStateSaveGeneration;
+    private bool _shellStateSaveLoopRunning;
+    private bool _shellStateSaveRequested;
+    private bool _shellStateSaveForceSnapshot;
+    private Task<bool> _shellStateSaveDrainTask = Task.FromResult(true);
+    private Exception? _lastShellStateSaveError;
     private string? _lastSavedShellStateFingerprint;
     private string? _shellStateSaveSuppressedWarning;
     private bool _allowUnlockedSaveFailureForInvalidPath;
@@ -98,6 +116,12 @@ public sealed class MainWindow : Window
     private sealed record CatalogModelItem(string ProviderId, string ModelId, string DisplayText);
 
     private sealed record CatalogVariantItem(string? Variant, string DisplayText);
+
+    private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
+
+    internal sealed record RenderHydrationGateContext(long Generation, string Reason, string PaneId, CancellationToken CancellationToken);
+
+    private sealed record PaneOperationSnapshot(string PaneId, long OperationGeneration);
 
     private enum ShellStateSaveUrgency
     {
@@ -170,10 +194,12 @@ public sealed class MainWindow : Window
         Closing += OnClosing;
         Closed += (_, _) =>
         {
+            _renderHydrationCts?.Cancel();
+            _renderHydrationCts?.Dispose();
             _shellStateAutosaveTimer.Stop();
             _shellStateLock?.Dispose();
         };
-        RenderActiveTab();
+        RequestRender("initial render");
     }
 
     public IReadOnlyList<ZellijSampleTab> Tabs => _tabs;
@@ -242,11 +268,35 @@ public sealed class MainWindow : Window
 
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
 
+    internal Func<RenderHydrationGateContext, Task>? RenderHydrationGateForTesting { get; set; }
+
+    internal long RenderGenerationForTesting => _renderGeneration;
+
+    internal long PlaceholderCommittedRenderGenerationForTesting { get; private set; }
+
+    internal long HydratedRenderGenerationForTesting { get; private set; }
+
+    internal int StaleHydrationDropCountForTesting { get; private set; }
+
+    internal Task LatestRenderHydrationForTesting => _renderHydrationTask;
+
+    internal int RenderHydrationCancellationDisposalCountForTesting => _renderHydrationCancellationDisposalCount;
+
+    internal IReadOnlyList<string> PlaceholderPaneIdsForTesting => _paneSlotHosts
+        .Where(slot => slot.Value.Child is not OpenCodeControl)
+        .Select(slot => slot.Key)
+        .ToArray();
+
     public void SelectTab(int index)
     {
         if (index < 0 || index >= _tabs.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        if (TryBlockShutdownStarted("Select"))
+        {
+            return;
         }
 
         if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
@@ -255,11 +305,16 @@ public sealed class MainWindow : Window
         }
 
         _activeTabIndex = index;
-        RenderActiveTab();
+        RequestRender("active workspace changed");
         MarkShellStateDirty("active workspace changed");
     }
 
     private void SelectTabById(string tabId)
+    {
+        SelectTabById(tabId, CaptureFocusedRestoreTarget());
+    }
+
+    private void SelectTabById(string tabId, FocusRestoreTarget? focusedTarget)
     {
         var index = FindTabIndexById(tabId);
         if (index < 0)
@@ -268,11 +323,38 @@ public sealed class MainWindow : Window
             return;
         }
 
-        SelectTab(index);
+        SelectTab(index, focusedTarget);
+    }
+
+    private void SelectTab(int index, FocusRestoreTarget? focusedTarget)
+    {
+        if (index < 0 || index >= _tabs.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        if (TryBlockShutdownStarted("Select"))
+        {
+            return;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
+        {
+            return;
+        }
+
+        _activeTabIndex = index;
+        RequestRender("active workspace changed", focusedTarget);
+        MarkShellStateDirty("active workspace changed");
     }
 
     public void SelectLayout(string layoutName)
     {
+        if (TryBlockShutdownStarted("Layout change"))
+        {
+            return;
+        }
+
         if (TryBlockWorkspaceRemovalPending(ActiveTab, "Layout change"))
         {
             return;
@@ -293,12 +375,17 @@ public sealed class MainWindow : Window
         }
 
         ActiveTab.SelectedLayoutName = layoutName;
-        RenderActiveTab();
+        RequestRender("layout changed");
         MarkShellStateDirty("layout changed");
     }
 
     public void CycleLayout(int delta)
     {
+        if (TryBlockShutdownStarted("Layout change"))
+        {
+            return;
+        }
+
         if (TryBlockWorkspaceRemovalPending(ActiveTab, "Layout change"))
         {
             return;
@@ -326,7 +413,7 @@ public sealed class MainWindow : Window
         }
 
         ActiveTab.SelectedLayoutName = names[nextIndex];
-        RenderActiveTab();
+        RequestRender("layout cycled");
         MarkShellStateDirty("layout cycled");
     }
 
@@ -361,6 +448,11 @@ public sealed class MainWindow : Window
     internal ZellijSamplePane? AddPaneToActiveTab()
     {
         var tab = ActiveTab;
+        if (TryBlockShutdownStarted("Add pane"))
+        {
+            return null;
+        }
+
         if (TryBlockWorkspaceRemovalPending(tab, "Add pane"))
         {
             return null;
@@ -369,11 +461,9 @@ public sealed class MainWindow : Window
         var pane = tab.CreateNextPane();
         WirePaneControl(pane);
         tab.Panes.Add(pane);
-        RenderActiveTab();
-        if (TrySelectPaneInAnyStack(tab, pane.Id, CurrentArrangement.Root))
-        {
-            RenderActiveTab();
-        }
+        var previewArrangement = ArrangeTab(tab);
+        TrySelectPaneInAnyStack(tab, pane.Id, previewArrangement.Root);
+        RequestRender("pane added");
 
         _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
         MarkShellStateDirty("pane added", ShellStateSaveUrgency.Immediate);
@@ -383,6 +473,11 @@ public sealed class MainWindow : Window
 
     internal ZellijSampleTab? AddWorkspace(string title, string workspacePath)
     {
+        if (TryBlockShutdownStarted("Add workspace"))
+        {
+            return null;
+        }
+
         if (TryBlockAnyWorkspaceRemovalPending("Add workspace"))
         {
             return null;
@@ -416,7 +511,7 @@ public sealed class MainWindow : Window
 
         _tabs.Add(tab);
         _activeTabIndex = _tabs.Count - 1;
-        RenderActiveTab();
+        RequestRender("workspace added");
         _statusText = $"Added workspace {tab.Title}; starting initial pane...";
         MarkShellStateDirty("workspace added", ShellStateSaveUrgency.Immediate);
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
@@ -425,6 +520,11 @@ public sealed class MainWindow : Window
 
     internal bool RenameWorkspace(string workspaceId, string title)
     {
+        if (TryBlockShutdownStarted("Rename"))
+        {
+            return false;
+        }
+
         var tab = FindTabByIdOrDefault(workspaceId);
         if (tab is null)
         {
@@ -445,7 +545,7 @@ public sealed class MainWindow : Window
 
         var previousTitle = tab.Title;
         tab.Title = normalizedTitle;
-        RenderActiveTab();
+        RequestRender("workspace renamed");
         _statusText = $"Renamed workspace {previousTitle} to {tab.Title}. Pane titles and runtime sessions were not renamed.";
         MarkShellStateDirty("workspace renamed");
         return true;
@@ -453,6 +553,11 @@ public sealed class MainWindow : Window
 
     internal bool ChangeWorkspacePath(string workspaceId, string workspacePath)
     {
+        if (TryBlockShutdownStarted("Workspace path change"))
+        {
+            return false;
+        }
+
         var tab = FindTabByIdOrDefault(workspaceId);
         if (tab is null)
         {
@@ -472,7 +577,7 @@ public sealed class MainWindow : Window
         }
 
         tab.WorkspacePath = normalizedWorkspacePath;
-        RenderActiveTab();
+        RequestRender("workspace path changed");
         _statusText = $"Workspace path for {tab.Title} updated. Started panes keep their current workspace until an empty pane is switched or restarted.";
         MarkShellStateDirty("workspace path changed");
         return true;
@@ -485,6 +590,11 @@ public sealed class MainWindow : Window
 
     private async Task<bool> RemoveWorkspaceAsync(string workspaceId, CancellationToken cancellationToken)
     {
+        if (TryBlockShutdownStarted("Remove workspace"))
+        {
+            return false;
+        }
+
         await _workspaceRemovalGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
@@ -497,67 +607,76 @@ public sealed class MainWindow : Window
 
             if (_tabs.Count == 1)
             {
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = "Remove blocked because at least one workspace is required.";
                 return false;
             }
 
             if (IsPrimaryWorkspace(tab))
             {
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = $"Remove blocked for primary workspace {tab.Title}; new workspaces copy its default model.";
                 return false;
             }
 
             if (tab.Panes.Any(pane => pane.IsOperationInProgress))
             {
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = $"Remove blocked for {tab.Title}; a pane operation is in progress.";
                 return false;
             }
-
-            _workspacesPendingRemoval.Add(tab.Id);
-            RenderActiveTab();
 
             var paneSnapshot = tab.Panes.ToArray();
             var titleSnapshot = tab.Title;
             var workspacePathSnapshot = tab.WorkspacePath;
             var startedPanes = tab.Panes.Where(pane => pane.IsStarted).ToArray();
-            var failures = new List<Exception>();
-            foreach (var pane in startedPanes)
+            var removalGeneration = unchecked(tab.RemovalGeneration + 1);
+            tab.RemovalGeneration = removalGeneration;
+            _workspacesPendingRemoval.Add(tab.Id);
+            var shutdownOperations = startedPanes
+                .Select(pane => new PaneOperationSnapshot(pane.Id, TryBeginPaneOperation(pane, ZellijSamplePaneOperationKind.WorkspaceRemoval, out var operationGeneration) ? operationGeneration : -1))
+                .Where(operation => operation.OperationGeneration >= 0)
+                .ToArray();
+            if (shutdownOperations.Length != startedPanes.Length)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                pane.IsOperationInProgress = true;
-                UpdatePaneButtons(pane);
-                try
+                foreach (var operation in shutdownOperations)
                 {
-                    _statusText = $"Removing {tab.Title}; shutting down {pane.Title} first.";
-                    await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
-                    pane.IsStarted = false;
+                    EndPaneOperation(operation.PaneId, operation.OperationGeneration);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    failures.Add(new InvalidOperationException($"Failed to shut down pane {pane.Title} ({pane.Id}).", ex));
-                }
-                finally
-                {
-                    pane.IsOperationInProgress = false;
-                    UpdatePaneButtons(pane);
-                }
+
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RequestRender("workspace removal blocked");
+                _statusText = $"Remove blocked for {tab.Title}; a pane operation started while removal was being prepared.";
+                return false;
             }
+
+            _statusText = $"Removing {tab.Title}; shutting down {startedPanes.Length} started pane(s).";
+            RequestRender("workspace removal pending");
+            var failures = await ShutdownPanesWithBoundedConcurrencyAsync(shutdownOperations, ZellijSamplePaneOperationKind.WorkspaceRemoval, cancellationToken).ConfigureAwait(true);
 
             if (failures.Count > 0)
             {
                 _workspacesPendingRemoval.Remove(tab.Id);
-                RenderActiveTab();
+                ClearPaneOperations(shutdownOperations);
+                RequestRender("workspace removal failed");
                 _statusText = $"Failed to remove {tab.Title}: shutdown failed and the workspace was kept. No archive, delete, or runtime kill was performed. {failures[0].InnerException?.Message ?? failures[0].Message}";
+                return false;
+            }
+
+            ClearPaneOperations(shutdownOperations);
+
+            if (tab.RemovalGeneration != removalGeneration)
+            {
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RequestRender("workspace removal stale");
+                _statusText = $"Remove blocked for {tab.Title}; a newer workspace removal operation superseded this completion.";
                 return false;
             }
 
             if (HasWorkspaceChangedDuringRemoval(tab, paneSnapshot, titleSnapshot, workspacePathSnapshot, startedPanes))
             {
                 _workspacesPendingRemoval.Remove(tab.Id);
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = $"Remove blocked for {tab.Title}; the workspace changed while shutdown was pending, so it was kept.";
                 return false;
             }
@@ -566,7 +685,7 @@ public sealed class MainWindow : Window
             if (tabIndex < 0)
             {
                 _workspacesPendingRemoval.Remove(tab.Id);
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = "Remove blocked because the workspace is no longer open.";
                 return false;
             }
@@ -574,7 +693,7 @@ public sealed class MainWindow : Window
             if (_tabs.Count == 1)
             {
                 _workspacesPendingRemoval.Remove(tab.Id);
-                RenderActiveTab();
+                RequestRender("workspace removal blocked");
                 _statusText = "Remove blocked because at least one workspace is required.";
                 return false;
             }
@@ -597,7 +716,7 @@ public sealed class MainWindow : Window
             }
 
             _workspacesPendingRemoval.Remove(tab.Id);
-            RenderActiveTab();
+            RequestRender("workspace removed");
             _statusText = $"Removed workspace {removedTitle} after shutting down {startedPanes.Length} started pane(s). No archive, delete, or runtime kill was performed.";
             MarkShellStateDirty("workspace removed", ShellStateSaveUrgency.Immediate);
             return true;
@@ -633,6 +752,12 @@ public sealed class MainWindow : Window
             }
 
             var paneStarted = await StartPaneAsync(pane, cancellationToken, allowCatalogRefresh: false, showFailureDialog: true).ConfigureAwait(true);
+            if (!_tabs.Contains(tab) || !tab.Panes.Contains(pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
             if (paneStarted)
             {
                 _statusText = $"Added and started {pane.Title} in {tab.Title} with workspace '{pane.AppliedWorkspacePath}'.";
@@ -662,9 +787,14 @@ public sealed class MainWindow : Window
 
     internal void ToggleWorkspaceHeaderPlacement()
     {
+        if (TryBlockShutdownStarted("Workspace header placement change"))
+        {
+            return;
+        }
+
         _workspaceHeadersOnLeft = !_workspaceHeadersOnLeft;
         ApplyWorkspaceHeaderPlacement();
-        RenderActiveTab();
+        RequestRender("workspace header placement changed");
         MarkShellStateDirty("workspace header placement changed");
     }
 
@@ -685,24 +815,18 @@ public sealed class MainWindow : Window
             .Where(pane => pane.IsStarted || pane.IsOperationInProgress)
             .ToArray();
 
-        var failures = new List<Exception>();
-        foreach (var pane in panesToShutdown)
+        var operations = panesToShutdown
+            .Select(pane => new PaneOperationSnapshot(pane.Id, BeginPaneOperation(pane, ZellijSamplePaneOperationKind.Shutdown)))
+            .ToArray();
+        var failures = await ShutdownPanesWithBoundedConcurrencyAsync(operations, ZellijSamplePaneOperationKind.Shutdown, cancellationToken).ConfigureAwait(true);
+        foreach (var operation in operations)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
+            if (TryFindPaneById(operation.PaneId, out var pane)
+                && pane.OperationGeneration == operation.OperationGeneration)
             {
-                await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
-                pane.IsStarted = false;
                 pane.IsOperationInProgress = false;
+                pane.OperationKind = ZellijSamplePaneOperationKind.None;
                 UpdatePaneButtons(pane);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                failures.Add(new InvalidOperationException($"Failed to shut down pane {pane.Title} ({pane.Id}).", ex));
             }
         }
 
@@ -773,13 +897,15 @@ public sealed class MainWindow : Window
             return;
         }
 
+        _shutdownStarted = true;
         if (!_suppressShellStateSave && !await TrySaveConfiguredShellStateAsync().ConfigureAwait(true))
         {
+            _shutdownStarted = false;
             return;
         }
 
+        _renderHydrationCts?.Cancel();
         _defaultStartupCts.Cancel();
-        _shutdownStarted = true;
         _statusText = "Shutting down started or pending sample panes...";
         try
         {
@@ -790,6 +916,7 @@ public sealed class MainWindow : Window
         {
             _statusText = $"Sample host close cleanup failed: {ex.Message}";
             _shutdownStarted = false;
+            RequestRender("close cleanup failed");
             await ShowModalMessageAsync(new ZellijSampleModalMessage(
                 "Zellij SampleHost close cleanup failed",
                 $"The shell state was saved, but pane shutdown failed and the window was kept open. No force close, archive, delete, or runtime kill was performed. {ex.Message}")).ConfigureAwait(true);
@@ -1057,11 +1184,11 @@ public sealed class MainWindow : Window
             && string.Equals(exact.LayoutName, arrangement.LayoutName, StringComparison.Ordinal);
     }
 
-    private void RenderActiveTab()
+    private void RequestRender(string reason, FocusRestoreTarget? focusedTarget = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.InvokeAsync(RenderActiveTab).GetAwaiter().GetResult();
+            Dispatcher.UIThread.Post(() => RequestRender(reason, focusedTarget));
             return;
         }
 
@@ -1070,10 +1197,48 @@ public sealed class MainWindow : Window
             return;
         }
 
-        var focusedTarget = CaptureFocusedRestoreTarget();
+        var generation = unchecked(++_renderGeneration);
+        var hydrationCts = new CancellationTokenSource();
+        var previousHydrationCts = _renderHydrationCts;
+        var previousHydrationTask = _renderHydrationTask;
+        _renderHydrationCts = hydrationCts;
+        previousHydrationCts?.Cancel();
+        if (previousHydrationCts is not null)
+        {
+            _ = DisposeCancellationTokenSourceAfterCompletionAsync(previousHydrationCts, previousHydrationTask);
+        }
+
+        var hydrationItems = CommitRenderPlaceholders(generation, hydrationCts.Token, focusedTarget);
+        _renderHydrationTask = HydrateRenderAsync(generation, reason, hydrationItems, hydrationCts.Token);
+    }
+
+    private async Task DisposeCancellationTokenSourceAfterCompletionAsync(CancellationTokenSource cancellationTokenSource, Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch
+        {
+            // The render task itself remains the observable validation surface; this cleanup path only owns CTS disposal.
+        }
+        finally
+        {
+            cancellationTokenSource.Dispose();
+            Interlocked.Increment(ref _renderHydrationCancellationDisposalCount);
+        }
+    }
+
+    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
+    {
+        focusedTarget ??= CaptureFocusedRestoreTarget();
+        _lastRenderFocusRestoreTarget = focusedTarget;
         _rendering = true;
         try
         {
+            _workspaceActivityBadges.Clear();
+            _paneActivityBadges.Clear();
+            _panePlaceholderStatusBlocks.Clear();
             _tabButtons.Children.Clear();
             _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
             for (var index = 0; index < _tabs.Count; index++)
@@ -1089,10 +1254,7 @@ public sealed class MainWindow : Window
             _addPaneButton.IsEnabled = !activeRemovalPending;
             _layoutSelector.IsEnabled = !activeRemovalPending;
 
-            CurrentArrangement = ZellijLayoutEngine.Arrange(
-                _layoutDocument,
-                ActiveTab.SelectedLayoutName,
-                paneDescriptors);
+            CurrentArrangement = ArrangeTab(ActiveTab, paneDescriptors);
             var previousLayoutName = ActiveTab.SelectedLayoutName;
             var previousStackSelections = CreateStackSelectionFingerprint(ActiveTab);
             if (ShouldSyncSelectedLayout(CurrentArrangement, paneDescriptors))
@@ -1108,11 +1270,23 @@ public sealed class MainWindow : Window
             }
             SetLayoutSelectorSelection(ActiveTab.SelectedLayoutName);
 
-            DetachPaneControls();
-            _paneGrid.Children.Clear();
-            _paneGrid.RowDefinitions.Clear();
-            _paneGrid.ColumnDefinitions.Clear();
-            BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
+            var paneSlotAssignments = GetPaneSlotAssignments(ActiveTab, CurrentArrangement.Root);
+            var visiblePaneIds = paneSlotAssignments
+                .Select(assignment => assignment.Pane.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            DetachMountedPaneControlsExcept(visiblePaneIds);
+            var layoutFingerprint = CreateLayoutFingerprint(CurrentArrangement.Root);
+            if (!string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
+                || !TryRefreshExistingPaneSlots(paneSlotAssignments))
+            {
+                _paneSlotHosts.Clear();
+                _paneGrid.Children.Clear();
+                _paneGrid.RowDefinitions.Clear();
+                _paneGrid.ColumnDefinitions.Clear();
+                BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
+                _paneGridLayoutFingerprint = layoutFingerprint;
+            }
+
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
@@ -1120,11 +1294,77 @@ public sealed class MainWindow : Window
             _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
                 ? renderStatus
                 : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
+            PlaceholderCommittedRenderGenerationForTesting = generation;
             RestoreFocus(focusedTarget);
+            return paneSlotAssignments
+                .Select(assignment => new RenderHydrationItem(assignment.Pane.Id, assignment, cancellationToken))
+                .ToArray();
         }
         finally
         {
             _rendering = false;
+        }
+    }
+
+    private ZellijArrangedLayout ArrangeTab(ZellijSampleTab tab)
+    {
+        return ArrangeTab(tab, tab.Panes.Select(pane => pane.ToDescriptor()).ToArray());
+    }
+
+    private ZellijArrangedLayout ArrangeTab(ZellijSampleTab tab, IReadOnlyList<ZellijPaneDescriptor> paneDescriptors)
+    {
+        return ZellijLayoutEngine.Arrange(
+            _layoutDocument,
+            tab.SelectedLayoutName,
+            paneDescriptors);
+    }
+
+    private static IReadOnlyList<ZellijPaneAssignment> GetPaneSlotAssignments(ZellijSampleTab tab, ZellijResolvedNode root)
+    {
+        var assignments = new List<ZellijPaneAssignment>();
+        AppendPaneSlotAssignments(tab, root, assignments);
+        return assignments;
+    }
+
+    private static void AppendPaneSlotAssignments(ZellijSampleTab tab, ZellijResolvedNode node, List<ZellijPaneAssignment> assignments)
+    {
+        if (node.Assignment is not null)
+        {
+            assignments.Add(node.Assignment);
+            return;
+        }
+
+        if (node.Children.Count == 0)
+        {
+            return;
+        }
+
+        if (node.IsStacked)
+        {
+            var keyedChildren = node.Children
+                .Select(child => new { Node = child, Assignment = FindFirstAssignment(child) })
+                .Where(child => child.Assignment is not null)
+                .ToArray();
+            if (keyedChildren.Length == 0)
+            {
+                return;
+            }
+
+            if (keyedChildren.Length == 1)
+            {
+                AppendPaneSlotAssignments(tab, keyedChildren[0].Node, assignments);
+                return;
+            }
+
+            var selectedPaneId = ResolveSelectedStackPaneId(tab, node.StackGroupId!, keyedChildren.Select(child => child.Assignment!).ToArray());
+            var selectedChild = keyedChildren.FirstOrDefault(child => string.Equals(child.Assignment!.Pane.Id, selectedPaneId, StringComparison.Ordinal)) ?? keyedChildren[0];
+            AppendPaneSlotAssignments(tab, selectedChild.Node, assignments);
+            return;
+        }
+
+        foreach (var child in node.Children)
+        {
+            AppendPaneSlotAssignments(tab, child, assignments);
         }
     }
 
@@ -1144,6 +1384,7 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         var tabContent = CreateWorkspaceTabContent(tab, icon, titleText);
+        var activityBadge = CreateWorkspaceActivityBadge(tab);
 
         var selectButton = new Button
         {
@@ -1160,6 +1401,21 @@ public sealed class MainWindow : Window
         {
             selectButton.Classes.Add("zellijChromeActive");
         }
+
+        selectButton.GotFocus += (_, _) =>
+        {
+            if (!selectButton.Classes.Contains("zellijWorkspaceFocus"))
+            {
+                selectButton.Classes.Add("zellijWorkspaceFocus");
+            }
+
+            selectButton.BorderBrush = FocusCueBrush;
+        };
+        selectButton.LostFocus += (_, _) =>
+        {
+            selectButton.Classes.Remove("zellijWorkspaceFocus");
+            selectButton.ClearValue(BorderBrushProperty);
+        };
 
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
@@ -1208,18 +1464,44 @@ public sealed class MainWindow : Window
         {
             MinHeight = WorkspaceChromeRowHeight,
             Focusable = false,
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
         };
         itemContent.Children.Add(selectButton);
-        Grid.SetColumn(removeButton, 1);
+        Grid.SetColumn(activityBadge, 1);
+        itemContent.Children.Add(activityBadge);
+        Grid.SetColumn(removeButton, 2);
         itemContent.Children.Add(removeButton);
 
         var item = new Border
         {
             MinHeight = WorkspaceChromeRowHeight,
+            Padding = new Thickness(2, 0),
             Focusable = false,
             Child = itemContent,
         };
+        item.ContextMenu = CreateWorkspaceContextMenu(tab);
+        item.PointerPressed += (_, e) =>
+        {
+            if (removalPending
+                || !e.GetCurrentPoint(item).Properties.IsLeftButtonPressed
+                || HasVisualAncestor<Button>(e.Source)
+                || IsPointerInCloseTarget(e, item, removeButton))
+            {
+                return;
+            }
+
+            SelectTabById(tabId, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
+            Dispatcher.UIThread.Post(() => FocusWorkspaceSelectById(tabId));
+            e.Handled = true;
+        };
+        item.AddHandler(InputElement.ContextRequestedEvent, (_, e) =>
+        {
+            if (HasVisualAncestor<HoldToCloseButton>(e.Source)
+                || IsContextRequestInCloseTarget(e, item, removeButton))
+            {
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
         item.Classes.Add("zellijWorkspaceRow");
         item.Classes.Add("zellijWorkspaceTab");
         item.Classes.Add(_workspaceHeadersOnLeft ? "zellijWorkspaceVerticalTab" : "zellijWorkspaceHorizontalTab");
@@ -1276,6 +1558,11 @@ public sealed class MainWindow : Window
 
     private bool ShouldShowWorkspaceDividerAfter(int tabIndex)
     {
+        if (_workspaceHeadersOnLeft)
+        {
+            return false;
+        }
+
         var tab = _tabs[tabIndex];
         if (string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
         {
@@ -1284,6 +1571,36 @@ public sealed class MainWindow : Window
 
         return tabIndex == _tabs.Count - 1
             || !string.Equals(_tabs[tabIndex + 1].Id, ActiveTab.Id, StringComparison.Ordinal);
+    }
+
+    private static bool HasVisualAncestor<T>(object? source)
+        where T : Visual
+    {
+        return source is Visual visual
+            && (visual is T || visual.GetVisualAncestors().OfType<T>().Any());
+    }
+
+    private static bool IsPointerInCloseTarget(PointerEventArgs e, Visual relativeTo, Control closeButton)
+    {
+        var point = e.GetPosition(relativeTo);
+        return IsPointInsideControl(point, relativeTo, closeButton);
+    }
+
+    private static bool IsContextRequestInCloseTarget(ContextRequestedEventArgs e, InputElement relativeTo, Control closeButton)
+    {
+        return e.TryGetPosition(relativeTo, out var point)
+            && IsPointInsideControl(point, relativeTo, closeButton);
+    }
+
+    private static bool IsPointInsideControl(Point point, Visual relativeTo, Control control)
+    {
+        var topLeft = control.TranslatePoint(new Point(0, 0), relativeTo);
+        if (topLeft is null)
+        {
+            return false;
+        }
+
+        return new Rect(topLeft.Value, control.Bounds.Size).Contains(point);
     }
 
     private ContextMenu CreateWorkspaceContextMenu(ZellijSampleTab tab)
@@ -1365,7 +1682,7 @@ public sealed class MainWindow : Window
 
         var icon = ZellijWorkspaceIconCatalog.Resolve(iconId);
         tab.WorkspaceIconId = icon.Id;
-        RenderActiveTab();
+        RequestRender("workspace icon changed");
         _statusText = string.Equals(icon.Id, ZellijWorkspaceIconCatalog.DefaultIconId, StringComparison.Ordinal)
             ? $"Workspace icon for {tab.Title} reset to Default."
             : $"Workspace icon for {tab.Title} set to {icon.Label}.";
@@ -1395,7 +1712,7 @@ public sealed class MainWindow : Window
     {
         if (node.Assignment is not null)
         {
-            parent.Children.Add(BuildPaneControl(node.Assignment));
+            parent.Children.Add(BuildPanePlaceholderSlot(node.Assignment));
             return;
         }
 
@@ -1501,6 +1818,11 @@ public sealed class MainWindow : Window
     private Control BuildStackedPaneTab(string stackGroupId, ZellijPaneAssignment assignment, bool isSelected)
     {
         var title = assignment.Pane.Title;
+        var pane = FindPane(assignment.Pane.Id);
+        var paneBusy = pane.IsOperationInProgress
+            && pane.OperationKind is ZellijSamplePaneOperationKind.Closing
+                or ZellijSamplePaneOperationKind.WorkspaceRemoval
+                or ZellijSamplePaneOperationKind.Shutdown;
         var titleText = new TextBlock
         {
             Text = title,
@@ -1508,14 +1830,27 @@ public sealed class MainWindow : Window
             MaxWidth = StackedPaneTabMaxWidth,
             MaxLines = 1,
         };
+        var activityBadge = CreatePaneActivityBadge(pane, $"Stacked pane activity for {title}");
+        var selectContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                titleText,
+                activityBadge,
+            },
+        };
 
         var selectButton = new Button
         {
-            Content = titleText,
+            Content = selectContent,
             FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal,
             MinWidth = 0,
             MinHeight = WorkspaceChromeRowHeight,
             MaxWidth = StackedPaneTabMaxWidth + 24,
+            IsEnabled = !paneBusy,
         };
         selectButton.Classes.Add("zellijChromeButton");
         selectButton.Classes.Add("zellijWorkspaceSelect");
@@ -1528,8 +1863,13 @@ public sealed class MainWindow : Window
 
         selectButton.Click += (_, _) =>
         {
+            if (TryBlockShutdownStarted("Stacked pane selection"))
+            {
+                return;
+            }
+
             ActiveTab.SelectedStackedPaneIds[stackGroupId] = assignment.Pane.Id;
-            RenderActiveTab();
+            RequestRender("stacked pane selection changed");
             MarkShellStateDirty("stacked pane selection changed");
         };
         AutomationProperties.SetName(selectButton, $"Select stacked pane {title}");
@@ -1706,6 +2046,77 @@ public sealed class MainWindow : Window
         return null;
     }
 
+    private bool TryRefreshExistingPaneSlots(IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    {
+        foreach (var assignment in visiblePanes)
+        {
+            if (!_paneSlotHosts.TryGetValue(assignment.Pane.Id, out _))
+            {
+                return false;
+            }
+        }
+
+        foreach (var assignment in visiblePanes)
+        {
+            var pane = FindPane(assignment.Pane.Id);
+            var host = _paneSlotHosts[pane.Id];
+            if (ShouldKeepPanePlaceholder(pane))
+            {
+                if (host.Child is OpenCodeControl)
+                {
+                    _mountedPaneControls.Remove(pane.Id);
+                }
+
+                host.Child = BuildPanePlaceholder(pane, assignment);
+                continue;
+            }
+
+            if (ReferenceEquals(host.Child, pane.Control))
+            {
+                UpdateMountedPaneControl(pane, assignment);
+                _mountedPaneControls[pane.Id] = pane.Control;
+                continue;
+            }
+
+            host.Child = BuildPanePlaceholder(pane, assignment);
+        }
+
+        return true;
+    }
+
+    private static string CreateLayoutFingerprint(ZellijResolvedNode node)
+    {
+        var builder = new StringBuilder();
+        AppendLayoutFingerprint(node, builder);
+        return builder.ToString();
+    }
+
+    private static void AppendLayoutFingerprint(ZellijResolvedNode node, StringBuilder builder)
+    {
+        if (node.Assignment is not null)
+        {
+            builder.Append("pane:").Append(node.Assignment.Pane.Id).Append(';');
+            return;
+        }
+
+        builder
+            .Append("node:")
+            .Append(node.SplitDirection)
+            .Append(':')
+            .Append(node.SizePercent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)
+            .Append(':')
+            .Append(node.IsStacked)
+            .Append(':')
+            .Append(node.StackGroupId ?? string.Empty)
+            .Append('[');
+        foreach (var child in node.Children)
+        {
+            AppendLayoutFingerprint(child, builder);
+        }
+
+        builder.Append("]; ");
+    }
+
     private static void ApplyStackSelection(ZellijSampleTab tab, (string StackGroupId, string PaneId)? selection)
     {
         if (selection is not null)
@@ -1714,22 +2125,572 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void DetachPaneControls()
+    private async Task HydrateRenderAsync(long generation, string reason, IReadOnlyList<RenderHydrationItem> items, CancellationToken cancellationToken)
     {
-        foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
+        try
         {
-            switch (pane.Control.Parent)
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            foreach (var item in items)
             {
-                case Panel parentPanel:
-                    parentPanel.Children.Remove(pane.Control);
-                    break;
-                case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, pane.Control):
-                    parentDecorator.Child = null;
-                    break;
-                case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, pane.Control):
-                    parentContentControl.Content = null;
-                    break;
+                if (!IsLatestRenderGeneration(generation, cancellationToken))
+                {
+                    StaleHydrationDropCountForTesting++;
+                    return;
+                }
+
+                if (RenderHydrationGateForTesting is { } gate)
+                {
+                    await gate(new RenderHydrationGateContext(generation, reason, item.PaneId, item.CancellationToken)).ConfigureAwait(true);
+                    if (!IsLatestRenderGeneration(generation, cancellationToken))
+                    {
+                        StaleHydrationDropCountForTesting++;
+                        return;
+                    }
+                }
+
+                if (!TryHydratePaneSlot(generation, item))
+                {
+                    continue;
+                }
+
+                RestoreFocus(_lastRenderFocusRestoreTarget);
+
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
             }
+
+            if (generation == _renderGeneration)
+            {
+                RestoreFocus(_lastRenderFocusRestoreTarget);
+                HydratedRenderGenerationForTesting = generation;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            StaleHydrationDropCountForTesting++;
+        }
+    }
+
+    private bool IsLatestRenderGeneration(long generation, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return generation == _renderGeneration;
+    }
+
+    private bool TryHydratePaneSlot(long generation, RenderHydrationItem item)
+    {
+        if (generation != _renderGeneration
+            || !_paneSlotHosts.TryGetValue(item.PaneId, out var host)
+            || !TryFindPaneById(item.PaneId, out var pane)
+            || ShouldKeepPanePlaceholder(pane)
+            || !CurrentArrangement.VisiblePanes.Any(assignment => string.Equals(assignment.Pane.Id, item.PaneId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        var focusedTarget = CaptureFocusedRestoreTarget();
+        if (ReferenceEquals(host.Child, pane.Control))
+        {
+            UpdateMountedPaneControl(pane, item.Assignment);
+            _mountedPaneControls[item.PaneId] = pane.Control;
+            RestoreFocus(focusedTarget);
+            return true;
+        }
+
+        DetachControl(pane.Control);
+        host.Child = BuildPaneControl(item.Assignment);
+        _mountedPaneControls[item.PaneId] = pane.Control;
+        RestoreFocus(focusedTarget);
+        return true;
+    }
+
+    private bool ShouldKeepPanePlaceholder(ZellijSamplePane pane)
+    {
+        if (!pane.IsOperationInProgress)
+        {
+            return TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab);
+        }
+
+        return pane.OperationKind is ZellijSamplePaneOperationKind.Closing
+            or ZellijSamplePaneOperationKind.WorkspaceRemoval
+            or ZellijSamplePaneOperationKind.Shutdown;
+    }
+
+    private Control BuildPanePlaceholderSlot(ZellijPaneAssignment assignment)
+    {
+        var pane = FindPane(assignment.Pane.Id);
+        var host = new Border
+        {
+            Child = BuildPanePlaceholder(pane, assignment),
+            Focusable = false,
+        };
+        AutomationProperties.SetName(host, $"Sample pane slot {pane.Title}");
+        _paneSlotHosts[pane.Id] = host;
+        return host;
+    }
+
+    private Control BuildPanePlaceholder(ZellijSamplePane pane, ZellijPaneAssignment assignment)
+    {
+        var ownerTab = FindPaneOwner(pane);
+        var status = CreatePanePlaceholderStatus(ownerTab, pane);
+        var title = ResolvePaneHeaderTitle(pane, assignment);
+        var titleBlock = new TextBlock
+        {
+            Text = title,
+            Foreground = Brush.Parse("#D7DEE9"),
+            FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var statusBlock = new TextBlock
+        {
+            Text = status,
+            Foreground = Brush.Parse("#D7DEE9"),
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.74,
+        };
+        AutomationProperties.SetName(statusBlock, $"Pane placeholder status for {pane.Title}");
+        _panePlaceholderStatusBlocks[pane.Id] = statusBlock;
+        var activityBadge = CreatePaneActivityBadge(pane, $"Pane activity badges for {pane.Title}");
+        var workspaceBlock = new TextBlock
+        {
+            Text = GetPaneWorkspaceStatusText(ownerTab, pane),
+            Foreground = Brush.Parse("#D7DEE9"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1,
+            Opacity = 0.62,
+        };
+
+        var panel = new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 420,
+            Children =
+            {
+                titleBlock,
+                activityBadge,
+                statusBlock,
+                workspaceBlock,
+            },
+        };
+
+        var placeholder = new Border
+        {
+            Child = panel,
+            Padding = new Thickness(16),
+            Focusable = false,
+        };
+        placeholder.Classes.Add("zellijPanePlaceholder");
+        if (pane.IsOperationInProgress)
+        {
+            placeholder.Classes.Add("zellijPanePlaceholderPending");
+        }
+
+        AutomationProperties.SetName(placeholder, $"Sample pane placeholder {pane.Title}");
+        AutomationProperties.SetHelpText(placeholder, status);
+        ToolTip.SetTip(placeholder, $"{title}\n{status}\n{workspaceBlock.Text}");
+        return placeholder;
+    }
+
+    private string CreatePanePlaceholderStatus(ZellijSampleTab ownerTab, ZellijSamplePane pane)
+    {
+        string status;
+        if (pane.IsOperationInProgress)
+        {
+            status = pane.OperationKind switch
+            {
+                ZellijSamplePaneOperationKind.Closing => "Shutting down before pane close; controls are disabled and the pane remains recoverable until shutdown succeeds.",
+                ZellijSamplePaneOperationKind.WorkspaceRemoval => "Shutting down before workspace removal; controls are disabled and the workspace remains recoverable until shutdown succeeds.",
+                ZellijSamplePaneOperationKind.Shutdown => "Shutting down before sample host close; controls are disabled until the operation finishes.",
+                _ => "Pane operation pending; controls are disabled until the operation finishes.",
+            };
+            return AppendPaneActivityStatus(pane, status);
+        }
+
+        if (pane.StartupFailed)
+        {
+            status = pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked
+                ? "Startup is configuration-blocked; resolve provider/model/workspace settings before retrying."
+                : "Startup failed; restart the app or use a host-level runtime reset before retrying built-in sidecar startup.";
+            return AppendPaneActivityStatus(pane, status);
+        }
+
+        if (IsWorkspaceRemovalPending(ownerTab))
+        {
+            status = "Workspace removal is pending; pane hydration is temporarily disabled.";
+            return AppendPaneActivityStatus(pane, status);
+        }
+
+        status = pane.IsStarted
+            ? "Hydrating started pane without stealing focus."
+            : "Hydrating pane placeholder; startup remains controlled by the sample host.";
+        return AppendPaneActivityStatus(pane, status);
+    }
+
+    private static string AppendPaneActivityStatus(ZellijSamplePane pane, string status)
+    {
+        var activity = CreatePaneActivityHelpText(pane);
+        return string.IsNullOrWhiteSpace(activity) ? status : $"{activity} {status}";
+    }
+
+    private Control CreateWorkspaceActivityBadge(ZellijSampleTab tab)
+    {
+        var text = CreateWorkspaceActivityBadgeText(tab);
+        var badge = CreateActivityBadge($"Workspace activity for {tab.Title}", text, CreateWorkspaceActivityHelpText(tab));
+        _workspaceActivityBadges[tab.Id] = (TextBlock)badge.Child!;
+        UpdateActivityBadgeClasses(badge, ResolveWorkspaceActivityClass(tab));
+        return badge;
+    }
+
+    private Border CreatePaneActivityBadge(ZellijSamplePane pane, string automationName)
+    {
+        var text = CreatePaneActivityBadgeText(pane);
+        var badge = CreateActivityBadge(automationName, text, CreatePaneActivityHelpText(pane));
+        RegisterPaneActivityBadge(pane.Id, (TextBlock)badge.Child!);
+        UpdateActivityBadgeClasses(badge, ResolvePaneActivityClass(pane));
+        return badge;
+    }
+
+    private static Border CreateActivityBadge(string automationName, string text, string helpText)
+    {
+        var textBlock = new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1,
+        };
+        AutomationProperties.SetName(textBlock, automationName);
+
+        var badge = new Border
+        {
+            Child = textBlock,
+            IsVisible = !string.IsNullOrWhiteSpace(text),
+            Focusable = false,
+        };
+        badge.Classes.Add("zellijActivityBadge");
+        AutomationProperties.SetName(badge, automationName);
+        AutomationProperties.SetHelpText(badge, helpText);
+        ToolTip.SetTip(badge, helpText);
+        return badge;
+    }
+
+    private void RegisterPaneActivityBadge(string paneId, TextBlock textBlock)
+    {
+        if (!_paneActivityBadges.TryGetValue(paneId, out var badges))
+        {
+            badges = [];
+            _paneActivityBadges[paneId] = badges;
+        }
+
+        badges.Add(textBlock);
+    }
+
+    private void RefreshLightweightPaneActivityChrome(ZellijSamplePane pane)
+    {
+        if (TryFindPaneOwner(pane, out var ownerTab))
+        {
+            UpdateWorkspaceActivityBadge(ownerTab);
+        }
+
+        if (_paneActivityBadges.TryGetValue(pane.Id, out var badges))
+        {
+            var text = CreatePaneActivityBadgeText(pane);
+            var helpText = CreatePaneActivityHelpText(pane);
+            var activityClass = ResolvePaneActivityClass(pane);
+            foreach (var badgeText in badges)
+            {
+                badgeText.Text = text;
+                if (badgeText.Parent is Border badge)
+                {
+                    badge.IsVisible = !string.IsNullOrWhiteSpace(text);
+                    UpdateActivityBadgeClasses(badge, activityClass);
+                    AutomationProperties.SetHelpText(badge, helpText);
+                    ToolTip.SetTip(badge, helpText);
+                }
+            }
+        }
+
+        if (_panePlaceholderStatusBlocks.TryGetValue(pane.Id, out var statusBlock)
+            && TryFindPaneOwner(pane, out var placeholderOwner))
+        {
+            var status = CreatePanePlaceholderStatus(placeholderOwner, pane);
+            statusBlock.Text = status;
+            if (_paneSlotHosts.TryGetValue(pane.Id, out var host) && host.Child is Border placeholder)
+            {
+                AutomationProperties.SetHelpText(placeholder, status);
+                ToolTip.SetTip(placeholder, status);
+            }
+        }
+    }
+
+    private void UpdateWorkspaceActivityBadge(ZellijSampleTab tab)
+    {
+        if (!_workspaceActivityBadges.TryGetValue(tab.Id, out var badgeText))
+        {
+            return;
+        }
+
+        var text = CreateWorkspaceActivityBadgeText(tab);
+        var helpText = CreateWorkspaceActivityHelpText(tab);
+        badgeText.Text = text;
+        if (badgeText.Parent is Border badge)
+        {
+            badge.IsVisible = !string.IsNullOrWhiteSpace(text);
+            UpdateActivityBadgeClasses(badge, ResolveWorkspaceActivityClass(tab));
+            AutomationProperties.SetHelpText(badge, helpText);
+            ToolTip.SetTip(badge, helpText);
+        }
+    }
+
+    private static void UpdateActivityBadgeClasses(Border badge, string activityClass)
+    {
+        badge.Classes.Remove("zellijActivityRunning");
+        badge.Classes.Remove("zellijActivityAttention");
+        badge.Classes.Remove("zellijActivityError");
+        badge.Classes.Remove("zellijActivityPending");
+        badge.Classes.Remove("zellijActivitySession");
+        if (!string.IsNullOrWhiteSpace(activityClass))
+        {
+            badge.Classes.Add(activityClass);
+        }
+    }
+
+    private static string CreateWorkspaceActivityBadgeText(ZellijSampleTab tab)
+    {
+        if (tab.Panes.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var attentionCount = tab.Panes.Count(static pane => pane.HasPendingApprovalRequest || pane.HasPendingQuestionRequest);
+        if (attentionCount > 0)
+        {
+            return attentionCount == 1 ? "Approval" : $"Approval {attentionCount}";
+        }
+
+        var errorCount = tab.Panes.Count(static pane => pane.HasRaisedError || pane.StartupFailed);
+        if (errorCount > 0)
+        {
+            return errorCount == 1 ? "Error" : $"Errors {errorCount}";
+        }
+
+        var pendingCount = tab.Panes.Count(static pane => pane.IsOperationInProgress);
+        if (pendingCount > 0)
+        {
+            return pendingCount == 1 ? "Pending" : $"Pending {pendingCount}";
+        }
+
+        var runningCount = tab.Panes.Count(static pane => IsPaneRunningOrThinking(pane));
+        if (runningCount > 0)
+        {
+            return runningCount == 1 ? "Working" : $"Working {runningCount}";
+        }
+
+        var sessionCount = tab.Panes.Count(static pane => HasPaneSessionActivity(pane));
+        return sessionCount > 0 ? $"Session {sessionCount}" : string.Empty;
+    }
+
+    private static string CreateWorkspaceActivityHelpText(ZellijSampleTab tab)
+    {
+        var details = tab.Panes
+            .Select(CreatePaneActivityHelpText)
+            .Where(static detail => !string.IsNullOrWhiteSpace(detail))
+            .ToArray();
+        return details.Length == 0
+            ? $"No active pane activity recorded for {tab.Title}."
+            : $"{tab.Title}: {string.Join(" ", details)}";
+    }
+
+    private static string ResolveWorkspaceActivityClass(ZellijSampleTab tab)
+    {
+        if (tab.Panes.Any(static pane => pane.HasPendingApprovalRequest || pane.HasPendingQuestionRequest))
+        {
+            return "zellijActivityAttention";
+        }
+
+        if (tab.Panes.Any(static pane => pane.HasRaisedError || pane.StartupFailed))
+        {
+            return "zellijActivityError";
+        }
+
+        if (tab.Panes.Any(static pane => pane.IsOperationInProgress))
+        {
+            return "zellijActivityPending";
+        }
+
+        if (tab.Panes.Any(static pane => IsPaneRunningOrThinking(pane)))
+        {
+            return "zellijActivityRunning";
+        }
+
+        return tab.Panes.Any(static pane => HasPaneSessionActivity(pane)) ? "zellijActivitySession" : string.Empty;
+    }
+
+    private static string CreatePaneActivityBadgeText(ZellijSamplePane pane)
+    {
+        if (pane.IsOperationInProgress)
+        {
+            return pane.OperationKind switch
+            {
+                ZellijSamplePaneOperationKind.Starting => "Starting",
+                ZellijSamplePaneOperationKind.Resetting => "Resetting",
+                ZellijSamplePaneOperationKind.SwitchingWorkspace => "Switching",
+                ZellijSamplePaneOperationKind.Closing => "Closing",
+                ZellijSamplePaneOperationKind.WorkspaceRemoval => "Removing",
+                ZellijSamplePaneOperationKind.Shutdown => "Shutdown",
+                _ => "Pending",
+            };
+        }
+
+        if (pane.HasPendingApprovalRequest)
+        {
+            return "Approval";
+        }
+
+        if (pane.HasPendingQuestionRequest)
+        {
+            return "Question";
+        }
+
+        if (pane.HasRaisedError || pane.StartupFailed)
+        {
+            return "Error";
+        }
+
+        return pane.LastKnownSessionState switch
+        {
+            OpenCodeSessionState.Initializing => "Starting",
+            OpenCodeSessionState.Running => "Working",
+            OpenCodeSessionState.WaitingForTool => "Tools",
+            OpenCodeSessionState.Cancelling => "Canceling",
+            _ => HasPaneSessionActivity(pane) ? "Session" : string.Empty,
+        };
+    }
+
+    private static string CreatePaneActivityHelpText(ZellijSamplePane pane)
+    {
+        var text = CreatePaneActivityBadgeText(pane);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var sessionText = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
+            ? "no recorded session id"
+            : $"session {pane.RestoredSessionId}";
+        var promptText = pane.HasRecordedUserPrompt || pane.HasSubmittedPromptInCurrentRun
+            ? "recorded prompt"
+            : "no recorded prompt";
+        var statusText = string.IsNullOrWhiteSpace(pane.LastKnownSessionStatusText)
+            ? pane.LastKnownSessionState.ToString()
+            : pane.LastKnownSessionStatusText;
+        return pane.HasRaisedError && !string.IsNullOrWhiteSpace(pane.LastRaisedErrorMessage)
+            ? $"{pane.Title}: {text}; {pane.LastRaisedErrorMessage}; {promptText}; {sessionText}."
+            : $"{pane.Title}: {text}; {statusText}; {promptText}; {sessionText}.";
+    }
+
+    private static string ResolvePaneActivityClass(ZellijSamplePane pane)
+    {
+        if (pane.HasPendingApprovalRequest || pane.HasPendingQuestionRequest)
+        {
+            return "zellijActivityAttention";
+        }
+
+        if (pane.HasRaisedError || pane.StartupFailed)
+        {
+            return "zellijActivityError";
+        }
+
+        if (pane.IsOperationInProgress)
+        {
+            return "zellijActivityPending";
+        }
+
+        if (IsPaneRunningOrThinking(pane))
+        {
+            return "zellijActivityRunning";
+        }
+
+        return HasPaneSessionActivity(pane) ? "zellijActivitySession" : string.Empty;
+    }
+
+    private static bool IsPaneRunningOrThinking(ZellijSamplePane pane)
+    {
+        return pane.LastKnownSessionState is OpenCodeSessionState.Initializing
+            or OpenCodeSessionState.Running
+            or OpenCodeSessionState.WaitingForTool
+            or OpenCodeSessionState.Cancelling;
+    }
+
+    private static bool HasPaneSessionActivity(ZellijSamplePane pane)
+    {
+        return pane.IsStarted
+            || pane.HasRecordedUserPrompt
+            || pane.HasSubmittedPromptInCurrentRun
+            || pane.ObservedActiveSessionInCurrentRun
+            || !string.IsNullOrWhiteSpace(pane.RestoredSessionId);
+    }
+
+    private static string CreatePaneActivityFingerprint(ZellijSamplePane pane)
+    {
+        return string.Join('|',
+            pane.IsStarted,
+            pane.IsOperationInProgress,
+            pane.OperationKind,
+            pane.StartupFailed,
+            pane.HasSubmittedPromptInCurrentRun,
+            pane.HasRecordedUserPrompt,
+            pane.LastKnownSessionState,
+            pane.LastKnownSessionStatusText,
+            pane.HasPendingApprovalRequest,
+            pane.HasPendingQuestionRequest,
+            pane.HasRaisedError,
+            pane.LastRaisedErrorMessage,
+            pane.ObservedActiveSessionInCurrentRun,
+            pane.RestoredSessionId,
+            pane.SessionRunTarget?.ProviderId,
+            pane.SessionRunTarget?.ModelId,
+            pane.SessionRunTarget?.Variant,
+            pane.SessionRunTarget?.Agent);
+    }
+
+    private void RefreshLightweightPaneActivityChromeIfChanged(ZellijSamplePane pane, string previousFingerprint)
+    {
+        if (!string.Equals(previousFingerprint, CreatePaneActivityFingerprint(pane), StringComparison.Ordinal))
+        {
+            RefreshLightweightPaneActivityChrome(pane);
+        }
+    }
+
+    private void DetachMountedPaneControlsExcept(IReadOnlySet<string> keepPaneIds)
+    {
+        foreach (var mounted in _mountedPaneControls.ToArray())
+        {
+            if (keepPaneIds.Contains(mounted.Key))
+            {
+                continue;
+            }
+
+            DetachControl(mounted.Value);
+            _mountedPaneControls.Remove(mounted.Key);
+        }
+    }
+
+    private static void DetachControl(Control control)
+    {
+        switch (control.Parent)
+        {
+            case Panel parentPanel:
+                parentPanel.Children.Remove(control);
+                break;
+            case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, control):
+                parentDecorator.Child = null;
+                break;
+            case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, control):
+                parentContentControl.Content = null;
+                break;
         }
     }
 
@@ -1750,6 +2711,14 @@ public sealed class MainWindow : Window
 
         AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
         return pane.Control;
+    }
+
+    private void UpdateMountedPaneControl(ZellijSamplePane pane, ZellijPaneAssignment assignment)
+    {
+        ConfigurePaneForDisplay(pane, assignment);
+        UpdatePaneButtons(pane);
+        UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
+        AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
     }
 
     private void ConfigurePaneForDisplay(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null, bool force = false)
@@ -2098,12 +3067,19 @@ public sealed class MainWindow : Window
         bool allowCatalogRefresh = true,
         bool showFailureDialog = false)
     {
+        if (TryBlockShutdownStarted($"Start {pane.Title}"))
+        {
+            return false;
+        }
+
         if (TryBlockPaneWorkspaceRemovalPending(pane, "Start"))
         {
             return false;
         }
 
-        if (!TryBeginPaneOperation(pane))
+        var paneId = pane.Id;
+        var ownerTabId = TryFindPaneOwner(pane, out var startOwnerTab) ? startOwnerTab.Id : string.Empty;
+        if (!TryBeginPaneOperation(pane, ZellijSamplePaneOperationKind.Starting, out var operationGeneration))
         {
             return false;
         }
@@ -2130,9 +3106,24 @@ public sealed class MainWindow : Window
 
             _statusText = $"Starting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            if (!IsCurrentPaneOperation(ownerTabId, paneId, operationGeneration))
+            {
+                StaleHydrationDropCountForTesting++;
+                return false;
+            }
+
             await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out var currentPane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return false;
+            }
+
+            pane = currentPane;
             pane.IsStarted = true;
             ClearPaneStartupFailure(pane);
+            pane.HasRaisedError = false;
+            pane.LastRaisedErrorMessage = null;
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
@@ -2140,6 +3131,12 @@ public sealed class MainWindow : Window
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                throw;
+            }
+
             pane.IsStarted = false;
             ClearPaneStartupFailure(pane);
             _statusText = $"Canceled startup for {pane.Title}.";
@@ -2147,6 +3144,12 @@ public sealed class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return false;
+            }
+
             pane.IsStarted = false;
             MarkPaneRuntimeStartupFailed(pane, ex);
             _statusText = $"Failed to start {pane.Title}: {ex.Message}";
@@ -2159,7 +3162,7 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            EndPaneOperation(pane);
+            EndPaneOperation(pane, operationGeneration);
         }
     }
 
@@ -2246,12 +3249,19 @@ public sealed class MainWindow : Window
 
     private async Task ResetPaneAsync(ZellijSamplePane pane)
     {
+        if (TryBlockShutdownStarted($"Reset {pane.Title}"))
+        {
+            return;
+        }
+
         if (TryBlockPaneWorkspaceRemovalPending(pane, "Reset"))
         {
             return;
         }
 
-        if (!TryBeginPaneOperation(pane))
+        var paneId = pane.Id;
+        var ownerTabId = TryFindPaneOwner(pane, out var resetOwnerTab) ? resetOwnerTab.Id : string.Empty;
+        if (!TryBeginPaneOperation(pane, ZellijSamplePaneOperationKind.Resetting, out var operationGeneration))
         {
             return;
         }
@@ -2260,29 +3270,54 @@ public sealed class MainWindow : Window
         {
             _statusText = $"Resetting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out var currentPane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
+            pane = currentPane;
             pane.IsStarted = false;
             ClearPaneStartupFailure(pane);
+            pane.HasSubmittedPromptInCurrentRun = false;
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
             pane.ObservedActiveSessionInCurrentRun = false;
             pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
+            pane.LastKnownSessionStatusText = "Not started";
+            pane.HasPendingApprovalRequest = false;
+            pane.HasPendingQuestionRequest = false;
+            pane.HasRaisedError = false;
+            pane.LastRaisedErrorMessage = null;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
             MarkShellStateDirty($"pane reset {pane.Id}", ShellStateSaveUrgency.Immediate);
         }
         catch (Exception ex)
         {
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
             _statusText = $"Failed to reset {pane.Title}: {ex.Message}";
         }
         finally
         {
-            EndPaneOperation(pane);
+            EndPaneOperation(pane, operationGeneration);
         }
     }
 
     private async Task ClosePaneAsync(ZellijSamplePane pane)
     {
+        if (TryBlockShutdownStarted($"Close {pane.Title}"))
+        {
+            UpdatePaneButtons(pane);
+            return;
+        }
+
         if (TryBlockPaneWorkspaceRemovalPending(pane, "Close"))
         {
             UpdatePaneButtons(pane);
@@ -2302,51 +3337,199 @@ public sealed class MainWindow : Window
         {
             tab.Panes.Remove(pane);
             ApplyStackSelection(tab, fallbackStackSelection);
-            RenderActiveTab();
+            RequestRender("not-started pane closed");
             _statusText = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
             MarkShellStateDirty($"not-started pane closed {pane.Id}", ShellStateSaveUrgency.Immediate);
             return;
         }
 
-        pane.IsOperationInProgress = true;
-        UpdatePaneButtons(pane);
+        var tabId = tab.Id;
+        var paneId = pane.Id;
+        var closeGeneration = BeginPaneOperation(pane, ZellijSamplePaneOperationKind.Closing);
+        RequestRender("pane close pending");
         try
         {
             _statusText = $"Closing {pane.Title}; gracefully shutting down the started control first.";
             await pane.ShutdownControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
-            pane.IsStarted = false;
-            pane.IsOperationInProgress = false;
-            tab.Panes.Remove(pane);
-            ApplyStackSelection(tab, fallbackStackSelection);
-            RenderActiveTab();
-            _statusText = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
-            MarkShellStateDirty($"pane closed {pane.Id}", ShellStateSaveUrgency.Immediate);
+            if (!TryGetCurrentPaneOperation(tabId, paneId, closeGeneration, out var currentTab, out var currentPane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
+            currentPane.IsStarted = false;
+            EndPaneOperation(currentPane, closeGeneration);
+            var stackSelectionAfterClose = FindStackSelectionAfterRemoval(currentTab, paneId, fallbackStackSelection);
+            currentTab.Panes.Remove(currentPane);
+            ApplyStackSelection(currentTab, stackSelectionAfterClose);
+            RequestRender("pane closed");
+            _statusText = $"Closed {currentPane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
+            MarkShellStateDirty($"pane closed {paneId}", ShellStateSaveUrgency.Immediate);
         }
         catch (Exception ex)
         {
-            pane.IsOperationInProgress = false;
-            UpdatePaneButtons(pane);
-            _statusText = $"Failed to close {pane.Title}: shutdown failed and the pane was kept. No archive, delete, or runtime kill was performed. {ex.Message}";
+            if (!TryGetCurrentPaneOperation(tabId, paneId, closeGeneration, out _, out var currentPane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
+            EndPaneOperation(currentPane, closeGeneration);
+            RequestRender("pane close failed");
+            _statusText = $"Failed to close {currentPane.Title}: shutdown failed and the pane was kept. No archive, delete, or runtime kill was performed. {ex.Message}";
         }
     }
 
-    private bool TryBeginPaneOperation(ZellijSamplePane pane)
+    private (string StackGroupId, string PaneId)? FindStackSelectionAfterRemoval(
+        ZellijSampleTab tab,
+        string paneId,
+        (string StackGroupId, string PaneId)? fallbackSelection)
+    {
+        var currentArrangement = ArrangeTab(tab);
+        var currentSelection = FindStackSelectionAfterRemoval(tab, currentArrangement.Root, paneId);
+        if (currentSelection is null
+            || fallbackSelection is null
+            || !string.Equals(currentSelection.Value.StackGroupId, fallbackSelection.Value.StackGroupId, StringComparison.Ordinal))
+        {
+            return currentSelection;
+        }
+
+        return tab.SelectedStackedPaneIds.TryGetValue(currentSelection.Value.StackGroupId, out var selectedPaneId)
+            && !string.Equals(selectedPaneId, paneId, StringComparison.Ordinal)
+            ? null
+            : currentSelection;
+    }
+
+    private long BeginPaneOperation(ZellijSamplePane pane, ZellijSamplePaneOperationKind operationKind)
+    {
+        var operationGeneration = unchecked(pane.OperationGeneration + 1);
+        pane.OperationGeneration = operationGeneration;
+        pane.OperationKind = operationKind;
+        pane.IsOperationInProgress = true;
+        UpdatePaneButtons(pane);
+        return operationGeneration;
+    }
+
+    private bool TryBeginPaneOperation(ZellijSamplePane pane, ZellijSamplePaneOperationKind operationKind, out long operationGeneration)
     {
         if (pane.IsOperationInProgress)
         {
             _statusText = $"{pane.Title} already has a pane operation in progress.";
+            operationGeneration = pane.OperationGeneration;
             return false;
         }
 
-        pane.IsOperationInProgress = true;
-        UpdatePaneButtons(pane);
+        operationGeneration = BeginPaneOperation(pane, operationKind);
         return true;
     }
 
-    private void EndPaneOperation(ZellijSamplePane pane)
+    private void EndPaneOperation(string paneId, long operationGeneration)
     {
+        if (TryFindPaneById(paneId, out var pane))
+        {
+            EndPaneOperation(pane, operationGeneration);
+        }
+    }
+
+    private void EndPaneOperation(ZellijSamplePane pane, long operationGeneration)
+    {
+        if (pane.OperationGeneration != operationGeneration)
+        {
+            return;
+        }
+
         pane.IsOperationInProgress = false;
+        pane.OperationKind = ZellijSamplePaneOperationKind.None;
         UpdatePaneButtons(pane);
+    }
+
+    private bool IsCurrentPaneOperation(string tabId, string paneId, long operationGeneration)
+    {
+        return TryGetCurrentPaneOperation(tabId, paneId, operationGeneration, out _, out _);
+    }
+
+    private bool TryGetCurrentPaneOperation(string tabId, string paneId, long operationGeneration, out ZellijSampleTab tab, out ZellijSamplePane pane)
+    {
+        tab = FindTabByIdOrDefault(tabId)!;
+        pane = null!;
+        if (tab is null)
+        {
+            return false;
+        }
+
+        pane = tab.Panes.FirstOrDefault(candidate => string.Equals(candidate.Id, paneId, StringComparison.Ordinal))!;
+        return pane is not null
+            && pane.OperationGeneration == operationGeneration
+            && pane.IsOperationInProgress;
+    }
+
+    private void ClearPaneOperations(IReadOnlyList<PaneOperationSnapshot> operations)
+    {
+        foreach (var operation in operations)
+        {
+            EndPaneOperation(operation.PaneId, operation.OperationGeneration);
+        }
+    }
+
+    private async Task<IReadOnlyList<Exception>> ShutdownPanesWithBoundedConcurrencyAsync(
+        IReadOnlyList<PaneOperationSnapshot> operations,
+        ZellijSamplePaneOperationKind expectedOperationKind,
+        CancellationToken cancellationToken)
+    {
+        if (operations.Count == 0)
+        {
+            return Array.Empty<Exception>();
+        }
+
+        using var gate = new SemaphoreSlim(MaxConcurrentPaneShutdowns, MaxConcurrentPaneShutdowns);
+        var failures = new List<Exception>();
+        var failureLock = new object();
+        var tasks = operations.Select(ShutdownOneAsync).ToArray();
+        await Task.WhenAll(tasks).ConfigureAwait(true);
+        return failures;
+
+        async Task ShutdownOneAsync(PaneOperationSnapshot operation)
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(true);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!TryFindPaneById(operation.PaneId, out var pane)
+                    || pane.OperationGeneration != operation.OperationGeneration
+                    || pane.OperationKind != expectedOperationKind)
+                {
+                    StaleHydrationDropCountForTesting++;
+                    return;
+                }
+
+                await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+                if (!TryFindPaneById(operation.PaneId, out pane)
+                    || pane.OperationGeneration != operation.OperationGeneration
+                    || pane.OperationKind != expectedOperationKind)
+                {
+                    StaleHydrationDropCountForTesting++;
+                    return;
+                }
+
+                pane.IsStarted = false;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var title = TryFindPaneById(operation.PaneId, out var pane) ? pane.Title : operation.PaneId;
+                lock (failureLock)
+                {
+                    failures.Add(new InvalidOperationException($"Failed to shut down pane {title} ({operation.PaneId}).", ex));
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
     }
 
     private void UpdatePaneButtons(ZellijSamplePane pane)
@@ -2577,6 +3760,12 @@ public sealed class MainWindow : Window
         var ownerTab = FindPaneOwner(pane);
         var ownerWorkspacePath = NormalizeDisplayWorkspace(ownerTab.WorkspacePath);
 
+        if (TryBlockShutdownStarted($"Workspace change for {pane.Title}"))
+        {
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return false;
+        }
+
         if (TryBlockWorkspaceRemovalPending(ownerTab, $"Workspace change for {pane.Title}"))
         {
             UpdatePaneToolbarDetail(ownerTab, pane);
@@ -2597,7 +3786,9 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        if (!TryBeginPaneOperation(pane))
+        var paneId = pane.Id;
+        var ownerTabId = ownerTab.Id;
+        if (!TryBeginPaneOperation(pane, ZellijSamplePaneOperationKind.SwitchingWorkspace, out var operationGeneration))
         {
             return false;
         }
@@ -2619,9 +3810,20 @@ public sealed class MainWindow : Window
                 try
                 {
                     await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+                    if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+                    {
+                        StaleHydrationDropCountForTesting++;
+                        return false;
+                    }
                 }
                 catch (Exception ex)
                 {
+                    if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+                    {
+                        StaleHydrationDropCountForTesting++;
+                        return false;
+                    }
+
                     pane.WorkspaceOverride = previousOverride;
                     pane.Control.RuntimeConfiguration = previousConfiguration;
                     pane.AppliedWorkspacePath = previousAppliedWorkspacePath;
@@ -2649,6 +3851,12 @@ public sealed class MainWindow : Window
             pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return false;
+            }
+
             pane.IsStarted = true;
             ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
@@ -2660,6 +3868,12 @@ public sealed class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return false;
+            }
+
             pane.IsStarted = false;
             MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
@@ -2669,7 +3883,7 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            EndPaneOperation(pane);
+            EndPaneOperation(pane, operationGeneration);
             UpdatePaneToolbarDetail(ownerTab, pane);
         }
     }
@@ -2757,10 +3971,22 @@ public sealed class MainWindow : Window
 
     private FocusRestoreTarget? CaptureFocusedRestoreTarget()
     {
-        return EnumerateSampleFocusRestoreControls()
+        if (EnumerateSampleFocusRestoreControls()
             .FirstOrDefault(control => control.IsFocused) is { } focused
-            ? GetFocusRestoreTarget(focused)
-            : null;
+            && GetFocusRestoreTarget(focused) is { } target)
+        {
+            return target;
+        }
+
+        foreach (var mounted in _mountedPaneControls)
+        {
+            if (IsFocusedWithin(mounted.Value))
+            {
+                return new FocusRestoreTarget(FocusRestoreTargetKind.PaneControl, mounted.Key, null);
+            }
+        }
+
+        return null;
     }
 
     private void RestoreFocus(FocusRestoreTarget? target)
@@ -2770,6 +3996,41 @@ public sealed class MainWindow : Window
             return;
         }
 
+        if (target.Kind == FocusRestoreTargetKind.PaneControl)
+        {
+            if (_mountedPaneControls.TryGetValue(target.ScopeId, out var paneControl)
+                && IsFocusedWithin(paneControl))
+            {
+                return;
+            }
+
+            if (_paneSlotHosts.TryGetValue(target.ScopeId, out var host)
+                && host.Child is OpenCodeControl paneFocusControl
+                && paneFocusControl.Focusable
+                && paneFocusControl.IsEnabled)
+            {
+                paneFocusControl.Focus();
+            }
+
+            return;
+        }
+
+        var control = EnumerateSampleFocusRestoreControls()
+            .FirstOrDefault(control => control.Focusable
+                && control.IsEnabled
+                && target.Equals(GetFocusRestoreTarget(control)));
+        control?.Focus();
+    }
+
+    private static bool IsFocusedWithin(OpenCodeControl control)
+    {
+        return control.IsFocused
+            || control.GetVisualDescendants().OfType<Control>().Any(static descendant => descendant.IsFocused);
+    }
+
+    private void FocusWorkspaceSelectById(string tabId)
+    {
+        var target = new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null);
         var control = EnumerateSampleFocusRestoreControls()
             .FirstOrDefault(control => control.Focusable
                 && control.IsEnabled
@@ -2827,9 +4088,12 @@ public sealed class MainWindow : Window
         WorkspaceRemove,
         AddWorkspace,
         StackedPaneSelect,
+        PaneControl,
     }
 
     private sealed record FocusRestoreTarget(FocusRestoreTargetKind Kind, string ScopeId, string? ItemId);
+
+    private sealed record RenderHydrationItem(string PaneId, ZellijPaneAssignment Assignment, CancellationToken CancellationToken);
 
     private async Task ShowAddWorkspaceAsync()
     {
@@ -3556,11 +4820,18 @@ public sealed class MainWindow : Window
         };
         pane.Control.PromptSubmitted += (_, _) =>
         {
-            TrackPaneSessionIdentity(pane);
-            MarkShellStateDirty($"prompt submitted for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            var activityFingerprint = CreatePaneActivityFingerprint(pane);
+            pane.HasSubmittedPromptInCurrentRun = true;
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"prompt submitted for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+
+            RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.RecordedUserMessageStateChanged += (_, _) =>
         {
+            var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
             if (pane.IsStarted)
             {
@@ -3568,24 +4839,54 @@ public sealed class MainWindow : Window
             }
 
             UpdatePaneToolbarDetail(pane);
-            TrackPaneSessionIdentity(pane);
-            MarkShellStateDirty($"recorded user message state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"recorded user message state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+
+            RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.SessionStateChanged += (_, args) =>
         {
+            var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.LastKnownSessionState = args.State;
-            TrackPaneSessionIdentity(pane);
-            MarkShellStateDirty($"session state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            pane.LastKnownSessionStatusText = args.StatusText;
+            if (args.State != OpenCodeSessionState.WaitingForApproval)
+            {
+                pane.HasPendingApprovalRequest = false;
+                pane.HasPendingQuestionRequest = false;
+            }
+
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"session state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+
+            RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
-        pane.Control.ApprovalRequested += (_, _) =>
+        pane.Control.ApprovalRequested += (_, args) =>
         {
-            TrackPaneSessionIdentity(pane);
-            MarkShellStateDirty($"approval requested for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            var activityFingerprint = CreatePaneActivityFingerprint(pane);
+            pane.HasPendingApprovalRequest = args.Approval is not null;
+            pane.HasPendingQuestionRequest = args.Question is not null;
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"approval requested for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+
+            RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
-        pane.Control.ErrorRaised += (_, _) =>
+        pane.Control.ErrorRaised += (_, args) =>
         {
-            TrackPaneSessionIdentity(pane);
-            MarkShellStateDirty($"error raised for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            var activityFingerprint = CreatePaneActivityFingerprint(pane);
+            pane.HasRaisedError = true;
+            pane.LastRaisedErrorMessage = args.Message;
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"error raised for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+
+            RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
     }
 
@@ -3611,15 +4912,18 @@ public sealed class MainWindow : Window
             : Path.Combine(shellStateRoot, "runtime-storage");
     }
 
-    private void TrackPaneSessionIdentity(ZellijSamplePane pane)
+    private bool TrackPaneSessionIdentity(ZellijSamplePane pane)
     {
+        var previousRestoredSessionId = pane.RestoredSessionId;
+        var previousRunTarget = pane.SessionRunTarget;
         var activeSessionId = pane.Control.ActiveSessionId;
         if (!string.IsNullOrWhiteSpace(activeSessionId))
         {
             pane.ObservedActiveSessionInCurrentRun = true;
             pane.RestoredSessionId = activeSessionId;
             pane.SessionRunTarget = ToRunTargetState(pane.Control.CurrentRunTarget) ?? pane.SessionRunTarget;
-            return;
+            return !string.Equals(previousRestoredSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
+                || !Equals(previousRunTarget, pane.SessionRunTarget);
         }
 
         if (pane.ObservedActiveSessionInCurrentRun)
@@ -3627,6 +4931,9 @@ public sealed class MainWindow : Window
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
         }
+
+        return !string.Equals(previousRestoredSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
+            || !Equals(previousRunTarget, pane.SessionRunTarget);
     }
 
     private string ResolvePaneHeaderTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
@@ -3921,15 +5228,12 @@ public sealed class MainWindow : Window
         try
         {
             _shellStateAutosaveTimer.Stop();
-            if (TryFlushPendingShellStateSaveSynchronously(out var saveError))
+            if (IsConfiguredShellStateAlreadySaved())
             {
                 return true;
             }
 
-            await ShowModalMessageAsync(new ZellijSampleModalMessage(
-                "Zellij SampleHost shell state was not saved",
-                $"Shell-state save failed. The previous shell state was preserved and the app was kept open. {saveError?.Message}")).ConfigureAwait(true);
-            return false;
+            return await FlushPendingShellStateSaveAsync(showModalOnFailure: true).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -3952,7 +5256,15 @@ public sealed class MainWindow : Window
             return;
         }
 
-        ZellijSampleShellStateStore.Save(filePath, ExportShellState());
+        var state = ExportShellState();
+        ZellijSampleShellStateStore.Save(filePath, state);
+        if (IsConfiguredShellStatePath(filePath))
+        {
+            _shellStateAutosaveTimer.Stop();
+            _lastSavedShellStateFingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
+            _lastShellStateSaveError = null;
+            _shellStateDirty = false;
+        }
     }
 
     private ZellijSampleShellStateStartupResult PrepareShellStateStartup(ZellijSampleHostSettings settings)
@@ -4004,6 +5316,18 @@ public sealed class MainWindow : Window
             && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(_settings.ShellStatePath), StringComparison.OrdinalIgnoreCase);
     }
 
+    private bool IsConfiguredShellStateAlreadySaved()
+    {
+        if (_shellStateDirty || string.IsNullOrWhiteSpace(_lastSavedShellStateFingerprint))
+        {
+            return false;
+        }
+
+        var state = ExportShellState();
+        var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
+        return string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal);
+    }
+
     private async void OnShellStateAutosaveTimerTick(object? sender, EventArgs e)
     {
         _shellStateAutosaveTimer.Stop();
@@ -4024,10 +5348,17 @@ public sealed class MainWindow : Window
         }
 
         _shellStateDirty = true;
+        _shellStateSaveGeneration = unchecked(_shellStateSaveGeneration + 1);
+        if (_shellStateSaveLoopRunning)
+        {
+            _shellStateSaveRequested = true;
+            return;
+        }
+
         if (urgency == ShellStateSaveUrgency.Immediate)
         {
             _shellStateAutosaveTimer.Stop();
-            _ = FlushPendingShellStateSaveAsync(showModalOnFailure: false);
+            _ = RequestShellStateSaveAsync(forceSnapshot: false, reportBackgroundFailure: true);
             return;
         }
 
@@ -4044,11 +5375,13 @@ public sealed class MainWindow : Window
             return await Dispatcher.UIThread.InvokeAsync(async () => await FlushPendingShellStateSaveAsync(showModalOnFailure).ConfigureAwait(true));
         }
 
-        if (TryFlushPendingShellStateSaveSynchronously(out var error))
+        _shellStateAutosaveTimer.Stop();
+        if (await RequestShellStateSaveAsync(forceSnapshot: true, reportBackgroundFailure: !showModalOnFailure).ConfigureAwait(true))
         {
             return true;
         }
 
+        var error = _lastShellStateSaveError;
         if (showModalOnFailure)
         {
             await ShowModalMessageAsync(new ZellijSampleModalMessage(
@@ -4063,58 +5396,128 @@ public sealed class MainWindow : Window
         return false;
     }
 
-    private bool TryFlushPendingShellStateSaveSynchronously(out Exception? error)
+    private Task<bool> RequestShellStateSaveAsync(bool forceSnapshot, bool reportBackgroundFailure)
     {
-        error = null;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return Dispatcher.UIThread.InvokeAsync(async () => await RequestShellStateSaveAsync(forceSnapshot, reportBackgroundFailure).ConfigureAwait(true));
+        }
+
+        _shellStateAutosaveTimer.Stop();
+        if (!TryEnsureShellStateSaveAllowed())
+        {
+            return Task.FromResult(true);
+        }
+
+        if (_shellStateSaveLoopRunning)
+        {
+            if (!forceSnapshot)
+            {
+                _shellStateSaveRequested = true;
+            }
+
+            return _shellStateSaveDrainTask;
+        }
+
+        _shellStateSaveRequested = true;
+        _shellStateSaveForceSnapshot |= forceSnapshot;
+        _shellStateSaveDrainTask = RunShellStateSaveLoopAsync(reportBackgroundFailure);
+        return _shellStateSaveDrainTask;
+    }
+
+    private bool TryEnsureShellStateSaveAllowed()
+    {
         if (!_settings.ShellStateEnabled || string.IsNullOrWhiteSpace(_settings.ShellStatePath) || _suppressShellStateSave)
         {
-            return true;
-        }
-
-        if (_shellStateLock is not { Acquired: true } && !_allowUnlockedSaveFailureForInvalidPath)
-        {
-            _suppressShellStateSave = true;
-            _shellStateSaveSuppressedWarning = "Shell-state save suppressed because the state-path lock is not held by this SampleHost instance.";
-            _statusText = _shellStateSaveSuppressedWarning;
-            return true;
-        }
-
-        if (!_shellStateSaveGate.Wait(0))
-        {
-            error = new IOException("A shell-state save is already in progress.");
             return false;
         }
 
+        if (_shellStateLock is { Acquired: true } || _allowUnlockedSaveFailureForInvalidPath)
+        {
+            return true;
+        }
+
+        _suppressShellStateSave = true;
+        _shellStateSaveSuppressedWarning = "Shell-state save suppressed because the state-path lock is not held by this SampleHost instance.";
+        _statusText = _shellStateSaveSuppressedWarning;
+        return false;
+    }
+
+    private async Task<bool> RunShellStateSaveLoopAsync(bool reportBackgroundFailure)
+    {
+        _shellStateSaveLoopRunning = true;
         try
         {
-            var state = ExportShellState();
-            var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
-            if (!_shellStateDirty && string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal))
+            while (true)
             {
-                return true;
-            }
+                if (!TryEnsureShellStateSaveAllowed())
+                {
+                    return true;
+                }
 
-            if (string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal))
-            {
-                _shellStateDirty = false;
-                return true;
-            }
+                var forceSnapshot = _shellStateSaveForceSnapshot;
+                _shellStateSaveForceSnapshot = false;
+                _shellStateSaveRequested = false;
+                if (!_shellStateDirty && !forceSnapshot)
+                {
+                    return true;
+                }
 
-            ShellStateSaveAttemptCountForTesting++;
-            ZellijSampleShellStateStore.Save(_settings.ShellStatePath, state);
-            _lastSavedShellStateFingerprint = fingerprint;
-            _shellStateDirty = false;
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            _shellStateDirty = true;
-            error = ex;
-            return false;
+                var saveGeneration = _shellStateSaveGeneration;
+                var state = ExportShellState();
+                var filePath = _settings.ShellStatePath!;
+                var previousFingerprint = _lastSavedShellStateFingerprint;
+                var result = await Task.Run(() => SaveShellStateSnapshot(filePath, state, previousFingerprint)).ConfigureAwait(true);
+                if (result.AttemptedWrite)
+                {
+                    ShellStateSaveAttemptCountForTesting++;
+                }
+
+                if (!result.Success)
+                {
+                    _shellStateDirty = true;
+                    _lastShellStateSaveError = result.Error;
+                    if (reportBackgroundFailure)
+                    {
+                        _statusText = $"Background shell-state save failed; changes remain pending and will retry on the next save. {result.Error?.Message}";
+                    }
+
+                    return false;
+                }
+
+                _lastShellStateSaveError = null;
+                _lastSavedShellStateFingerprint = result.Fingerprint;
+                _shellStateDirty = saveGeneration != _shellStateSaveGeneration || _shellStateSaveRequested;
+                if (!_shellStateDirty && !_shellStateSaveForceSnapshot)
+                {
+                    return true;
+                }
+            }
         }
         finally
         {
-            _shellStateSaveGate.Release();
+            _shellStateSaveLoopRunning = false;
+        }
+    }
+
+    private static ShellStateSaveResult SaveShellStateSnapshot(string filePath, ZellijSampleShellState state, string? previousFingerprint)
+    {
+        var attemptedWrite = false;
+        try
+        {
+            var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
+            if (string.Equals(fingerprint, previousFingerprint, StringComparison.Ordinal))
+            {
+                return new ShellStateSaveResult(Success: true, Fingerprint: fingerprint, AttemptedWrite: false, Error: null);
+            }
+
+            attemptedWrite = true;
+            ZellijSampleShellStateStore.Save(filePath, state);
+            return new ShellStateSaveResult(Success: true, Fingerprint: fingerprint, AttemptedWrite: true, Error: null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new ShellStateSaveResult(Success: false, Fingerprint: null, attemptedWrite, ex);
         }
     }
 
@@ -4163,6 +5566,17 @@ public sealed class MainWindow : Window
         }
 
         _statusText = $"{action} blocked because workspace removal is pending.";
+        return true;
+    }
+
+    private bool TryBlockShutdownStarted(string action)
+    {
+        if (!_shutdownStarted)
+        {
+            return false;
+        }
+
+        _statusText = $"{action} blocked because sample host shutdown has started.";
         return true;
     }
 
@@ -4225,6 +5639,12 @@ public sealed class MainWindow : Window
     private ZellijSamplePane FindPane(string paneId)
     {
         return _tabs.SelectMany(tab => tab.Panes).Single(pane => string.Equals(pane.Id, paneId, StringComparison.Ordinal));
+    }
+
+    private bool TryFindPaneById(string paneId, out ZellijSamplePane pane)
+    {
+        pane = _tabs.SelectMany(tab => tab.Panes).FirstOrDefault(candidate => string.Equals(candidate.Id, paneId, StringComparison.Ordinal))!;
+        return pane is not null;
     }
 
     private ZellijSampleTab FindPaneOwner(ZellijSamplePane pane)
