@@ -1698,6 +1698,11 @@ var value = {index};
         return Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
     }
 
+    private static string? NormalizeNewlines(string? text)
+    {
+        return text?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
     private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
     {
         var point = child.TranslatePoint(new Point(0, 0), ancestor);

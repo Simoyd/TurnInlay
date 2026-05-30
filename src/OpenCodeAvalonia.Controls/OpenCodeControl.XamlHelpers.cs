@@ -825,7 +825,12 @@ internal sealed class SyntaxTokenForegroundConverter : Avalonia.Data.Converters.
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return value switch
+        return value is OpenCodeSyntaxTokenKind kind ? BrushFor(kind) : DefaultBrush;
+    }
+
+    internal static IBrush BrushFor(OpenCodeSyntaxTokenKind kind)
+    {
+        return kind switch
         {
             OpenCodeSyntaxTokenKind.Keyword => KeywordBrush,
             OpenCodeSyntaxTokenKind.String => StringBrush,

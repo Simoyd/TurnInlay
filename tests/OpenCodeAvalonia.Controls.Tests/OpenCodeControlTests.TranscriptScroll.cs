@@ -76,20 +76,20 @@ Here is wide code.
 
             var horizontalScrollBar = FindVisibleHorizontalScrollBar(codeScrollViewer);
             Assert.NotNull(horizontalScrollBar);
-            var codeTokens = FindCodeTokens(codeScrollViewer);
-            Assert.NotEmpty(codeTokens);
+            var codeContentOwner = FindCodeContentOwner(codeScrollViewer);
+            Assert.NotNull(codeContentOwner);
 
-            var finalCodeTokenBottom = codeTokens.Max(block => GetBoundsRelativeTo(block, codeScrollViewer).Bottom);
+            var codeContentBottom = GetBoundsRelativeTo(codeContentOwner!, codeScrollViewer).Bottom;
             var scrollBarBounds = GetBoundsRelativeTo(horizontalScrollBar!, codeScrollViewer);
             var codeContentPadding = ReadResource<Thickness>(control, "OpenCodeControlCodeBlockContentPadding");
             const double layoutTolerance = 1.0;
-            var readableClearance = scrollBarBounds.Top - finalCodeTokenBottom;
+            var readableClearance = scrollBarBounds.Top - codeContentBottom;
             Assert.True(
                 readableClearance >= -layoutTolerance,
-                $"Expected final code token bottom not to overlap the visible horizontal scrollbar. TokenBottom={finalCodeTokenBottom}, ScrollbarTop={scrollBarBounds.Top}, ScrollbarHeight={horizontalScrollBar!.Bounds.Height}, Clearance={readableClearance}.");
+                $"Expected code content bottom not to overlap the visible horizontal scrollbar. ContentBottom={codeContentBottom}, ScrollbarTop={scrollBarBounds.Top}, ScrollbarHeight={horizontalScrollBar!.Bounds.Height}, Clearance={readableClearance}.");
             Assert.True(
                 readableClearance <= codeContentPadding.Bottom + layoutTolerance,
-                $"Expected tight code-block clearance to come only from base content padding. TokenBottom={finalCodeTokenBottom}, ScrollbarTop={scrollBarBounds.Top}, PaddingBottom={codeContentPadding.Bottom}, Clearance={readableClearance}.");
+                $"Expected tight code-block clearance to come only from base content padding. ContentBottom={codeContentBottom}, ScrollbarTop={scrollBarBounds.Top}, PaddingBottom={codeContentPadding.Bottom}, Clearance={readableClearance}.");
 
             fakeSession.UpdateTailMarkdownText("""
 Here is narrow code.
@@ -109,16 +109,16 @@ const shortLine = 1;
             Assert.NotNull(codeScrollViewer);
             Assert.True(codeScrollViewer!.Extent.Width <= codeScrollViewer.Viewport.Width, $"Expected narrow fenced code to fit without horizontal scrolling. Extent={codeScrollViewer.Extent.Width}, Viewport={codeScrollViewer.Viewport.Width}");
             Assert.Null(FindVisibleHorizontalScrollBar(codeScrollViewer));
-            codeTokens = FindCodeTokens(codeScrollViewer);
-            Assert.NotEmpty(codeTokens);
-            finalCodeTokenBottom = codeTokens.Max(block => GetBoundsRelativeTo(block, codeScrollViewer).Bottom);
-            var bottomClearance = codeScrollViewer.Bounds.Height - finalCodeTokenBottom;
+            codeContentOwner = FindCodeContentOwner(codeScrollViewer);
+            Assert.NotNull(codeContentOwner);
+            codeContentBottom = GetBoundsRelativeTo(codeContentOwner!, codeScrollViewer).Bottom;
+            var bottomClearance = codeScrollViewer.Bounds.Height - codeContentBottom;
             Assert.True(
                 bottomClearance >= -layoutTolerance,
-                $"Expected non-overflow code block content not to clip below its viewport. TokenBottom={finalCodeTokenBottom}, ViewerHeight={codeScrollViewer.Bounds.Height}, Clearance={bottomClearance}.");
+                $"Expected non-overflow code block content not to clip below its viewport. ContentBottom={codeContentBottom}, ViewerHeight={codeScrollViewer.Bounds.Height}, Clearance={bottomClearance}.");
             Assert.True(
                 bottomClearance <= codeContentPadding.Bottom + layoutTolerance,
-                $"Expected non-overflow code block not to keep an extra bottom gutter. TokenBottom={finalCodeTokenBottom}, ViewerHeight={codeScrollViewer.Bounds.Height}, PaddingBottom={codeContentPadding.Bottom}, Clearance={bottomClearance}.");
+                $"Expected non-overflow code block not to keep an extra bottom gutter. ContentBottom={codeContentBottom}, ViewerHeight={codeScrollViewer.Bounds.Height}, PaddingBottom={codeContentPadding.Bottom}, Clearance={bottomClearance}.");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -133,8 +133,8 @@ const shortLine = 1;
                     && viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
                     && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled
                     && viewer.GetVisualDescendants()
-                        .OfType<TextBlock>()
-                        .Any(block => block.IsVisible && block.Classes.Contains("codeBlockToken")));
+                        .OfType<SelectableCodeBlockText>()
+                        .Any(block => block.IsVisible && block.Classes.Contains("codeBlockContent")));
         }
 
         static ScrollBar? FindVisibleHorizontalScrollBar(ScrollViewer viewer)
@@ -147,12 +147,11 @@ const shortLine = 1;
                     && scrollBar.Bounds.Height > 0);
         }
 
-        static TextBlock[] FindCodeTokens(ScrollViewer viewer)
+        static SelectableCodeBlockText? FindCodeContentOwner(ScrollViewer viewer)
         {
             return viewer.GetVisualDescendants()
-                .OfType<TextBlock>()
-                .Where(block => block.IsVisible && block.Classes.Contains("codeBlockToken"))
-                .ToArray();
+                .OfType<SelectableCodeBlockText>()
+                .SingleOrDefault(block => block.IsVisible && block.Classes.Contains("codeBlockContent"));
         }
     }
 

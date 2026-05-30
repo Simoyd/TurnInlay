@@ -4,9 +4,9 @@ Date: 2026-05-29
 
 ## Status
 
-- Phase: local task-branch handoff commit `75e297044d9b44e929777ee776d983bb97761cab` exists for the resolved `origin/dev` merge and final review-fix on `ai/responsive-refresh-plan`; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, close-blocking, stacked retained-slot, close stack-selection race, close-save hydration restart, shutdown mutation blocking, and hydration-CTS cleanup slices are implemented; Phase 4 lazy control ownership remains deferred.
-- Current confidence: high for the sample-local responsive framework after focused regression validation and the full fast suite were reported passing; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
-- Next action: optional merge/push closeout only if explicitly authorized; do not continue feature implementation or claim visual snappiness until manual/profiling evidence exists.
+- Phase: local task-branch handoff commit `75e297044d9b44e929777ee776d983bb97761cab` exists for the resolved `origin/dev` merge and final review-fix on `ai/responsive-refresh-plan`; subsequent closeout integration resolved the later `origin/dev` workspace-tab interaction overlap while preserving the responsive render pipeline; sample-local render, persistence, lifecycle, hidden-badge, retained-host, focus, close-blocking, stacked retained-slot, close stack-selection race, close-save hydration restart, shutdown mutation blocking, and hydration-CTS cleanup slices are implemented; Phase 4 lazy control ownership remains deferred.
+- Current confidence: high for the sample-local responsive framework after focused regression validation, full Zellij SampleHost validation, and the full fast suite passed after closeout integration; medium for whether a later `OpenCodeControl` transcript virtualization slice is needed before the last visible-control jank is gone.
+- Next action: merge/push closeout is authorized; do not continue feature implementation or claim visual snappiness until manual/profiling evidence exists.
 - Human decisions: none for the conservative default route.
 
 ## Goal
@@ -147,6 +147,15 @@ Final review-fix and validation evidence reported before handoff:
 - Passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~CloseSaveFailureDoesNotCancelInFlightRenderHydration|FullyQualifiedName~CloseCleanupFailureRestartsRenderHydrationAfterCancel|FullyQualifiedName~NewRenderCancelsAndDisposesPriorHydrationTokenAfterBlockedGateCompletes"` with 3 passed.
 - Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; reported project totals were LspBroker 13, Core 16, Runtime 399, Controls 259, ZellijSampleHost 157, and DebugHost 25.
 
+Closeout integration evidence after `origin/dev` advanced to `eac2677214b6bd81a3c752ba6f98458e6f0a0ede`:
+
+- Resolved the `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` overlap by preserving the responsive `RequestRender(...)`/generation/hydration pipeline and adapting the newer workspace-tab interaction focus target through it.
+- Preserved the close-save hydration restart and shutdown mutation-blocking fixes while integrating the newer tab shell click, close-target exclusion, context-menu, focus-cue, and duplicate-automation-name focus behavior.
+- Initial focused Zellij test run failed before tests on a generated Controls PDB file lock; serial rerun passed and classified the first result as a build file-lock issue.
+- Passed: focused Zellij conflict regression filter with 15 passed using `-m:1`.
+- Passed: full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project with 161 passed using `-m:1`.
+- Passed: `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"`; reported project totals were Core 16, Runtime 399, Controls 261, DebugHost 25, ZellijSampleHost 161, and LspBroker 13.
+
 Validation still required before stronger claims:
 
 - Manual Windows/Zellij UI smoke is still not run and is required before claiming visual snappiness.
@@ -162,7 +171,7 @@ Validation still required before stronger claims:
 
 ### Resume Instructions
 
-Superseded/completed: these restart instructions are historical and no longer active. The resolved merge and final review-fix handoff already exists at local task-branch commit `75e297044d9b44e929777ee776d983bb97761cab`, and the follow-up docs correction already exists at local task-branch commit `5e01168aa860001b5b7f34259c4e08c361513fd0`.
+Superseded/completed: these restart instructions are historical and no longer active. The resolved merge and final review-fix handoff already exists at local task-branch commit `75e297044d9b44e929777ee776d983bb97761cab`; follow-up docs corrections exist at local task-branch commits `5e01168aa860001b5b7f34259c4e08c361513fd0` and `498ff2e04cb453651af7ba189d3ec03d90bd88b8`.
 
 Current next action is optional merge/push closeout only if explicitly authorized. Do not rerun final validation or create another local handoff commit solely from this stale checkpoint. Manual Windows/Zellij UI smoke and profiling/timing proof remain not run and not claimed; do not claim visual snappiness or quantified latency improvements without that evidence.
 
