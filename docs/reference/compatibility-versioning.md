@@ -6,6 +6,7 @@ OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only.
 
 ## Public API
 - The normal supported integration path is the black-box `OpenCodeControl` with built-in runtime startup.
+- `OpenCodeControl.StartupMode`, `OpenCodeControlStartupMode`, `WorkspacePath`, and the narrow reusable `OpenCodeWorkspaceSelector` control are new pre-release public API in this slice. `Automatic` is the default and `HostManaged` is the compatibility path for hosts that already own startup choreography.
 - Public control properties, methods, events, and core contracts are pre-release and may still change before a stable package release.
 - Compatibility-sensitive removals should be made before a stable `1.0` package; after that, use SemVer and prefer additive optional contracts.
 - Unbacked public placeholders should be trimmed before stable package claims rather than preserved as compatibility debt.
@@ -15,7 +16,7 @@ OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only.
 ## API Classification
 | Classification | Current examples | Compatibility posture |
 | --- | --- | --- |
-| Recommended/default | black-box `OpenCodeControl` startup with `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
+| Recommended/default | automatic black-box `OpenCodeControl` startup with optional `WorkspacePath`, plus `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
 | Advanced preview | host-provided `Session`, `StageContextAsync`, base/optional session interfaces, staged-context models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` construction | retained for power users and marked `EditorBrowsable(Advanced)`, but not a hardened third-party adapter framework |
 | Capability-gated | visible context, compaction recall, runtime actions, task progress, authoritative work boundaries, session catalog, slash/shell/file/agent affordances | show or call only when coherent capabilities and interfaces are present; route-backed optional seams use explicit unknown/supported/unsupported state and unsupported paths fail closed |
 | Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition, host-owned PTY terminal panes | do not claim as shipped API |

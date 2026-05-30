@@ -89,6 +89,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(1536, window.Width);
             Assert.Equal(832, window.Height);
             Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.Equal(OpenCodeControlStartupMode.HostManaged, pane.Control.StartupMode));
 
             window.Close();
             return true;
@@ -1503,6 +1504,58 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             releaseStartup.SetResult();
             await WaitForDefaultStartupAsync(window);
 
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsStarted));
+            Assert.Contains("Default pane startup finished with 8 started and 0 skipped", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupStartsCatalogIndependentPanesWhileCatalogLoads()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var catalogEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var catalogRelease = new TaskCompletionSource<OpenCodeSessionCapabilities>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = new List<string>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, cancellationToken) =>
+                {
+                    catalogEntered.SetResult();
+                    return catalogRelease.Task.WaitAsync(cancellationToken);
+                },
+            };
+            window.Tabs[0].Panes[0].RestoredSessionId = "ses-restored-a-1";
+            window.Tabs[0].Panes[1].PreferredModel = new OpenCodeModelSelection("test-provider", "test-model", "max");
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+            {
+                attempts.Add(pane.Id);
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await catalogEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => attempts.Contains("a-1", StringComparer.Ordinal)
+                && attempts.Contains("a-2", StringComparer.Ordinal));
+
+            Assert.Equal(["a-1", "a-2"], attempts);
+            Assert.True(window.Tabs[0].Panes[0].IsStarted);
+            Assert.True(window.Tabs[0].Panes[1].IsStarted);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(2), pane =>
+            {
+                Assert.False(pane.IsStarted);
+                Assert.False(pane.StartupFailed);
+            });
+
+            catalogRelease.SetResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model", "max")));
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id), attempts);
             Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsStarted));
             Assert.Contains("Default pane startup finished with 8 started and 0 skipped", window.StatusText, StringComparison.Ordinal);
 

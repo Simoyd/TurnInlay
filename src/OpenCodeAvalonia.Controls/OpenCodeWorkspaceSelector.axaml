@@ -1,0 +1,51 @@
+<UserControl
+    x:Class="OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:automation="using:Avalonia.Automation">
+  <UserControl.Styles>
+    <Style Selector="TextBlock#StatusTextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextFaintBrush}" />
+    </Style>
+    <Style Selector="TextBlock.error">
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlErrorTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="6">
+    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Workspace" />
+    <Border Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlStatusChipCornerRadius}" HorizontalAlignment="Stretch">
+      <TextBlock x:Name="CurrentPathTextBlock"
+                 FontSize="11"
+                 Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                 TextTrimming="CharacterEllipsis"
+                 automation:AutomationProperties.Name="Current workspace path"
+                 automation:AutomationProperties.HelpText="Directory used by the automatic built-in runtime startup." />
+    </Border>
+    <TextBlock x:Name="StatusTextBlock"
+               FontSize="11"
+               TextWrapping="Wrap"
+               automation:AutomationProperties.Name="Workspace status"
+               automation:AutomationProperties.HelpText="Shows workspace availability, picker errors, and startup validation guidance." />
+    <Button x:Name="ChangeButton"
+            Classes="ocaChrome ghost headerAction"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Left"
+            Content="Change workspace..."
+            automation:AutomationProperties.Name="Change workspace"
+            automation:AutomationProperties.HelpText="Edit the workspace before a recorded user message exists." />
+    <StackPanel x:Name="EditorPanel" Spacing="6" IsVisible="False">
+      <TextBox x:Name="PathEditor"
+               Classes="ocaChrome"
+               PlaceholderText="Workspace path"
+               automation:AutomationProperties.Name="Workspace path editor"
+               automation:AutomationProperties.HelpText="Enter an existing local directory path. Draft text is preserved until you apply or cancel." />
+      <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+        <Button x:Name="HomeButton" Grid.Row="0" Grid.Column="0" Classes="ocaChrome ghost headerAction" Content="Home" automation:AutomationProperties.Name="Use home workspace" automation:AutomationProperties.HelpText="Replace the editor path with the current user's home directory." />
+        <Button x:Name="BrowseButton" Grid.Row="0" Grid.Column="1" Classes="ocaChrome ghost headerAction" Content="Browse" automation:AutomationProperties.Name="Browse for workspace" automation:AutomationProperties.HelpText="Open the host folder picker to select an existing workspace directory." />
+        <Button x:Name="CancelButton" Grid.Row="0" Grid.Column="2" Classes="ocaChrome ghost headerAction" Content="Cancel" automation:AutomationProperties.Name="Cancel workspace change" automation:AutomationProperties.HelpText="Close the workspace editor without changing the current workspace." />
+        <Button x:Name="ApplyButton" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Classes="ocaChrome primary" Content="Apply workspace" automation:AutomationProperties.Name="Apply workspace" automation:AutomationProperties.HelpText="Validate and switch to the selected workspace." />
+      </Grid>
+    </StackPanel>
+  </StackPanel>
+</UserControl>
