@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenCodeAvalonia.Runtime\OpenCodeAvalonia.Runtime.csproj" />
+    <ProjectReference Include="..\..\tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

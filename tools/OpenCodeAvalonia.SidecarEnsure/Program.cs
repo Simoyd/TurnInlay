@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,7 +12,12 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 internal static class Program
 {
     private const string DefaultDevVersion = "1.15.10-avalonia.dev";
+    private const string CustomReleaseVersion = "1.15.10-avalonia.20260524.1";
+    private const string CustomReleaseRepository = "Simoyd/opencode";
+    private const string ExpectedForkSourceCommit = "6b9b5b22d3cca9c119188f7fb1ce02bff22f523b";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
+    private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
+    private const string ManagedWslRuntimeIdentifier = "linux-x64";
     private const int StampSchemaVersion = 1;
     private const int CapturedProcessOutputLimit = 64 * 1024;
     private const int EnsureLockTimeoutSeconds = 300;
@@ -78,9 +85,16 @@ internal static class Program
         using var ensureLock = AcquireEnsureLock(repoRoot);
 
         var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
+        var devVersion = ResolveDevVersion(options.DevVersion);
+
+        if (options.ManagedWslPackageOnly)
+        {
+            await EnsureManagedWslPackageAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
+            return;
+        }
+
         var rid = GetCurrentRid();
         var layout = GetSidecarLayout(rid);
-        var devVersion = ResolveDevVersion(options.DevVersion);
         var cacheRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, rid);
         var cacheNativeDirectory = Path.Combine(cacheRoot, "runtimes", rid, "native");
         var cacheExecutable = Path.Combine(cacheNativeDirectory, layout.ExecutableName);
@@ -103,6 +117,7 @@ internal static class Program
                 if (IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, cheapIdentity))
                 {
                     WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
+                    await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
                     return;
                 }
 
@@ -110,6 +125,7 @@ internal static class Program
                 {
                     WriteStep($"Cached sidecar is current for {rid} at {cacheExecutable}");
                     CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+                    await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
                     return;
                 }
             }
@@ -174,6 +190,7 @@ internal static class Program
         if (!options.Force && IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity))
         {
             WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
+            await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
             return;
         }
 
@@ -181,6 +198,7 @@ internal static class Program
         {
             WriteStep($"Cached sidecar is current for {rid} at {cacheExecutable}");
             CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+            await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
             return;
         }
 
@@ -231,6 +249,164 @@ internal static class Program
         File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
         WriteStep($"Wrote dev sidecar stamp: {stampPath}");
         CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+        await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
+    }
+
+    private static Task EnsureManagedWslPackageIfRequestedAsync(
+        CommandLineOptions options,
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        string devVersion,
+        string targetDirectory)
+    {
+        return options.IncludeManagedWslPackage
+            ? EnsureManagedWslPackageAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory)
+            : Task.CompletedTask;
+    }
+
+    private static async Task EnsureManagedWslPackageAsync(
+        CommandLineOptions options,
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        string devVersion,
+        string targetDirectory)
+    {
+        ValidateManagedWslPackageVersion(devVersion);
+
+        var layout = GetSidecarLayout(ManagedWslRuntimeIdentifier);
+        var parentGitlink = await InvokeGitTextAsync(
+            git,
+            ["rev-parse", "HEAD:upstream/opencode"],
+            repoRoot,
+            "Unable to read the parent-recorded upstream/opencode gitlink for managed WSL package manifest production.").ConfigureAwait(false);
+        if (!string.Equals(parentGitlink, ExpectedForkSourceCommit, StringComparison.Ordinal))
+        {
+            Fail($"The parent-recorded upstream/opencode gitlink '{parentGitlink}' does not match the repo-selected fork source commit '{ExpectedForkSourceCommit}'. Refusing to package a managed WSL sidecar with mismatched provenance.");
+        }
+
+        var packageSource = ResolveManagedWslPackageSource(options.ManagedWslPackageSource, repoRoot, devVersion, layout);
+        var packageDirectory = Path.Combine(targetDirectory, "opencode-runtime", ManagedWslRuntimeIdentifier);
+        Directory.CreateDirectory(packageDirectory);
+
+        var archivePath = Path.Combine(packageDirectory, layout.AssetName);
+        var executableSha256 = PackageManagedWslArchive(packageSource, archivePath, layout);
+        var archiveSha256 = GetFileSha256(archivePath);
+        var manifestPath = Path.Combine(packageDirectory, ManagedWslPackageManifestFileName);
+        WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256);
+        WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
+        WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
+    }
+
+    private static void ValidateManagedWslPackageVersion(string version)
+    {
+        if (string.Equals(version, DefaultDevVersion, StringComparison.Ordinal)
+            || string.Equals(version, CustomReleaseVersion, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Fail($"Managed WSL sidecar package version '{version}' is not one of the repo-selected custom sidecar versions '{CustomReleaseVersion}' or '{DefaultDevVersion}'.");
+    }
+
+    private static string ResolveManagedWslPackageSource(string? explicitSource, string repoRoot, string devVersion, SidecarLayout layout)
+    {
+        var source = string.IsNullOrWhiteSpace(explicitSource)
+            ? Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, ManagedWslRuntimeIdentifier, "runtimes", ManagedWslRuntimeIdentifier, "native", layout.ExecutableName)
+            : explicitSource.Trim().Trim('"');
+        source = Path.GetFullPath(source);
+        if (!File.Exists(source))
+        {
+            Fail($"Managed WSL {ManagedWslRuntimeIdentifier} sidecar source was not found at '{source}'. Provide --managed-wsl-package-source pointing at the repo-selected Linux executable, or build the repo-selected Linux sidecar before Windows packaging.");
+        }
+
+        if (IsTarGzipPath(source))
+        {
+            Fail($"Managed WSL {ManagedWslRuntimeIdentifier} archive package sources are not accepted by this packaging slice. Provide --managed-wsl-package-source pointing at the raw repo-selected Linux opencode executable so the tool can repack a runtime-compatible archive.");
+        }
+
+        return source;
+    }
+
+    private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
+    {
+        var tempArchivePath = archivePath + ".tmp";
+        if (File.Exists(tempArchivePath))
+        {
+            File.Delete(tempArchivePath);
+        }
+
+        try
+        {
+            using (var output = File.Create(tempArchivePath))
+            using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize))
+            using (var writer = new TarWriter(gzip, leaveOpen: false))
+            using (var input = File.OpenRead(sourcePath))
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, layout.ExecutableName)
+                {
+                    DataStream = input,
+                    Mode = UnixFileMode.UserRead
+                        | UnixFileMode.UserWrite
+                        | UnixFileMode.UserExecute
+                        | UnixFileMode.GroupRead
+                        | UnixFileMode.GroupExecute
+                        | UnixFileMode.OtherRead
+                        | UnixFileMode.OtherExecute,
+                });
+            }
+
+            File.Move(tempArchivePath, archivePath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempArchivePath))
+            {
+                File.Delete(tempArchivePath);
+            }
+        }
+
+        return GetFileSha256(sourcePath);
+    }
+
+    private static bool IsTarGzipPath(string path)
+    {
+        var fileName = Path.GetFileName(path);
+        return fileName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void WriteManagedWslPackageManifest(
+        string manifestPath,
+        SidecarLayout layout,
+        string version,
+        string expectedForkSourceCommit,
+        string archiveSha256,
+        string executableSha256)
+    {
+        var manifest = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["identity"] = new Dictionary<string, object?>
+            {
+                ["version"] = version,
+                ["runtimeIdentifier"] = ManagedWslRuntimeIdentifier,
+                ["releaseRepository"] = CustomReleaseRepository,
+                ["expectedForkSourceCommit"] = expectedForkSourceCommit,
+            },
+            ["archive"] = new Dictionary<string, object?>
+            {
+                ["fileName"] = layout.AssetName,
+                ["sha256"] = archiveSha256,
+            },
+            ["executable"] = new Dictionary<string, object?>
+            {
+                ["path"] = layout.ExecutableName,
+                ["sha256"] = executableSha256,
+            },
+        };
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, CompactJsonOptions), Encoding.UTF8);
     }
 
     private static FileStream AcquireEnsureLock(string repoRoot)
@@ -348,12 +524,12 @@ internal static class Program
     {
         return rid switch
         {
-            "win-x64" => new SidecarLayout("opencode-windows-x64-baseline", "opencode.exe"),
-            "win-arm64" => new SidecarLayout("opencode-windows-arm64", "opencode.exe"),
-            "linux-x64" => new SidecarLayout("opencode-linux-x64-baseline", "opencode"),
-            "linux-arm64" => new SidecarLayout("opencode-linux-arm64", "opencode"),
-            "osx-x64" => new SidecarLayout("opencode-darwin-x64-baseline", "opencode"),
-            "osx-arm64" => new SidecarLayout("opencode-darwin-arm64", "opencode"),
+            "win-x64" => new SidecarLayout("opencode-windows-x64-baseline", "opencode-windows-x64-baseline.zip", "opencode.exe"),
+            "win-arm64" => new SidecarLayout("opencode-windows-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
+            "linux-x64" => new SidecarLayout("opencode-linux-x64-baseline", "opencode-linux-x64-baseline.tar.gz", "opencode"),
+            "linux-arm64" => new SidecarLayout("opencode-linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
+            "osx-x64" => new SidecarLayout("opencode-darwin-x64-baseline", "opencode-darwin-x64-baseline.zip", "opencode"),
+            "osx-arm64" => new SidecarLayout("opencode-darwin-arm64", "opencode-darwin-arm64.zip", "opencode"),
             _ => throw new ToolFailureException($"Unsupported dev sidecar RID '{rid}'."),
         };
     }
@@ -1286,13 +1462,17 @@ Ensures the repo-recorded current-RID OpenCode dev sidecar is built, cached, pro
 
 Usage:
   dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <sample-output-dir> [--configuration Debug] [--repo-root <path>] [--dev-version <version>] [--force]
+  dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <app-output-dir> --managed-wsl-package-only --managed-wsl-package-source <linux-opencode-executable> [--repo-root <path>] [--dev-version <version>]
 
 Options:
-  --target-dir      Required app output directory that receives runtimes/<rid>/native/<executable>.
-  --configuration  Build configuration recorded in the sidecar identity. Defaults to Debug.
-  --repo-root      Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
-  --dev-version    Custom dev sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.15.10-avalonia.dev.
-  --force          Rebuild even when cache stamp and executable hash are current.
+  --target-dir                   Required app output directory.
+  --configuration                Build configuration recorded in the sidecar identity. Defaults to Debug.
+  --repo-root                    Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
+  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.15.10-avalonia.dev.
+  --force                        Rebuild even when cache stamp and executable hash are current.
+  --include-managed-wsl-package  Also emit opencode-runtime/linux-x64 archive/manifest for packaged Ubuntu WSL use.
+  --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.
+  --managed-wsl-package-source   Raw Linux-x64 opencode executable source to package. Archive sources are rejected for this slice. If omitted, the repo-local linux-x64 dev cache is used.
 """);
     }
 
@@ -1304,6 +1484,9 @@ internal sealed record CommandLineOptions(
     string TargetDir,
     string Configuration,
     bool Force,
+    bool IncludeManagedWslPackage,
+    bool ManagedWslPackageOnly,
+    string? ManagedWslPackageSource,
     string? RepoRoot,
     string? DevVersion,
     bool ShowHelp)
@@ -1313,6 +1496,9 @@ internal sealed record CommandLineOptions(
         string? targetDir = null;
         var configuration = "Debug";
         var force = false;
+        var includeManagedWslPackage = false;
+        var managedWslPackageOnly = false;
+        string? managedWslPackageSource = null;
         string? repoRoot = null;
         string? devVersion = null;
 
@@ -1323,7 +1509,7 @@ internal sealed record CommandLineOptions(
             {
                 case "--help":
                 case "-h":
-                    return new CommandLineOptions(string.Empty, configuration, force, repoRoot, devVersion, ShowHelp: true);
+                    return new CommandLineOptions(string.Empty, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, repoRoot, devVersion, ShowHelp: true);
                 case "--target-dir":
                     targetDir = ReadRequiredValue(args, ref index, arg);
                     break;
@@ -1338,6 +1524,15 @@ internal sealed record CommandLineOptions(
                     break;
                 case "--force":
                     force = true;
+                    break;
+                case "--include-managed-wsl-package":
+                    includeManagedWslPackage = true;
+                    break;
+                case "--managed-wsl-package-only":
+                    managedWslPackageOnly = true;
+                    break;
+                case "--managed-wsl-package-source":
+                    managedWslPackageSource = ReadRequiredValue(args, ref index, arg);
                     break;
                 default:
                     throw new ToolFailureException($"Unknown argument '{arg}'. Use --help for usage.");
@@ -1354,7 +1549,12 @@ internal sealed record CommandLineOptions(
             throw new ToolFailureException("--configuration must not be empty.");
         }
 
-        return new CommandLineOptions(targetDir, configuration, force, repoRoot, devVersion, ShowHelp: false);
+        if (managedWslPackageOnly)
+        {
+            includeManagedWslPackage = true;
+        }
+
+        return new CommandLineOptions(targetDir, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, repoRoot, devVersion, ShowHelp: false);
     }
 
     private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
@@ -1369,7 +1569,7 @@ internal sealed record CommandLineOptions(
     }
 }
 
-internal sealed record SidecarLayout(string DistName, string ExecutableName);
+internal sealed record SidecarLayout(string DistName, string AssetName, string ExecutableName);
 
 internal sealed record SidecarIdentityState(SidecarIdentity Identity, string IdentityHash);
 
