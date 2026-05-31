@@ -20,11 +20,11 @@ See `docs/reference/transcript-projection.md`, `docs/reference/accessibility-acc
 | One active operator session presentation, transcript, composer, status, cancellation, approvals/questions display, diagnostics, and control-local affordances | `OpenCodeControl` under `src/OpenCodeAvalonia.Controls` |
 | Normalized contracts, messages, capabilities, approvals/questions, snapshots, navigation references, and host-facing DTOs | `src/OpenCodeAvalonia.Core` |
 | Sidecar resolution/startup, HTTP/SSE transport, shared leasing, route parsing, snapshots/autosave, catalog/session mechanics, and runtime-owned session lifecycle | `src/OpenCodeAvalonia.Runtime` |
-| Shell layout, tabs/panes, workspace chrome, storage/retention policy, approval policy, provider/account UX, credentials, editors, browsers, file viewers, terminals, and business workflow | Host app or sample shell |
+| Shell layout, tabs/panes, workspace chrome, storage/retention policy, approval policy, provider/account UX, credentials, editors, browsers, file viewers, terminals, and business workflow | Downstream host app; bundled samples may illustrate shell layout only and must delegate editor/browser/viewer/terminal surfaces outward |
 | Debug/proof one-control loop | `samples/OpenCodeAvalonia.DebugHost` |
 | Zellij-style host-owned sample layout proof | `samples/OpenCodeAvalonia.ZellijSampleHost` |
 
-Rejected boundaries remain rejected here too: do not create `SampleOrchestration`, embed editor/browser/file-viewer/PTY surfaces in `OpenCodeControl`, expose managed built-in sidecar endpoint/auth/process internals, or add host tool-control/provider-credential ownership without an explicit future decision.
+Rejected boundaries remain rejected here too: do not create `SampleOrchestration`, embed editor/browser/file-viewer/PTY surfaces in `OpenCodeControl` or bundled sample hosts, expose managed built-in sidecar endpoint/auth/process internals, or add host tool-control/provider-credential ownership without an explicit future decision.
 
 ## Current Public Contract Snapshot
 This snapshot is the current implementation authority for host-facing control/runtime behavior. Detailed transcript rendering and compaction projection rules live in `docs/reference/transcript-projection.md`. Later sections labeled as planned or forward-looking are design notes, not public API promises; if a planned name conflicts with this snapshot, this snapshot wins.

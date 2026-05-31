@@ -23,7 +23,7 @@ First release should target an honest reusable OpenCode operator control/runtime
 | `/global/event` | Managed runtime event fanout | Implemented for the same-workspace built-in shared manager with parser/demux and fail-closed handling; cross-workspace fanout is now pre-RC isolation scope; do not swap directly into unmanaged per-control session code. |
 | Tauri/Electron native IPC | Shell bridge | Do not port. Avalonia/.NET is already the native layer. |
 | `Platform.openLink/openPath` behavior | Host-owned shell action | Keep equivalent as `ExternalOpenRequested`/`HostBridge`, not embedded viewers. |
-| PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control. Host/sample shells may own terminal panes later if explicitly planned. |
+| PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control or bundled sample hosts. Downstream host apps outside this repo may own terminal panes; OpenCodeAvalonia samples keep one-shot `!` shell output only. |
 | One-shot `!` shell command | Runtime session behavior | Keep through `/session/{sessionID}/shell`; it is not an embedded terminal. |
 | Desktop app command palette/session router | Shell UI | Do not port. Control-local palette may expose current-control actions only. |
 | Provider/auth/updater/window/storage settings | Split shell vs CLI parity | Updater/window/storage settings stay host/app policy. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; route CLI-equivalent behavior through normalized runtime/host contracts where applicable. |

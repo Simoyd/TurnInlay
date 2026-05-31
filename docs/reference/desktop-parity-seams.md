@@ -95,7 +95,7 @@ These are not first-release omissions. They are locked out of the reusable produ
 
 ## Host-Owned Scope
 
-These may exist in downstream hosts or future sample shells, but they are not OpenCodeAvalonia reusable product obligations:
+These may exist in downstream host apps outside this repo, but they are not OpenCodeAvalonia reusable product obligations or bundled sample-host deliverables:
 
 - app routes, tabs, panes, docking, navigation stack, workspace chrome, and window layout;
 - updater UI, window controls, app preferences, native settings, and workspace identity;
@@ -179,7 +179,7 @@ The shared coordinator should be magic and internal. The normal host path should
 
 PTY means pseudo-terminal: a live interactive console with stdin/stdout, cursor/control sequences, long-running commands, and interactive programs. It is separate from the LLM chat/session connection.
 
-OpenCodeAvalonia's reusable control must not embed PTY terminal UI. The accepted shell bucket is the same as editors, browsers, and file viewers: host or sample shell can own it later, but the core control should not become an embedded terminal emulator.
+OpenCodeAvalonia's reusable control must not embed PTY terminal UI. The accepted shell bucket is the same as editors, browsers, and file viewers: downstream host apps outside this repo may own those surfaces, but OpenCodeAvalonia product code and bundled samples should not become embedded terminal/editor/browser/viewer surfaces.
 
 The supported core control shell command path remains one-shot runtime-owned `!` execution through `/session/{sessionID}/shell`, with results rendered as session/tool output.
 

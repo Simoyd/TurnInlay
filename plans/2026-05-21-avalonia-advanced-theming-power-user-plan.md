@@ -68,7 +68,7 @@ Avalonia DevTools support is not deferred here; it is rejected by `docs/decision
 - A full OpenCode Desktop shell clone.
 - `SampleOrchestration` or equivalent shared sample orchestration engine.
 - OpenCodeAvalonia-owned credential storage, auth policy, provider policy, app settings, or organization policy.
-- Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl`.
+- Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl` or bundled sample hosts.
 
 ## Promotion Gate
 
