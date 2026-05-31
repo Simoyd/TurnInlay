@@ -2,9 +2,9 @@
 
 ## Status
 
-- Phase: investigation-plan-only
+- Phase: max-confidence-reviewed
 - Last updated: 2026-05-31
-- Current confidence: high for where the changes belong; medium for exact visual tuning until a screenshot/manual pass confirms the pixels.
+- Current confidence: high for scope, sequencing, and validation shape; medium for exact visual tuning until a screenshot/manual pass confirms the pixels.
 - Next action: implement the targeted style fixes, then run focused headless tests and manual/screenshot visual review.
 
 ## User Request
@@ -37,7 +37,7 @@
 
 - Stop and Send are `CancelButton` and `SubmitButton` in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
 - Both use `Classes="ocaChrome ... composerPrimaryAction"`, so both receive the same compact composer padding, min height, width, corner radius, and content alignment.
-- Existing control tests already assert they use the same resource values and that their rendered bounds are equal within tolerance.
+- Existing control tests already assert they use the same resource values and that enabled wide-layout Stop/Send rendered bounds are equal within tolerance; they do not yet explicitly assert disabled Stop-vs-Send height equality.
 - The visible mismatch is therefore unlikely to be a layout height problem. The screenshot shows Stop in its disabled state (`IsEnabled="{Binding CanCancel}"` can be false while Send is enabled), so the blurred top/bottom pixels are likely from disabled-state painting/opacity/template behavior rather than different control bounds.
 - Implementation must preserve `OpenCodeControlComposerPrimaryActionMinHeight = 20`; the fix should target disabled-state visual paint if needed, not control height.
 
@@ -47,10 +47,11 @@
 
 - Keep `WorkspaceChromeRowHeight = 26` and the current top/left layout structure.
 - In `ZellijSampleChrome.Styles.axaml`, reduce the outer/content feel of the three controls without broad global restyling:
-  - make `Button.zellijChromeButton` padding closer to composer density, likely `5,1` or `5,0` after visual check;
+  - prefer a narrower class/selector for the control-row `+ Pane` action instead of changing the shared `Button.zellijChromeButton` base style;
+  - make the control-row action padding closer to composer density, likely `5,1` or `5,0` after visual check;
   - leave `Button.zellijWorkspaceAction` square at `24px` with zero padding unless visual review shows the glyph itself needs centering adjustment;
   - reduce `ComboBox.zellijChromeCombo` padding from `6,0` toward `4,0` and keep its min height at `26`;
-  - avoid changing workspace tab buttons unless the shared base style causes a clearly unwanted regression; if necessary, split a narrower class for the three control-row controls instead of disturbing workspace tabs.
+  - avoid changing workspace tab buttons, stacked-pane tab buttons, or add-workspace buttons unless a later explicit scope expansion accepts that visual impact.
 - Preserve all automation names, tooltips, command behavior, keyboard behavior, and real `Button`/`ComboBox` semantics.
 
 ### 2. Fix Stop disabled-state visual blur without changing height
@@ -66,6 +67,7 @@
 ## Implementation Scope
 
 - Expected files:
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
   - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
   - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`
   - possibly `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`
@@ -77,7 +79,9 @@
 ## Validation Plan For Implementation
 
 - Focused SampleHost tests proving the three controls keep the intended classes, dimensions, padding, automation names, and top/left behavior.
+- Include regression assertions that non-target `zellijChromeButton` consumers, such as workspace selectors, stacked-pane tabs, and `+ Workspace`, are not unintentionally retuned by the new control-row density styling.
 - Focused composer tests proving Stop/Send equal rendered height is preserved, including disabled Stop state if a disabled visual override is added.
+- Composer coverage should explicitly check equal bounds for enabled and disabled Stop states before relying on any disabled paint override.
 - `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome" -m:1`
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerPrimaryActionsUseCompactDensityResourcesInWideLayout" -m:1`
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after code changes.
@@ -99,6 +103,25 @@
 - Do not replace semantic controls with text-only visuals.
 - Do not claim manual visual acceptance from headless tests alone.
 
+## Max-Confidence Review Lanes
+
+| Lane | Task/session | Scope | Material result |
+| --- | --- | --- | --- |
+| UX density/accessibility | `session-id-0640` | Visual-density outcome, pointer/keyboard affordance, screenshot acceptance risk | No human decision needed; preserve 26px SampleHost row, tune inner paint only, and manually review top/left/disabled/focus states. |
+| Avalonia styling feasibility | `session-id-0639` | Selector scoping, template/disabled-state feasibility, broad style side effects | Recommended a new narrow sample-local scope for the three controls and a `#CancelButton`/class-scoped disabled Stop paint fix only if bounds prove equal. |
+| Validation proof quality | `session-id-0638` | Headless-test proof, visual proof limits, acceptance criteria | Recommended actual padding/rendered-bounds assertions, disabled Stop-vs-Send equality coverage, and explicit manual visual acceptance separation. |
+| Scope/sequencing/workflow | `session-id-0637` | Product/sample boundary, implementation sequencing, hidden coupling, handoff | Confirmed sample-local boundary; flagged `MainWindow.cs` as expected if adding a targeted class; found no blocker. |
+
+## Max-Confidence Synthesis
+
+- Human decisions: none before implementation. Exact visual acceptance remains an operator/manual screenshot checkpoint after implementation, not a design blocker.
+- True blockers: none found.
+- Defaulted scope decision: do not change the shared `Button.zellijChromeButton` base padding for this request. It is used by workspace tabs, `+ Workspace`, and stacked-pane tabs, so the safe route is a narrower control-row class/selector for the requested controls.
+- Defaulted density decision: preserve SampleHost `WorkspaceChromeRowHeight = 26`; tune internal padding/paint only. Treat composer `5,0`/`20px` density as a visual reference, not as app-level resources or a target row height for SampleHost chrome.
+- Defaulted Stop/Send decision: prove equal bounds in enabled and disabled states first. If bounds are equal, treat the issue as disabled paint/template opacity and use the narrowest disabled composer Stop override that preserves disabled affordance.
+- Validation gap closed in plan: add explicit disabled Stop-vs-Send equality coverage and non-target SampleHost chrome regression assertions.
+- Residual uncertainty: static inspection cannot prove the per-pixel Stop blur source or final visual acceptance; manual/screenshot review remains required before claiming subjective acceptance.
+
 ## Done Ledger
 
 | Item | Status | Evidence |
@@ -107,8 +130,11 @@
 | Inspect SampleHost top-left controls | Complete | Reviewed `MainWindow.cs` `BuildWorkspaceControls()` and `ZellijSampleChrome.Styles.axaml`. |
 | Inspect composer Stop/Send styling | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Resources.axaml`, `OpenCodeControl.Styles.axaml`, and composer tests. |
 | Create plan-only Markdown artifact | Complete | This file. |
-| Docs-only validation | Complete | `git diff --check` passed; changed Markdown conflict-marker scan passed; targeted stale/scope wording scan found only the explicit final-Zellij exclusion. |
-| Local planning handoff commit | Pending | To be created after validation; final hash will be reported in the handoff response. |
+| Commit initial planning handoff | Complete | Commit `cd34fcd` on `ai/sample-button-spacing-plan`. |
+| Run max-confidence review | Complete | Four read-only investigate/xhigh lanes: `session-id-0640`, `session-id-0639`, `session-id-0638`, and `session-id-0637`. |
+| Record max-confidence synthesis | Complete | Added lane table and synthesis defaults in this file. |
+| Docs-only validation | Complete | `git diff --check` passed before and after max-confidence edits; changed Markdown conflict-marker scans passed; targeted stale/scope wording scans found only the explicit final-Zellij exclusion and the validation note naming it. |
+| Local max-confidence handoff commit | Complete | This local handoff commit on `ai/sample-button-spacing-plan`; final hash reported in the handoff response. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -123,3 +149,6 @@
 - passed: `git diff --check` returned no whitespace errors.
 - passed: changed Markdown conflict-marker scan returned no matches.
 - reviewed: targeted stale/scope wording scan found only the explicit `final Zellij parity` exclusion in this plan; no new implementation claim was added.
+- passed after max-confidence update: `git diff --check` returned no whitespace errors.
+- passed after max-confidence update: changed Markdown conflict-marker scan returned no matches.
+- reviewed after max-confidence update: targeted stale/scope wording scan found only the explicit `final Zellij parity` exclusion and this validation note naming it; no new implementation claim was added.
