@@ -4,8 +4,8 @@
 
 - Phase: ready-for-implementation
 - Last updated: 2026-05-31
-- Current confidence: high for the first two implementation slices; medium for runtime refresh reshaping; low until manual/operator UI smoke proves perceived smoothness.
-- Next action: implement the sample-local render scheduler slice first, then evaluate whether the product control sync pump is still needed in the same task or a follow-up.
+- Current confidence: very high for the narrow Phase 1A scheduler slice, high for Phase 1B/2 planning, medium for product control sync work, and deliberately lower for runtime refresh reshaping until earlier slices prove it is needed. Perceived smoothness still requires manual/operator UI smoke.
+- Next action: implement only Phase 1A first: a SampleHost latest-wins `RequestRender` scheduler around the existing placeholder commit and hydration flow. Evaluate Phase 1B/2 afterward instead of implementing all scheduling ideas at once.
 
 ## Goal
 
@@ -45,7 +45,7 @@ Improve tab switching and multi-pane loading responsiveness without starting fro
 
 ## XHIGH Review Lanes
 
-The user requested another deep dive with multiple XHIGH agents. Five read-only `investigate` lanes reviewed the plan from the current task worktree and did not mutate files.
+The user requested another deep dive with multiple XHIGH agents. Five read-only `investigate` lanes reviewed the plan from the current task worktree and did not mutate files. A second max-confidence wave added six read-only `investigate` lanes after the plan was committed. The second wave narrowed the first implementation slice and added contract, cancellation, test, runtime, and UX guardrails.
 
 | Lane | Task id | Scope |
 | --- | --- | --- |
@@ -54,6 +54,12 @@ The user requested another deep dive with multiple XHIGH agents. Five read-only 
 | Runtime startup concurrency | `session-id-0634` | Parallel runtime I/O, first startup refresh, UI binding flood control, active/visible priority ownership. |
 | Avalonia layout strategy | `session-id-0633` | Avalonia visual-tree mutation boundaries, layout/render priority, retained hosts, virtualization risk. |
 | Validation and scope | `session-id-0632` | Implementation sequencing, automated tests, acceptance criteria, no-diagnostics-first guardrails. |
+| Cancellation/reentrancy max-confidence | `session-id-0626` | Render generation, CTS disposal, focus, stale toolbar/detail controls, chunk safety. |
+| Contract compatibility max-confidence | `session-id-0625` | `StartAsync`, advanced `Session`, event ordering, public state, docs implications. |
+| Test strategy max-confidence | `session-id-0624` | Behavior-first tests, validation commands, flaky/coupled test risks. |
+| Implementation feasibility max-confidence | `session-id-0623` | Smallest first slice, overengineering risks, hidden coupling, fallback boundaries. |
+| Runtime route max-confidence | `session-id-0622` | Optional Phase 5 route correctness, slow reconcile, autosave/snapshot risks. |
+| UX performance max-confidence | `session-id-0621` | Visible transaction boundaries, flicker, focus feel, chunking tradeoffs. |
 
 ## Defaults And Decisions Made
 
@@ -62,10 +68,11 @@ The user requested another deep dive with multiple XHIGH agents. Five read-only 
 - Use latest-generation coalescing and cancellable small UI chunks rather than long sequential UI passes.
 - Start sample-local because tab, layout, header, pane priority, and visible-pane hydration are host-owned SampleHost concerns.
 - Move reusable improvements into `src/OpenCodeAvalonia.Controls` only for real control-owned costs: session sync, transcript apply, scroll/layout reconciliation, and startup overlay snapshot work.
-- Preserve `OpenCodeControl.StartAsync` conservative semantics: do not make it return before the initial session is bound and initial sync is eventually applied unless a later explicit product decision accepts that contract change.
+- Preserve `OpenCodeControl.StartAsync` conservative semantics: do not make it return before the session is bound and cheap public state/events are applied. Only transcript/render-heavy visual work may continue asynchronously unless a later explicit product decision accepts a contract change.
 - Preserve scroll stability over a quick virtualization rewrite. Current contract/history favors non-virtualized stable transcript behavior because prior virtualization caused disruptive extent jumps.
 - Delay/degrade startup backdrop bitmap fidelity during heavy hydration as a safe default; keep the overlay/scrim visible immediately.
 - Defer lazy-control/runner-owned hidden session conversion. It affects session identity, drafts, persistence, active events, and many tests.
+- Do not implement the whole plan as one task. First land a narrow scheduler-first slice, then decide whether to continue to chunked hydration, product sync, or runtime reshaping.
 
 ## Synthesized Review Findings
 
@@ -76,32 +83,41 @@ The user requested another deep dive with multiple XHIGH agents. Five read-only 
 - Transcript projection/apply still performs all-row walks and item-by-item `ObservableCollection` mutations on the UI thread. A single visible control can still be a frame killer even if pane hydration is staged.
 - Startup overlay `RenderTargetBitmap` capture runs at render priority and can compete with the exact frame responsiveness the user is trying to improve.
 - Runtime startup currently preserves useful parallel I/O, but first session refresh and UI bind completion can flood the control layer with expensive syncs. The first runtime-level change should be targeted first refresh plus deferred slow reconcile, not a broad startup semaphore.
+- The broadest risk in the first plan was over-scoping. Header reuse, layout-selector caching, pane-level micro-chunking, control sync, and runtime refresh changes are real levers, but they should not all land in the first implementation slice.
+- The scheduler must advance generation and cancel active hydration immediately on every render request, even if the latest placeholder commit is queued for a safe point.
+- `RequestRender` calls that happen while placeholder work is active must be queued as pending latest work, not dropped. Programmatic selector/header repair still needs its own suppression guard so repair-triggered events do not recurse.
+- Any yielded render or hydration work must operate from an immutable generation/tab/layout snapshot and re-check pane existence, ownership, visibility, operation state, and generation before mutation.
+- Runtime Phase 5 needs extra caution: current slow reconcile routes do not include work-boundary/turn facts, and stable snapshot/autosave capture can become incomplete if a targeted first refresh is treated as final.
 
 ## Current Plan
 
-### Phase 1: SampleHost latest-wins render scheduler
+### Phase 1A: SampleHost latest-wins render scheduler
 
 Implement this first.
 
 - Keep `RequestRender` as the public/internal entry point, but turn it into a coalescing scheduler:
   - record the latest reason/focus target;
-  - cancel stale hydration;
-  - ensure at most one placeholder commit/hydration pipeline is active;
-  - if another render arrives during placeholder commit or hydration, run only the latest generation after the current safe point.
-- Split placeholder work into small UI-thread chunks:
-  - cheap active tab/state capture;
-  - workspace header update;
-  - layout selector update;
-  - pane-grid placeholder/slot update;
-  - focus restore;
-  - hydration queue creation.
+  - increment generation and cancel stale hydration immediately;
+  - queue render requests that arrive while placeholder work is active instead of dropping them;
+  - let canceled old hydration tasks wind down asynchronously as long as generation gates prevent mutation;
+  - run only the latest pending generation after the current safe point.
+- Keep `CommitRenderPlaceholders` and `TryHydratePaneSlot` mostly atomic in the first implementation slice. Do not combine this first slice with header reuse, layout selector caching, pane-level micro-chunking, or product/runtime changes.
+- Do not reuse `_rendering` as the long-lived async scheduler busy flag. It currently suppresses programmatic render/selector repairs; create a separate scheduler state so real render requests are not dropped.
+- Preserve an atomic first visible frame: tab/header state and pane grid should not visibly mismatch. Same-tab chrome/layout updates should retain existing valid pane controls instead of flashing placeholders.
+- Preserve immediate placeholders/chrome as the first visible response.
+
+### Phase 1B: Placeholder/chrome chunking and retained chrome optimizations
+
+Implement after Phase 1A proves latest-wins behavior.
+
+- Split placeholder work into smaller UI-thread chunks only after capturing immutable generation/tab/arrangement data.
 - Retain/reuse workspace header controls keyed by tab id where practical instead of clearing/rebuilding every header on every render.
 - Cache layout selector options by pane-count/layout availability and update selection separately from item regeneration.
-- Preserve immediate placeholders/chrome as the first visible response.
+- Keep programmatic selector/header updates guarded so repair events do not recursively trigger unnecessary renders.
 
 ### Phase 2: SampleHost pane hydration chunking and priority
 
-Implement after or with Phase 1 if local code shape makes it natural.
+Implement after Phase 1A, and preferably after Phase 1B unless a visible single-pane attach remains the clear problem.
 
 - Hydrate latest-generation panes by priority:
   1. focused or source pane when known;
@@ -117,8 +133,11 @@ Implement after or with Phase 1 if local code shape makes it natural.
   - attach `OpenCodeControl` to the host;
   - yield;
   - restore focus if still latest.
+- Prefer pane-level chunking over micro-chunking cheap property sets. Avoid visible half-updated pane chrome; transitions should be placeholder/skeleton to ready, not partial toolbar/header states.
 - Keep stale generation checks before every visible mutation.
 - Do not prehydrate hidden tabs by default.
+- Event handlers for deferred toolbar/detail controls should resolve by pane id or re-check ownership at execution time so stale controls cannot act on removed panes.
+- Restore focus sparingly: after placeholder commit, after the focused pane attaches, and at final settle if still latest. Confirm the target is still attached, visible, enabled, and the expected slot child before focusing.
 
 ### Phase 3: Control-level session sync pump
 
@@ -126,8 +145,9 @@ Implement if one visible `OpenCodeControl` still performs large UI work during a
 
 - Change `QueueSyncFromSession` so heavy sync does not flush inline merely because it is called on the UI thread.
 - Coalesce pending sync scopes per control and process them through a posted dispatcher pump.
-- Start conservatively with one heavy control sync per dispatcher turn across visible controls.
+- Start with a per-control posted sync pump guarded by lifecycle/session generation. Escalate to a shared cross-control scheduler only if the per-control pump is insufficient.
 - Preserve immediate reset/shutdown clearing and startup-overlay state updates; defer only transcript/render-heavy work.
+- Treat active session id, current run target, state/status, error, approval/question, host bridge events, and startup overlay state as urgent lanes that must not wait behind transcript batches.
 - Split state/chrome sync from transcript sync where possible.
 - Add chunked transcript apply for larger projections/rebuilds:
   - use a conservative threshold around large row counts, not for tiny transcripts;
@@ -151,9 +171,11 @@ Implement only after Phase 1-4 if startup completion still causes UI sync bursts
 - Preserve parallel runtime I/O; do not add a broad pane-start semaphore.
 - Make active/visible priority sample-level, because tab/pane visibility is SampleHost-owned.
 - Product-level runtime can use a targeted first active-session refresh: messages, status, approval, and question first.
-- Defer session info, todo, children, and work-boundary/turn reconcile to a background slow reconcile.
+- Defer session info, todo, children, and work-boundary/turn reconcile only with explicit route/test gates. Current `SlowReconcile` excludes work-boundary/turn facts, so work-boundary/turn reconciliation needs a separate final reconcile path if deferred.
 - Keep fast transcript/status/operator routes outside the slow lane.
 - Avoid changing `StartAsync` completion semantics in this slice.
+- Ensure deferred slow reconcile cannot block later fast transcript/status/operator repairs behind a long `_refreshLock` hold.
+- Ensure stable snapshot/autosave capture is not treated as final until deferred ancillary/work-boundary state has either reconciled or been explicitly classified as not required for that capture.
 
 ### Deferred high-risk work
 
@@ -167,6 +189,8 @@ Implement only after Phase 1-4 if startup completion still causes UI sync bursts
 
 None currently required. The conservative defaults are to prioritize UI responsiveness while preserving behavior, scroll stability, public contracts, and product/sample boundaries.
 
+If Phase 5 is promoted later and an implementer wants `OpenCodeRuntime.StartSessionAsync` / `OpenCodeControl.StartAsync` to complete before optional ancillary state is final, that would need an explicit product decision. The current default avoids that decision by preserving completion semantics.
+
 ## Gaps, Concerns, And Blockers
 
 - No true implementation blocker identified by read-only review.
@@ -174,6 +198,8 @@ None currently required. The conservative defaults are to prioritize UI responsi
 - Exact batch sizes are implementation defaults, not product decisions. Start conservative and tune only if tests/manual smoke show issues.
 - Do not interpret “parallel paints” as permission to mutate Avalonia controls off-thread.
 - Deferring work-boundary reconcile may briefly show less-rich restored transcript projection; treat as a later Phase 5 risk and preserve fail-closed projection behavior.
+- The first implementation must not wait for a blocked stale hydration task before showing latest placeholders; canceled old hydration may wind down in the background behind generation gates.
+- Chunked placeholder work must not leave mismatched tab/header/grid state visible for a frame.
 
 ## Acceptance Criteria
 
@@ -190,21 +216,27 @@ None currently required. The conservative defaults are to prioritize UI responsi
 ## Validation Strategy
 
 - SampleHost tests:
+  - render requests arriving during placeholder/chrome commit are queued as latest work, not dropped;
   - rapid render requests collapse to latest generation;
   - stale hydration gates cannot attach old pane controls;
+  - hidden tabs do not hydrate by default;
+  - focused/source/attention panes hydrate before ordinary panes when Phase 2 lands;
   - placeholder state is visible before hydration completes;
   - focus survives deferred hydration;
   - removed/closed panes cannot be hydrated by old renders;
   - workspace headers/layout selector preserve correct state after coalesced updates.
 - Control tests if Phase 3 lands:
   - `QueueSyncFromSession` coalesces scopes and eventually applies final state;
+  - urgent state/status/approval/question/error surfaces are not blocked behind transcript batches;
   - large transcript apply preserves ordering and item identity where expected;
+  - stale chunked transcript applies cannot leave rows from an older generation;
   - state-only changes do not force full transcript rebuild;
   - startup overlay remains usable when snapshot capture is delayed/skipped.
 - Runtime tests if Phase 5 lands:
   - first refresh uses targeted routes;
   - deferred slow reconcile eventually fills ancillary state;
   - fast routes remain outside slow-lane blocking.
+- Avoid tests based on fixed sleeps, exact dispatcher priority, exact batch size, number of dispatcher turns, or diagnostic elapsed time. Prefer deterministic gates plus final observable mounted pane ids, active tab/layout, placeholders, focus, badges, transcript rows, and public events.
 - Repo validation for implementation work:
   - targeted tests for changed test classes first;
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for normal code writes;
@@ -215,11 +247,12 @@ None currently required. The conservative defaults are to prioritize UI responsi
 
 ## Implementation Handoff
 
-Suggested first task branch should implement only Phases 1-2 unless code shape clearly requires a narrow control-layer change. Keep the diff small enough to validate behavior without relying on timing diagnostics. If Phase 1-2 do not visibly improve smoothness, proceed to Phase 3 rather than adding diagnostics as a gate.
+Suggested first task branch should implement only Phase 1A unless code shape proves a tiny adjacent guard is required. Keep the diff small enough to validate behavior without relying on timing diagnostics. If Phase 1A does not materially improve responsiveness, proceed to Phase 1B/2 for sample-local chunking before product-level Phase 3. If a single visible `OpenCodeControl` attach/start remains the dominant structural stall, proceed to Phase 3 as a separate control-layer task rather than expanding the SampleHost scheduler indefinitely.
 
 ## Lifecycle Ledger
 
 - 2026-05-31: Created plan after five read-only XHIGH investigate lanes. User explicitly requested no diagnostics-first approach and a plan artifact. Chosen route: sample-local coalescing/chunked hydration first, product control sync pump second, runtime refresh shaping third, virtualization/lazy hidden ownership deferred.
+- 2026-05-31: Max-confidence second wave ran six additional read-only investigate lanes. Synthesis narrowed the first implementation task to Phase 1A latest-wins render scheduling, clarified `StartAsync`/urgent-lane contract preservation, added generation/focus/CTS guardrails, and kept runtime Phase 5 deferred with explicit route/autosave cautions.
 
 ## Manual Blocker And Bypass Ledger
 
