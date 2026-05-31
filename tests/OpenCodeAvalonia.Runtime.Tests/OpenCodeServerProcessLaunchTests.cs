@@ -49,7 +49,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void ManagedWslLaunchUsesExplicitDistroAndDoesNotPutSecretsOnCommandLine()
+    public void ManagedWslLaunchUsesRunnerSupervisorAndDoesNotPutSecretsOnCommandLine()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
         var originalWslEnv = Environment.GetEnvironmentVariable("WSLENV");
@@ -59,7 +59,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             Environment.SetEnvironmentVariable("WSLENV", "HOST_SECRET/p");
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", "/tmp/host-config");
 
-            var launch = OpenCodeServerProcess.CreateManagedWslBinaryLaunch(
+            var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
                 "Ubuntu",
                 "/home/operator/.opencode/bin/opencode",
                 "managed WSL test sidecar",
@@ -72,7 +72,19 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Contains("--distribution", launch.StartInfo.ArgumentList);
             Assert.Contains("Ubuntu", launch.StartInfo.ArgumentList);
             Assert.Contains("--exec", launch.StartInfo.ArgumentList);
+            Assert.Contains("/bin/sh", launch.StartInfo.ArgumentList);
+            Assert.Contains("-lc", launch.StartInfo.ArgumentList);
             Assert.Contains("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList);
+            Assert.DoesNotContain("serve", launch.StartInfo.ArgumentList);
+            var execIndex = launch.StartInfo.ArgumentList.IndexOf("--exec");
+            var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-lc") + 1;
+            Assert.Equal("/bin/sh", launch.StartInfo.ArgumentList[execIndex + 1]);
+            Assert.Equal("oca-managed-wsl-runner", launch.StartInfo.ArgumentList[scriptIndex + 1]);
+            Assert.Equal("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList[scriptIndex + 2]);
+            Assert.Equal("127.0.0.1", launch.StartInfo.ArgumentList[scriptIndex + 3]);
+            Assert.Equal("0", launch.StartInfo.ArgumentList[scriptIndex + 4]);
+            Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 5]);
+            Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 6]);
             Assert.DoesNotContain(credentials.Password, launch.StartInfo.ArgumentList);
             Assert.DoesNotContain(credentials.Authorization.ToString(), launch.StartInfo.ArgumentList);
             Assert.Equal(credentials.Password, launch.StartInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable]);
@@ -86,6 +98,126 @@ public sealed class OpenCodeServerProcessLaunchTests
             Environment.SetEnvironmentVariable("WSLENV", originalWslEnv);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", originalConfigDir);
         }
+    }
+
+    [Fact]
+    public void ManagedWslRunnerScriptContainsTargetedReadinessAndCleanupShape()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+
+        var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+            "Ubuntu-24.04",
+            "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+            "managed WSL test sidecar",
+            "127.0.0.1",
+            18080,
+            pureMode: true,
+            credentials,
+            streamDiagnosticsEnabled: true);
+
+        var script = launch.StartInfo.ArgumentList[launch.StartInfo.ArgumentList.IndexOf("-lc") + 1];
+        Assert.Contains("$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs", script, StringComparison.Ordinal);
+        Assert.Contains("--pure", script, StringComparison.Ordinal);
+        Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, script, StringComparison.Ordinal);
+        Assert.Contains("validate_endpoint()", script, StringComparison.Ordinal);
+        Assert.Contains("http://127.0.0.1:*", script, StringComparison.Ordinal);
+        Assert.Contains("http://localhost:*", script, StringComparison.Ordinal);
+        Assert.Contains("http://[::1]:*", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_path=%s", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_pid=%s", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_pgid=%s", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_start=%s", script, StringComparison.Ordinal);
+        Assert.Contains("verify_target_group()", script, StringComparison.Ordinal);
+        Assert.Contains("kill -TERM -- -\"$sidecar_pgid\"", script, StringComparison.Ordinal);
+        Assert.Contains("kill -KILL -- -\"$sidecar_pgid\"", script, StringComparison.Ordinal);
+        Assert.Contains("while IFS= read -r _", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("wsl --terminate", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("wsl --shutdown", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pkill", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pkill opencode", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(credentials.Password, script, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Authorization.ToString(), script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManagedWslRunnerLaunchRequestsParentGraceBudgetLongerThanRunnerKillBudget()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var key = OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable;
+        var originalGrace = Environment.GetEnvironmentVariable(key);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "not-a-number");
+
+            var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+                "Ubuntu-24.04",
+                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "managed WSL test sidecar",
+                "127.0.0.1",
+                18080,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false);
+
+            Assert.True(
+                OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMilliseconds
+                > OpenCodeManagedWslRunnerSupervisor.RunnerTerminateThenKillBudgetMilliseconds);
+            Assert.Equal(
+                OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMilliseconds.ToString(),
+                launch.StartInfo.Environment[key]);
+            Assert.Equal(
+                TimeSpan.FromMilliseconds(OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMilliseconds),
+                WindowsJobContainedProcessHandle.ResolveGracefulShutdownTimeout(launch.StartInfo));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, originalGrace);
+        }
+    }
+
+    [Fact]
+    public void BinaryLaunchIgnoresInheritedManagedWslParentGraceEnvironment()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var key = OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable;
+        var originalGrace = Environment.GetEnvironmentVariable(key);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "not-a-number");
+
+            var launch = OpenCodeServerProcess.CreateBinaryLaunch(
+                CreateFakeExecutablePath(),
+                "fake sidecar",
+                "127.0.0.1",
+                18080,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false);
+
+            Assert.False(launch.StartInfo.Environment.ContainsKey(key));
+            Assert.Equal(TimeSpan.Zero, WindowsJobContainedProcessHandle.ResolveGracefulShutdownTimeout(launch.StartInfo));
+
+            launch.StartInfo.Environment[key] = "120000";
+            Assert.Equal(TimeSpan.Zero, WindowsJobContainedProcessHandle.ResolveGracefulShutdownTimeout(launch.StartInfo));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, originalGrace);
+        }
+    }
+
+    [Fact]
+    public void ManagedWslRunnerReadinessParsesMachineReadableEndpoint()
+    {
+        var parsed = OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(
+            OpenCodeManagedWslRunnerSupervisor.ReadyMarker + " {\"endpoint\":\"http://127.0.0.1:18080/\"}",
+            out var endpoint);
+
+        Assert.True(parsed);
+        Assert.Equal(new Uri("http://127.0.0.1:18080/"), endpoint);
+        Assert.False(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness("opencode server listening on http://127.0.0.1:18080/", out _));
     }
 
     [Fact]
@@ -166,6 +298,19 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("Exit code:", exception.Message, StringComparison.Ordinal);
         Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DisposeAsyncDelegatesToProcessHandleWithoutPreemptiveKill()
+    {
+        var handle = new RecordingManagedSidecarProcessHandle();
+        var process = new OpenCodeServerProcess(handle, new Uri("http://127.0.0.1:18080/"));
+
+        await process.DisposeAsync();
+
+        Assert.False(handle.KillCalled);
+        Assert.True(handle.DisposeCalled);
+        Assert.Equal(new[] { "DisposeAsync" }, handle.Calls);
     }
 
     private static string CreateFakeExecutablePath()
@@ -249,5 +394,43 @@ public sealed class OpenCodeServerProcessLaunchTests
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+    }
+
+    private sealed class RecordingManagedSidecarProcessHandle : IOpenCodeManagedSidecarProcessHandle
+    {
+        private readonly List<string> _calls = [];
+
+        public bool HasExited { get; private set; }
+
+        public int? ExitCode => null;
+
+        public StreamReader StandardOutput { get; } = new(Stream.Null);
+
+        public StreamReader StandardError { get; } = new(Stream.Null);
+
+        public bool KillCalled { get; private set; }
+
+        public bool DisposeCalled { get; private set; }
+
+        public IReadOnlyList<string> Calls => _calls;
+
+        public void Kill()
+        {
+            KillCalled = true;
+            _calls.Add(nameof(Kill));
+        }
+
+        public Task WaitForExitAsync(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCalled = true;
+            HasExited = true;
+            _calls.Add(nameof(DisposeAsync));
+            return ValueTask.CompletedTask;
+        }
     }
 }

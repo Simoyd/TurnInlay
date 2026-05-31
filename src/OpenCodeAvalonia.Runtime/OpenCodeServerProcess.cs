@@ -17,7 +17,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 {
     private readonly IOpenCodeManagedSidecarProcessHandle _process;
 
-    private OpenCodeServerProcess(IOpenCodeManagedSidecarProcessHandle process, Uri endpoint)
+    internal OpenCodeServerProcess(IOpenCodeManagedSidecarProcessHandle process, Uri endpoint)
     {
         _process = process;
         Endpoint = endpoint;
@@ -195,7 +195,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         return (startInfo, description);
     }
 
-    internal static (ProcessStartInfo StartInfo, string Description) CreateManagedWslBinaryLaunch(
+    internal static (ProcessStartInfo StartInfo, string Description) CreateManagedWslRunnerLaunch(
         string distro,
         string linuxExecutablePath,
         string description,
@@ -205,30 +205,15 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled)
     {
-        var startInfo = CreateCommonStartInfo(ResolveWslExecutablePath(), ResolveNeutralSidecarStartupDirectory());
-        OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, credentials);
-        ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
-        if (streamDiagnosticsEnabled)
-        {
-            OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
-        }
-
-        startInfo.ArgumentList.Add("--distribution");
-        startInfo.ArgumentList.Add(distro);
-        startInfo.ArgumentList.Add("--exec");
-        startInfo.ArgumentList.Add(linuxExecutablePath);
-        startInfo.ArgumentList.Add("serve");
-        startInfo.ArgumentList.Add("--hostname");
-        startInfo.ArgumentList.Add(hostname);
-        startInfo.ArgumentList.Add("--port");
-        startInfo.ArgumentList.Add(port.ToString());
-        startInfo.ArgumentList.Add("--print-logs");
-        if (pureMode)
-        {
-            startInfo.ArgumentList.Add("--pure");
-        }
-
-        return (startInfo, description);
+        return OpenCodeManagedWslRunnerSupervisor.CreateLaunch(
+            distro,
+            linuxExecutablePath,
+            description,
+            hostname,
+            port,
+            pureMode,
+            credentials,
+            streamDiagnosticsEnabled);
     }
 
     private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
@@ -239,7 +224,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
             request.TargetAuthority,
             cancellationToken).ConfigureAwait(false);
-        var launch = CreateManagedWslBinaryLaunch(
+        var launch = CreateManagedWslRunnerLaunch(
             resolved.Distro,
             resolved.LinuxExecutablePath,
             resolved.Description,
@@ -320,6 +305,12 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             lock (output)
             {
                 output.AppendLine(redactedLine);
+            }
+
+            if (OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(line, out var runnerEndpoint))
+            {
+                ready.TrySetResult(runnerEndpoint);
+                return;
             }
 
             const string marker = "opencode server listening on ";
@@ -535,22 +526,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         return "launch-" + Guid.NewGuid().ToString("N")[..16];
     }
 
-    private static string ResolveWslExecutablePath()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return "wsl.exe";
-        }
-
-        var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var candidate = string.IsNullOrWhiteSpace(windowsRoot)
-            ? null
-            : Path.Combine(windowsRoot, "System32", "wsl.exe");
-        return !string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate)
-            ? candidate
-            : "wsl.exe";
-    }
-
     private static ProcessStartInfo CreateCommonStartInfo(string fileName, string workingDirectory)
     {
         return new ProcessStartInfo
@@ -732,17 +707,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
     public async ValueTask DisposeAsync()
     {
-        try
-        {
-            if (!_process.HasExited)
-            {
-                _process.Kill();
-            }
-        }
-        catch
-        {
-        }
-
         await _process.DisposeAsync().ConfigureAwait(false);
     }
 }

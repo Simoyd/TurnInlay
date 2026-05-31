@@ -111,19 +111,25 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
     private const int ProcThreadAttributeHandleList = 0x00020002;
     private readonly Process _process;
     private readonly SafeFileHandle _jobHandle;
+    private readonly AnonymousPipeServerStream _standardInputLiveness;
     private readonly AnonymousPipeServerStream _standardOutput;
     private readonly AnonymousPipeServerStream _standardError;
+    private readonly TimeSpan _gracefulShutdownTimeout;
 
     private WindowsJobContainedProcessHandle(
         Process process,
         SafeFileHandle jobHandle,
+        AnonymousPipeServerStream standardInputLiveness,
         AnonymousPipeServerStream standardOutput,
-        AnonymousPipeServerStream standardError)
+        AnonymousPipeServerStream standardError,
+        TimeSpan gracefulShutdownTimeout)
     {
         _process = process;
         _jobHandle = jobHandle;
+        _standardInputLiveness = standardInputLiveness;
         _standardOutput = standardOutput;
         _standardError = standardError;
+        _gracefulShutdownTimeout = gracefulShutdownTimeout;
         StandardOutput = new StreamReader(standardOutput);
         StandardError = new StreamReader(standardError);
     }
@@ -232,13 +238,13 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             standardInput.DisposeLocalCopyOfClientHandle();
             standardOutput.DisposeLocalCopyOfClientHandle();
             standardError.DisposeLocalCopyOfClientHandle();
-            standardInput.Dispose();
-            standardInput = null;
 
             process = Process.GetProcessById(unchecked((int)processInformation.dwProcessId));
-            var handle = new WindowsJobContainedProcessHandle(process, jobHandle, standardOutput, standardError);
+            var gracefulShutdownTimeout = ResolveGracefulShutdownTimeout(startInfo);
+            var handle = new WindowsJobContainedProcessHandle(process, jobHandle, standardInput, standardOutput, standardError, gracefulShutdownTimeout);
             process = null;
             jobHandle = null;
+            standardInput = null;
             standardOutput = null;
             standardError = null;
             return handle;
@@ -315,6 +321,22 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
 
     public async ValueTask DisposeAsync()
     {
+        if (_gracefulShutdownTimeout > TimeSpan.Zero)
+        {
+            try
+            {
+                if (!_process.HasExited)
+                {
+                    _standardInputLiveness.Dispose();
+                    using var gracefulTimeout = new CancellationTokenSource(_gracefulShutdownTimeout);
+                    await _process.WaitForExitAsync(gracefulTimeout.Token).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         try
         {
             if (!_process.HasExited)
@@ -330,11 +352,13 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
 
         try
         {
+            _standardInputLiveness.Dispose();
             StandardOutput.Dispose();
             StandardError.Dispose();
         }
         finally
         {
+            _standardInputLiveness.Dispose();
             _standardOutput.Dispose();
             _standardError.Dispose();
             _jobHandle.Dispose();
@@ -358,6 +382,27 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         {
             throw new InvalidOperationException("Managed OpenCode sidecar startup does not support redirected standard input; child stdin is closed after launch.");
         }
+    }
+
+    internal static TimeSpan ResolveGracefulShutdownTimeout(ProcessStartInfo startInfo)
+    {
+        if (!OpenCodeManagedWslRunnerSupervisor.IsRunnerLaunch(startInfo))
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (!startInfo.Environment.TryGetValue(OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable, out var value)
+            || string.IsNullOrWhiteSpace(value))
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (!int.TryParse(value, out var milliseconds) || milliseconds <= 0)
+        {
+            throw new InvalidOperationException("Managed WSL parent graceful shutdown timeout must be a positive integer number of milliseconds.");
+        }
+
+        return TimeSpan.FromMilliseconds(milliseconds);
     }
 
     private static SafeFileHandle CreateConfiguredJobObject(string description)
