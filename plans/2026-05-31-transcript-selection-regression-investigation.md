@@ -23,6 +23,7 @@ Explain why the pushed transcript selection recovery still fails in manual UI fo
 | Wrote durable notes | Done | This file. |
 | Investigated simplification pivot | Done | Four additional read-only `investigate` lanes reviewed native `SelectableTextBlock` simplification, rendering/data model, test strategy, and risk/ROI. Findings recorded below. |
 | Verified syntax/scroll requirements for pivot | Done | Four additional read-only `investigate` lanes reviewed syntax highlighting, scroll/layout stability, test impacts, and native inline `SelectableTextBlock` feasibility. Findings recorded below. |
+| Ran max-confidence review on simplified pivot | Done | Five read-only `investigate` lanes reviewed product scope, architecture/surface area, syntax/scroll preservation, validation strategy, and UX/input risk. Synthesis recorded below. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -273,3 +274,60 @@ Add minimal proof:
 ## Current Simplified Recommendation
 
 The pivot is expected to preserve syntax highlighting and scroll stability if it is kept narrow: delete custom selection mechanics, return normal prose to native `SelectableTextBlock`, keep code as a syntax-inline adapter over native `SelectableTextBlock`, and leave scroll/layout shells unchanged. The main remaining uncertainty is not syntax or scroll; it is whether native inline-rich code selection inside the horizontal `ScrollViewer` behaves correctly on the desktop. That must be proven with no-prefocus/manual-like tests and, ideally, a manual UI smoke.
+
+## Max-Confidence Review Of Simplified Pivot
+
+User request: run max confidence before implementing the simplified pivot. This review remains pre-implementation; no product code was changed in this lane.
+
+| Lane | Session | Lens | Key finding |
+| --- | --- | --- | --- |
+| Product/scope | `session-id-0599` | User-visible behavior and boundaries | Proceed with the simplified pivot. It removes the custom path affecting the failing prose/code surfaces while keeping the native `SelectableTextBlock` path that user evidence shows works for tool-call fields. No human decision is needed before implementation. |
+| Architecture/surface area | `session-id-0598` | Minimal coherent implementation shape | Delete the custom selection host and parent forwarding. Keep `SelectableCodeBlockText` only as an inline syntax adapter. Consider simplifying `SelectableProseIsland` away as a separate enum by representing coalesced safe prose as a normal paragraph render item. |
+| Syntax and scroll | `session-id-0597` | Syntax highlighting and scroll stability | No true blocker found. Syntax is preserved if inline rebuilding remains unchanged. Scroll stability is preserved if the transcript `ScrollViewer`, code horizontal `ScrollViewer`, no-wrap code content, line-height resources, and single code owner stay intact. |
+| Validation | `session-id-0596` | Tests that avoid previous false positives | Delete the custom-control test, remove pre-focus from pointer helpers, prove no-prefocus hit target/focus, use keyboard `Ctrl+C`, and keep syntax/copy/line-metric/scroll tests. Manual desktop proof remains the strongest final evidence. |
+| UX/input risk | `session-id-0595` | Hit targets, keyboard copy, selection visuals, touch/scroll | Native defaults are sufficient for drag starting on selectable controls. Removing parent forwarding narrows selection start from whole bubble to selectable bounds; keep transparent hit areas and prove selection brush/focus. Context menu and touch gestures are not guaranteed unless explicitly scoped. |
+
+### Human Decisions
+
+None before implementation.
+
+Contingent decisions only if implementation proof fails:
+
+- If native inline-rich code selection inside the horizontal `ScrollViewer` cannot be made to work while preserving syntax highlighting, stop and ask before accepting a more complex custom selection host or dropping syntax highlighting.
+- If the user expects drag selection to start from empty bubble padding/chrome rather than from selectable text/control bounds, confirm that as a UX requirement before reintroducing any parent forwarding or larger hit-area mechanism.
+- If right-click context-menu copy or touch/mobile selection gestures are required, confirm scope separately; the simplified plan targets mouse drag plus keyboard copy.
+
+### Max-Confidence Defaults Locked For Implementation
+
+- Proceed with the simplified pivot as the first fix attempt.
+- Use native `SelectableTextBlock` as the selection engine for normal prose and code wherever possible.
+- Delete `TranscriptSelectableTextBlock`, its custom hit testing, and parent bubble pointer forwarding.
+- Keep safe prose coalescing, but do not keep a custom prose selection control.
+- Prefer simplifying the render model by representing coalesced safe prose as a normal paragraph render item if that does not obscure diagnostics/tests; keep a separate internal marker only if it materially improves clarity.
+- Keep `SelectableCodeBlockText` as a direct `SelectableTextBlock` subclass that owns only `Code`, `CodeLines`, and syntax-colored `Inlines`.
+- Add `StyleKeyOverride => typeof(SelectableTextBlock)` or an equivalent explicit theme/style for the code subclass unless implementation proof shows native selection visuals are already inherited correctly. This is a styling safeguard, not custom selection behavior.
+- Preserve `Copy code` as exact whole-code copy from `OpenCodeTextBlockViewItem.Code`; selected-text copy remains native selectable-owner behavior.
+- Preserve existing selection boundaries: no cross-bubble selection, no prose-to-code selection, no selection through links/buttons/toggles/action chrome.
+
+### Required Validation Shape
+
+Automated proof after implementation should include:
+
+1. Source invariant checks in tests or review: no `TranscriptSelectableTextBlock`, no parent selection forwarding handlers on `TranscriptTextBlock`, no `_activeTranscriptSelectable*` state, prose uses native `SelectableTextBlock`, code derives directly from native `SelectableTextBlock`.
+2. Rendered prose no-prefocus pointer drag: start via top-level mouse input, prove `InputHitTest` reaches the selectable owner or expected child, prove focus/keyboard route, prove non-empty multi-line selected text, and prove `Ctrl+C` copies the selected subset.
+3. Rendered code no-prefocus pointer drag inside the real fenced-code horizontal `ScrollViewer`, with the same hit/focus/keyboard-copy proof and selected text spanning at least two code lines.
+4. Syntax tests: one code content owner, inline `Run`/`LineBreak` content, representative keyword/number/string foregrounds, blank/trailing-line fidelity, no token-per-control fragmentation.
+5. Copy tests: `Copy code` button still copies exact whole code and is independent of selected-range copy.
+6. Scroll/layout tests: `Risk=TranscriptScroll`, `ControlScrollSurfacesReserveScrollbarGutters`, code line metrics, wide-code `Extent.Width > Viewport.Width`, transcript anchoring/bottom-follow tests, and `Speed!=Slow`.
+7. Manual smoke if delegated/provided: normal bubble drag selection, fenced code drag selection, expanded tool-call field selection remains working, visible highlight, `Ctrl+C`, `Copy code`, transcript vertical scroll, code horizontal scroll.
+
+### Remaining Risks
+
+- Native inline-rich `SelectableTextBlock` selection inside the nested horizontal code `ScrollViewer` remains the only material technical unknown.
+- Desktop/manual feel remains unproven until manual smoke or equivalent UI proof, because this exact issue escaped headless tests once already.
+- If implementation removes parent forwarding, selection may no longer start from empty bubble padding; that is acceptable under current scope, but should not be hidden if users expect whole-bubble hit targets.
+- Native `SelectableTextBlock` context-menu behavior is not guaranteed by this plan. Keyboard `Ctrl+C` is the required selected-copy path unless context-menu copy is explicitly promoted.
+
+### Max-Confidence Verdict
+
+The simplified pivot is the highest-confidence next move. It is smaller, more reversible, closer to Avalonia-native behavior, and directly explains the observed split between working tool-call selection and broken normal/code bubble selection. Syntax highlighting and scroll stability should be preserved by keeping inline rendering and scroll shells unchanged; the follow-up implementation must prove native manual-like selection with no-prefocus hit/focus/keyboard-copy tests and should not claim final desktop confidence without manual UI proof or an explicit manual-proof caveat.
