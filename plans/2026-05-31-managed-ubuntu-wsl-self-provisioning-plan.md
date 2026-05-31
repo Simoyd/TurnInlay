@@ -4,7 +4,7 @@ Date: 2026-05-31
 
 ## Status
 
-- Phase: max-confidence planning updated; no product implementation in this slice.
+- Phase: Phase 1 Lane 1 SampleHost manual WSL external-route removal implemented in source and validated with the Zellij SampleHost test project.
 - Branch context: follows `ai/wsl-windows-sidecar-investigation`, where source-tested managed WSL acquisition exists but live Windows+WSL proof and packaged Linux sidecar runtime provisioning are still missing.
 - User decision: remove the manual WSL external-server path from the RC test-client direction. The desired route is managed WSL only.
 - Superseding clarification: final packaged Windows app/EXE runtime must own Ubuntu WSL sidecar install, verification, launch, lifecycle, and cleanup. `run-windows.cmd` and `debug-windows.cmd` may remain development convenience launchers and package/build asset warmers, but they must not be the product provisioning architecture.
@@ -291,3 +291,4 @@ Live validation for support claims:
 - [x] Tightened support preconditions: WSL 2, non-root Ubuntu user, hardened archive/cache install, local-user credential caveat, WSL-side runner requirement, first-use UX notice, and package-output proof outside repo artifacts.
 - [x] Preserved control/runtime boundary: `OpenCodeControl` consumes configuration; runtime/package/tooling own asset discovery, WSL provisioning, launch, and cleanup.
 - [x] Recorded validation and live-proof gates before any support claim.
+- [x] Implemented Phase 1 Lane 1 SampleHost removal of manual WSL external target selection/dialog endpoint prompts, stale manual WSL shell-state drop-to-local behavior, README wording cleanup, and focused SampleHost tests. Generic runtime `ServerEndpoint` contracts remain out of scope and preserved.

@@ -479,11 +479,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ManualWslCatalogBootstrapFailureShowsExternalDiagnosticsAndRemainsRetryable()
+    public async Task ManagedWslCatalogBootstrapFailureUsesFailStopRuntimeStatus()
     {
         using var workspace = TemporaryDirectory.Create();
-        var model = new OpenCodeModelSelection("test-provider", "test-model");
-
         await _session.Dispatch(async () =>
         {
             var catalogLoadAttempts = 0;
@@ -493,11 +491,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 ModelCatalogLoaderForTesting = (configuration, _) =>
                 {
                     catalogLoadAttempts++;
-                    Assert.Equal(new Uri("http://localhost:4096/"), configuration.ServerEndpoint);
-                    Assert.Equal("/home/operator/repo", configuration.ServerWorkspacePath);
-                    return catalogLoadAttempts == 1
-                        ? throw new InvalidOperationException("manual WSL endpoint unavailable")
-                        : Task.FromResult(CreateCapabilities(model));
+                    Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, configuration.AcquisitionKind);
+                    Assert.Null(configuration.ServerEndpoint);
+                    Assert.Null(configuration.ServerWorkspacePath);
+                    Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, configuration.ExecutionTarget?.Kind);
+                    Assert.Equal("Ubuntu", configuration.ExecutionTarget?.Authority);
+                    Assert.Equal("/home/operator/repo", configuration.ExecutionTarget?.WorkspacePath);
+                    throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. managed WSL sidecar unavailable");
                 },
             };
             window.Tabs[0].Workspace = new ZellijSampleWorkspaceReference(
@@ -505,7 +505,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 "Ubuntu",
                 @"\\wsl.localhost\Ubuntu\home\operator\repo",
                 "/home/operator/repo",
-                new Uri("http://localhost:4096/"));
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
             StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
             {
                 startAttempts++;
@@ -516,29 +517,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForDefaultStartupAsync(window);
             var pane = window.Tabs[0].Panes[0];
 
-            Assert.Equal(ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed, window.ModelCatalogForTesting.Status);
+            Assert.Equal(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, window.ModelCatalogForTesting.Status);
             Assert.Equal(1, catalogLoadAttempts);
             Assert.Equal(0, startAttempts);
             Assert.True(pane.StartupFailed);
-            Assert.Equal(ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, pane.StartupFailureKind);
-            Assert.Contains("external OpenCode server", window.StatusText, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", window.StatusText, StringComparison.Ordinal);
-            Assert.Contains("Runtime external server path: /home/operator/repo", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            Assert.Contains("built-in OpenCode sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", pane.LastStartupErrorDetails, StringComparison.Ordinal);
-            Assert.Contains("Runtime external server path: /home/operator/repo", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("Runtime external endpoint URL", pane.LastStartupErrorDetails, StringComparison.Ordinal);
 
             var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
                 .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(pane.Control));
             startupRequested.Invoke(pane.Control, EventArgs.Empty);
-            await WaitUntilAsync(() => pane.IsStarted && !pane.IsOperationInProgress);
+            await Task.Delay(50);
 
-            Assert.Equal(2, catalogLoadAttempts);
-            Assert.Equal(1, startAttempts);
-            Assert.False(pane.StartupFailed);
-            Assert.Equal(ZellijSampleStartupFailureKind.None, pane.StartupFailureKind);
+            Assert.Equal(1, catalogLoadAttempts);
+            Assert.Equal(0, startAttempts);
+            Assert.True(pane.StartupFailed);
+            Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
 
             window.Close();
             return true;
@@ -1780,11 +1778,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ShellStatePersistsManualWslTargetAndPassesServerPathToRuntimeConfiguration()
+    public async Task ShellStateDropsManualWslTargetToLocalAndDropsExactSession()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "manual-wsl-target-state.json");
+        var statePath = Path.Combine(stateDirectory.Path, "stale-manual-wsl-target-state.json");
         var preferredModel = new OpenCodeModelSelection("provider", "model");
         var state = new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
@@ -1794,12 +1792,23 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             [
                 new ZellijSampleShellTabState(
                     "tab-a",
-                    "Recovered WSL",
-                    @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                    "Recovered stale WSL",
+                    workspace.Path,
                     "test1",
                     2,
                     new Dictionary<string, string>(),
-                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null) { PreferredModel = preferredModel }])
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-stale-manual-wsl")
+                        {
+                            PreferredModel = preferredModel,
+                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
+                            SessionBinding = new ZellijSampleSessionBindingState(
+                                ZellijSampleWorkspaceTargetKind.WslDistro,
+                                "Ubuntu",
+                                "/home/operator/repo",
+                                "http://localhost:4096/"),
+                        },
+                    ])
                 {
                     WorkspaceDefaultModel = preferredModel,
                     WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
@@ -1821,23 +1830,28 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 return Task.CompletedTask;
             });
 
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Workspace.TargetKind);
+            Assert.Null(recovered.Tabs[0].Workspace.ServerEndpoint);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
+            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
+            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+
             recovered.Show();
             await WaitForDefaultStartupAsync(recovered);
 
             var configuration = configurations["a-1"];
-            Assert.Equal(@"\\wsl.localhost\Ubuntu\home\operator\repo", configuration.WorkspacePath);
-            Assert.Equal(new Uri("http://localhost:4096/"), configuration.ServerEndpoint);
-            Assert.Equal("/home/operator/repo", configuration.ServerWorkspacePath);
+            Assert.Equal(Path.GetFullPath(workspace.Path), configuration.WorkspacePath);
+            Assert.Null(configuration.ServerEndpoint);
+            Assert.Null(configuration.ServerWorkspacePath);
+            Assert.Null(configuration.ExecutionTarget);
+            Assert.Null(configuration.ExistingSessionId);
 
             var exported = recovered.ExportShellStateForTesting();
-            Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, exported.Tabs[0].WorkspaceTarget?.Kind);
-            Assert.Equal("Ubuntu", exported.Tabs[0].WorkspaceTarget?.Authority);
-            Assert.Equal("http://localhost:4096/", exported.Tabs[0].WorkspaceTarget?.EndpointUrl);
-            Assert.Equal("/home/operator/repo", exported.Tabs[0].WorkspaceTarget?.ServerPath);
-
-            recovered.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-wsl");
-            var sessionState = recovered.ExportShellStateForTesting();
-            Assert.Equal("http://localhost:4096/", sessionState.Tabs[0].Panes[0].SessionBinding?.EndpointUrl);
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, exported.Tabs[0].WorkspaceTarget?.Kind);
+            Assert.Null(exported.Tabs[0].WorkspaceTarget?.Authority);
+            Assert.Null(exported.Tabs[0].WorkspaceTarget?.EndpointUrl);
+            Assert.Null(exported.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Null(exported.Tabs[0].Panes[0].SessionBinding);
 
             recovered.Close();
             return true;
@@ -1987,7 +2001,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ManualWslExternalEndpointStartupFailureDoesNotEnterBuiltInFailStopAndCanRetry()
+    public async Task ManagedWslStartupFailureEntersRuntimeFailStopWithoutExternalEndpointRetry()
     {
         using var workspace = TemporaryDirectory.Create();
         var model = new OpenCodeModelSelection("test-provider", "test-model");
@@ -2009,7 +2023,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 "Ubuntu",
                 @"\\wsl.localhost\Ubuntu\home\operator\repo",
                 "/home/operator/repo",
-                new Uri("http://localhost:4096/"));
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
             window.Tabs[0].WorkspaceDefaultModel = model;
             foreach (var pane in window.Tabs[0].Panes)
             {
@@ -2023,7 +2038,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 {
                     startAttempts++;
                     return startAttempts == 1
-                        ? throw new InvalidOperationException("external endpoint unavailable")
+                        ? throw new InvalidOperationException("managed WSL sidecar unavailable")
                         : Task.CompletedTask;
                 }
 
@@ -2035,23 +2050,21 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var failedPane = window.Tabs[0].Panes[0];
 
             Assert.True(failedPane.StartupFailed);
-            Assert.Equal(ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, failedPane.StartupFailureKind);
-            Assert.Contains("external endpoint unavailable", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
-            Assert.Contains("Runtime external endpoint URL: http://localhost:4096/", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
-            Assert.Contains("Runtime external server path: /home/operator/repo", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
-            Assert.DoesNotContain("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, failedPane.StartupFailureKind);
+            Assert.Contains("managed WSL sidecar unavailable", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("Runtime external endpoint URL", failedPane.LastStartupErrorDetails, StringComparison.Ordinal);
             var message = Assert.Single(messages);
-            Assert.DoesNotContain("host-level runtime reset", message.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("host-level runtime reset", message.Message, StringComparison.OrdinalIgnoreCase);
 
             var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
                 .GetField("StartupRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(failedPane.Control));
             startupRequested.Invoke(failedPane.Control, EventArgs.Empty);
-            await WaitUntilAsync(() => failedPane.IsStarted && !failedPane.IsOperationInProgress);
+            await Task.Delay(50);
 
-            Assert.Equal(2, startAttempts);
-            Assert.False(failedPane.StartupFailed);
-            Assert.Equal(ZellijSampleStartupFailureKind.None, failedPane.StartupFailureKind);
+            Assert.Equal(1, startAttempts);
+            Assert.True(failedPane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, failedPane.StartupFailureKind);
 
             window.Close();
             return true;
@@ -2059,11 +2072,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ShellStatePersistsManualWslRootServerPath()
+    public async Task ShellStatePersistsManagedWslRootServerPath()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "manual-wsl-root-target-state.json");
+        var statePath = Path.Combine(stateDirectory.Path, "managed-wsl-root-target-state.json");
+        var model = new OpenCodeModelSelection("provider", "model");
         var state = new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
             "tab-a",
@@ -2077,13 +2091,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     "test1",
                     2,
                     new Dictionary<string, string>(),
-                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null)])
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null) { PreferredModel = model }])
                 {
+                    WorkspaceDefaultModel = model,
                     WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
                         ZellijSampleWorkspaceTargetKind.WslDistro,
                         "Ubuntu",
-                        "http://localhost:4096/",
-                        "/"),
+                        EndpointUrl: null,
+                        ServerPath: "/",
+                        AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl),
                 },
             ]);
         await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
@@ -2101,7 +2117,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             recovered.Show();
             await WaitForDefaultStartupAsync(recovered);
 
-            Assert.Equal("/", configurations["a-1"].ServerWorkspacePath);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, configurations["a-1"].AcquisitionKind);
+            Assert.Null(configurations["a-1"].ServerEndpoint);
+            Assert.Null(configurations["a-1"].ServerWorkspacePath);
+            Assert.Equal("/", configurations["a-1"].ExecutionTarget?.WorkspacePath);
             Assert.Equal("/", recovered.ExportShellStateForTesting().Tabs[0].WorkspaceTarget?.ServerPath);
 
             recovered.Close();
@@ -2314,8 +2333,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             [
                 new ZellijSampleShellTabState(
                     "tab-a",
-                    "Recovered WSL",
-                    "/home/operator/repo",
+                    "Recovered stale WSL",
+                    workspace.Path,
                     "test1",
                     2,
                     new Dictionary<string, string>(),
@@ -2485,6 +2504,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
         var statePath = Path.Combine(stateDirectory.Path, "missing-wsl-binding-state.json");
+        var model = new OpenCodeModelSelection("provider", "model");
         var state = new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
             "tab-a",
@@ -2501,10 +2521,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     [
                         new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-missing-binding")
                         {
+                            PreferredModel = model,
                             SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
                         },
                     ])
                 {
+                    WorkspaceDefaultModel = model,
                     WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
                         ZellijSampleWorkspaceTargetKind.WslDistro,
                         "Ubuntu",
@@ -2517,23 +2539,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         await _session.Dispatch(async () =>
         {
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
-            StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
-            {
-                configurations[pane.Id] = control.RuntimeConfiguration!;
-                return Task.CompletedTask;
-            });
 
             Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
             Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
             Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Workspace.TargetKind);
 
-            recovered.Show();
-            await WaitForDefaultStartupAsync(recovered);
-
-            Assert.Null(configurations["a-1"].ExistingSessionId);
-            Assert.Equal(new Uri("http://localhost:4096/"), configurations["a-1"].ServerEndpoint);
-            Assert.Equal("/home/operator/repo", configurations["a-1"].ServerWorkspacePath);
+            var exported = recovered.ExportShellStateForTesting();
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, exported.Tabs[0].WorkspaceTarget?.Kind);
+            Assert.Null(exported.Tabs[0].Panes[0].ExistingSessionId);
+            Assert.Null(exported.Tabs[0].Panes[0].SessionBinding);
 
             recovered.Close();
             return true;
@@ -2541,11 +2556,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WorkspaceAndPaneMenusShowTargetAuthorityAndServerPath()
+    public async Task WorkspaceAndPaneMenusDropStaleManualWslTargetToLocal()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "target-menu-state.json");
+        var statePath = Path.Combine(stateDirectory.Path, "stale-manual-target-menu-state.json");
         var model = new OpenCodeModelSelection("provider", "model");
         var state = new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
@@ -2555,8 +2570,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             [
                 new ZellijSampleShellTabState(
                     "tab-a",
-                    "Recovered WSL",
-                    "/home/operator/repo",
+                    "Recovered stale WSL",
+                    workspace.Path,
                     "test1",
                     2,
                     new Dictionary<string, string>(),
@@ -2579,15 +2594,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.Show();
             await Task.Delay(50);
 
-            var selectButton = FindButton(window, "Select workspace Recovered WSL");
-            Assert.Contains("WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
-            Assert.Contains("/home/operator/repo", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
-            Assert.Equal("WSL: Ubuntu · /home/operator/repo", GetWorkspaceMenuItems(selectButton).First().Header);
+            var selectButton = FindButton(window, "Select workspace Recovered stale WSL");
+            Assert.Contains("Windows/local", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
+            Assert.Contains(Path.GetFullPath(workspace.Path), AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
+            Assert.Equal($"Windows/local · {Path.GetFullPath(workspace.Path)}", GetWorkspaceMenuItems(selectButton).First().Header);
 
             var detailGrid = Assert.IsType<Grid>(window.Tabs[0].Panes[0].Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
-            Assert.Contains("WSL: Ubuntu", pathText.Text, StringComparison.Ordinal);
-            Assert.Contains("/home/operator/repo", pathText.Text, StringComparison.Ordinal);
+            Assert.Contains("Windows/local", pathText.Text, StringComparison.Ordinal);
+            Assert.Contains(Path.GetFullPath(workspace.Path), pathText.Text, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -3649,7 +3664,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.NotNull(FindButton(dialog, "Apply workspace path for Workspace A"));
             Assert.NotNull(FindButton(dialog, "Cancel workspace path edit for Workspace A"));
             Assert.NotNull(FindControl<TextBlock>(dialog, "Workspace browse status for Workspace A"));
-            Assert.NotNull(FindControl<ComboBox>(dialog, "Workspace execution target"));
+            AssertWorkspaceTargetChoices(FindControl<ComboBox>(dialog, "Workspace execution target"));
 
             dialog.Close();
             window.Close();
@@ -5843,6 +5858,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
 
             Assert.True(dialog.CanResize);
+            AssertWorkspaceTargetChoices(FindControl<ComboBox>(dialog, "Workspace execution target"));
             var dialogShell = Assert.IsType<Border>(dialog.Content);
             var scroller = Assert.IsType<ScrollViewer>(dialogShell.Child);
             Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
@@ -5940,6 +5956,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             dialog.Show();
             await Task.Delay(50);
 
+            AssertWorkspaceTargetChoices(FindControl<ComboBox>(dialog, "Workspace execution target"));
             var pathBox = FindControl<TextBox>(dialog, "New workspace path editor");
             pathBox.Text = editedWorkspace.Path;
             FindButton(dialog, "Browse new workspace folder").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -7005,6 +7022,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     {
         return Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
             .Single(item => item.Tag is ZellijLayoutOption option && string.Equals(option.Name, layoutName, StringComparison.Ordinal));
+    }
+
+    private static void AssertWorkspaceTargetChoices(ComboBox selector)
+    {
+        var choices = Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
+            .Select(item => Assert.IsType<string>(item.Content))
+            .ToArray();
+        Assert.Equal(["Windows/local current RID", "Managed WSL sidecar"], choices);
+        Assert.DoesNotContain(choices, choice => choice.Contains("Manual", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(choices, choice => choice.Contains("external", StringComparison.OrdinalIgnoreCase));
     }
 
     private static ComboBoxItem FindModelSelectorItem(ComboBox selector, OpenCodeModelSelection selection)

@@ -3783,7 +3783,6 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(pathBox, $"Workspace path entry for {pane.Title}");
         var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
         var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 440, PlaceholderText = "Ubuntu" };
-        var endpointBox = new TextBox { Text = currentWorkspace.ServerEndpoint?.ToString(), MinWidth = 440, PlaceholderText = "http://localhost:4096" };
         var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 440, PlaceholderText = "/home/user/repo" };
 
         var errorText = new TextBlock
@@ -3822,7 +3821,7 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(applyButton, $"Apply workspace for {pane.Title}");
         applyButton.Click += (_, _) =>
         {
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
             {
                 errorText.Text = errorMessage;
                 return;
@@ -3840,7 +3839,7 @@ public sealed class MainWindow : Window
                 Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = "Change only this pane's workspace. Local targets require an existing local directory. Managed WSL starts a runtime-owned server in the selected distro when prerequisites are available; manual WSL uses an operator-started external server.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "Change only this pane's workspace. Local targets require an existing local directory. Managed WSL uses a runtime-owned server in the selected distro when prerequisites are available.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
                     new TextBlock { Text = "Target" },
                     targetSelector,
                     new DockPanel
@@ -3854,9 +3853,7 @@ public sealed class MainWindow : Window
                     },
                     new TextBlock { Text = "WSL distro/authority" },
                     authorityBox,
-                    new TextBlock { Text = "Manual WSL external endpoint" },
-                    endpointBox,
-                    new TextBlock { Text = "WSL server path" },
+                    new TextBlock { Text = "Linux workspace path" },
                     serverPathBox,
                     errorText,
                     new StackPanel
@@ -4397,7 +4394,6 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(pathBox, "New workspace path editor");
         var targetSelector = CreateWorkspaceTargetSelector(ZellijSampleWorkspaceTargetKind.LocalCurrentRid);
         var authorityBox = new TextBox { MinWidth = 520, PlaceholderText = "Ubuntu" };
-        var endpointBox = new TextBox { MinWidth = 520, PlaceholderText = "http://localhost:4096" };
         var serverPathBox = new TextBox { MinWidth = 520, PlaceholderText = "/home/user/repo" };
 
         var statusText = new TextBlock
@@ -4430,7 +4426,7 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var pathError))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var pathError))
             {
                 statusText.Text = pathError;
                 return;
@@ -4445,7 +4441,7 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(cancelButton, "Cancel add workspace");
 
         dialog.Content = CreateWorkspaceDialogContent(
-            new TextBlock { Text = "Add a sample workspace. Local targets require an existing local directory. Managed WSL starts a runtime-owned server in the selected distro when prerequisites are available; manual WSL uses an operator-started external server.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = "Add a sample workspace. Local targets require an existing local directory. Managed WSL uses a runtime-owned server in the selected distro when prerequisites are available.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Workspace title" },
             titleBox,
             new TextBlock { Text = "Target" },
@@ -4454,9 +4450,7 @@ public sealed class MainWindow : Window
             CreatePathEditor(pathBox, browseButton),
             new TextBlock { Text = "WSL distro/authority" },
             authorityBox,
-            new TextBlock { Text = "Manual WSL external endpoint" },
-            endpointBox,
-            new TextBlock { Text = "WSL server path" },
+            new TextBlock { Text = "Linux workspace path" },
             serverPathBox,
             statusText,
             CreateDialogButtonRow(cancelButton, applyButton));
@@ -4653,7 +4647,7 @@ public sealed class MainWindow : Window
     {
         if (!IsWorkspaceModelCatalogCompatibleWithPrimary(tab.Workspace))
         {
-            return "The loaded catalog belongs to the primary workspace runtime target. This sample does not reuse that catalog/default for a different WSL/external target; configure a compatible default before starting fresh panes.";
+            return "The loaded catalog belongs to the primary workspace runtime target. This sample does not reuse that catalog/default for a different managed WSL/current-RID target; configure a compatible default before starting fresh panes.";
         }
 
         return _modelCatalog.Status switch
@@ -4769,10 +4763,9 @@ public sealed class MainWindow : Window
         {
             new ComboBoxItem { Content = "Windows/local current RID", Tag = new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid) },
             new ComboBoxItem { Content = "Managed WSL sidecar", Tag = new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.WslDistro, OpenCodeRuntimeAcquisitionKind.ManagedWsl) },
-            new ComboBoxItem { Content = "Manual WSL external server", Tag = new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.WslDistro, OpenCodeRuntimeAcquisitionKind.ExternalEndpoint) },
         };
         selector.SelectedIndex = targetKind == ZellijSampleWorkspaceTargetKind.WslDistro
-            ? acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl ? 1 : 2
+            ? 1
             : 0;
         AutomationProperties.SetName(selector, "Workspace execution target");
         return selector;
@@ -4782,7 +4775,6 @@ public sealed class MainWindow : Window
         ComboBox targetSelector,
         string? displayPath,
         string? authority,
-        string? endpointText,
         string? serverPath,
         out ZellijSampleWorkspaceReference workspace,
         out string? errorMessage)
@@ -4790,14 +4782,9 @@ public sealed class MainWindow : Window
         var targetChoice = targetSelector.SelectedItem is ComboBoxItem { Tag: WorkspaceTargetChoice selectedChoice }
             ? selectedChoice
             : new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid);
-        if (targetChoice is { Kind: ZellijSampleWorkspaceTargetKind.WslDistro, AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl })
-        {
-            return TryCreateManagedWslWorkspaceReference(displayPath, authority, serverPath, out workspace, out errorMessage);
-        }
-
         if (targetChoice.Kind == ZellijSampleWorkspaceTargetKind.WslDistro)
         {
-            return TryCreateManualWslWorkspaceReference(displayPath, authority, endpointText, serverPath, out workspace, out errorMessage);
+            return TryCreateManagedWslWorkspaceReference(displayPath, authority, serverPath, out workspace, out errorMessage);
         }
 
         if (!TryNormalizeExistingWorkspacePath(displayPath, out var normalizedPath, out errorMessage))
@@ -4840,7 +4827,6 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(pathBox, $"Workspace path editor for {tab.Title}");
         var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
         var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 520, PlaceholderText = "Ubuntu" };
-        var endpointBox = new TextBox { Text = currentWorkspace.ServerEndpoint?.ToString(), MinWidth = 520, PlaceholderText = "http://localhost:4096" };
         var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 520, PlaceholderText = "/home/user/repo" };
 
         var browseStatus = new TextBlock
@@ -4877,7 +4863,7 @@ public sealed class MainWindow : Window
         var applyButton = new Button { Content = "Apply" };
         applyButton.Click += (_, _) =>
         {
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, endpointBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
+            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
             {
                 browseStatus.Text = errorMessage;
                 return;
@@ -4900,13 +4886,11 @@ public sealed class MainWindow : Window
                         new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
                         new TextBlock { Text = "Target" },
                         targetSelector,
-                        new TextBlock { Text = "Managed WSL keeps endpoint/auth/process details runtime-owned and ephemeral. Manual WSL uses an operator-started external OpenCode server; endpoint URLs are sanitized and no credentials are stored.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                        new TextBlock { Text = "Managed WSL keeps endpoint, auth, and process details runtime-owned and ephemeral.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
                         CreatePathEditor(pathBox, browseButton),
                         new TextBlock { Text = "WSL distro/authority" },
                         authorityBox,
-                        new TextBlock { Text = "Manual WSL external endpoint" },
-                        endpointBox,
-                        new TextBlock { Text = "WSL server path" },
+                        new TextBlock { Text = "Linux workspace path" },
                         serverPathBox,
                         browseStatus,
                     new StackPanel
@@ -6044,49 +6028,21 @@ public sealed class MainWindow : Window
         if (authority.Length == 0)
         {
             normalized = workspace;
-            errorMessage = "Manual WSL workspaces require an explicit WSL distro/authority.";
+            errorMessage = "Managed WSL workspaces require an explicit WSL distro/authority.";
             return false;
         }
 
-        if (!TryNormalizeManualWslServerPath(workspace.ServerPath, out var serverPath))
+        if (!TryNormalizeWslServerPath(workspace.ServerPath, out var serverPath))
         {
             normalized = workspace;
             errorMessage = "WSL workspaces require an absolute Linux server path such as /home/user/repo.";
             return false;
         }
 
-        if (workspace.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
-        {
-            normalized = workspace with
-            {
-                Authority = authority,
-                DisplayPath = string.IsNullOrWhiteSpace(workspace.DisplayPath) ? serverPath : workspace.DisplayPath.Trim(),
-                ServerPath = serverPath,
-                ServerEndpoint = null,
-                AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
-            };
-            errorMessage = IsMountedWindowsPath(normalized.ServerPath)
-                ? "Managed WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
-                : null;
-            return true;
-        }
-
-        if (workspace.ServerEndpoint is null)
+        if (workspace.AcquisitionKind != OpenCodeRuntimeAcquisitionKind.ManagedWsl)
         {
             normalized = workspace;
-            errorMessage = "Manual WSL workspaces require an external OpenCode server endpoint.";
-            return false;
-        }
-
-        Uri sanitizedEndpoint;
-        try
-        {
-            sanitizedEndpoint = SanitizeExternalEndpoint(workspace.ServerEndpoint);
-        }
-        catch (ArgumentException ex)
-        {
-            normalized = workspace;
-            errorMessage = ex.Message;
+            errorMessage = "Manual WSL external server targets are no longer supported in this sample host.";
             return false;
         }
 
@@ -6095,29 +6051,13 @@ public sealed class MainWindow : Window
             Authority = authority,
             DisplayPath = string.IsNullOrWhiteSpace(workspace.DisplayPath) ? serverPath : workspace.DisplayPath.Trim(),
             ServerPath = serverPath,
-            ServerEndpoint = sanitizedEndpoint,
-            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ExternalEndpoint,
+            ServerEndpoint = null,
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
         };
         errorMessage = IsMountedWindowsPath(normalized.ServerPath)
-            ? "Manual WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
+            ? "Managed WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
             : null;
         return true;
-    }
-
-    private static Uri SanitizeExternalEndpoint(Uri endpoint)
-    {
-        if (!endpoint.IsAbsoluteUri
-            || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps)
-            || endpoint.Port <= 0
-            || !string.IsNullOrEmpty(endpoint.UserInfo)
-            || !string.IsNullOrEmpty(endpoint.Query)
-            || !string.IsNullOrEmpty(endpoint.Fragment)
-            || (!string.IsNullOrEmpty(endpoint.AbsolutePath) && endpoint.AbsolutePath != "/"))
-        {
-            throw new ArgumentException("External OpenCode server endpoint must be an http(s) server root URI without user info, query, or fragment.", nameof(endpoint));
-        }
-
-        return new UriBuilder(endpoint.Scheme, endpoint.Host, endpoint.Port).Uri;
     }
 
     private static bool IsMountedWindowsPath(string serverPath)
@@ -6147,57 +6087,7 @@ public sealed class MainWindow : Window
                 : ZellijSampleWorkspaceReference.Local(displayPath);
         }
 
-        return TryCreateManualWslWorkspaceReference(
-            displayPath,
-            state.Authority,
-            state.EndpointUrl,
-            state.ServerPath,
-            out var reference,
-            out _)
-            ? reference
-            : ZellijSampleWorkspaceReference.Local(displayPath);
-    }
-
-    private static bool TryCreateManualWslWorkspaceReference(
-        string? displayPath,
-        string? authority,
-        string? endpointText,
-        string? serverPath,
-        out ZellijSampleWorkspaceReference reference,
-        out string? errorMessage)
-    {
-        reference = ZellijSampleWorkspaceReference.Local(displayPath ?? string.Empty);
-        var normalizedAuthority = authority?.Trim() ?? string.Empty;
-        if (normalizedAuthority.Length == 0)
-        {
-            errorMessage = "Manual WSL workspaces require an explicit WSL distro/authority.";
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(endpointText) || !Uri.TryCreate(endpointText.Trim(), UriKind.Absolute, out var endpoint))
-        {
-            errorMessage = "Manual WSL workspaces require an http(s) OpenCode server endpoint.";
-            return false;
-        }
-
-        try
-        {
-            endpoint = SanitizeExternalEndpoint(endpoint);
-        }
-        catch (ArgumentException ex)
-        {
-            errorMessage = ex.Message;
-            return false;
-        }
-
-        reference = new ZellijSampleWorkspaceReference(
-            ZellijSampleWorkspaceTargetKind.WslDistro,
-            normalizedAuthority,
-            string.IsNullOrWhiteSpace(displayPath) ? serverPath?.Trim() ?? string.Empty : displayPath.Trim(),
-            serverPath?.Trim() ?? string.Empty,
-            endpoint,
-            OpenCodeRuntimeAcquisitionKind.ExternalEndpoint);
-        return TryNormalizeWorkspaceReference(reference, out reference, out errorMessage);
+        return ZellijSampleWorkspaceReference.Local(displayPath);
     }
 
     private static bool TryCreateManagedWslWorkspaceReference(
@@ -6247,13 +6137,9 @@ public sealed class MainWindow : Window
                 return false;
             }
 
-            return TryNormalizeManualWslServerPath(binding.ServerPath, out var bindingServerPath)
-                && TryNormalizeManualWslServerPath(normalizedWorkspace.ServerPath, out var workspaceServerPath)
-                && string.Equals(bindingServerPath, workspaceServerPath, StringComparison.Ordinal)
-                && (normalizedWorkspace.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-                    || (TryNormalizeEndpointUrl(binding.EndpointUrl, out var bindingEndpointUrl)
-                        && TryNormalizeEndpointUrl(normalizedWorkspace.ServerEndpoint?.ToString(), out var workspaceEndpointUrl)
-                        && string.Equals(bindingEndpointUrl, workspaceEndpointUrl, StringComparison.Ordinal)));
+            return TryNormalizeWslServerPath(binding.ServerPath, out var bindingServerPath)
+                && TryNormalizeWslServerPath(normalizedWorkspace.ServerPath, out var workspaceServerPath)
+                && string.Equals(bindingServerPath, workspaceServerPath, StringComparison.Ordinal);
         }
 
         return string.Equals(
@@ -6262,7 +6148,7 @@ public sealed class MainWindow : Window
             WorkspacePathStringComparison);
     }
 
-    private static bool TryNormalizeManualWslServerPath(string? serverPath, out string normalized)
+    private static bool TryNormalizeWslServerPath(string? serverPath, out string normalized)
     {
         normalized = serverPath?.Trim() ?? string.Empty;
         if (normalized.Length == 0 || !normalized.StartsWith("/", StringComparison.Ordinal))
@@ -6277,26 +6163,6 @@ public sealed class MainWindow : Window
 
         normalized = normalized.TrimEnd('/');
         return normalized.Length > 0;
-    }
-
-    private static bool TryNormalizeEndpointUrl(string? endpointText, out string normalized)
-    {
-        normalized = string.Empty;
-        if (string.IsNullOrWhiteSpace(endpointText)
-            || !Uri.TryCreate(endpointText.Trim(), UriKind.Absolute, out var endpoint))
-        {
-            return false;
-        }
-
-        try
-        {
-            normalized = SanitizeExternalEndpoint(endpoint).ToString();
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
     }
 
     private static bool WorkspaceReferencesEqual(ZellijSampleWorkspaceReference? left, ZellijSampleWorkspaceReference? right)
