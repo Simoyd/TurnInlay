@@ -12,6 +12,8 @@ Current status note, 2026-05-28: active-run follow-up steering has a local norma
 
 Current status note, 2026-05-29: transcript text selection recovery is a visible pre-RC quality gate after user screenshots showed normal bubbles cannot select multiple visible lines and fenced code blocks cannot be pointer-selected. Route through `plans/2026-05-29-transcript-selection-recovery-plan.md`. User decision is locked: code blocks must keep syntax highlighting and must support selection; plain-text code blocks are not an acceptable fallback.
 
+Current status note, 2026-05-31: the WSL test-client route is managed Ubuntu WSL only. The manual WSL external-server path is rejected for the RC test-client direction because it adds setup and security surface without value for the desired simple smoke path. Route implementation planning through `plans/2026-05-31-managed-ubuntu-wsl-self-provisioning-plan.md`: `run-windows.cmd` and `debug-windows.cmd` should provision the Ubuntu `linux-x64` repo-selected custom sidecar and launch managed WSL without requiring an operator-started `opencode serve` or manual `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH` setup.
+
 Earlier status note, 2026-05-03: the broad read-only research step requested by this plan is recorded in `plans/2026-05-03-rc-broad-research-synthesis-plan.md`. That synthesis raises implementation confidence and records validation matrices, but it does not implement or validate the remaining pre-RC work units.
 
 ## Review Input
@@ -72,6 +74,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
    - Broad parity/safety research is recorded in `plans/2026-05-03-rc-broad-research-synthesis-plan.md`.
    - The runtime session-runner foundation, cross-workspace shared sidecar isolation merged with focused WU6 safety, and sidecar startup/connection security are implemented and recorded in `plans/2026-05-04-runtime-session-runner-foundation-plan.md` and related decisions/docs.
    - Future work must preserve those implemented seams rather than reopening sidecar pools, sample-only runtime managers, dynamic sidecar negotiation, or host-owned singleton endpoint plumbing.
+   - Managed Ubuntu WSL is now the only desired WSL test-client path. Remove manual WSL external-server UX/docs/tests from the simple DebugHost/SampleHost route, keep managed WSL endpoint/auth/process internals runtime-owned, and make the Windows wrappers provision the Ubuntu `linux-x64` custom sidecar before live Windows+WSL proof.
 
 2. Active-Run Follow-Up Steering And Queue Semantics.
    - This local implementation/proof slice is in place for linux-x64 current-RID; broader Windows/current-RID WU11 release evidence remains later.

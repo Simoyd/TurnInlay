@@ -6,7 +6,7 @@ Date: 2026-05-29
 
 - Phase: first managed WSL source slice implemented; live WSL/provenance proof remains blocked/not run.
 - Current branch context: follows the manual external WSL target slice on `ai/wsl-windows-sidecar-investigation`.
-- Current recommendation: source implementation is locally committed on this task branch; schedule explicit live Windows+WSL/provenance proof before any first-RC support claim.
+- Current recommendation: source implementation is locally committed on this task branch; superseding 2026-05-31 user direction rejects the manual WSL external-server path for the RC test-client and routes next work to managed Ubuntu WSL self-provisioning in `plans/2026-05-31-managed-ubuntu-wsl-self-provisioning-plan.md`.
 - Current confidence: high for source-tested implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
 
 ## Goal
@@ -17,7 +17,7 @@ The first managed slice should make the happy path work and show clear error mes
 
 ## Current Baseline
 
-- Manual external WSL support is implemented: SampleHost can persist local/manual WSL targets, pass `ServerEndpoint` and `ServerWorkspacePath`, and fail closed on target/endpoint/server-path session mismatches.
+- Manual external WSL support is implemented in this branch, but it is no longer desired for the RC test-client route. Future implementation should remove that UI/docs/test path rather than harden it.
 - `run-windows.cmd` builds/ensures the current Windows RID sidecar only. It does not build a WSL/Linux sidecar.
 - OpenCode Desktop's current documented WSL route is manual `opencode serve` inside WSL plus desktop connection. Mature ADEs usually trend toward managed target backends, but still make the execution target explicit.
 - Managed WSL source launch support is implemented, but external endpoint auth, WSL distro/path picker polish, target-aware recent paths, live Windows+WSL proof, and host-side open/reveal of WSL paths remain deferred.
@@ -73,17 +73,17 @@ Remaining implementation/proof questions:
 - How to prove WSL process cleanup from Windows reliably enough for first managed support without killing unrelated WSL work.
 - Whether the selected WSL distro has the required build/runtime prerequisites; the first slice should fail clearly when it does not.
 
-### P1: External endpoint auth
+### P1: Remove manual WSL external-server route from the test client
 
-Needed if manual external WSL servers are supported beyond loopback-only experimentation.
+Superseding user decision, 2026-05-31: manual external WSL servers are not valuable for the simple test client and should be removed from the SampleHost/DebugHost WSL route. Do not implement external endpoint auth as the WSL solution.
 
 Constraints:
 
-- Prefer a narrow Basic-auth model aligned with OpenCode's `OPENCODE_SERVER_PASSWORD` route.
-- Do not persist secrets in SampleHost shell state.
-- Avoid arbitrary headers, URL userinfo, query-token persistence, or broad credential extension points unless explicitly decided.
+- Remove manual WSL external endpoint selection from SampleHost UI/docs/tests.
+- Keep old persisted manual WSL state fail-closed or dropped rather than silently replaying it as managed WSL.
+- Keep generic advanced `ServerEndpoint` contract removal out of scope unless a separate compatibility decision accepts that breaking change.
 
-This is important, but it can be separate from the first managed WSL happy path if managed WSL uses generated runtime-owned credentials.
+The next positive implementation path is wrapper/tooling self-provisioning for managed Ubuntu WSL, not external endpoint auth.
 
 ### P2: WSL target/path picker UX
 
