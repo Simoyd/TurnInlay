@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private const double ThinPaneGap = 1;
     private const double WorkspaceChromeGap = 4;
     private const double WorkspaceChromeRowHeight = 26;
+    private const double WorkspaceChromeControlHeight = 24;
     private const double WorkspaceChromeIconTarget = 24;
     private const double WorkspaceLeftRailWidth = 206;
     private const double WorkspaceLayoutSelectorTopMinWidth = 134;
@@ -74,8 +75,8 @@ public sealed class MainWindow : Window
         IsHitTestVisible = false,
     };
     private readonly Grid _workspaceHeaderContent = new() { Focusable = false };
-    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
-    private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
+    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
+    private readonly Button _addPaneButton = new() { Content = "+ Pane", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
@@ -1078,7 +1079,7 @@ public sealed class MainWindow : Window
         _layoutSelector.Classes.Add("zellijChromeCombo");
         ToolTip.SetTip(_layoutSelector, "Choose the active Zellij sample layout.");
 
-        var placementButton = new Button { Content = "⇄", MinHeight = WorkspaceChromeRowHeight, MinWidth = WorkspaceChromeIconTarget, Width = WorkspaceChromeIconTarget, Padding = new Thickness(0) };
+        var placementButton = new Button { Content = "⇄", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight, MinWidth = WorkspaceChromeIconTarget, Width = WorkspaceChromeIconTarget, Padding = new Thickness(0) };
         placementButton.Classes.Add("zellijChromeButton");
         placementButton.Classes.Add("zellijWorkspaceAction");
         placementButton.Click += (_, _) => ToggleWorkspaceHeaderPlacement();
@@ -1093,6 +1094,9 @@ public sealed class MainWindow : Window
         return new WrapPanel
         {
             Orientation = Orientation.Horizontal,
+            Height = WorkspaceChromeControlHeight,
+            Margin = new Thickness(0, 1),
+            VerticalAlignment = VerticalAlignment.Center,
             Focusable = false,
             Children =
             {
