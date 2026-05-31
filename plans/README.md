@@ -23,7 +23,7 @@ Plans are dated execution records. They are not automatically current authority 
 | First-release parity implementation sequence | `plans/2026-05-03-first-release-parity-implementation-plan.md`, final WU1-5 gap closure in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`, and residual final gap-check closure in `plans/2026-05-03-wu1-5-residual-gap-closure-plan.md` |
 | Runtime session-runner foundation, cross-workspace/WU6 isolation, and sidecar startup security | `plans/2026-05-04-runtime-session-runner-foundation-plan.md` |
 | RC prioritization after WU1-5 | `plans/2026-05-03-rc-prioritization-plan.md` |
-| Pre-release tech-demo risk review and checkpoint | `plans/2026-05-03-rc-prioritization-plan.md` for the 2026-05-31 four-lane read-only synthesis and accepted sequencing; `docs/reference/release-readiness.md` for package/evidence wording |
+| Pre-release tech-demo risk review and checkpoint | `plans/2026-05-03-rc-prioritization-plan.md` for the 2026-05-31 four-lane read-only synthesis and accepted sequencing; `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md` for the required extracted-app/self-hosting isolation gate; `docs/reference/release-readiness.md` for package/evidence wording |
 | Active-run follow-up steering and queue semantics | Local implementation record and 2026-05-28 max-confidence CLI-parity synthesis in `plans/2026-05-03-rc-prioritization-plan.md`; queued transcript adornment follow-up in `plans/2026-05-28-queued-followup-indicator-plan.md`; contract details in `docs/reference/control-contract.md`; historical source/evidence in `plans/2026-04-25-cli-ui-parity-nuance-review-plan.md` section 10 |
 | RC broad research synthesis after WU1-5 | `plans/2026-05-03-rc-broad-research-synthesis-plan.md` |
 | Pre-manual-validation RC sequence for WU7/WU10, WU9, and WU8 | `plans/2026-05-21-pre-manual-validation-rc-sequence-plan.md` |
@@ -109,7 +109,7 @@ Plans are dated execution records. They are not automatically current authority 
 - First RC is single/current-RID only for sidecar support.
 - Multi-RID sidecar publication, release cache/download identity, and checksum/signature policy are future release work.
 - Existing RID-aware resolver/provenance seams remain, but agents should not implement or validate other RIDs unless a later task explicitly changes the RC scope.
-- A v0 alpha/pre-release tech-demo checkpoint is allowed before final WU11/RC evidence after the WSL/Windows-sidecar and transcript selection work lands. It must be labeled as alpha/manual-review, keep sidecar artifact availability honest, and not claim stable API, package-managed sidecar, multi-RID, provider OAuth/account/settings, formal accessibility, WU11, or RC readiness.
+- A v0 alpha/pre-release tech-demo checkpoint is required before final WU11/RC evidence after the WSL/Windows-sidecar and transcript selection work lands. It must include the extracted-app/self-hosting isolation gate in `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md`, be labeled as alpha/manual-review, keep sidecar artifact availability honest, and not claim stable API, package-managed sidecar, multi-RID, provider OAuth/account/settings, formal accessibility, WU11, or RC readiness.
 
 ## Historical Records
 Older files under `plans/` preserve execution evidence. When they conflict with `AGENTS.md`, `docs/architecture/current-state.md`, a current decision record, or this index, treat them as historical unless they contain a later explicit supersession note.
