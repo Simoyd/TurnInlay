@@ -2464,6 +2464,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             AssertStyleTextContains("Button.zellijWorkspaceHoldClose:pointerover", "#FCA5A5");
             Assert.Equal("Workspace A", window.ActiveTab.Title);
 
+            FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+
+            var leftWorkspaceItemB = FindWorkspaceHeaderItem(window, "Workspace B");
+            var leftSelectWorkspaceB = FindButton(window, "Select workspace Workspace B");
+            var leftSelectPresenter = FindTemplatePresenter(leftSelectWorkspaceB);
+            window.MouseMove(CenterOf(leftSelectWorkspaceB, window), RawInputModifiers.None);
+            await Task.Delay(50);
+
+            Assert.Contains("zellijWorkspaceVerticalTab", leftWorkspaceItemB.Classes);
+            Assert.Contains("zellijWorkspaceTabInactive", leftWorkspaceItemB.Classes);
+            AssertBrushColor(leftWorkspaceItemB.Background, "#111A27", "Inactive left workspace tab hover background");
+            Assert.Equal(new CornerRadius(8, 0, 0, 8), leftWorkspaceItemB.CornerRadius);
+            Assert.Equal(Colors.Transparent, BrushColor(leftWorkspaceItemB.BorderBrush));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectWorkspaceB.Background));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectPresenter.Background));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectWorkspaceB.BorderBrush));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectPresenter.BorderBrush));
+            Assert.Equal("Workspace A", window.ActiveTab.Title);
+
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -5138,22 +5158,23 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal("ses-created-no-prompt", pane.Control.ActiveSessionId);
             Assert.False(pane.HasRecordedUserPrompt);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is { IsVisible: true });
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddAssistantMessage("assistant-status", "Ready without a user prompt");
-            await Task.Delay(50);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is { IsVisible: true });
 
             Assert.False(pane.HasRecordedUserPrompt);
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddUserMessage("user-first", "first real prompt");
-            await Task.Delay(50);
+            await WaitUntilAsync(() => pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: false });
 
             Assert.True(pane.HasRecordedUserPrompt);
             Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.ClearMessages();
-            await Task.Delay(50);
+            await WaitUntilAsync(() => !pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: true });
 
             Assert.False(pane.HasRecordedUserPrompt);
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
@@ -5638,10 +5659,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(longWorkspacePath));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var expectedPath = Path.GetFullPath(longWorkspacePath);
+            await WaitUntilAsync(() => pane.Control.ToolbarDetailContent is Grid);
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
@@ -5653,9 +5676,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(expectedPath, AutomationProperties.GetHelpText(pathText));
 
             FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
-            await Task.Delay(50);
 
             var detailPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarDetailPresenter")!;
+            await WaitUntilAsync(() =>
+                detailGrid.TranslatePoint(new Point(0, 0), detailPresenter) is not null
+                && pathText.TranslatePoint(new Point(0, 0), detailPresenter) is not null
+                && workspaceButton.TranslatePoint(new Point(0, 0), detailPresenter) is not null);
             var presenterWidth = detailPresenter.Bounds.Width;
             var gridBounds = GetBoundsRelativeTo(detailGrid, detailPresenter);
             var pathBounds = GetBoundsRelativeTo(pathText, detailPresenter);

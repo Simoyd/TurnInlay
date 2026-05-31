@@ -51,6 +51,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Zellij workspace tab interaction cleanup planning | `plans/2026-05-29-zellij-tab-interaction-cleanup-plan.md` |
 | Zellij workspace tab badge removal, title focus outline, and layout stability polish | `plans/2026-05-31-zellij-tab-session-focus-stability-plan.md` |
 | Zellij inactive top workspace-tab hover corners polish | `plans/2026-05-31-inactive-tab-hover-corners-plan.md` |
+| Zellij inactive left workspace-tab hover corners polish | `plans/2026-05-31-left-inactive-tab-hover-corners-plan.md` |
 | Zellij SampleHost default shell-state persistence, simplified workspace default model UX, and exact-session run-target metadata | `plans/2026-05-25-zellij-samplehost-default-persistence-plan.md`, `plans/2026-05-25-samplehost-simplified-default-model-ux-plan.md`, and restored exact-session run-target fix plan in `plans/2026-05-25-samplehost-restored-run-target-plan.md` |
 | Zellij SampleHost button density and composer Stop/Send visual cleanup | `plans/2026-05-31-zellij-samplehost-button-density-plan.md` |
 | Zellij SampleHost persistence/recovery crash-hardening investigation | `plans/2026-05-25-samplehost-persistence-recovery-investigation.md` |
