@@ -2136,7 +2136,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.False(window.WorkspaceHeadersOnLeft);
             var workspaceCard = Assert.Single(FindControls<Border>(window, "Workspace header card"));
@@ -2164,6 +2165,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(0, workspaceButtons.Spacing);
             Assert.False(workspaceButtons.Focusable);
             Assert.False(workspaceControls.Focusable);
+            Assert.Contains("zellijWorkspaceControls", workspaceControls.Classes);
             Assert.True(workspaceControlsSeparator.IsVisible);
             Assert.Equal(1, workspaceControlsSeparator.Width);
             Assert.Equal(26, workspaceControlsSeparator.Height);
@@ -2183,15 +2185,21 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(24, placementButton.Width);
             Assert.Equal(24, placementButton.MinWidth);
             Assert.Equal(26, placementButton.MinHeight);
+            Assert.Equal(new Thickness(0), placementButton.Padding);
+            AssertAligned(26, placementButton.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(placementButton));
             Assert.Contains("zellijChromeButton", addPaneButton.Classes);
+            Assert.Equal(new Thickness(5, 0), addPaneButton.Padding);
             Assert.Equal(26, addPaneButton.MinHeight);
+            AssertAligned(26, addPaneButton.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(addPaneButton));
             Assert.Contains("zellijChromeCombo", layoutSelector.Classes);
+            Assert.Equal(new Thickness(4, 0), layoutSelector.Padding);
             Assert.Equal(134, layoutSelector.MinWidth);
             Assert.Equal(150, layoutSelector.MaxWidth);
             Assert.True(double.IsNaN(layoutSelector.Width));
             Assert.Equal(26, layoutSelector.MinHeight);
+            AssertAligned(26, layoutSelector.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(layoutSelector));
             Assert.Empty(FindButtons(window, "Edit active workspace path"));
             Assert.Empty(FindButtons(window, "Edit workspace path for Workspace A"));
@@ -2206,12 +2214,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijChromeButton", selectWorkspaceA.Classes);
             Assert.Contains("zellijWorkspaceSelect", selectWorkspaceA.Classes);
             Assert.Contains("zellijChromeActive", selectWorkspaceA.Classes);
+            Assert.Equal(new Thickness(10, 2), selectWorkspaceA.Padding);
             Assert.Equal(FontWeight.SemiBold, selectWorkspaceA.FontWeight);
             Assert.Equal(26, selectWorkspaceA.MinHeight);
             Assert.NotNull(ToolTip.GetTip(selectWorkspaceA));
             Assert.Contains("zellijChromeButton", selectWorkspaceB.Classes);
             Assert.Contains("zellijWorkspaceSelect", selectWorkspaceB.Classes);
             Assert.DoesNotContain("zellijChromeActive", selectWorkspaceB.Classes);
+            Assert.Equal(new Thickness(10, 2), selectWorkspaceB.Padding);
             Assert.Equal(FontWeight.Normal, selectWorkspaceB.FontWeight);
             Assert.Equal(26, selectWorkspaceB.MinHeight);
             Assert.Equal(new[] { "Rename workspace", "Change workspace path", "Change default model...", "Workspace icon" }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
@@ -2225,6 +2235,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijWorkspaceAdd", addWorkspace.Classes);
             Assert.Equal("+", addWorkspace.Content);
             Assert.Equal("Add workspace", AutomationProperties.GetName(addWorkspace));
+            Assert.Equal(new Thickness(7, 2), addWorkspace.Padding);
             Assert.Equal(24, addWorkspace.MinWidth);
             Assert.Equal(26, addWorkspace.MinHeight);
             Assert.NotNull(ToolTip.GetTip(addWorkspace));
@@ -4270,7 +4281,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Add workspace");
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.StartsWith("Hold to remove workspace", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<HoldToCloseButton>(), _ => true);
-            Assert.Contains("zellijStackedPaneSelect", FindButton(window, "Select stacked pane Planner").Classes);
+            var plannerButton = FindButton(window, "Select stacked pane Planner");
+            Assert.Contains("zellijStackedPaneSelect", plannerButton.Classes);
+            Assert.Equal(new Thickness(8, 2), plannerButton.Padding);
+            Assert.DoesNotContain("zellijWorkspaceControls", plannerButton.Classes);
             AssertStyleTextContains("Button.zellijChromeButton:pointerover", "#182231");
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
 
@@ -5414,7 +5428,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);

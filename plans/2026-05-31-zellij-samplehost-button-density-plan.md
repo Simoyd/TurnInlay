@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence-reviewed
+- Phase: implementation-validated-for-local-handoff
 - Last updated: 2026-05-31
 - Current confidence: high for scope, sequencing, and validation shape; medium for exact visual tuning until a screenshot/manual pass confirms the pixels.
-- Next action: implement the targeted style fixes, then run focused headless tests and manual/screenshot visual review.
+- Next action: local task-branch handoff commit, then coordinator review and manual/screenshot visual review.
 
 ## User Request
 
@@ -135,13 +135,21 @@
 | Record max-confidence synthesis | Complete | Added lane table and synthesis defaults in this file. |
 | Docs-only validation | Complete | `git diff --check` passed before and after max-confidence edits; changed Markdown conflict-marker scans passed; targeted stale/scope wording scans found only the explicit final-Zellij exclusion and the validation note naming it. |
 | Local max-confidence handoff commit | Complete | This local handoff commit on `ai/sample-button-spacing-plan`; final hash reported in the handoff response. |
+| Implement scoped SampleHost density | Complete | Added `zellijWorkspaceControls` on the existing workspace-controls `WrapPanel`, with descendant styles for only its `Button.zellijChromeButton` and `ComboBox.zellijChromeCombo` children. |
+| Implement disabled Stop paint override | Complete | Added `Button#CancelButton.ocaChrome.danger.composerPrimaryAction:disabled` and template-presenter overrides that preserve compact dimensions and disabled affordance. |
+| Focused implementation validation | Complete | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~Stacked" -m:1` passed: 16/16. `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerPrimaryActions" -m:1` passed: 3/3. |
+| Fast suite attempt | Timed out | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` timed out at 240s after Core 16/16, Runtime 399/399, Controls 262/262, and DebugHost 25/25 passed; timeout occurred while Zellij SampleHost tests were starting. |
+| Validate hydration stabilization | Complete | Reproduced `PaneToolbarDetailUsesCompactGridAndCompactHeaderActions` failing with `ToolbarDetailContent == null`; fixed startup render ordering and reran `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~PaneToolbarDetailUsesCompactGridAndCompactHeaderActions|FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~AddPaneAutoStartFailureDoesNotAdvertiseCenterRetryWithoutRealSidecar|FullyQualifiedName~PaneStartAndResetHandlersSurfaceFailuresAndClearOperationGuard" -m:1`, passed 4/4. |
+| Fast suite rerun after stabilization | Complete | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 16/16, Runtime 399/399, Controls 262/262, DebugHost 25/25, Zellij SampleHost 161/161, LspBroker 13/13. |
+| Final validation lane | Complete | Final lane verdict: validated. `git diff --check` passed with no output; `git diff --name-only --diff-filter=U` passed with no unresolved conflict files; changed-text conflict-marker scan passed with no output; targeted Zellij tests passed 19/19; targeted Controls composer tests passed 3/3; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed 876/876. |
+| Local implementation handoff commit | Complete | This local implementation handoff commit on `ai/sample-button-spacing-plan`; final hash reported in the handoff response. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Final subjective visual acceptance | The request is pixel/appearance-specific | User/operator screenshot review after implementation | Agent is not authorized to launch the Windows UI smoke path by default, and headless tests cannot prove subjective appearance | Use structural/headless tests plus final screenshot/manual review | Not yet requested after implementation | Open, non-blocking for implementation | After implementation, provide screenshot/manual validation request or accept operator-provided screenshots. |
-| Stop disabled-state artifact source | Apparent height mismatch may come from theme disabled opacity/template rendering rather than dimensions | None before implementation | Static inspection cannot prove actual per-pixel rendering on the operator's display | Preserve dimensions, add narrow disabled-state paint override only if focused validation supports it | User explicitly said not to change height | Clear for implementation | Confirm equal bounds first; tune paint only, not height. |
+| Final subjective visual acceptance | The request is pixel/appearance-specific | User/operator screenshot review after implementation | Agent is not authorized to launch the Windows UI smoke path by default, and headless tests cannot prove subjective appearance | Use structural/headless tests plus final screenshot/manual review | Not requested for this handoff | Open, non-blocking for local handoff | Coordinator/operator can run screenshot/manual validation if subjective acceptance is required. |
+| Stop disabled-state artifact source | Apparent height mismatch may come from theme disabled opacity/template rendering rather than dimensions | None before implementation | Static inspection cannot prove actual per-pixel rendering on the operator's display | Preserved dimensions and added a narrow disabled-state paint override after focused validation supported equal bounds | User explicitly said not to change height | Headless validation complete; subjective visual acceptance remains covered by the row above | No further agent action before local handoff. |
 
 ## Initial Planning Validation Evidence
 
@@ -152,3 +160,13 @@
 - passed after max-confidence update: `git diff --check` returned no whitespace errors.
 - passed after max-confidence update: changed Markdown conflict-marker scan returned no matches.
 - reviewed after max-confidence update: targeted stale/scope wording scan found only the explicit `final Zellij parity` exclusion and this validation note naming it; no new implementation claim was added.
+
+## Final Handoff Validation Evidence
+
+- passed: `git diff --check` returned no whitespace errors.
+- passed: `git diff --name-only --diff-filter=U` returned no unresolved conflict files.
+- passed: changed-text conflict-marker scan returned no matches.
+- passed: targeted Zellij tests passed, 19 passed, 0 failed, 0 skipped.
+- passed: targeted Controls composer tests passed, 3 passed, 0 failed, 0 skipped.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed, 876 passed, 0 failed, 0 skipped.
+- not run: manual UI/screenshot validation, because it was not explicitly authorized.

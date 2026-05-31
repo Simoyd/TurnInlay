@@ -94,6 +94,67 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerPrimaryActionsKeepEqualBoundsWhenStopDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(false);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            Assert.False(cancelButton!.IsEnabled);
+            Assert.True(submitButton!.IsEnabled);
+
+            var composerMinHeight = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight");
+            var defaultMinHeight = ReadResource<double>(control, "OpenCodeControlButtonMinHeight");
+            Assert.Equal(composerMinHeight, cancelButton.MinHeight);
+            Assert.Equal(composerMinHeight, submitButton.MinHeight);
+            Assert.InRange(Math.Abs(cancelButton.Bounds.Height - submitButton.Bounds.Height), 0, tolerance);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton, control);
+            var submitBounds = GetBoundsRelativeTo(submitButton, control);
+            Assert.InRange(Math.Abs(cancelBounds.Top - submitBounds.Top), 0, tolerance);
+            Assert.InRange(Math.Abs(cancelBounds.Bottom - submitBounds.Bottom), 0, tolerance);
+            Assert.True(cancelButton.Bounds.Height < defaultMinHeight, "Disabled Stop should preserve the approved compact composer height.");
+            Assert.True(submitButton.Bounds.Height < defaultMinHeight, "Enabled Send should preserve the approved compact composer height.");
+            Assert.True(cancelButton.Bounds.Height >= composerMinHeight - tolerance);
+            Assert.True(submitButton.Bounds.Height >= composerMinHeight - tolerance);
+
+            AssertBrushColor(cancelButton.Background, "#251D24", "Disabled Stop background");
+            AssertBrushColor(cancelButton.BorderBrush, "#513443", "Disabled Stop border");
+            AssertBrushColor(cancelButton.Foreground, "#B98292", "Disabled Stop foreground");
+            Assert.Equal(1, cancelButton.Opacity);
+            var cancelPresenter = Assert.Single(cancelButton.GetVisualDescendants()
+                .OfType<ContentPresenter>()
+                .Where(presenter => presenter.Name == "PART_ContentPresenter"));
+            Assert.Equal(1, cancelPresenter.Opacity);
+            AssertBrushColor(cancelPresenter.Background, "#251D24", "Disabled Stop presenter background");
+            AssertBrushColor(cancelPresenter.BorderBrush, "#513443", "Disabled Stop presenter border");
+            AssertBrushColor(cancelPresenter.Foreground, "#B98292", "Disabled Stop presenter foreground");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerBottomControlsUseComposerLocalDensityResources()
     {
         await _session.Dispatch(async () =>

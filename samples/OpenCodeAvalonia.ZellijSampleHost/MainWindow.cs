@@ -1094,7 +1094,11 @@ public sealed class MainWindow : Window
                 _addPaneButton,
                 _layoutSelector,
             },
-        }.Also(panel => AutomationProperties.SetName(panel, "Workspace header controls"));
+        }.Also(panel =>
+        {
+            panel.Classes.Add("zellijWorkspaceControls");
+            AutomationProperties.SetName(panel, "Workspace header controls");
+        });
     }
 
     private void RefreshLayoutSelectorOptions(IReadOnlyList<ZellijPaneDescriptor> panes)
@@ -3163,6 +3167,9 @@ public sealed class MainWindow : Window
         finally
         {
             EndPaneOperation(pane, operationGeneration);
+            var statusBeforeRender = _statusText;
+            RequestRender("pane startup finished");
+            _statusText = statusBeforeRender;
         }
     }
 
