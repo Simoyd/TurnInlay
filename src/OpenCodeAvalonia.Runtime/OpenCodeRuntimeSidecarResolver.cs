@@ -48,6 +48,8 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     internal static OpenCodeSelectedRuntimeSidecarIdentity SelectedSidecarIdentity => SelectedIdentity;
 
+    internal static OpenCodeRuntimeSidecarAsset ManagedWslPackageAsset => SupportedAssets.Single(static asset => asset.RuntimeIdentifier == "linux-x64");
+
     public static bool TryGetCurrentAsset(out OpenCodeRuntimeSidecarAsset asset)
     {
         var rid = TryGetCurrentRuntimeIdentifier();
@@ -96,38 +98,63 @@ internal static class OpenCodeRuntimeSidecarResolver
         string? distro,
         CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsWindows())
+        return await ResolveManagedWslAsync(
+            distro,
+            packageRoot: null,
+            OpenCodeManagedWslProcessCommandRunner.Shared,
+            requireWindowsHost: true,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenCodeResolvedManagedWslSidecar> ResolveManagedWslAsync(
+        string? distro,
+        string? packageRoot,
+        IOpenCodeManagedWslCommandRunner commandRunner,
+        bool requireWindowsHost,
+        CancellationToken cancellationToken)
+    {
+        if (requireWindowsHost && !OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException("Managed WSL sidecar acquisition is available only from a Windows host process.");
         }
 
-        var normalizedDistro = distro?.Trim() ?? string.Empty;
-        if (normalizedDistro.Length == 0)
+        ArgumentNullException.ThrowIfNull(commandRunner);
+
+        var asset = ManagedWslPackageAsset;
+        var normalizedDistro = string.Empty;
+        var linuxExecutablePath = string.Empty;
+        var sourceDescription = string.Empty;
+
+        var overrideExecutablePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH")?.Trim() ?? string.Empty;
+        if (overrideExecutablePath.Length > 0)
         {
-            throw new InvalidOperationException("Managed WSL sidecar acquisition requires an explicit WSL distro/authority.");
+            if (!overrideExecutablePath.StartsWith("/", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The development-only OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH override must name an absolute Linux path inside the selected Ubuntu WSL distro. Normal packaged managed WSL use does not require this variable.");
+            }
+
+            normalizedDistro = await OpenCodeManagedWslSidecarProvisioner.SelectAndPreflightUbuntuDistroAsync(
+                distro,
+                commandRunner,
+                cancellationToken).ConfigureAwait(false);
+            linuxExecutablePath = overrideExecutablePath;
+            sourceDescription = $"managed WSL development override sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}'";
+        }
+        else
+        {
+            var provisioned = await OpenCodeManagedWslSidecarProvisioner.ProvisionPackagedSidecarAsync(
+                distro,
+                packageRoot,
+                asset,
+                commandRunner,
+                cancellationToken).ConfigureAwait(false);
+            normalizedDistro = provisioned.Distro;
+            linuxExecutablePath = provisioned.LinuxExecutablePath;
+            sourceDescription = provisioned.Description;
         }
 
-        var linuxExecutablePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH")?.Trim() ?? string.Empty;
-        if (linuxExecutablePath.Length == 0 || !linuxExecutablePath.StartsWith("/", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "Managed WSL sidecar acquisition requires OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH to name an absolute Linux path to the repo-selected custom OpenCode sidecar inside the selected distro. Linux sidecar ensure/provenance is not automatic in this source-only slice.");
-        }
-
-        var rid = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_RUNTIME_IDENTIFIER")?.Trim();
-        if (string.IsNullOrWhiteSpace(rid))
-        {
-            rid = "linux-x64";
-        }
-
-        var asset = SupportedAssets.FirstOrDefault(candidate => string.Equals(candidate.RuntimeIdentifier, rid, StringComparison.Ordinal));
-        if (asset is null || !asset.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                $"Managed WSL sidecar acquisition requires a supported Linux runtime identifier. Requested '{rid}'. Known Linux RIDs: {string.Join(", ", SupportedAssets.Where(static item => item.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal)).Select(static item => item.RuntimeIdentifier))}.");
-        }
-
-        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, cancellationToken).ConfigureAwait(false);
+        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, commandRunner, cancellationToken).ConfigureAwait(false);
         var identityKind = GetSelectedSidecarIdentityKind(version);
         if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
         {
@@ -141,13 +168,14 @@ internal static class OpenCodeRuntimeSidecarResolver
             linuxExecutablePath,
             version,
             identityKind,
+            commandRunner,
             cancellationToken).ConfigureAwait(false);
 
         return new OpenCodeResolvedManagedWslSidecar(
             normalizedDistro,
             linuxExecutablePath,
             asset,
-            $"managed WSL custom sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}' (version {version})",
+            $"{sourceDescription} (version {version})",
             version,
             identityKind,
             SelectedIdentity,
@@ -261,52 +289,21 @@ internal static class OpenCodeRuntimeSidecarResolver
     private static async Task<string> ReadManagedWslSidecarVersionAsync(
         string distro,
         string linuxExecutablePath,
+        IOpenCodeManagedWslCommandRunner commandRunner,
         CancellationToken cancellationToken)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ResolveWslExecutablePath(),
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
-        startInfo.ArgumentList.Add("--distribution");
-        startInfo.ArgumentList.Add(distro);
-        startInfo.ArgumentList.Add("--exec");
-        startInfo.ArgumentList.Add(linuxExecutablePath);
-        startInfo.ArgumentList.Add("--version");
-
-        using var process = new Process { StartInfo = startInfo };
-        if (!process.Start())
-        {
-            throw new InvalidOperationException($"Failed to start WSL distro '{distro}' for managed sidecar version validation.");
-        }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
-        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
-        try
-        {
-            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            TryKillProcess(process);
-            throw;
-        }
-
-        var output = (await outputTask.ConfigureAwait(false)).Trim();
-        var error = (await errorTask.ConfigureAwait(false)).Trim();
-        if (process.ExitCode != 0)
+        var result = await commandRunner.RunDistroAsync(
+            distro,
+            [linuxExecutablePath, "--version"],
+            TimeSpan.FromSeconds(15),
+            cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' failed version validation with exit code {process.ExitCode}. Output: {output} {error}".Trim());
+                $"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' failed version validation with exit code {result.ExitCode}. Output: {result.Output} {result.Error}".Trim());
         }
 
-        var version = string.IsNullOrWhiteSpace(output) ? error : output;
+        var version = string.IsNullOrWhiteSpace(result.Output) ? result.Error : result.Output;
         if (string.IsNullOrWhiteSpace(version))
         {
             throw new InvalidOperationException($"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' did not report a version.");
@@ -321,6 +318,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         string linuxExecutablePath,
         string version,
         OpenCodeRuntimeSidecarIdentityKind identityKind,
+        IOpenCodeManagedWslCommandRunner commandRunner,
         CancellationToken cancellationToken)
     {
         var stampPath = CombineLinuxPath(GetLinuxDirectoryName(linuxExecutablePath), DevSidecarStampFileName);
@@ -338,7 +336,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             "printf '\\n%s\\n' '__OCA_SHA256__'",
             "sha256sum -- \"$exe\" | cut -d ' ' -f 1");
 
-        var result = await RunManagedWslCommandAsync(distro, ["/bin/sh", "-lc", script], cancellationToken).ConfigureAwait(false);
+        var result = await commandRunner.RunDistroAsync(distro, ["/bin/sh", "-lc", script], TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             throw new InvalidOperationException(
@@ -399,52 +397,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         return (StampSourceMatched: true, ExecutableHashMatched: true);
     }
 
-    private static async Task<(int ExitCode, string Output, string Error)> RunManagedWslCommandAsync(
-        string distro,
-        IReadOnlyList<string> command,
-        CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ResolveWslExecutablePath(),
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
-        startInfo.ArgumentList.Add("--distribution");
-        startInfo.ArgumentList.Add(distro);
-        startInfo.ArgumentList.Add("--exec");
-        foreach (var argument in command)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = startInfo };
-        if (!process.Start())
-        {
-            throw new InvalidOperationException($"Failed to start WSL distro '{distro}' for managed sidecar validation.");
-        }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
-        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
-        try
-        {
-            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            TryKillProcess(process);
-            throw;
-        }
-
-        return (process.ExitCode, (await outputTask.ConfigureAwait(false)).Trim(), (await errorTask.ConfigureAwait(false)).Trim());
-    }
-
-    private static string ResolveWslExecutablePath()
+    internal static string ResolveWslExecutablePath()
     {
         var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var candidate = string.IsNullOrWhiteSpace(windowsRoot)
