@@ -6,6 +6,8 @@ Date: 2026-05-31
 
 The first pre-release tech-demo must be usable as a functional, extracted or locally installed environment outside the source checkout, for example from a folder under the user's Documents directory, while targeting this repository in the normal WSL workspace. Running that demo environment must not interfere with the protected WSL checkout, task worktrees, or source-run/debug-run host state except for the intentional edits made inside the selected target workspace.
 
+The required user experience is natural by default: the operator can run the packaged `OpenCodeAvalonia.ZellijSampleHost.exe` directly from the release/extracted package location and get a package-owned isolated state profile without passing hidden state arguments, and can still separately run `run-windows.cmd` from PowerShell against the WSL source directory for the source-checkout development route. Those two launch modes must not share SampleHost shell state or derived runtime storage by accident.
+
 This is a required v0 alpha/pre-release tech-demo gate before any stronger RC claim. It is not a stable installer, multi-RID distribution, package-managed sidecar acquisition, CI-backed release, provider-account flow, or `1.0` API claim.
 
 ## Investigation Summary
@@ -25,7 +27,7 @@ This is a required v0 alpha/pre-release tech-demo gate before any stronger RC cl
 - There is no first-class extracted demo artifact. `dotnet pack` creates product NuGet packages only; sample hosts are explicitly `IsPackable=false` and there is no documented self-contained or framework-dependent app ZIP intended to be extracted outside the repo.
 - The current repo-local `run-windows.cmd` and `debug-windows.cmd` are source-checkout launchers. They enter the repo root, run/build projects, and provision the dev sidecar into temp build artifacts. They are useful for development smoke, but they are not an extracted package launch path.
 - The default Zellij SampleHost shell-state path is `%LOCALAPPDATA%/OpenCodeAvalonia/ZellijSampleHost/shell-state.json`. A source-run host and an extracted demo host on the same Windows user profile can therefore share shell state and derived runtime storage unless the demo launch path supplies an explicit isolated `--shell-state`.
-- There is no package-facing quick-start that says how to run from Documents (or another extracted folder) against the WSL repo path, which state root is safe to use, how to reset that state, or what not to claim.
+- There is no package-facing quick-start that says how to run the packaged EXE naturally from Documents (or another extracted folder), how to point it at the WSL repo path through normal UI/arguments, which package-owned state root is used by default, how to reset that state, or what not to claim.
 - There is no recorded artifact-level proof that an extracted app-local current-RID sidecar plus isolated demo state can start against the WSL checkout path and remain separate from source-run/debug-run state.
 
 ## Required First Tech-Demo Work
@@ -43,21 +45,25 @@ The app artifact may remain Windows/current-RID only for this checkpoint. It mus
 
 ### 2. Add an isolated demo launch route
 
-Ship or document a demo launch command that can run from the extracted directory and target an explicit workspace path, including a WSL UNC path such as:
+The packaged EXE path must naturally select a package/demo-owned state profile when launched directly from the extracted release location. Do not require the operator to pass `--shell-state` for ordinary demo use.
+
+Ship or document a normal demo launch path that can run from the extracted directory and target an explicit workspace path, including a WSL UNC path such as:
 
 ```text
 \\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia
 ```
 
-The launch route must not use the extracted app directory or `%CD%` as the target workspace by accident. It should require `--workspace <path>` or pass a deliberate workspace argument.
+The launch route must not use the extracted app directory or `%CD%` as the target workspace by accident. It should support a deliberate workspace selection through normal UI and/or `--workspace <path>`.
 
-The launch route must supply an explicit isolated shell-state file, for example under one of these acceptable first-demo shapes:
+The release package must supply or derive an isolated shell-state file by default, for example under one of these acceptable first-demo shapes:
 
 - `%LOCALAPPDATA%\OpenCodeAvalonia\TechDemo\<package-id>\shell-state.json`, or
 - `%LOCALAPPDATA%\OpenCodeAvalonia\TechDemo\<user-profile-name>\shell-state.json`, or
 - an operator-selected state root passed through documented `--shell-state` arguments.
 
 Because pane runtime storage is derived from the shell-state directory, this also isolates the SampleHost runtime-storage directory from the source-run default state.
+
+The source-checkout route must remain independently usable: `run-windows.cmd` from PowerShell against the WSL checkout may keep its source-run/default behavior, but it must not reuse the packaged EXE's release/demo state profile unless the operator explicitly points both modes at the same shell-state path.
 
 ### 3. Preserve source/worktree non-interference boundaries
 
@@ -77,7 +83,9 @@ The tech-demo notes must include:
 - exact artifact commit and package/app version;
 - how to run from an extracted folder;
 - how to point the demo at the WSL repo path;
-- where isolated shell state and runtime storage live;
+- that directly running the packaged EXE uses a release/demo-owned state profile by default;
+- that `run-windows.cmd` from the WSL source checkout remains the separate source-run development route;
+- where isolated package shell state and runtime storage live;
 - how to reset demo state;
 - current-RID custom sidecar identity/provenance and whether it is a release asset or local/dev artifact;
 - unsupported claims: stable installer, multi-RID sidecar, package-managed sidecar, provider OAuth/account/settings ownership, CI-backed release quality, formal accessibility, WU11/RC completion;
@@ -96,19 +104,20 @@ Agent-safe validation before manual UI launch:
 Manual/operator validation for this gate:
 
 - extract/copy the demo artifact outside the source checkout, for example under Documents;
-- launch from the extracted location with explicit workspace set to the WSL repo path;
+- launch the packaged EXE directly from the extracted location and target the WSL repo path through normal UI and/or explicit workspace argument;
 - verify the app starts, can create/use a session, and can perform a small intentional workspace operation under normal safety/approval rules;
 - verify shell-state and runtime-storage files are written under the isolated demo state root, not the source-run default Zellij state path and not the source checkout;
 - optionally run a source-checkout DebugHost/SampleHost afterwards and confirm it does not pick up the demo shell state;
+- run `run-windows.cmd` from PowerShell against the WSL source directory afterwards and confirm it remains a separate source-run route that does not pick up the packaged EXE's demo shell state;
 - review screenshots/logs/diagnostics/snapshots/shell state for secrets or unintended local-path leakage before public sharing.
 
 Agents must not launch the GUI manually unless explicitly authorized for that exact launch; record UI validation as manual/operator-owned unless delegated.
 
 ## Acceptance Criteria
 
-- A pre-release tech-demo artifact can be installed/extracted outside the repo and launched without source-checkout build/provisioning steps.
+- A pre-release tech-demo artifact can be installed/extracted outside the repo and launched by directly running the packaged EXE without source-checkout build/provisioning steps.
 - The launch route can target the WSL OpenCodeAvalonia checkout through an explicit workspace path.
-- Demo shell state and derived runtime storage are isolated from source-run/default SampleHost state.
+- Packaged-EXE shell state and derived runtime storage are isolated by default from source-run/default SampleHost state, while the source checkout's `run-windows.cmd` remains separately usable from PowerShell.
 - App-local or explicitly overridden selected current-RID custom sidecar resolution works without ambient official sidecars or source helper scripts.
 - Package-facing notes clearly separate product NuGet packages from the demo app artifact and preserve all alpha caveats.
 - Manual evidence records whether the Documents/extracted-folder-to-WSL-repo scenario worked, what path was used, where state was written, and any remaining blocker.
