@@ -53,6 +53,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Zellij SampleHost persistence/recovery crash-hardening investigation | `plans/2026-05-25-samplehost-persistence-recovery-investigation.md` |
 | Zellij SampleHost startup model catalog selector follow-up | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md` |
 | Control workspace/type-first startup and Zellij startup follow-up | Implemented locally by `plans/2026-05-29-control-workspace-type-first-startup-plan.md`; narrower predecessor `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` is planning evidence for the Zellij catalog/pane-startup sub-slice |
+| Async UI reactivity and pane hydration scheduling | `plans/2026-05-31-async-ui-reactivity-plan.md` |
 | Zellij SampleHost responsive workspace/layout/pane refresh planning | `plans/2026-05-29-zellij-responsive-refresh-plan.md` |
 | Variant picker `Default` option | `plans/2026-05-25-variant-default-option-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
