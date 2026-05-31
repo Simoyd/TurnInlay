@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: max-confidence review complete; ready for separate implementation prompt.
+- Phase: implementation lane applied local product/test/docs changes; awaiting coordinator review, broader validation, and handoff commit.
 - Date: 2026-05-29.
 - Last reviewed: 2026-05-31.
 - Trigger: user manual screenshots after `5c42399` reported two regressions: normal transcript bubbles cannot select multiple visible lines, and fenced code blocks no longer allow pointer text selection at all.
-- Scope: plan the next fix for transcript text selection inside one visual transcript unit; do not implement in this lane.
+- Scope: restore transcript text selection inside one visual transcript unit while preserving syntax highlighting, copy actions, scrolling, and conservative selection boundaries.
 - Locked user decision, 2026-05-29: fenced code blocks must keep syntax highlighting and must become selectable. Plain-text code blocks are not an acceptable fallback; if the current inline-rich approach fails, the implementation must try another syntax-preserving design.
 
 ## Goal
@@ -29,13 +29,17 @@ Restore and improve user-visible pointer text selection in transcript content:
 | Wrote recovery plan | Done | This file records root-cause hypotheses, options, recommendation, validation, and blocker ledger. |
 | Created max-confidence review worktree | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-transcript-selection-max-confidence` on `ai/transcript-selection-max-confidence`, branched from current `origin/dev` at `20eb414`. |
 | Ran max-confidence review lanes | Done | Five read-only `investigate` lanes reviewed code-block feasibility, prose grouping, validation, UX/scroll/copy/accessibility, and sequencing/docs. Synthesis recorded below. |
+| Implemented pointer-oriented selectable code owner | Done | `SelectableCodeBlockText` now derives from `TranscriptSelectableTextBlock`, keeps inline syntax runs, and pointer drags update native selection properties without changing whole-code copy. |
+| Implemented conservative prose islands | Done | `OpenCodeTranscriptBlockViewItem.RenderedTextBlocks` groups only adjacent paragraph/list blocks with no links into `SelectableProseIsland`; XAML renders those with `TranscriptSelectableTextBlock`. |
+| Added product-rendered pointer tests | Done | Focused tests prove rendered code-block pointer selection and rendered prose-island pointer selection; standalone custom-owner inline pointer proof is characterization. |
+| Updated current docs | Done | `docs/architecture/current-state.md`, `docs/reference/transcript-projection.md`, and `plans/README.md` now describe selectable island behavior and manual-proof caveat. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Blocker or bypass | Status | Current handling |
 | --- | --- | --- |
-| Manual UI proof | Required for final confidence | Current evidence includes user screenshots and source/test analysis. Agents must not launch DebugHost/Zellij SampleHost unless explicitly authorized for that exact UI launch. Implementation can add headless pointer tests, but final desktop feel should still be reported as manual/operator-owned unless delegated. |
-| Previous validation gap | Confirmed | Prior tests proved programmatic `SelectionStart`/`SelectionEnd`/`SelectAll` and structure, not real pointer-drag selection in the transcript. The recovery implementation must add pointer/input-oriented proof or explicitly record why headless pointer proof is blocked. |
+| Manual UI proof | Required for final desktop-feel confidence | Headless product-rendered pointer tests now cover rendered code blocks and same-bubble prose islands. Agents must not launch DebugHost/Zellij SampleHost unless explicitly authorized for that exact UI launch; final desktop drag feel remains manual/operator-owned unless delegated. |
+| Previous validation gap | Mitigated locally | Prior tests proved programmatic `SelectionStart`/`SelectionEnd`/`SelectAll` and structure only. This lane added headless pointer-drag tests against rendered transcript code and prose owners plus selected-copy checks. |
 | Syntax highlighting versus robust selection | User decision locked | Syntax highlighting is an absolute must and selection is also required. Plain-text code blocks are rejected as a fallback. If the current inline-rich selectable owner cannot support pointer selection, use another syntax-preserving design such as a selection-aware code control, an accessible layered text/visual design that keeps selected text precise, or another native/Avalonia approach that preserves token coloring. |
 | Whole-bubble markdown selection | Partially promoted by user report | User specifically says normal bubble cannot select multiple lines. Implement the smallest useful same-bubble prose/detail selection island first; do not silently expand to cross-bubble or prose-to-code selection. |
 | Headless versus desktop pointer proof | Residual risk | Headless pointer/input tests should be attempted first and can materially improve confidence, but desktop pointer feel remains manual/operator-owned unless explicitly delegated. |
@@ -171,6 +175,24 @@ Manual acceptance when delegated:
 - Press Ctrl+C and verify selected text only.
 - Wheel-scroll while hovering selected/selectable transcript text and code.
 - Confirm code copy buttons, external-open buttons, expand/collapse toggles, and transcript scrolling still work.
+
+## Implementation Evidence Added 2026-05-31
+
+- Code-block path: `SelectableCodeBlockText` remains the syntax-preserving inline owner and now inherits pointer-drag selection behavior from `TranscriptSelectableTextBlock`; it does not bind both `Text` and `Inlines`, and `Code` remains the canonical whole-code copy text.
+- Prose path: render-local `SelectableProseIsland` rows are produced only from adjacent paragraph/list markdown blocks with no links. Link/open blocks, code blocks, headings, quotes, horizontal rules, buttons, toggles, side copy chrome, and action chrome remain separate boundaries.
+- Pointer proof: `RenderedTranscriptCodeBlockSupportsPointerSelectionWhileKeepingSyntaxCopyAndHorizontalScroll` and `RenderedTranscriptProseIslandSupportsPointerSelectionAcrossSafeAdjacentMarkdown` pass locally against product-rendered transcript visuals. `StandaloneTranscriptSelectableTextBlockSupportsPointerSelectionAcrossInlineLines` characterizes the custom owner used by code and prose islands.
+- Manual proof: not run in this lane because GUI/sample app launch is explicitly out of scope; desktop pointer feel remains an operator-owned checkpoint unless delegated.
+
+Validation status in this implementation lane:
+
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~RenderedTranscriptProseIslandSupportsPointerSelectionAcrossSafeAdjacentMarkdown|FullyQualifiedName~RenderedTranscriptCodeBlockSupportsPointerSelectionWhileKeepingSyntaxCopyAndHorizontalScroll|FullyQualifiedName~StandaloneTranscriptSelectableTextBlockSupportsPointerSelectionAcrossInlineLines"`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome|FullyQualifiedName~FencedCodeBlockRendersOneSelectableOwnerWithInlineSyntaxAndExactSelectableText|FullyQualifiedName~FencedCodeBlockCopyCopiesOnlyCodeContent|FullyQualifiedName~ControlScrollSurfacesReserveScrollbarGutters"`: passed.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: passed. Earlier non-serial build also passed after a transient parallel PDB/artifact race during test validation was avoided with `-m:1`.
+- `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Risk=TranscriptRendering"`: passed.
+- `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Risk=TranscriptScroll"`: passed.
+- `dotnet test OpenCodeAvalonia.sln -m:1 --filter "Speed!=Slow"`: passed on rerun. The first fast-suite run failed once in unrelated Zellij SampleHost headless app initialization/thread access; exact rerun of `QuickCloseAfterExactRestorePreservesSessionRunTargetBeforeControlTargetIsAvailable` passed, and the full fast-suite rerun passed.
+- `git diff --check`: passed.
+- Conflict-marker scan over changed Markdown/source/test files: passed.
 
 ## Out Of Scope For The Fix
 

@@ -1280,6 +1280,194 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task StandaloneTranscriptSelectableTextBlockSupportsPointerSelectionAcrossInlineLines()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var inlineText = new TranscriptSelectableTextBlock
+            {
+                Focusable = true,
+                Background = Brushes.Transparent,
+                FontSize = 18,
+                LineHeight = 24,
+                Inlines = new InlineCollection
+                {
+                    new Run("alpha"),
+                    new LineBreak(),
+                    new Run("be"),
+                    new Run("ta"),
+                    new LineBreak(),
+                    new Run("gamma"),
+                },
+            };
+            var window = new Window
+            {
+                Width = 360,
+                Height = 180,
+                Content = inlineText,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            await DragSelectTextAsync(window, inlineText);
+            var selectedText = NormalizeNewlines(inlineText.SelectedText);
+            Assert.False(string.IsNullOrWhiteSpace(selectedText));
+            Assert.Contains("\n", selectedText);
+
+            inlineText.Copy();
+            Assert.NotNull(window.Clipboard);
+            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptCodeBlockSupportsPointerSelectionWhileKeepingSyntaxCopyAndHorizontalScroll()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var longLine = "var veryLongValueName = \"" + new string('x', 160) + "\";";
+            var expectedCode = string.Join("\n", [
+                "var answer = 42;",
+                "return answer;",
+                longLine,
+            ]);
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText($"""
+Here is code.
+
+```csharp
+{expectedCode}
+```
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 360,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var codeBlock = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "MarkdownCodeBlock" && IsEffectivelyVisible(border)));
+            var codeContentOwner = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<SelectableCodeBlockText>()
+                .Where(IsEffectivelyVisible));
+            var codeScrollViewer = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .Where(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto));
+            var copyButton = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Copy code")));
+
+            Assert.True(codeScrollViewer.Extent.Width > codeScrollViewer.Viewport.Width, $"Expected wide code to preserve horizontal scrolling. Extent={codeScrollViewer.Extent.Width}, Viewport={codeScrollViewer.Viewport.Width}");
+            Assert.Null(codeContentOwner.Text);
+            Assert.NotNull(codeContentOwner.Inlines);
+            Assert.Equal(expectedCode, NormalizeNewlines(codeContentOwner.Code));
+
+            var runs = codeContentOwner.Inlines!.OfType<Run>().ToArray();
+            var returnRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "return", StringComparison.Ordinal)));
+            var numberRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "42", StringComparison.Ordinal)));
+            var stringRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "\"" + new string('x', 160) + "\"", StringComparison.Ordinal)));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Keyword)), BrushColor(returnRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Number)), BrushColor(numberRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.String)), BrushColor(stringRun.Foreground));
+
+            await DragSelectTextAsync(window, codeContentOwner);
+            var selectedText = NormalizeNewlines(codeContentOwner.SelectedText);
+            Assert.False(string.IsNullOrWhiteSpace(selectedText));
+            Assert.Contains("\n", selectedText);
+            codeContentOwner.Copy();
+            Assert.NotNull(window.Clipboard);
+            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(expectedCode, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptProseIslandSupportsPointerSelectionAcrossSafeAdjacentMarkdown()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("""
+# Selection fixture
+
+Workspace directory contains:
+
+- src/OpenCodeAvalonia.Controls
+- tests/OpenCodeAvalonia.Controls.Tests
+- docs/reference/transcript-projection.md
+
+## Boundary heading
+
+After the heading is a separate island.
+
+[Docs](https://example.com/docs)
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var expectedIslandText = string.Join("\n", [
+                "Workspace directory contains:",
+                "• src/OpenCodeAvalonia.Controls",
+                "• tests/OpenCodeAvalonia.Controls.Tests",
+                "• docs/reference/transcript-projection.md",
+            ]);
+            var transcriptBubble = FindTranscriptTextBubble(window, expectedIslandText);
+            var proseIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && string.Equals(NormalizeNewlines(block.Text), expectedIslandText, StringComparison.Ordinal)));
+
+            AssertTranscriptSelectableHitArea(proseIsland);
+            Assert.DoesNotContain("Boundary heading", proseIsland.Text, StringComparison.Ordinal);
+            Assert.NotNull(AssertVisibleSelectableText(window, "Boundary heading"));
+            Assert.NotNull(AssertVisibleSelectableText(window, "Docs"));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
+
+            await DragSelectTextAsync(window, proseIsland, avoidTopChrome: true);
+            var selectedText = NormalizeNewlines(proseIsland.SelectedText);
+            Assert.False(string.IsNullOrWhiteSpace(selectedText));
+            Assert.Contains("\n", selectedText);
+            Assert.Contains("tests/OpenCodeAvalonia.Controls.Tests", selectedText, StringComparison.Ordinal);
+
+            proseIsland.Copy();
+            Assert.NotNull(window.Clipboard);
+            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome()
     {
         await _session.Dispatch(async () =>
@@ -1316,7 +1504,7 @@ public sealed partial class OpenCodeControlTests
                 .Where(IsEffectivelyVisible));
 
             Assert.NotEmpty(markdownLeaves);
-            Assert.All(markdownLeaves.Select(block => Assert.IsType<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
+            Assert.All(markdownLeaves.Select(block => Assert.IsAssignableFrom<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
             AssertTranscriptSelectableHitArea(codeContentOwner);
             Assert.Empty(codeBlock.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -1523,9 +1711,14 @@ public sealed partial class OpenCodeControlTests
 
             Assert.All(NamedBorders("TranscriptTextBlock"), border =>
             {
-                Assert.Equal(transcriptPadding, border.Padding);
                 Assert.Equal(bubbleRadius, border.CornerRadius);
             });
+            var transcriptTextContents = window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.Name == "TranscriptTextBlockContent")
+                .ToArray();
+            Assert.NotEmpty(transcriptTextContents);
+            Assert.All(transcriptTextContents, panel => Assert.Equal(transcriptPadding, panel.Margin));
             Assert.All(NamedBorders("FilePartBlock"), border =>
             {
                 Assert.Equal(transcriptPadding, border.Padding);

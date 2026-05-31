@@ -4,7 +4,7 @@ using Avalonia.Controls.Documents;
 
 namespace OpenCodeAvalonia.Controls;
 
-internal sealed class SelectableCodeBlockText : SelectableTextBlock
+internal sealed class SelectableCodeBlockText : TranscriptSelectableTextBlock
 {
     public static readonly StyledProperty<string> CodeProperty =
         AvaloniaProperty.Register<SelectableCodeBlockText, string>(nameof(Code), string.Empty);
@@ -23,6 +23,8 @@ internal sealed class SelectableCodeBlockText : SelectableTextBlock
         get => GetValue(CodeLinesProperty);
         set => SetValue(CodeLinesProperty, value);
     }
+
+    protected override string PointerSelectableText => NormalizeLineEndings(Code);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

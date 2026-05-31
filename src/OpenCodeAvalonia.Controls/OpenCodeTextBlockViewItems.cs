@@ -8,6 +8,7 @@ internal enum OpenCodeTextBlockKind
     ListItem,
     CodeBlock,
     HorizontalRule,
+    SelectableProseIsland,
 }
 
 internal sealed class OpenCodeTextBlockViewItem
@@ -74,6 +75,8 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool IsHorizontalRule => Kind == OpenCodeTextBlockKind.HorizontalRule;
 
+    public bool IsSelectableProseIsland => Kind == OpenCodeTextBlockKind.SelectableProseIsland;
+
     public bool HasLinks => Links.Count > 0;
 
     public bool CanCopyCode => IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
@@ -98,6 +101,60 @@ internal sealed class OpenCodeTextBlockViewItem
             null,
             Array.Empty<OpenCodeCodeLineViewItem>(),
             Array.Empty<OpenCodeExternalTargetViewItem>());
+    }
+
+    public static IReadOnlyList<OpenCodeTextBlockViewItem> CreateSelectableRenderBlocks(IReadOnlyList<OpenCodeTextBlockViewItem> blocks)
+    {
+        if (blocks.Count == 0)
+        {
+            return Array.Empty<OpenCodeTextBlockViewItem>();
+        }
+
+        var rendered = new List<OpenCodeTextBlockViewItem>(blocks.Count);
+        var pendingProse = new List<OpenCodeTextBlockViewItem>();
+
+        void FlushProseIsland()
+        {
+            if (pendingProse.Count == 0)
+            {
+                return;
+            }
+
+            var text = string.Join(Environment.NewLine, pendingProse.Select(block => block.DisplayText));
+            rendered.Add(new OpenCodeTextBlockViewItem(
+                pendingProse[0].MessageId,
+                OpenCodeTextBlockKind.SelectableProseIsland,
+                text,
+                0,
+                null,
+                string.Empty,
+                null,
+                Array.Empty<OpenCodeCodeLineViewItem>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>()));
+            pendingProse.Clear();
+        }
+
+        foreach (var block in blocks)
+        {
+            if (IsSafeSelectableProse(block))
+            {
+                pendingProse.Add(block);
+                continue;
+            }
+
+            FlushProseIsland();
+            rendered.Add(block);
+        }
+
+        FlushProseIsland();
+        return rendered;
+    }
+
+    private static bool IsSafeSelectableProse(OpenCodeTextBlockViewItem block)
+    {
+        return block.Links.Count == 0
+            && (block.Kind == OpenCodeTextBlockKind.Paragraph
+                || block.Kind == OpenCodeTextBlockKind.ListItem);
     }
 }
 

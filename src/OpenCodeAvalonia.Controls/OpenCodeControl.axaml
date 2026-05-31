@@ -317,14 +317,17 @@
                                          Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
                                          Text="{Binding $parent[ItemsControl].DataContext.QueuedStatusText}" />
                             </Border>
-                            <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
-                              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
-                            <ItemsControl ItemsSource="{Binding TextBlocks}">
+                            <Border x:Name="TranscriptTextBlock" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" PointerPressed="OnTranscriptSelectableIslandPointerPressed" PointerMoved="OnTranscriptSelectableIslandPointerMoved" PointerReleased="OnTranscriptSelectableIslandPointerReleased">
+                              <Grid>
+                                <Border ZIndex="-1" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" IsHitTestVisible="False" />
+                              <StackPanel x:Name="TranscriptTextBlockContent" Margin="{DynamicResource OpenCodeControlTranscriptTextPadding}" Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
+                            <ItemsControl ItemsSource="{Binding RenderedTextBlocks}">
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                   <StackPanel Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
-                                      <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                                      <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                    <StackPanel Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
+                                       <controls:TranscriptSelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                       <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                       <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
                                         <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      </Border>
@@ -342,9 +345,9 @@
                                             <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
                                               <controls:SelectableCodeBlockText Classes="ocaChrome codeBlockContent transcriptSelectableHitArea" Code="{Binding Code}" CodeLines="{Binding CodeLines}" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" MinHeight="{DynamicResource OpenCodeControlCodeBlockLineMinHeight}" TextWrapping="NoWrap" />
                                             </Border>
-                                         </ScrollViewer>
-                                      </StackPanel>
-                                    </Border>
+                                          </ScrollViewer>
+                                       </StackPanel>
+                                     </Border>
                                     <ItemsControl IsVisible="{Binding HasLinks}" ItemsSource="{Binding Links}">
                                       <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -362,6 +365,7 @@
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             </StackPanel>
+                              </Grid>
                           </Border>
                         </StackPanel>
 

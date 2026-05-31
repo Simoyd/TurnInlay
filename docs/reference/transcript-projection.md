@@ -19,6 +19,7 @@ This reference is the current agent route for transcript rendering, work-boundar
 - Message-level copy is one compact side action anchored to the selected content block; scoped code/tool copy and external-open affordances stay on the content that owns the target.
 - Diagnostics are secondary rail metadata, not normal transcript rows or footer actions.
 - Markdown renders as structured transcript content when supported and enabled, while raw HTML or unsupported HTML-like content stays safe text.
+- Transcript text selection is intentionally island-scoped. Fenced code blocks render one syntax-preserving selectable owner that supports pointer drag across code lines, native selected-text copy, exact whole-code `Copy code`, and horizontal scrolling. Normal text bubbles group only safe adjacent non-code paragraph/list markdown with no links into one selectable prose island using rendered visible text plus newline separators; code blocks, link/open affordances, headings, quotes, horizontal rules, buttons, toggles, side copy chrome, and action chrome stay outside that island. Selection is not expected to cross transcript bubbles or span prose into code.
 - Rendering uses stable item reuse and bounded caches; normal refreshes must not rebuild the whole transcript when a targeted update is enough.
 
 ## Work Boundaries

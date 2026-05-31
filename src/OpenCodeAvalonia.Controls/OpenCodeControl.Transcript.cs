@@ -95,6 +95,51 @@ public partial class OpenCodeControl
         }
     }
 
+    private void OnTranscriptSelectableIslandPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control container || IsInteractiveTranscriptInput(e.Source))
+        {
+            return;
+        }
+
+        var target = FindSelectableTextAt(container, e.GetPosition(container));
+        if (target is null)
+        {
+            return;
+        }
+
+        target.BeginPointerSelection(e.GetPosition(target));
+        _activeTranscriptSelectableContainer = container;
+        _activeTranscriptSelectableText = target;
+        e.Pointer.Capture(container);
+        e.Handled = true;
+    }
+
+    private void OnTranscriptSelectableIslandPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _activeTranscriptSelectableContainer) || _activeTranscriptSelectableText is not { } target)
+        {
+            return;
+        }
+
+        target.ContinuePointerSelection(e.GetPosition(target));
+        e.Handled = true;
+    }
+
+    private void OnTranscriptSelectableIslandPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _activeTranscriptSelectableContainer) || _activeTranscriptSelectableText is not { } target)
+        {
+            return;
+        }
+
+        target.EndPointerSelection(e.GetPosition(target));
+        _activeTranscriptSelectableText = null;
+        _activeTranscriptSelectableContainer = null;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
     private void OnTranscriptDetailExpanderPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Expander expander)
@@ -796,6 +841,8 @@ public partial class OpenCodeControl
         _transcriptAnchorGeneration++;
         _pendingTranscriptDetailExpanderInteraction = null;
         _pendingTranscriptDetailAnchor = null;
+        _activeTranscriptSelectableContainer = null;
+        _activeTranscriptSelectableText = null;
         _hasPendingTranscriptDetailAnchorPoint = false;
         _pendingTranscriptDetailAnchorY = 0;
         _pendingTranscriptDetailOffsetY = 0;
@@ -834,6 +881,35 @@ public partial class OpenCodeControl
         return source is Visual visual
             && (visual is ScrollBar or Thumb
                 || visual.GetVisualAncestors().Any(ancestor => ancestor is ScrollBar or Thumb));
+    }
+
+    private static bool IsInteractiveTranscriptInput(object? source)
+    {
+        return source is Visual visual
+            && (visual is Button or ScrollBar or Thumb
+                || visual.GetVisualAncestors().Any(ancestor => ancestor is Button or ScrollBar or Thumb));
+    }
+
+    private static TranscriptSelectableTextBlock? FindSelectableTextAt(Control container, Point point)
+    {
+        return container.GetVisualDescendants()
+            .OfType<TranscriptSelectableTextBlock>()
+            .Where(control => control.IsVisible && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible))
+            .Select(control => new
+            {
+                Control = control,
+                Bounds = GetBoundsRelativeTo(control, container),
+            })
+            .Where(item => item.Bounds.Contains(point))
+            .OrderBy(item => item.Bounds.Width * item.Bounds.Height)
+            .Select(item => item.Control)
+            .FirstOrDefault();
+    }
+
+    private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
+    {
+        var point = child.TranslatePoint(new Point(0, 0), ancestor);
+        return point is null ? default : new Rect(point.Value, child.Bounds.Size);
     }
 
     private void OnCopyMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

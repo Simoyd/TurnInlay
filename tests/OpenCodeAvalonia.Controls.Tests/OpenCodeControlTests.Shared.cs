@@ -1710,6 +1710,42 @@ var value = {index};
         return new Rect(point!.Value, child.Bounds.Size);
     }
 
+    private static async Task DragSelectTextAsync(Window window, SelectableTextBlock block, bool avoidTopChrome = false)
+    {
+        Assert.True(block.Bounds.Width > 0, "Selectable text must be laid out before dragging.");
+        Assert.True(block.Bounds.Height > 0, "Selectable text must be laid out before dragging.");
+
+        block.Focus();
+        await WaitForLayoutAsync(1);
+
+        var bounds = GetBoundsRelativeTo(block, window);
+        var lineHeight = ResolveLineHeight(block);
+        var startY = avoidTopChrome && bounds.Top < 80
+            ? bounds.Top + Math.Min(bounds.Height / 2, lineHeight * 3)
+            : bounds.Top + Math.Min(bounds.Height / 2, lineHeight / 2);
+        var start = new Point(bounds.Left + Math.Min(Math.Max(4, bounds.Width / 8), 32), startY);
+        var end = new Point(
+            bounds.Left + Math.Max(12, Math.Min(bounds.Width - 4, 220)),
+            bounds.Top + Math.Max(lineHeight + 2, bounds.Height - (lineHeight / 2)));
+        window.MouseMove(start, RawInputModifiers.None);
+        await WaitForLayoutAsync(1);
+        window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+        await WaitForLayoutAsync(1);
+        window.MouseMove(new Point(start.X, end.Y), RawInputModifiers.LeftMouseButton);
+        await WaitForLayoutAsync(1);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        await WaitForLayoutAsync(1);
+        window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+        await WaitForLayoutAsync(2);
+    }
+
+    private static double ResolveLineHeight(TextBlock block)
+    {
+        return block.LineHeight > 0 && !double.IsNaN(block.LineHeight) && !double.IsInfinity(block.LineHeight)
+            ? block.LineHeight
+            : Math.Max(1, block.FontSize * 1.4);
+    }
+
     private static Border FindTranscriptTextBubble(Window window, string text)
     {
         var bubbles = window.GetVisualDescendants()

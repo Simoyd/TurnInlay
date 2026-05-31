@@ -39,6 +39,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         MessageId = messageId;
         Kind = kind;
         TextBlocks = textBlocks;
+        RenderedTextBlocks = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(textBlocks);
         TextForCopy = textForCopy;
         Working = working;
         CompactionSummary = compactionSummary;
@@ -55,6 +56,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public string MessageId { get; }
     public OpenCodeTranscriptBlockKind Kind { get; }
     public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks { get; }
+    public IReadOnlyList<OpenCodeTextBlockViewItem> RenderedTextBlocks { get; }
     public string? TextForCopy { get; }
     public OpenCodeWorkingSpanViewItem? Working { get; }
     public OpenCodeCompactionSummaryViewItem? CompactionSummary { get; }
