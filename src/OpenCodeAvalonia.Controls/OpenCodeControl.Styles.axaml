@@ -50,6 +50,18 @@
     <Setter Property="BorderBrush" Value="#694153" />
     <Setter Property="Foreground" Value="{StaticResource OpenCodeControlErrorTextBrush}" />
   </Style>
+  <Style Selector="Button#CancelButton.ocaChrome.danger.composerPrimaryAction:disabled">
+    <Setter Property="Background" Value="#251D24" />
+    <Setter Property="BorderBrush" Value="#513443" />
+    <Setter Property="Foreground" Value="#B98292" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button#CancelButton.ocaChrome.danger.composerPrimaryAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#251D24" />
+    <Setter Property="BorderBrush" Value="#513443" />
+    <Setter Property="Foreground" Value="#B98292" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
   <Style Selector="Button.ocaChrome.composerPrimaryAction">
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerPrimaryActionPadding}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinHeight}" />
