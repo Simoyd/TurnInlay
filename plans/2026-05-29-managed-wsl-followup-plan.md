@@ -6,7 +6,7 @@ Date: 2026-05-29
 
 - Phase: first managed WSL source slice implemented; live WSL/provenance proof remains blocked/not run.
 - Current branch context: follows the manual external WSL target slice on `ai/wsl-windows-sidecar-investigation`.
-- Current recommendation: source implementation is locally committed on this task branch; superseding 2026-05-31 user direction rejects the manual WSL external-server path for the RC test-client and routes next work to managed Ubuntu WSL self-provisioning in `plans/2026-05-31-managed-ubuntu-wsl-self-provisioning-plan.md`.
+- Current recommendation: source implementation is locally committed on this task branch; superseding 2026-05-31 user direction rejects the manual WSL external-server path for the RC test-client and routes next work to packaged-runtime managed Ubuntu WSL self-provisioning in `plans/2026-05-31-managed-ubuntu-wsl-self-provisioning-plan.md`.
 - Current confidence: high for source-tested implementation shape; live support claims remain blocked on Linux sidecar provenance and authorized Windows+WSL proof.
 
 ## Goal
@@ -19,6 +19,7 @@ The first managed slice should make the happy path work and show clear error mes
 
 - Manual external WSL support is implemented in this branch, but it is no longer desired for the RC test-client route. Future implementation should remove that UI/docs/test path rather than harden it.
 - `run-windows.cmd` builds/ensures the current Windows RID sidecar only. It does not build a WSL/Linux sidecar.
+- Later user clarification says the final packaged Windows app/runtime, not `run-windows.cmd`, must install/verify/launch the Ubuntu WSL sidecar from packaged assets. Wrappers may remain development convenience only.
 - OpenCode Desktop's current documented WSL route is manual `opencode serve` inside WSL plus desktop connection. Mature ADEs usually trend toward managed target backends, but still make the execution target explicit.
 - Managed WSL source launch support is implemented, but external endpoint auth, WSL distro/path picker polish, target-aware recent paths, live Windows+WSL proof, and host-side open/reveal of WSL paths remain deferred.
 
