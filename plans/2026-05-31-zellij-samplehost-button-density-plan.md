@@ -1,0 +1,125 @@
+# Zellij SampleHost Button Density And Composer Stop/Send Visual Plan
+
+## Status
+
+- Phase: investigation-plan-only
+- Last updated: 2026-05-31
+- Current confidence: high for where the changes belong; medium for exact visual tuning until a screenshot/manual pass confirms the pixels.
+- Next action: implement the targeted style fixes, then run focused headless tests and manual/screenshot visual review.
+
+## User Request
+
+- Tighten the top-left SampleHost controls: workspace-header placement toggle, `+ Pane`, and Zellij layout selector.
+- Make those controls visually closer to the compact Stop/Send composer buttons in `OpenCodeControl`.
+- Investigate why Stop and Send appear to have different heights, especially the blurred top/bottom pixels on Stop.
+- Do not change the already pixel-perfect composer height.
+- Write this plan before implementation.
+
+## Investigation Summary
+
+### Top-left SampleHost controls
+
+- The three controls are created by `BuildWorkspaceControls()` in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`:
+  - placement toggle: local `Button` with content `⇄`, `MinHeight = 26`, `Width = 24`, classes `zellijChromeButton zellijWorkspaceAction`;
+  - add pane: `_addPaneButton`, content `+ Pane`, `MinHeight = 26`, class `zellijChromeButton`;
+  - layout selector: `_layoutSelector`, `MinHeight = 26`, class `zellijChromeCombo`.
+- Their sample-local styling is in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`:
+  - `Button.zellijChromeButton` currently uses `Padding="7,2"`, `MinHeight="26"`, and `CornerRadius="5"`.
+  - `Button.zellijWorkspaceAction` overrides to `Padding="0"`, `Width="24"`, and `MinWidth="24"`.
+  - `ComboBox.zellijChromeCombo` currently uses `Padding="6,0"`, `MinHeight="26"`, and `CornerRadius="5"`.
+- The density target is the composer action style in `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml` and `OpenCodeControl.Styles.axaml`:
+  - `OpenCodeControlComposerPrimaryActionPadding` is `5,0`.
+  - `OpenCodeControlComposerPrimaryActionMinHeight` is `20`.
+  - Composer primary actions have fixed `Width/MinWidth = 46`, centered content, and compact radius.
+- The SampleHost controls should remain sample-local. There is no evidence that this needs a reusable `src/` style contract.
+
+### Stop/Send apparent height mismatch
+
+- Stop and Send are `CancelButton` and `SubmitButton` in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
+- Both use `Classes="ocaChrome ... composerPrimaryAction"`, so both receive the same compact composer padding, min height, width, corner radius, and content alignment.
+- Existing control tests already assert they use the same resource values and that their rendered bounds are equal within tolerance.
+- The visible mismatch is therefore unlikely to be a layout height problem. The screenshot shows Stop in its disabled state (`IsEnabled="{Binding CanCancel}"` can be false while Send is enabled), so the blurred top/bottom pixels are likely from disabled-state painting/opacity/template behavior rather than different control bounds.
+- Implementation must preserve `OpenCodeControlComposerPrimaryActionMinHeight = 20`; the fix should target disabled-state visual paint if needed, not control height.
+
+## Proposed Implementation Direction
+
+### 1. Tighten only the three requested SampleHost header controls
+
+- Keep `WorkspaceChromeRowHeight = 26` and the current top/left layout structure.
+- In `ZellijSampleChrome.Styles.axaml`, reduce the outer/content feel of the three controls without broad global restyling:
+  - make `Button.zellijChromeButton` padding closer to composer density, likely `5,1` or `5,0` after visual check;
+  - leave `Button.zellijWorkspaceAction` square at `24px` with zero padding unless visual review shows the glyph itself needs centering adjustment;
+  - reduce `ComboBox.zellijChromeCombo` padding from `6,0` toward `4,0` and keep its min height at `26`;
+  - avoid changing workspace tab buttons unless the shared base style causes a clearly unwanted regression; if necessary, split a narrower class for the three control-row controls instead of disturbing workspace tabs.
+- Preserve all automation names, tooltips, command behavior, keyboard behavior, and real `Button`/`ComboBox` semantics.
+
+### 2. Fix Stop disabled-state visual blur without changing height
+
+- First confirm in a focused headless/layout check that Stop and Send still have equal `Bounds.Height` in both enabled and disabled Stop states.
+- If the issue reproduces as disabled-state paint, add the narrowest style override for composer primary action disabled visuals, likely scoped to `Button.ocaChrome.danger.composerPrimaryAction:disabled` and/or its template presenter, so the border/background render crisply at the same dimensions.
+- Do not change:
+  - `OpenCodeControlComposerPrimaryActionMinHeight`;
+  - composer primary button width;
+  - `ComposerPromptLayoutPanel` placement rules;
+  - Send button enabled-state styling.
+
+## Implementation Scope
+
+- Expected files:
+  - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
+  - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`
+  - possibly `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`
+  - possibly `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`
+- Product/runtime contracts are not expected to change.
+- No sample orchestration layer.
+- No DebugHost, runtime, sidecar, provider/account, persistence/recovery, or final Zellij parity work.
+
+## Validation Plan For Implementation
+
+- Focused SampleHost tests proving the three controls keep the intended classes, dimensions, padding, automation names, and top/left behavior.
+- Focused composer tests proving Stop/Send equal rendered height is preserved, including disabled Stop state if a disabled visual override is added.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome" -m:1`
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerPrimaryActionsUseCompactDensityResourcesInWideLayout" -m:1`
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after code changes.
+- Manual/screenshot review remains required before claiming the subjective visual issue is fully accepted.
+
+## Acceptance Criteria
+
+- The placement toggle, `+ Pane`, and layout selector look tighter and more intentional, with reduced internal margin compared with the current screenshot.
+- Those three controls remain aligned to the existing 26px SampleHost chrome row and preserve current behavior.
+- Stop and Send retain the current pixel-perfect composer height.
+- Stop no longer appears visually shorter due to disabled-state top/bottom blur, or the implementation records exact evidence if the artifact cannot be removed without changing the approved height.
+- No unrelated SampleHost workspace tab behavior or reusable control contract changes are introduced.
+
+## Pitfalls To Avoid
+
+- Do not lower the composer primary action height to chase a visual artifact.
+- Do not globally restyle every sample button or ComboBox.
+- Do not make the layout selector too short for its text/template content.
+- Do not replace semantic controls with text-only visuals.
+- Do not claim manual visual acceptance from headless tests alone.
+
+## Done Ledger
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Create task worktree | Complete | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-button-spacing-plan` on `ai/sample-button-spacing-plan`. |
+| Inspect SampleHost top-left controls | Complete | Reviewed `MainWindow.cs` `BuildWorkspaceControls()` and `ZellijSampleChrome.Styles.axaml`. |
+| Inspect composer Stop/Send styling | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Resources.axaml`, `OpenCodeControl.Styles.axaml`, and composer tests. |
+| Create plan-only Markdown artifact | Complete | This file. |
+| Docs-only validation | Complete | `git diff --check` passed; changed Markdown conflict-marker scan passed; targeted stale/scope wording scan found only the explicit final-Zellij exclusion. |
+| Local planning handoff commit | Pending | To be created after validation; final hash will be reported in the handoff response. |
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Final subjective visual acceptance | The request is pixel/appearance-specific | User/operator screenshot review after implementation | Agent is not authorized to launch the Windows UI smoke path by default, and headless tests cannot prove subjective appearance | Use structural/headless tests plus final screenshot/manual review | Not yet requested after implementation | Open, non-blocking for implementation | After implementation, provide screenshot/manual validation request or accept operator-provided screenshots. |
+| Stop disabled-state artifact source | Apparent height mismatch may come from theme disabled opacity/template rendering rather than dimensions | None before implementation | Static inspection cannot prove actual per-pixel rendering on the operator's display | Preserve dimensions, add narrow disabled-state paint override only if focused validation supports it | User explicitly said not to change height | Clear for implementation | Confirm equal bounds first; tune paint only, not height. |
+
+## Initial Planning Validation Evidence
+
+- not applicable: product build/tests for this plan-only pass, because no product/sample code changed.
+- passed: `git diff --check` returned no whitespace errors.
+- passed: changed Markdown conflict-marker scan returned no matches.
+- reviewed: targeted stale/scope wording scan found only the explicit `final Zellij parity` exclusion in this plan; no new implementation claim was added.
