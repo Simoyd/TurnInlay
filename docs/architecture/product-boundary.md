@@ -26,7 +26,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
 - Editors, browsers, and viewers belong to the host app or the operating system, not to the supported control boundary.
-- Interactive PTY terminals and console panes belong to the host app or a future sample shell, not to the supported control boundary. The built-in `!` path remains one-shot runtime-owned shell execution rendered as session/tool output.
+- Interactive PTY terminals and console panes belong to downstream host apps outside this repo's supported product/sample deliverables. The built-in `!` path remains one-shot runtime-owned shell execution rendered as session/tool output.
 - The sample/reference starter path is part of the framework story, but it must stay replaceable and must not harden into the authoritative architecture.
 
 ## Framework Foundation
@@ -54,7 +54,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | --- | --- | --- | --- |
 | ADE workflow composition | yes | no | sample can illustrate only |
 | Editor, browser, and viewer surfaces | yes | no | sample may delegate to OS only |
-| PTY terminal or console panes | yes | no | sample may demonstrate a host-owned terminal only if a future plan explicitly opts in |
+| PTY terminal or console panes | yes, outside this repo's reusable/sample deliverables | no | no; samples keep one-shot `!` shell output only and do not embed terminal panes |
 | Shell UI | windowing, docking, navigation, branding, workspace chrome | no | no |
 | Session identity | yes | no | can consume host-provided identity |
 | Persistence policy | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns versioned stable-resume envelope/schema, autosave files, checkpoint-ref handling, and restore mechanics inside host-approved storage roots |
@@ -147,6 +147,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - making a sample orchestration layer or starter host the authoritative framework
 - freezing one company-specific workflow into the public API
 - embedding a code editor, browser, general file viewer, PTY terminal, or console pane into the supported component
+- embedding a code editor, browser, general file viewer, PTY terminal, or console pane into bundled sample hosts as repo-owned work
 - exposing every internal OpenCode concept through the first public control surface
 - maintaining one-to-one OpenCodeAvalonia wrappers for every upstream OpenCode route or obscure feature indefinitely
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
