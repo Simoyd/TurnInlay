@@ -253,6 +253,7 @@ Suggested first task branch should implement only Phase 1A unless code shape pro
 
 - 2026-05-31: Created plan after five read-only XHIGH investigate lanes. User explicitly requested no diagnostics-first approach and a plan artifact. Chosen route: sample-local coalescing/chunked hydration first, product control sync pump second, runtime refresh shaping third, virtualization/lazy hidden ownership deferred.
 - 2026-05-31: Max-confidence second wave ran six additional read-only investigate lanes. Synthesis narrowed the first implementation task to Phase 1A latest-wins render scheduling, clarified `StartAsync`/urgent-lane contract preservation, added generation/focus/CTS guardrails, and kept runtime Phase 5 deferred with explicit route/autosave cautions.
+- 2026-05-31: Phase 1A implemented in the SampleHost only: `RequestRender` now records the latest pending generation/reason/focus target, cancels active hydration immediately, queues render requests raised during atomic placeholder commits, and starts hydration only for the latest safe-point generation. Validation passed for focused scheduler tests, full Zellij SampleHost tests, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 
 ## Manual Blocker And Bypass Ledger
 

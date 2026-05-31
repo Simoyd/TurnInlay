@@ -3405,6 +3405,48 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task RenderRequestDuringPlaceholderCommitQueuesLatestGeneration()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var blockedGeneration = 0L;
+            var hookInvoked = false;
+            window.RenderPlaceholderCommitGateForTesting = context =>
+            {
+                if (hookInvoked || !string.Equals(context.Reason, "layout changed", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                hookInvoked = true;
+                blockedGeneration = context.Generation;
+                window.SelectTab(1);
+            };
+
+            window.SelectLayout("stacked");
+            window.RenderPlaceholderCommitGateForTesting = null;
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.True(hookInvoked);
+            Assert.Equal("tab-b", window.ActiveTab.Id);
+            Assert.True(window.RenderGenerationForTesting > blockedGeneration);
+            Assert.Equal(window.RenderGenerationForTesting, window.PlaceholderCommittedRenderGenerationForTesting);
+            Assert.Equal(window.RenderGenerationForTesting, window.HydratedRenderGenerationForTesting);
+            Assert.Equal(new[] { "b-1", "b-2", "b-3" }, GetMountedPaneIds(window));
+            Assert.DoesNotContain(GetMountedPaneIds(window), id => id.StartsWith("a-", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HiddenWorkspaceSessionActivityUpdatesWorkspaceBadgeWithoutHydratingPane()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -5414,7 +5456,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
@@ -5529,7 +5571,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var workspaceButton = Assert.IsType<Button>(pane.CurrentWorkspaceButton);

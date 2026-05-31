@@ -82,11 +82,13 @@ public sealed class MainWindow : Window
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
     private bool _rendering;
+    private bool _renderSchedulerRunning;
     private long _renderGeneration;
     private string _paneGridLayoutFingerprint = string.Empty;
     private CancellationTokenSource? _renderHydrationCts;
     private Task _renderHydrationTask = Task.CompletedTask;
     private FocusRestoreTarget? _lastRenderFocusRestoreTarget;
+    private PendingRenderRequest? _pendingRenderRequest;
     private int _renderHydrationCancellationDisposalCount;
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
@@ -119,7 +121,11 @@ public sealed class MainWindow : Window
 
     private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
 
+    internal sealed record RenderPlaceholderCommitContext(long Generation, string Reason);
+
     internal sealed record RenderHydrationGateContext(long Generation, string Reason, string PaneId, CancellationToken CancellationToken);
+
+    private sealed record PendingRenderRequest(long Generation, string Reason, FocusRestoreTarget? FocusedTarget);
 
     private sealed record PaneOperationSnapshot(string PaneId, long OperationGeneration);
 
@@ -267,6 +273,8 @@ public sealed class MainWindow : Window
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+
+    internal Action<RenderPlaceholderCommitContext>? RenderPlaceholderCommitGateForTesting { get; set; }
 
     internal Func<RenderHydrationGateContext, Task>? RenderHydrationGateForTesting { get; set; }
 
@@ -1192,24 +1200,60 @@ public sealed class MainWindow : Window
             return;
         }
 
-        if (_rendering)
-        {
-            return;
-        }
-
         var generation = unchecked(++_renderGeneration);
-        var hydrationCts = new CancellationTokenSource();
+        var resolvedFocusedTarget = focusedTarget ?? CaptureFocusedRestoreTarget();
         var previousHydrationCts = _renderHydrationCts;
         var previousHydrationTask = _renderHydrationTask;
-        _renderHydrationCts = hydrationCts;
+        _renderHydrationCts = null;
+        _pendingRenderRequest = new PendingRenderRequest(generation, reason, resolvedFocusedTarget);
         previousHydrationCts?.Cancel();
         if (previousHydrationCts is not null)
         {
             _ = DisposeCancellationTokenSourceAfterCompletionAsync(previousHydrationCts, previousHydrationTask);
         }
 
-        var hydrationItems = CommitRenderPlaceholders(generation, hydrationCts.Token, focusedTarget);
-        _renderHydrationTask = HydrateRenderAsync(generation, reason, hydrationItems, hydrationCts.Token);
+        RunPendingRenderRequests();
+    }
+
+    private void RunPendingRenderRequests()
+    {
+        if (_renderSchedulerRunning)
+        {
+            return;
+        }
+
+        _renderSchedulerRunning = true;
+        try
+        {
+            while (_pendingRenderRequest is { } request)
+            {
+                _pendingRenderRequest = null;
+                var hydrationCts = new CancellationTokenSource();
+                IReadOnlyList<RenderHydrationItem> hydrationItems;
+                try
+                {
+                    hydrationItems = CommitRenderPlaceholders(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
+                }
+                catch
+                {
+                    hydrationCts.Dispose();
+                    throw;
+                }
+
+                if (request.Generation != _renderGeneration || hydrationCts.IsCancellationRequested)
+                {
+                    hydrationCts.Dispose();
+                    continue;
+                }
+
+                _renderHydrationCts = hydrationCts;
+                _renderHydrationTask = HydrateRenderAsync(request.Generation, request.Reason, hydrationItems, hydrationCts.Token);
+            }
+        }
+        finally
+        {
+            _renderSchedulerRunning = false;
+        }
     }
 
     private async Task DisposeCancellationTokenSourceAfterCompletionAsync(CancellationTokenSource cancellationTokenSource, Task task)
@@ -1229,7 +1273,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
+    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
     {
         focusedTarget ??= CaptureFocusedRestoreTarget();
         _lastRenderFocusRestoreTarget = focusedTarget;
@@ -1296,6 +1340,7 @@ public sealed class MainWindow : Window
                 : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
             PlaceholderCommittedRenderGenerationForTesting = generation;
             RestoreFocus(focusedTarget);
+            RenderPlaceholderCommitGateForTesting?.Invoke(new RenderPlaceholderCommitContext(generation, reason));
             return paneSlotAssignments
                 .Select(assignment => new RenderHydrationItem(assignment.Pane.Id, assignment, cancellationToken))
                 .ToArray();
