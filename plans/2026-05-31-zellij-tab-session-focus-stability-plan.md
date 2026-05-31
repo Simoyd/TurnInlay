@@ -1,15 +1,15 @@
-# Zellij Tab Session Badge, Focus Ring, And Layout Stability Plan
+# Zellij Workspace Tab Badge Removal, Focus Ring, And Layout Stability Plan
 
 ## Status
 
 - Phase: ready-for-implementation
 - Last updated: 2026-05-31
-- Current confidence: high from source-level investigation; live visual proof still requires implementation validation and manual/operator acceptance.
+- Current confidence: high after source-level investigation and max-confidence review; live visual proof still requires implementation validation and manual/operator acceptance.
 - Next action: implement the sample-local tab chrome fixes under `samples/OpenCodeAvalonia.ZellijSampleHost` and matching tests.
 
 ## Goal
 
-Remove the unwanted passive `Session N` workspace-tab badge, remove the extra blue focus outline around the tab title text, and stop visible 1-2 px tab-strip layout shifts when switching tabs.
+Remove all workspace-tab state badges/pills, remove the extra blue focus outline around the tab title text, and stop visible 1-2 px tab-strip layout shifts when switching tabs.
 
 ## Scope
 
@@ -30,25 +30,35 @@ Remove the unwanted passive `Session N` workspace-tab badge, remove the extra bl
 - `plans/README.md` plan/ledger requirements.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` workspace header creation and activity badge code.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml` tab/focus/activity styles.
-- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` existing tab chrome assertions.
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` existing tab chrome and hidden-workspace activity assertions.
 
 ## Subagent Review Lanes
+
+Initial investigation:
 
 - `session-id-0652` — session badge removal lens.
 - `session-id-0651` — focus outline/styling lens.
 - `session-id-0650` — layout-shift/stable-measure lens.
 - `session-id-0649` — validation and repo-boundary lens.
 
-Synthesis: all lanes independently pointed to sample-local workspace tab chrome, not reusable control/runtime behavior. No human decision is needed for the requested polish; use conservative defaults below.
+Max-confidence revised-scope review after the user clarified that no workspace-tab state pills are wanted:
+
+- `session-id-0648` — complete workspace badge removal scope.
+- `session-id-0647` — product/sample boundary and behavior consequences.
+- `session-id-0646` — badge removal interaction with focus and layout stability.
+- `session-id-0645` — validation and test-plan quality.
+
+Synthesis: all lanes agreed this is sample-local workspace tab chrome. The revised plan removes the complete workspace activity badge feature from workspace tabs and accepts that hidden/off-workspace activity will no longer be signaled in the workspace tab strip. No remaining human decision is needed.
 
 ## Current Findings
 
-### Passive `Session N` badge
+### Workspace-tab state badges
 
 - `BuildWorkspaceHeaderItem` creates and inserts `CreateWorkspaceActivityBadge(tab)` into the workspace tab grid at `MainWindow.cs:1387` and `MainWindow.cs:1463-1471`.
-- `CreateWorkspaceActivityBadgeText` emits the unwanted fallback at `MainWindow.cs:2491-2492`: `Session {sessionCount}` based on panes with prior session activity.
-- `ResolveWorkspaceActivityClass` assigns `zellijActivitySession` for that same passive fallback at `MainWindow.cs:2528`.
-- The visible box styling is `Border.zellijActivityBadge` and `Border.zellijActivityBadge.zellijActivitySession` in `ZellijSampleChrome.Styles.axaml:171-202`.
+- `CreateWorkspaceActivityBadgeText` emits every workspace-tab state pill: `Approval`, `Error`, `Pending`, `Working`, and passive `Session N` at `MainWindow.cs:2460-2492`.
+- `ResolveWorkspaceActivityClass` assigns visual classes for those workspace pills at `MainWindow.cs:2506-2529`.
+- `_workspaceActivityBadges`, `UpdateWorkspaceActivityBadge`, `CreateWorkspaceActivityHelpText`, and the `UpdateWorkspaceActivityBadge(ownerTab)` call in `RefreshLightweightPaneActivityChrome` exist only to maintain workspace-tab activity pills.
+- The user decision is no state pills in the workspace tab area at all, so the whole workspace-tab badge path should be removed rather than preserving `Working`, `Pending`, `Approval`, or `Error`.
 
 ### Extra blue title outline
 
@@ -68,19 +78,23 @@ Synthesis: all lanes independently pointed to sample-local workspace tab chrome,
 
 ## Defaults And Decisions Made
 
-- Remove only the passive workspace-level `Session N` fallback and its box from workspace tabs.
-- Preserve actionable workspace badges for `Approval`, `Error`, `Pending`, and `Working` because they communicate active attention/running state rather than passive session history.
-- Preserve pane-level badges for now; the user-reported screenshot and wording target the workspace tab `Session N` count.
+- Remove all workspace-level activity badges/pills from workspace tabs, including `Session N`, `Working`, `Pending`, `Approval`, and `Error`.
+- Remove the workspace badge layout column and workspace badge update/helper plumbing instead of leaving invisible controls or reserved state-pill space behind.
+- Accept that hidden/off-workspace activity is no longer signaled in the workspace tab strip.
+- Preserve pane-level activity badges for now; the clarified decision targets the workspace tab area, and pane/placeholder activity badges are separate UI.
 - Keep tab select buttons keyboard-focusable and operable; suppress the inner title/presenter outline instead of disabling focus.
 - Use stable selected/unselected measurements: no selected-only border thickness, negative margin, divider width, or font-weight changes that alter layout.
 - Prefer existing selected background/color as the active cue rather than bold text or inner focus boxes.
 
 ## Implementation Handoff
 
-1. Remove the passive workspace-session badge fallback.
-   - In `CreateWorkspaceActivityBadgeText`, return `string.Empty` after the `Working` branch instead of counting `HasPaneSessionActivity`.
-   - In `ResolveWorkspaceActivityClass`, return `string.Empty` after the `Working` branch instead of returning `zellijActivitySession` for passive workspace activity.
-   - Keep `_workspaceActivityBadges`, workspace badge creation/update, and actionable workspace states unless implementation proves they are now dead for all states.
+1. Remove the complete workspace activity badge feature from workspace tabs.
+   - Remove `activityBadge = CreateWorkspaceActivityBadge(tab)` from `BuildWorkspaceHeaderItem`.
+   - Change the workspace header item grid from select + badge + close to select + close only, and move the remove button from the third column to the second column.
+   - Remove `_workspaceActivityBadges` and workspace-only badge lifecycle/update plumbing when no callers remain: `CreateWorkspaceActivityBadge`, `UpdateWorkspaceActivityBadge`, `CreateWorkspaceActivityBadgeText`, `CreateWorkspaceActivityHelpText`, and `ResolveWorkspaceActivityClass`.
+   - Remove the workspace update call from `RefreshLightweightPaneActivityChrome`.
+   - Do not leave invisible workspace badge controls, automation names, help text, or reserved badge columns in the workspace tab area.
+   - Keep generic pane-level badge helpers/styles only where still used by pane, stacked-pane, or placeholder UI.
 
 2. Suppress the inner title focus outline without breaking keyboard access.
    - Remove or neutralize the `zellijWorkspaceFocus`/`FocusCueBrush` paint path for workspace select buttons.
@@ -96,22 +110,23 @@ Synthesis: all lanes independently pointed to sample-local workspace tab chrome,
 4. Update tests.
    - Change `WorkspaceHeaderSelectHoverIsNeutralizedWhileCloseHoverStaysDistinct` so the select button remains focused but its border and template presenter border are transparent.
    - Update existing tab chrome assertions that currently expect active `SemiBold` and inactive `Normal` font weight.
-   - Add a focused workspace-badge assertion that passive session activity does not show visible `Session` text or a visible workspace-session badge box.
-   - Keep/update `HiddenWorkspaceSessionActivityUpdatesWorkspaceBadgeWithoutHydratingPane` for `Working` preservation, not passive `Session N`.
+   - Add focused workspace-header assertions that no `Workspace activity for ...` controls, `zellijActivityBadge` descendants, or invisible badge columns exist in workspace header items.
+   - Replace `HiddenWorkspaceSessionActivityUpdatesWorkspaceBadgeWithoutHydratingPane` with coverage that hidden workspace activity does not hydrate hidden panes and does not render any workspace activity badge.
    - Add layout-stability assertions comparing header/tab bounds before and after workspace switching, including a three-workspace top-strip case and left-rail placement where practical.
 
 ## Acceptance Criteria
 
-- Workspace tab headers never show passive `Session N` text or its green boxed badge.
+- Workspace tab headers show no state badge/pill of any kind: no `Session N`, `Working`, `Pending`, `Approval`, `Error`, hidden badge box, or reserved badge column.
 - Clicking/focusing a tab does not draw an extra blue outline around the tab title text/presenter.
 - The selected workspace tab still has a whole-tab selected state.
 - Switching workspace tabs does not move the tab strip, tab labels, or adjacent pane layout by a measured pixel due to selected-state styling.
 - Keyboard tab selection/context-menu behavior still works.
+- Hidden/off-workspace activity still does not hydrate hidden panes, but it also no longer renders a workspace-tab activity marker.
 
 ## Validation Strategy
 
 - Focused first pass after implementation:
-  `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1 --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState|FullyQualifiedName~WorkspaceTabShellClickSelectsBlankTabSurfaceAndRestoresSelectFocus|FullyQualifiedName~WorkspaceHeaderSelectHoverIsNeutralizedWhileCloseHoverStaysDistinct|FullyQualifiedName~HiddenWorkspaceSessionActivityUpdatesWorkspaceBadgeWithoutHydratingPane"`
+  `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1 --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceFocusRestoreUsesWorkspaceIdWhenAutomationNamesAreDuplicated|FullyQualifiedName~WorkspaceTabShellClickSelectsBlankTabSurfaceAndRestoresSelectFocus|FullyQualifiedName~WorkspaceHeaderSelectHoverIsNeutralizedWhileCloseHoverStaysDistinct|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState|FullyQualifiedName~HiddenWorkspaceSessionActivityDoesNotRenderWorkspaceBadgeOrHydratePane|FullyQualifiedName~WorkspaceHeaderSelectionDoesNotShiftTabBounds|FullyQualifiedName~StackedSubTabSelectionUsesStableTypography"`
 - Then full Zellij sample-host tests:
   `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1`
 - Then repo fast suite:
@@ -121,12 +136,12 @@ Synthesis: all lanes independently pointed to sample-local workspace tab chrome,
 
 ## Human Decisions
 
-None. Conservative defaults are recorded above.
+None. The user explicitly decided that no state pills belong in the workspace tab area; the implementation should remove the complete workspace-tab badge feature.
 
 ## Gaps, Concerns, And Blockers
 
 - No live UI was launched during planning; source-level evidence is strong, but visual acceptance remains manual after implementation.
-- If the user later also wants pane-level `Session` badges removed, that is a separate scoped visual decision; current plan removes the screenshot-visible workspace `Session N` count.
+- If the user later also wants pane-level or stacked-pane `Session` badges removed, that is a separate scoped visual decision; current plan removes all workspace-tab state badges only.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -134,7 +149,7 @@ None. Conservative defaults are recorded above.
 | --- | --- | --- |
 | Agent-launched GUI smoke | Not run by default | Manual/operator visual acceptance after implementation unless explicitly authorized. |
 | Runtime sidecar/provider validation | Not applicable | Sample-local tab chrome only; no runtime/provider route changes planned. |
-| Human product decision | Clear | No unresolved decision; defaults preserve actionable badges and keyboard focus. |
+| Human product decision | Clear | User chose no workspace-tab state pills; no replacement workspace-tab attention cue is planned. |
 
 ## Flat Done Ledger
 
@@ -142,3 +157,6 @@ None. Conservative defaults are recorded above.
 - 2026-05-31: Created task worktree `OpenCodeAvalonia-tab-polish-plan` on branch `ai/tab-polish-plan` from `origin/dev`.
 - 2026-05-31: Ran four read-only investigate lanes covering session badge, focus outline, layout stability, and validation scope.
 - 2026-05-31: Synthesized findings into this implementation handoff plan.
+- 2026-05-31: User rejected all workspace-tab state badges/pills, including `Working`, `Pending`, `Approval`, and `Error`.
+- 2026-05-31: Ran four max-confidence read-only review lanes for the revised no-workspace-badges scope.
+- 2026-05-31: Revised this plan to remove the complete workspace activity badge feature from workspace tabs.
