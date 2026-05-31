@@ -1715,9 +1715,6 @@ var value = {index};
         Assert.True(block.Bounds.Width > 0, "Selectable text must be laid out before dragging.");
         Assert.True(block.Bounds.Height > 0, "Selectable text must be laid out before dragging.");
 
-        block.Focus();
-        await WaitForLayoutAsync(1);
-
         var bounds = GetBoundsRelativeTo(block, window);
         var lineHeight = ResolveLineHeight(block);
         var startY = avoidTopChrome && bounds.Top < 80
@@ -1727,16 +1724,36 @@ var value = {index};
         var end = new Point(
             bounds.Left + Math.Max(12, Math.Min(bounds.Width - 4, 220)),
             bounds.Top + Math.Max(lineHeight + 2, bounds.Height - (lineHeight / 2)));
+
+        AssertSelectableHitTarget(window, block, start);
         window.MouseMove(start, RawInputModifiers.None);
         await WaitForLayoutAsync(1);
         window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
         await WaitForLayoutAsync(1);
+        Assert.True(block.IsFocused, "Pointer press should focus the native selectable text owner without test pre-focus.");
         window.MouseMove(new Point(start.X, end.Y), RawInputModifiers.LeftMouseButton);
         await WaitForLayoutAsync(1);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         await WaitForLayoutAsync(1);
         window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
         await WaitForLayoutAsync(2);
+    }
+
+    private static async Task<string?> CopySelectedTextThroughKeyboardAsync(Window window)
+    {
+        Assert.NotNull(window.Clipboard);
+        await window.Clipboard!.SetTextAsync("__oca_clipboard_sentinel__");
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        await WaitForLayoutAsync(2);
+        return NormalizeNewlines(await window.Clipboard.TryGetTextAsync());
+    }
+
+    private static void AssertSelectableHitTarget(Window window, SelectableTextBlock block, Point point)
+    {
+        var hit = window.InputHitTest(point);
+        Assert.True(
+            hit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected drag start to hit selectable text owner '{block.Name ?? block.GetType().Name}', but hit '{hit?.GetType().Name ?? "<null>"}'.");
     }
 
     private static double ResolveLineHeight(TextBlock block)

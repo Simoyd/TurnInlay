@@ -1280,52 +1280,6 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task StandaloneTranscriptSelectableTextBlockSupportsPointerSelectionAcrossInlineLines()
-    {
-        await _session.Dispatch(async () =>
-        {
-            var inlineText = new TranscriptSelectableTextBlock
-            {
-                Focusable = true,
-                Background = Brushes.Transparent,
-                FontSize = 18,
-                LineHeight = 24,
-                Inlines = new InlineCollection
-                {
-                    new Run("alpha"),
-                    new LineBreak(),
-                    new Run("be"),
-                    new Run("ta"),
-                    new LineBreak(),
-                    new Run("gamma"),
-                },
-            };
-            var window = new Window
-            {
-                Width = 360,
-                Height = 180,
-                Content = inlineText,
-            };
-
-            window.Show();
-            await WaitForLayoutAsync(4);
-
-            await DragSelectTextAsync(window, inlineText);
-            var selectedText = NormalizeNewlines(inlineText.SelectedText);
-            Assert.False(string.IsNullOrWhiteSpace(selectedText));
-            Assert.Contains("\n", selectedText);
-
-            inlineText.Copy();
-            Assert.NotNull(window.Clipboard);
-            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
-
-            window.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    [Trait("Risk", "TranscriptRendering")]
     public async Task RenderedTranscriptCodeBlockSupportsPointerSelectionWhileKeepingSyntaxCopyAndHorizontalScroll()
     {
         await _session.Dispatch(async () =>
@@ -1385,9 +1339,7 @@ Here is code.
             var selectedText = NormalizeNewlines(codeContentOwner.SelectedText);
             Assert.False(string.IsNullOrWhiteSpace(selectedText));
             Assert.Contains("\n", selectedText);
-            codeContentOwner.Copy();
-            Assert.NotNull(window.Clipboard);
-            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+            Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
 
             copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
@@ -1444,6 +1396,7 @@ After the heading is a separate island.
                 .Where(block => IsEffectivelyVisible(block)
                     && string.Equals(NormalizeNewlines(block.Text), expectedIslandText, StringComparison.Ordinal)));
 
+            Assert.IsType<SelectableTextBlock>(proseIsland);
             AssertTranscriptSelectableHitArea(proseIsland);
             Assert.DoesNotContain("Boundary heading", proseIsland.Text, StringComparison.Ordinal);
             Assert.NotNull(AssertVisibleSelectableText(window, "Boundary heading"));
@@ -1456,9 +1409,7 @@ After the heading is a separate island.
             Assert.Contains("\n", selectedText);
             Assert.Contains("tests/OpenCodeAvalonia.Controls.Tests", selectedText, StringComparison.Ordinal);
 
-            proseIsland.Copy();
-            Assert.NotNull(window.Clipboard);
-            Assert.Equal(selectedText, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+            Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
 
             window.Close();
             await fakeSession.DisposeAsync();

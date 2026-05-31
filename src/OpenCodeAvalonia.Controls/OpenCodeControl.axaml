@@ -317,7 +317,7 @@
                                          Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
                                          Text="{Binding $parent[ItemsControl].DataContext.QueuedStatusText}" />
                             </Border>
-                            <Border x:Name="TranscriptTextBlock" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" PointerPressed="OnTranscriptSelectableIslandPointerPressed" PointerMoved="OnTranscriptSelectableIslandPointerMoved" PointerReleased="OnTranscriptSelectableIslandPointerReleased">
+                            <Border x:Name="TranscriptTextBlock" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                               <Grid>
                                 <Border ZIndex="-1" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" IsHitTestVisible="False" />
                               <StackPanel x:Name="TranscriptTextBlockContent" Margin="{DynamicResource OpenCodeControlTranscriptTextPadding}" Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
@@ -325,7 +325,7 @@
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
-                                       <controls:TranscriptSelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                       <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                        <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                        <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">

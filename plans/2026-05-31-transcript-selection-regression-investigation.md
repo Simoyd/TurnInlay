@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: investigation notes recorded; implementation not started in this lane.
+- Phase: simplified native-selection pivot implemented in this worktree; independent review/validation passed and local task-branch handoff is current scope.
 - Date: 2026-05-31.
 - Trigger: after `ed15d80`, user reports that normal text bubbles and fenced code blocks cannot be selected manually, while expanded tool-call fields can still be selected.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-transcript-selection-regression-investigation`.
@@ -24,13 +24,17 @@ Explain why the pushed transcript selection recovery still fails in manual UI fo
 | Investigated simplification pivot | Done | Four additional read-only `investigate` lanes reviewed native `SelectableTextBlock` simplification, rendering/data model, test strategy, and risk/ROI. Findings recorded below. |
 | Verified syntax/scroll requirements for pivot | Done | Four additional read-only `investigate` lanes reviewed syntax highlighting, scroll/layout stability, test impacts, and native inline `SelectableTextBlock` feasibility. Findings recorded below. |
 | Ran max-confidence review on simplified pivot | Done | Five read-only `investigate` lanes reviewed product scope, architecture/surface area, syntax/scroll preservation, validation strategy, and UX/input risk. Synthesis recorded below. |
+| Implemented simplified native-selection pivot | Done | Deleted `TranscriptSelectableTextBlock`, removed parent bubble pointer forwarding, rendered safe prose with native `SelectableTextBlock`, and kept `SelectableCodeBlockText` as a direct native `SelectableTextBlock` syntax-inline adapter. |
+| Updated selection regression tests | Done | Prose/code pointer-selection tests no longer pre-focus or use direct `Copy()` as proof; they assert hit target, native focus, selected text, and keyboard `Ctrl+C` clipboard copy. |
+| Updated current docs and plan routing | Done | `docs/architecture/current-state.md`, `docs/reference/transcript-projection.md`, and `plans/README.md` now describe the native-selection pivot and manual validation caveat. |
+| Ran implementation self-check validation | Done | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Blocker or bypass | Status | Current handling |
 | --- | --- | --- |
-| Manual desktop proof | User-provided partial proof | User confirmed manual selection fails for normal prose/code bubbles and works for tool-call fields. No agent GUI launch was run. |
-| Runtime fix | Not implemented here | This lane records root cause and fix direction only. A separate implementation prompt should repair source/tests/docs. |
+| Manual desktop proof | Not run after fix | User previously confirmed manual selection failed for normal prose/code bubbles and worked for tool-call fields. The implementation lane did not launch GUI/manual smoke; manual desktop drag-selection, visible highlight, and `Ctrl+C` remain operator validation caveats. |
+| Runtime fix | Implemented locally, handoff commit authorized | Source/tests/docs changed in the assigned worktree only. Current scope authorizes the required local task-branch commit and still excludes push/merge/cleanup. |
 
 ## User Observation Update
 
@@ -51,11 +55,11 @@ This points away from a global transcript scroll-viewer or app-wide pointer-rout
 | Test validity | `session-id-0609` | Headless pointer tests and false positives | Tests mutate/assert selected state and direct `Copy()`, but do not prove real hit target, focus, keyboard copy, or visible selection highlight. |
 | Avalonia source/API | `session-id-0608` | `SelectableTextBlock` internals/theme/style key | Derived controls normally style by their concrete type unless `StyleKeyOverride` opts into the base type; native `SelectableTextBlock` selection uses its own theme, hit testing, pointer capture, and copy behavior. |
 
-## Current Rendering Evidence
+## Pre-Fix Rendering Evidence
 
-- Normal safe prose is now rendered as custom `controls:TranscriptSelectableTextBlock` at `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:328`.
-- Fenced code blocks are now rendered as custom `controls:SelectableCodeBlockText` at `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:346`.
-- `SelectableCodeBlockText` now derives from `TranscriptSelectableTextBlock`, so code and normal prose share the custom selection path (`src/OpenCodeAvalonia.Controls/SelectableCodeBlockText.cs:7`).
+- Before the native-selection pivot, normal safe prose rendered as custom `controls:TranscriptSelectableTextBlock` at `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:328`.
+- Before the native-selection pivot, fenced code blocks rendered as custom `controls:SelectableCodeBlockText` at `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:346`.
+- Before the native-selection pivot, `SelectableCodeBlockText` derived from `TranscriptSelectableTextBlock`, so code and normal prose shared the custom selection path (`src/OpenCodeAvalonia.Controls/SelectableCodeBlockText.cs:7`).
 - Expanded tool-call fields still use plain `SelectableTextBlock`, for example title/call id/status at `OpenCodeControl.axaml:433`, `:437`, `:441` and tool input/output/error at `:475`, `:484`, `:493`.
 - The repo only adds `Background="Transparent"` to `:is(SelectableTextBlock).transcriptSelectableHitArea` (`OpenCodeControl.Styles.axaml:21-23`). It does not explicitly set `SelectionBrush` or `SelectionForegroundBrush` for transcript selectable controls; the only explicit selection brush in this file is for `TextBox.ocaChrome` (`OpenCodeControl.Styles.axaml:219-228`).
 - Avalonia docs for `StyledElement.StyleKey` say controls are usually styled by their own type, and derived controls that should look like a base control should override `StyleKeyOverride` to use the base type.

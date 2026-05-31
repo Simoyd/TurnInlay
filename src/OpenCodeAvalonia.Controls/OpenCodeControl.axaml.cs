@@ -255,8 +255,6 @@ public partial class OpenCodeControl : UserControl
     private long _transcriptAnchorGeneration;
     private Control? _pendingTranscriptDetailExpanderInteraction;
     private Control? _pendingTranscriptDetailAnchor;
-    private Control? _activeTranscriptSelectableContainer;
-    private TranscriptSelectableTextBlock? _activeTranscriptSelectableText;
     private bool _hasPendingTranscriptDetailAnchorPoint;
     private double _pendingTranscriptDetailAnchorY;
     private double _pendingTranscriptDetailOffsetY;
