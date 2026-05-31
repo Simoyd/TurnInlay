@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-uncommitted
 - Last updated: 2026-05-31
-- Current confidence: high after source-level investigation and max-confidence review; live visual proof still requires implementation validation and manual/operator acceptance.
-- Next action: implement the sample-local tab chrome fixes under `samples/OpenCodeAvalonia.ZellijSampleHost` and matching tests.
+- Current confidence: high after implementation, source-level investigation, max-confidence review, focused sample-host validation, full sample-host validation, and repo fast-suite validation; manual/operator visual acceptance remains not run.
+- Next action: coordinator handoff review, optional manual/operator visual acceptance if desired, then local task-branch commit.
 
 ## Goal
 
@@ -132,7 +132,16 @@ Synthesis: all lanes agreed this is sample-local workspace tab chrome. The revis
 - Then repo fast suite:
   `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
 - Docs/diff checks for the plan/docs portion: `git diff --check` and conflict-marker scan.
-- Manual/operator UI acceptance remains needed for subjective jank/polish: top tabs, left rail, stacked subtabs, long titles, hover/focus, and high-DPI feel.
+- Manual/operator UI acceptance remains not run and operator-owned for subjective jank/polish: top tabs, left rail, stacked subtabs, long titles, hover/focus, and high-DPI feel.
+
+## Validation Results
+
+- `git diff --check`: passed.
+- Conflict-marker scan over changed files: passed.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1`: passed, 163/163.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed. Project summary: Core 16, LspBroker 13, Runtime 399, ZellijSampleHost 163, Controls 261, DebugHost 25.
+- `Risk=` search under `tests/*.cs`: no matches found; no risk-targeted group identified.
+- Agent-launched GUI/app smoke: not run by scope; manual UI acceptance remains not run.
 
 ## Human Decisions
 
@@ -140,14 +149,14 @@ None. The user explicitly decided that no state pills belong in the workspace ta
 
 ## Gaps, Concerns, And Blockers
 
-- No live UI was launched during planning; source-level evidence is strong, but visual acceptance remains manual after implementation.
+- No live UI was launched by the agent; source/test evidence is strong, but subjective visual acceptance remains manual/operator-owned and not run.
 - If the user later also wants pane-level or stacked-pane `Session` badges removed, that is a separate scoped visual decision; current plan removes all workspace-tab state badges only.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass/Handling |
 | --- | --- | --- |
-| Agent-launched GUI smoke | Not run by default | Manual/operator visual acceptance after implementation unless explicitly authorized. |
+| Agent-launched GUI smoke | Not run by scope | Manual/operator visual acceptance remains not run unless explicitly authorized. |
 | Runtime sidecar/provider validation | Not applicable | Sample-local tab chrome only; no runtime/provider route changes planned. |
 | Human product decision | Clear | User chose no workspace-tab state pills; no replacement workspace-tab attention cue is planned. |
 
@@ -160,3 +169,8 @@ None. The user explicitly decided that no state pills belong in the workspace ta
 - 2026-05-31: User rejected all workspace-tab state badges/pills, including `Working`, `Pending`, `Approval`, and `Error`.
 - 2026-05-31: Ran four max-confidence read-only review lanes for the revised no-workspace-badges scope.
 - 2026-05-31: Revised this plan to remove the complete workspace activity badge feature from workspace tabs.
+- 2026-05-31: Implemented sample-local workspace tab polish: removed workspace tab activity badge controls/plumbing, neutralized workspace-select focus outline paint while preserving focusability, stabilized workspace/stacked-tab typography and workspace tab border measurement, and removed selected-only workspace tab margins/dividers.
+- 2026-05-31: Updated Zellij SampleHost tests for no workspace tab badges, transparent focused workspace select chrome, top/left workspace tab measurement stability, and stable stacked-subtab typography.
+- 2026-05-31: Validation passed: focused Zellij tab-polish test filter, then full `OpenCodeAvalonia.ZellijSampleHost.Tests` project.
+- 2026-05-31: Post-implementation validation passed: `git diff --check`, conflict-marker scan over changed files, full `OpenCodeAvalonia.ZellijSampleHost.Tests` project at 163/163, and repo fast suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` with Core 16, LspBroker 13, Runtime 399, ZellijSampleHost 163, Controls 261, DebugHost 25.
+- 2026-05-31: `Risk=` search under `tests/*.cs` found no matches, so no risk-targeted group was identified; GUI/app smoke and manual UI acceptance remained not run by scope.
