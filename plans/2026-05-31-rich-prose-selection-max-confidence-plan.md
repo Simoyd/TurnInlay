@@ -5,7 +5,7 @@
 - Phase: implementation attempt paused after rich-inline proof hang; original Option 2 remains the target
 - Last updated: 2026-05-31
 - Current confidence: native rich-inline selection still looks feasible, but the failed attempt must be reduced to an isolated proof before the product implementation continues
-- Next action: do not accept the current plain-text fallback as final; resume implementation by isolating and fixing the rich-inline `SelectableTextBlock` path bit by bit
+- Next action: do not accept the current plain-text fallback as final; run the full gated implementation sequence below from isolated rich-inline proof through transcript integration, docs reconciliation, validation, and local task-branch handoff
 
 ## Goal
 
@@ -96,6 +96,17 @@ The implementation agent reported that the first rich-inline owner built with wr
 | Test harness | `session-id-0588` | Headless pointer-drag proof quality | The hang may be a wrapped-inline/headless or coordinate issue. Future tests need isolated fixtures, no hit-point fallback for strict acceptance, explicit start/end hit proof, and selected text containing heading plus body. |
 | Path forward | `session-id-0587` | Decision tree under safe/simple constraints | Continue toward original Option 2 through an isolated spike. Accept plain fallback only if the user later chooses it after rich-inline proof fails. Abort custom machinery. |
 
+## Full-Path Max-Confidence Review Round
+
+After the user explicitly asked for a step plan that completes the whole path to the original Option 2, four additional read-only `investigate` lanes reviewed the plan for implementation, Avalonia feasibility, validation, and handoff completeness.
+
+| Lane | Session | Lens | Synthesis |
+| --- | --- | --- | --- |
+| Implementation sequence | `session-id-0586` | Code integration and current fallback reconciliation | Keep Option 2 as target, classify every dirty hunk first, do not commit fallback docs, remove/gate test hit-point fallback for strict proof, require heading text in selected output, and resolve simple-list flatness before claiming nested/task list boundaries. |
+| Avalonia feasibility | `session-id-0585` | Native wrapped inline behavior and adapter invariants | Native rich inlines remain feasible enough to retry, but only through isolated stock proof. Final adapter invariants are no `Text` binding, `Text == null`, fresh inlines, top-level `Run`/`LineBreak`, rebuild only on `Blocks`, and no pointer/copy overrides. |
+| Validation quality | `session-id-0584` | False-positive prevention and hang containment | Add hard rendered-owner assertions, strict no-fallback heading-line drag helper, selected-text token checks, keyboard-copy sentinel, process-level hang containment, and negative controls for sections, links, code, and scroll. |
+| Docs/handoff integrity | `session-id-0583` | Durable docs, ledgers, and local commit closeout | Add a final reconcile/handoff phase with status/diff/conflict/secret checks, docs timing, stale-wording scans, validation recording, manual-proof caveat, and a final local task-branch commit. |
+
 ### Ranked Cause Hypotheses
 
 1. **`Text` plus `Inlines` conflict in the rich owner** — highest actionable suspicion. Avalonia treats `Text` and complex `Inlines` as alternate content modes. `SelectableCodeBlockText` succeeds by setting `Text = null` and assigning a fresh `InlineCollection`. The fallback XAML still binds `Text="{Binding DisplayText}"`; if the failed rich owner kept that binding while also rebuilding inlines, layout/selection could churn or content could be cleared/migrated during pointer operations.
@@ -109,6 +120,8 @@ The implementation agent reported that the first rich-inline owner built with wr
 
 - Original Option 2 is incomplete until a native rich-inline owner preserves basic heading/list cues using `Run`/`LineBreak` inlines and passes strict no-prefocus selection proof.
 - Direct no-prefocus drag from the first heading line remains unproven.
+- The current tolerant drag helper can relocate start points and must not be used as-is for strict heading-line acceptance proof.
+- The current partial grouping talks about simple flat list items, but implementation must prove or conservatively detect nested/task list inputs before claiming that boundary.
 - Main proof uncertainty: desktop drag feel and visible selection highlight still require manual/operator validation after implementation.
 - Do not claim whole-bubble or universal markdown selection. The intended result is compatible-prose selection only.
 - Do not accept the plain-text fallback as final unless the user explicitly changes scope after rich-inline proof is isolated and fails.
@@ -121,15 +134,32 @@ The implementation agent reported that the first rich-inline owner built with wr
 - The owner currently uses native `Text` binding for stable pointer behavior. The planned `Run`/`LineBreak` inline rendering was attempted but not landed because it failed the safe proof gate.
 - These notes describe uncommitted partial working state. Future implementation should preserve any useful grouping logic but replace the plain `Text` final shape with the original rich-inline owner if the isolated proof succeeds.
 
-## Phased Path Back To Original Option 2
+## Full Original Option 2 Completion Plan
 
-The next implementation prompt should not try to solve everything at once. It should recover the original plan in small proof-gated slices.
+The next implementation prompt should not try to solve everything at once. It should recover the original Option 2 in small proof-gated slices, but the sequence below is intended to carry the work all the way to selectable rich prose, docs, validation, and local handoff.
+
+| Step | Gate | Required result before moving on |
+| --- | --- | --- |
+| 0. Worktree reconciliation | Dirty-state classification | Every existing uncommitted fallback hunk is classified as keep/rewrite/revert; fallback docs are not treated as final truth. |
+| 1. Isolated stock rich-inline proof | Exact native proof passes or stops | Wrapped native `SelectableTextBlock` with rich `Run`/`LineBreak` content selects from heading line into body/list without pre-focus and without hit-point fallback. |
+| 2. Adapter implementation | Rich owner invariants hold | `SelectableRichProseText` renders from rich inlines only, mirrors `SelectableCodeBlockText`, preserves simple styling cues, and has no custom pointer/copy logic. |
+| 3. Projection integration | Compatible prose groups render through rich owner | Link-free heading/paragraph/simple-flat-list sections become one selectable rich owner; links/code/quotes/hr/tools/actions/message boundaries remain separate. |
+| 4. Strict rendered proof | Original user gap is proven | A same-bubble heading/title plus following prose/list can be selected and keyboard-copied as one native selected subset. |
+| 5. Regression proof | Existing behavior preserved | Fenced code syntax/copy/horizontal scroll, transcript vertical scroll, link buttons, copy actions, toggles, and section boundaries still pass. |
+| 6. Docs and wording reconciliation | Docs match proven behavior only | Current-truth docs describe compatible rich-prose selection without overclaiming universal markdown selection or manual desktop proof. |
+| 7. Final handoff | Task branch commit exists | Status/diff/secret/conflict review is clean, validation is recorded, manual caveats are ledgered, and the final implementation/docs are committed locally. |
 
 ### Phase 0 - Stabilize The Worktree And Intent
 
 - Re-read this plan, `AGENTS.md`, and the current uncommitted diff before editing.
 - Treat the current plain-text fallback as temporary diagnostic state.
-- Decide whether to build on or replace each partial hunk, but do not commit fallback docs as final current truth.
+- Run `git status --short --untracked-files=all` and inspect the full diff, including untracked `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs`.
+- Classify each dirty hunk as one of:
+  - keep as scaffolding for the final rich-inline implementation;
+  - rewrite because it currently represents the fallback shape;
+  - revert because it only documents or tests fallback acceptance.
+- Do not commit fallback docs as final current truth.
+- Preserve useful grouping logic only if it can support the final rich-inline owner without broad renderer rewrites.
 - Keep all work inside `/home/operator/source/repos/worktrees/OpenCodeAvalonia-rich-prose-selection-plan` unless a later workflow creates a fresh worktree from updated `origin/dev`.
 
 ### Phase 1 - Isolated Native Rich-Inline Characterization
@@ -146,10 +176,13 @@ Required matrix, in increasing complexity:
 
 Each step should prove:
 
+- The rendered owner is actually using complex inline content: `Text == null`, `Inlines` is non-empty, and the flattened inline text contains the expected heading/body/list content.
 - `SelectAll`/`SelectedText` includes heading, body, and list in order.
 - Keyboard `Ctrl+C` copies selected native text.
-- No-prefocus pointer drag from an explicit heading-line point to a body/list point selects text containing both heading and body/list.
-- The test fails fast with a timeout or explicit assertion; it must not hang indefinitely.
+- No-prefocus pointer drag from an explicit heading-line point to a body/list point selects text containing both a unique heading token and a unique body/list token.
+- The strict pointer proof uses no hit-point relocation or nearby fallback. Supplemental tolerant helpers may remain for non-acceptance tests, but they cannot prove the original user gap.
+- The selected subset contains a newline and is not merely the whole-island text obtained through `SelectAll`.
+- The test fails fast with an explicit assertion and process-level hang containment for exact pointer proofs; it must not hang indefinitely.
 
 If stock/native wrapped inlines hang in isolation, stop. Do not continue into transcript integration or custom selection machinery.
 
@@ -165,18 +198,20 @@ Only after Phase 1 passes, implement `SelectableRichProseText` as a direct nativ
 - Do not rebuild from selection, layout, inherited style changes, or `Inlines` changes.
 - Use only top-level `Run` and `LineBreak` at first; avoid `Span`, `InlineUIContainer`, inline links/buttons, nested lists, and margin-like tricks.
 - Keep `TextWrapping="Wrap"`, transparent background/hit area, and no trimming/max-lines.
+- Add an automated source/rendered-owner guard so the final owner cannot silently regress back to plain `Text` while still passing broad selection tests.
 
 Minimal styling sequence:
 
 1. Uniform runs first.
 2. Add heading `FontWeight` after proof.
-3. Add conservative heading `FontSize` only if it does not destabilize hit testing, line metrics, or scroll/layout tests.
+3. Add conservative heading `FontSize` only if it does not destabilize hit testing, line metrics, or scroll/layout tests. If it destabilizes proof, bold-only heading styling is the default acceptable rich cue; do not fall back to plain unstyled text without user approval.
 4. Add list prefix runs only as text, not hanging-indent layout.
 
 ### Phase 3 - Transcript Integration
 
 - Reuse compatible grouping only for link-free `Heading`, `Paragraph`, and simple flat `ListItem` blocks.
 - Preserve section rules: heading flushes prior body and starts a section; later heading starts a new island.
+- Resolve the simple-flat-list boundary conservatively before claiming it. If the available parsed metadata cannot distinguish nested/task list inputs, either exclude ambiguous list items from grouping or add narrow metadata sufficient to avoid overclaiming.
 - Keep links, code, quotes, horizontal rules, action chrome, tool/generated-context/reasoning surfaces, and message boundaries as hard boundaries.
 - Replace any XAML `Text="{Binding DisplayText}"` for the rich owner with a `Blocks`-only binding or equivalent safe property path.
 - Keep code blocks entirely unchanged: `SelectableCodeBlockText`, syntax inlines, code horizontal scroll, and exact `Copy code` remain separate.
@@ -185,17 +220,34 @@ Minimal styling sequence:
 
 - Add a rendered transcript test where no-prefocus drag starts on the heading/title line and ends in following body/list text.
 - Do not use hit-point fallback in that strict acceptance test. If the preferred heading point misses, fail and inspect layout.
-- Assert selected text contains both heading and following prose/list text.
-- Assert keyboard `Ctrl+C` equals the selected subset.
+- Assert the rendered owner is `SelectableRichProseText`, uses inlines rather than `Text`, and contains heading-styled and list-prefix runs where applicable.
+- Assert selected text contains unique heading text and unique following prose/list text from the same drag.
+- Assert selected text contains at least one newline and is not just a whole-owner `SelectAll` result.
+- Assert keyboard `Ctrl+C` uses the real focused native owner and equals the selected subset, with a clipboard sentinel proving stale clipboard content was not reused.
 - Preserve or add section-boundary and link-boundary tests.
 - Preserve code selection/copy/syntax/horizontal-scroll tests.
 - Preserve transcript scroll tests.
+- Run the exact new characterization/rendered tests first with explicit timeouts or VSTest hang containment, then run risk groups and the fast suite.
 
 ### Phase 5 - Docs And Manual Caveat
 
 - Update docs only after the rich-inline implementation passes automated proof.
 - Wording must say compatible same-bubble prose selection, not whole-bubble/universal markdown selection.
+- Remove fallback-success wording from current-truth docs if original Option 2 lands.
+- Target stale-wording scans for fallback/current-truth phrases including `plain Text`, `fallback`, `could not be proven`, `richer wrapped inline typography`, `first-line heading`, and `grouped owner`.
 - Keep manual desktop drag/visible-highlight proof unclaimed unless the operator provides it.
+
+### Phase 6 - Reconcile, Validate, And Commit Handoff
+
+- Inspect final state before committing:
+  - `git status --short --untracked-files=all`
+  - `git diff`
+  - `git diff --staged`
+  - `git diff --name-only --diff-filter=U`
+- Check explicitly for secrets, conflict markers, generated noise, fallback-only docs, out-of-scope product changes, and accidental broad renderer/runtime/sample changes.
+- Record validation status in this plan's lifecycle and blocker ledgers before the final commit.
+- Commit only the final Option 2 implementation/docs/tests on branch `ai/rich-prose-selection-plan`; do not push or clean up unless later explicitly authorized.
+- Final response must report the task worktree, branch, final commit hash, validation statuses, and manual desktop proof as `not run` unless the operator provided it.
 
 ## Retry Stop Conditions
 
@@ -207,10 +259,12 @@ Stop and report rather than broadening scope if any of these occur:
 - Code syntax/copy/horizontal scroll or transcript vertical scroll regress.
 - Heading/list visual cues require per-block layout fidelity beyond simple native inline styling.
 - Tests only pass by falling back to non-heading hit points or by direct `Copy()`/`SelectAll` without pointer proof.
+- The implementation can no longer distinguish simple flat list items from nested/task-list content without overclaiming boundaries.
 
 ## Strict Acceptance Criteria
 
 - A same-bubble fixture containing heading plus following paragraph/list renders as one native selectable owner for that compatible group.
+- The owner uses rich inline content, not a plain `Text` fallback: `Text == null`, `Inlines` is non-empty, and top-level `Run`/`LineBreak` content contains the expected text.
 - No-prefocus pointer drag can start on the heading/title and end in following prose, producing non-empty multi-line selected text.
 - Keyboard `Ctrl+C` through the focused native owner copies the selected subset, not the whole bubble.
 - Selected text preserves readable newline-separated order, for example `Title\nParagraph\n• item` or the existing list-prefix equivalent.
@@ -254,6 +308,8 @@ Focused automated proof:
 - Source invariants: when rich inlines are active, the rich prose owner must not also bind or set `Text` as its rendered content. It must set `Text = null` and assign a fresh `InlineCollection` like `SelectableCodeBlockText`.
 - Isolated stock/native characterization: wrapped `Run`/`LineBreak` content must pass before transcript integration is treated as product-ready.
 - Rendered heading-plus-prose test: one compatible selectable owner, inline text/styling present, no-prefocus drag, focus, selected text, and keyboard `Ctrl+C` copy spanning heading and following prose.
+- Negative acceptance guard: strict heading-line drag proof must not call the tolerant hit-point fallback path.
+- Negative acceptance guard: plain `Text` fallback must fail the rich-owner invariant assertions even if selection itself works.
 - Section-boundary test: later headings split islands conservatively.
 - Link-boundary test: link-bearing block remains separate and external-open button stays visible/clickable.
 - Preserve existing code tests: syntax runs, exact selectable code text, pointer selection, keyboard copy, exact `Copy code`, and horizontal scroll.
@@ -268,6 +324,7 @@ Commands after implementation:
 - `git diff --check`
 - conflict-marker scan
 - targeted stale-wording scans for old `plain SelectableTextBlock`, `heading boundary`, and selection-limit wording.
+- targeted stale-wording scans for fallback-specific current-truth phrases before final docs commit.
 
 Manual validation:
 
@@ -278,11 +335,12 @@ Manual validation:
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Manual desktop drag proof | Not run | Automated headless proof passed for grouped owner selection/copy boundaries, but operator desktop drag/visible-highlight proof remains unclaimed. |
-| Native rich-prose visual acceptance | Caveated | Inline heading/list typography was not landed; the safe grouped owner uses native plain text to preserve selection/scroll stability. |
+| Manual desktop drag proof | Not run | Operator desktop drag/visible-highlight proof remains unclaimed until the final implementation lands and the operator explicitly validates it. |
+| Native rich-prose visual acceptance | Pending | Original Option 2 requires basic rich inline cues. Bold-only heading styling is acceptable if larger heading size destabilizes proof; plain unstyled fallback is not accepted as final without a later user decision. |
 | Custom selection machinery | Rejected bypass | Do not use custom pointer forwarding/overlay/global selection to satisfy this optional improvement. |
-| Wrapped inline rich prose owner | Blocked by safe proof | Attempted native `Run`/`LineBreak` wrapped prose hung during headless pointer proof; do not reattempt without isolating the Avalonia behavior first. |
+| Wrapped inline rich prose owner | Retry only through isolated proof | Attempted native `Run`/`LineBreak` wrapped prose hung during headless pointer proof; the next implementation must prove stock/native behavior in isolation before transcript integration. |
 | Plain-text fallback | Not accepted as final | Current uncommitted fallback is diagnostic only unless the user explicitly accepts flatter heading/list visuals after rich-inline proof fails again. |
+| Process-level hang containment | Required for retry | Exact pointer proof must run with explicit timeout/hang containment so a wrapped-inline UI-thread wedge does not stall the implementation session. |
 
 ## Lifecycle Ledger
 
@@ -295,4 +353,6 @@ Manual validation:
 | First implementation attempt | Paused incomplete | Native grouped prose fallback exists uncommitted, but it flattened heading/list styling and does not meet original Option 2. Treat as diagnostic state. |
 | First attempt validation | Reported by implementation lane | Build/tests reportedly passed for the fallback after the rich-inline proof was abandoned; this is not acceptance evidence for original Option 2. Independent validation still required after final implementation. |
 | Post-failure investigation | Done | Four read-only lanes analyzed likely causes and recommended isolated rich-inline proof before continuing product integration. |
+| Full-path max-confidence review | Done | Four additional read-only lanes reviewed implementation sequence, Avalonia feasibility, validation quality, and docs/handoff integrity for completing original Option 2 end to end. |
+| Full-path plan update | Done | Added gated completion sequence through isolated proof, adapter, transcript integration, strict rendered proof, regressions, docs reconciliation, validation, and local handoff. |
 | Original Option 2 implementation | Pending | Resume with phased isolated native rich-inline proof, then transcript integration, then full validation. |
