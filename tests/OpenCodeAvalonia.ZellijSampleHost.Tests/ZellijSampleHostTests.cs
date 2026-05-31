@@ -2442,6 +2442,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(selectWorkspaceB.IsFocused);
 
             AssertBrushColor(workspaceItemB.Background, "#111A27", "Inactive workspace tab hover background");
+            Assert.Equal(new CornerRadius(8, 8, 0, 0), workspaceItemB.CornerRadius);
+            Assert.Equal(Colors.Transparent, BrushColor(workspaceItemB.BorderBrush));
             Assert.Equal(Colors.Transparent, BrushColor(selectWorkspaceB.Background));
             Assert.Equal(Colors.Transparent, BrushColor(selectPresenter.Background));
             Assert.Equal(Colors.Transparent, BrushColor(selectWorkspaceB.BorderBrush));
