@@ -65,7 +65,16 @@
             <Border Classes="section-card">
               <StackPanel Spacing="8">
                 <TextBlock Classes="section-title" Text="Startup" />
-                <TextBlock Classes="helper-copy" Text="Choose an existing workspace and optional debug-host storage root, then start or restart the embedded control." />
+                <TextBlock Classes="helper-copy" Text="Choose Windows/local or managed Ubuntu WSL. Managed Ubuntu WSL installs the app-owned OpenCode sidecar cache inside the selected Ubuntu WSL2 distro as the distro's non-root user; it does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration remains inside the target environment. To clean it up, remove the app-owned OpenCodeAvalonia cache directory from that distro user's cache/home area." />
+                <TextBlock Text="Target" />
+                <ComboBox
+                    x:Name="TargetSelector"
+                    MinHeight="32"
+                    AutomationProperties.Name="Debug host runtime target"
+                    ToolTip.Tip="Choose Windows/local current RID or managed Ubuntu WSL runtime acquisition.">
+                  <ComboBoxItem Content="Windows/local current RID" />
+                  <ComboBoxItem Content="Managed Ubuntu WSL" />
+                </ComboBox>
                 <TextBlock Text="Workspace" />
                 <TextBox
                     x:Name="WorkspacePathBox"
@@ -73,6 +82,20 @@
                     AutomationProperties.Name="Workspace path"
                     PlaceholderText="Path to workspace"
                     ToolTip.Tip="Existing workspace directory used by the built-in OpenCode runtime." />
+                <TextBlock Text="Ubuntu WSL distro" />
+                <TextBox
+                    x:Name="WslDistroBox"
+                    Classes="debug-input"
+                    AutomationProperties.Name="Ubuntu WSL distro"
+                    PlaceholderText="Ubuntu"
+                    ToolTip.Tip="Installed Ubuntu WSL2 distro to use for managed Ubuntu WSL startup." />
+                <TextBlock Text="Linux workspace path" />
+                <TextBox
+                    x:Name="LinuxWorkspacePathBox"
+                    Classes="debug-input"
+                    AutomationProperties.Name="Linux workspace path"
+                    PlaceholderText="/home/user/repo"
+                    ToolTip.Tip="Absolute Linux path inside the selected Ubuntu distro. /mnt/&lt;drive&gt; is allowed but runs from WSL against a mounted Windows filesystem." />
                 <TextBlock Text="Storage root" />
                 <TextBox
                     x:Name="StorageRootBox"

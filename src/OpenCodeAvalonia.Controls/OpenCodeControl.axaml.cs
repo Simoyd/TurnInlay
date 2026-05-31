@@ -618,7 +618,7 @@ public partial class OpenCodeControl : UserControl
                 }
 
                 configuration = WithHeaderTitleOverride(ResolveEffectiveRuntimeConfiguration());
-                ValidateWorkspacePathForStart(configuration.WorkspacePath);
+                ValidateRuntimeConfigurationForStart(configuration);
                 storageRoot = StorageRoot;
                 persistenceOptions = PersistenceOptions;
                 lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);

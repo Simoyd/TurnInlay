@@ -85,19 +85,61 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             Assert.Equal("Embedded OpenCode control", AutomationProperties.GetName(control));
 
             var workspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "WorkspacePathBox");
+            var targetSelector = window.GetVisualDescendants().OfType<ComboBox>().Single(comboBox => comboBox.Name == "TargetSelector");
+            var distroBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "WslDistroBox");
+            var linuxWorkspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "LinuxWorkspacePathBox");
             var storageBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "StorageRootBox");
             var appendButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
             var copyButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "CopyDiagnosticsButton");
 
+            Assert.Equal("Debug host runtime target", AutomationProperties.GetName(targetSelector));
             Assert.Equal("Workspace path", AutomationProperties.GetName(workspaceBox));
+            Assert.Equal("Ubuntu WSL distro", AutomationProperties.GetName(distroBox));
+            Assert.Equal("Linux workspace path", AutomationProperties.GetName(linuxWorkspaceBox));
             Assert.Equal("Debug host storage root", AutomationProperties.GetName(storageBox));
             Assert.Equal("Append visible context", AutomationProperties.GetName(appendButton));
             Assert.Equal("Copy redacted diagnostic JSON", AutomationProperties.GetName(copyButton));
             Assert.NotNull(ToolTip.GetTip(workspaceBox));
+            Assert.NotNull(ToolTip.GetTip(linuxWorkspaceBox));
             Assert.NotNull(ToolTip.GetTip(appendButton));
+
+            var startupCopy = window.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
+            Assert.Contains(startupCopy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
+            Assert.Contains(startupCopy, text => text.Contains("does not use sudo", StringComparison.Ordinal));
+            Assert.Contains(startupCopy, text => text.Contains("Provider configuration remains inside the target environment", StringComparison.Ordinal));
+            Assert.Contains(startupCopy, text => text.Contains("remove the app-owned OpenCodeAvalonia cache directory", StringComparison.Ordinal));
 
             var debugLog = window.GetVisualDescendants().OfType<ListBox>().Single(listBox => listBox.Name == "DebugLogList");
             Assert.Equal("Debug log entries", AutomationProperties.GetName(debugLog));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DebugHostConfigurationMapsManagedUbuntuWslRuntimeTarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            window.ManagedUbuntuWslEnabled = true;
+            window.WslDistro = "Ubuntu-24.04";
+            window.LinuxWorkspacePath = "/home/operator/repo/";
+
+            Assert.True(window.TryConfigureControlForStart(out var errorMessage));
+            Assert.Null(errorMessage);
+            Assert.NotNull(window.ControlSurface.RuntimeConfiguration);
+            Assert.Equal("/home/operator/repo", window.ControlSurface.RuntimeConfiguration!.WorkspacePath);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, window.ControlSurface.RuntimeConfiguration.AcquisitionKind);
+            Assert.Null(window.ControlSurface.RuntimeConfiguration.ServerEndpoint);
+            Assert.Null(window.ControlSurface.RuntimeConfiguration.ServerWorkspacePath);
+            Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, window.ControlSurface.RuntimeConfiguration.ExecutionTarget?.Kind);
+            Assert.Equal("Ubuntu-24.04", window.ControlSurface.RuntimeConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/repo", window.ControlSurface.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
 
             window.Close();
             return true;
@@ -1461,7 +1503,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
     {
         return window.GetVisualDescendants()
             .OfType<TextBox>()
-            .Where(textBox => textBox.Name is "WorkspacePathBox" or "StorageRootBox")
+            .Where(textBox => textBox.Name is "WorkspacePathBox" or "WslDistroBox" or "LinuxWorkspacePathBox" or "StorageRootBox")
             .ToArray();
     }
 

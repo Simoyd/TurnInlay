@@ -53,9 +53,57 @@ public partial class OpenCodeControl
         return normalized;
     }
 
-    private static void ValidateWorkspacePathForStart(string workspacePath)
+    private static string? ValidateRuntimeConfigurationForStart(OpenCodeRuntimeConfiguration configuration)
     {
-        _ = NormalizeWorkspacePathForStart(workspacePath);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            ValidateManagedWslRuntimeConfigurationForStart(configuration);
+            return null;
+        }
+
+        return NormalizeWorkspacePathForStart(configuration.WorkspacePath);
+    }
+
+    private static void ValidateManagedWslRuntimeConfigurationForStart(OpenCodeRuntimeConfiguration configuration)
+    {
+        if (string.IsNullOrWhiteSpace(configuration.WorkspacePath))
+        {
+            throw new InvalidOperationException("Workspace path is required before starting OpenCode.");
+        }
+
+        if (configuration.ServerEndpoint is not null)
+        {
+            throw new InvalidOperationException("Managed WSL startup must not specify ServerEndpoint; runtime owns endpoint, auth, and process details.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(configuration.ServerWorkspacePath))
+        {
+            throw new InvalidOperationException("Managed WSL startup must use ExecutionTarget.WorkspacePath instead of ServerWorkspacePath.");
+        }
+
+        var target = configuration.ExecutionTarget;
+        if (target?.Kind != OpenCodeRuntimeTargetKind.WslDistro)
+        {
+            throw new InvalidOperationException("Managed WSL startup requires a WSL distro execution target.");
+        }
+
+        if (string.IsNullOrWhiteSpace(target.Authority))
+        {
+            throw new InvalidOperationException("Managed WSL startup requires a WSL distro/authority.");
+        }
+
+        if (!IsAbsoluteLinuxPath(target.WorkspacePath))
+        {
+            throw new InvalidOperationException("Managed WSL startup requires an absolute Linux workspace path.");
+        }
+    }
+
+    private static bool IsAbsoluteLinuxPath(string? workspacePath)
+    {
+        return !string.IsNullOrWhiteSpace(workspacePath)
+               && workspacePath.Trim().StartsWith("/", StringComparison.Ordinal);
     }
 
     private bool CanUseAutomaticStartup()
@@ -121,8 +169,10 @@ public partial class OpenCodeControl
 
             try
             {
-                var normalizedPath = NormalizeWorkspacePathForStart(ResolveEffectiveRuntimeConfiguration().WorkspacePath);
-                if (RuntimeConfiguration is null && !string.Equals(WorkspacePath, normalizedPath, StringComparison.Ordinal))
+                var normalizedPath = ValidateRuntimeConfigurationForStart(ResolveEffectiveRuntimeConfiguration());
+                if (normalizedPath is not null
+                    && RuntimeConfiguration is null
+                    && !string.Equals(WorkspacePath, normalizedPath, StringComparison.Ordinal))
                 {
                     SetAndRaise(WorkspacePathProperty, ref _workspacePath, normalizedPath);
                 }
@@ -165,8 +215,10 @@ public partial class OpenCodeControl
         try
         {
             var configuration = ResolveEffectiveRuntimeConfiguration();
-            var normalizedWorkspacePath = NormalizeWorkspacePathForStart(configuration.WorkspacePath);
-            if (RuntimeConfiguration is null && !string.Equals(WorkspacePath, normalizedWorkspacePath, StringComparison.Ordinal))
+            var normalizedWorkspacePath = ValidateRuntimeConfigurationForStart(configuration);
+            if (normalizedWorkspacePath is not null
+                && RuntimeConfiguration is null
+                && !string.Equals(WorkspacePath, normalizedWorkspacePath, StringComparison.Ordinal))
             {
                 SetAndRaise(WorkspacePathProperty, ref _workspacePath, normalizedWorkspacePath);
             }

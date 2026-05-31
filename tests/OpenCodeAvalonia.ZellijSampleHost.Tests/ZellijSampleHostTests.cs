@@ -2026,9 +2026,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 null,
                 OpenCodeRuntimeAcquisitionKind.ManagedWsl);
             window.Tabs[0].WorkspaceDefaultModel = model;
-            foreach (var pane in window.Tabs[0].Panes)
+            foreach (var existingPane in window.Tabs[0].Panes)
             {
-                pane.PreferredModel = model;
+                existingPane.PreferredModel = model;
             }
 
             var startAttempts = 0;
@@ -2650,13 +2650,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
 
             var selectButton = FindButton(window, "Select workspace Managed WSL");
-            Assert.Contains("Managed WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
+            Assert.Contains("Managed Ubuntu WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
             Assert.Contains("/home/operator/repo", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
-            Assert.Equal("Managed WSL: Ubuntu · /home/operator/repo", GetWorkspaceMenuItems(selectButton).First().Header);
+            Assert.Equal("Managed Ubuntu WSL: Ubuntu · /home/operator/repo", GetWorkspaceMenuItems(selectButton).First().Header);
 
             var detailGrid = Assert.IsType<Grid>(window.Tabs[0].Panes[0].Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
-            Assert.Contains("Managed WSL: Ubuntu", pathText.Text, StringComparison.Ordinal);
+            Assert.Contains("Managed Ubuntu WSL: Ubuntu", pathText.Text, StringComparison.Ordinal);
             Assert.Contains("/home/operator/repo", pathText.Text, StringComparison.Ordinal);
 
             window.Close();
@@ -3667,6 +3667,147 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             AssertWorkspaceTargetChoices(FindControl<ComboBox>(dialog, "Workspace execution target"));
 
             dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManagedUbuntuWslWorkspaceDialogsUseLinuxPathLabelsAndDisableWindowsBrowse()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "managed-wsl-dialog-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Managed WSL",
+                    "/home/operator/repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("a-1", "Operator", null, null)])
+                {
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        EndpointUrl: null,
+                        ServerPath: "/home/operator/repo",
+                        AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+
+            var workspaceDialog = window.CreateWorkspaceEditorDialogForTesting(0);
+            workspaceDialog.Show();
+            await Task.Delay(50);
+
+            AssertWorkspaceTargetChoices(FindControl<ComboBox>(workspaceDialog, "Workspace execution target"));
+            Assert.False(FindButton(workspaceDialog, "Browse workspace folder for Managed WSL").IsEnabled);
+            Assert.False(FindControl<TextBox>(workspaceDialog, "Workspace path editor for Managed WSL").IsEnabled);
+            Assert.True(FindControl<TextBox>(workspaceDialog, "Ubuntu WSL distro for Managed WSL").IsEnabled);
+            Assert.True(FindControl<TextBox>(workspaceDialog, "Linux workspace path for Managed WSL").IsEnabled);
+            var copy = workspaceDialog.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
+            Assert.Contains(copy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text.Contains("without sudo", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text.Contains("Windows credential copying", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text.Contains("provider configuration stays separate", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(copy, text => text.Contains("remove the app-owned OpenCodeAvalonia cache directory", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text == "Ubuntu WSL distro");
+            Assert.Contains(copy, text => text == "Linux workspace path");
+            workspaceDialog.Close();
+
+            var paneDialog = window.CreatePaneWorkspaceDialogForTesting("a-1");
+            paneDialog.Show();
+            await Task.Delay(50);
+            Assert.False(FindButton(paneDialog, "Browse workspace for Operator").IsEnabled);
+            Assert.True(FindControl<TextBox>(paneDialog, "Ubuntu WSL distro for Operator").IsEnabled);
+            Assert.True(FindControl<TextBox>(paneDialog, "Linux workspace path for Operator").IsEnabled);
+            paneDialog.Close();
+
+            var addDialog = window.CreateAddWorkspaceDialogForTesting();
+            addDialog.Show();
+            await Task.Delay(50);
+            var targetSelector = FindControl<ComboBox>(addDialog, "Workspace execution target");
+            targetSelector.SelectedIndex = 1;
+            Assert.False(FindButton(addDialog, "Browse new workspace folder").IsEnabled);
+            Assert.True(FindControl<TextBox>(addDialog, "Ubuntu WSL distro for new workspace").IsEnabled);
+            Assert.True(FindControl<TextBox>(addDialog, "Linux workspace path for new workspace").IsEnabled);
+            addDialog.Close();
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManagedWslMountedWindowsPathWarningSurvivesSuccessfulWorkspaceAndPaneChanges()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var model = new OpenCodeModelSelection("test-provider", "test-model", "max");
+        const string warningText = "Managed Ubuntu WSL workspace uses /mnt/<drive>";
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Tabs[0].WorkspaceDefaultModel = model;
+            foreach (var existingPane in window.Tabs[0].Panes)
+            {
+                existingPane.PreferredModel = model;
+            }
+
+            var workspaceTarget = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/mnt/c/source/repo",
+                "/mnt/c/source/repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            Assert.True(window.ChangeWorkspace(window.Tabs[0].Id, workspaceTarget));
+            Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("updated", window.StatusText, StringComparison.Ordinal);
+
+            var paneTarget = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/mnt/d/source/pane-repo",
+                "/mnt/d/source/pane-repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var pane = window.Tabs[0].Panes[0];
+            pane.IsStarted = true;
+            Assert.True(await window.ChangePaneWorkspaceAsync(pane, paneTarget));
+            Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Switched", window.StatusText, StringComparison.Ordinal);
+
+            var addedTarget = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/mnt/e/source/added-repo",
+                "/mnt/e/source/added-repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var added = Assert.IsType<ZellijSampleTab>(window.AddWorkspace("Mounted workspace", addedTarget));
+            Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Added workspace", window.StatusText, StringComparison.Ordinal);
+            var addedPane = Assert.Single(added.Panes);
+            StubPaneLifecycle(addedPane);
+
+            await WaitUntilAsync(() => window.StatusText.Contains("Added and started", StringComparison.Ordinal));
+            Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
+
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -7029,7 +7170,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var choices = Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
             .Select(item => Assert.IsType<string>(item.Content))
             .ToArray();
-        Assert.Equal(["Windows/local current RID", "Managed WSL sidecar"], choices);
+        Assert.Equal(["Windows/local current RID", "Managed Ubuntu WSL"], choices);
         Assert.DoesNotContain(choices, choice => choice.Contains("Manual", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(choices, choice => choice.Contains("external", StringComparison.OrdinalIgnoreCase));
     }

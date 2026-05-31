@@ -341,6 +341,167 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task StartAsyncAllowsManagedWslLinuxWorkspacePathWithoutHostLocalDirectory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var linuxWorkspacePath = $"/home/opencodeavalonia/missing-{Guid.NewGuid():N}";
+            Assert.False(Directory.Exists(linuxWorkspacePath));
+            OpenCodeRuntimeConfiguration? observedConfiguration = null;
+            var control = new OpenCodeControl
+            {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = linuxWorkspacePath,
+                    AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                    ExecutionTarget = new OpenCodeRuntimeExecutionTarget(
+                        OpenCodeRuntimeTargetKind.WslDistro,
+                        "Ubuntu-24.04",
+                        linuxWorkspacePath),
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((configuration, _, _, _) =>
+                {
+                    observedConfiguration = configuration;
+                    return Task.FromResult<IOpenCodeSession>(FakeSession.CreateRuntimeReadyNoActiveSession());
+                }));
+
+            await control.StartAsync();
+
+            Assert.NotNull(observedConfiguration);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, observedConfiguration!.AcquisitionKind);
+            Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, observedConfiguration.ExecutionTarget?.Kind);
+            Assert.Equal("Ubuntu-24.04", observedConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal(linuxWorkspacePath, observedConfiguration.ExecutionTarget?.WorkspacePath);
+
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsyncRejectsInvalidManagedWslConfigurationBeforeSessionCreation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string LinuxWorkspacePath = "/home/opencodeavalonia/workspace";
+            var cases = new[]
+            {
+                (
+                    Name: "server endpoint",
+                    Configuration: CreateManagedWslConfiguration(LinuxWorkspacePath) with
+                    {
+                        ServerEndpoint = new Uri("http://127.0.0.1:4096"),
+                    },
+                    ExpectedMessageFragment: "ServerEndpoint"),
+                (
+                    Name: "server workspace path",
+                    Configuration: CreateManagedWslConfiguration(LinuxWorkspacePath) with
+                    {
+                        ServerWorkspacePath = LinuxWorkspacePath,
+                    },
+                    ExpectedMessageFragment: "ServerWorkspacePath"),
+                (
+                    Name: "missing authority",
+                    Configuration: CreateManagedWslConfiguration(LinuxWorkspacePath) with
+                    {
+                        ExecutionTarget = new OpenCodeRuntimeExecutionTarget(
+                            OpenCodeRuntimeTargetKind.WslDistro,
+                            null,
+                            LinuxWorkspacePath),
+                    },
+                    ExpectedMessageFragment: "authority"),
+                (
+                    Name: "relative Linux workspace path",
+                    Configuration: CreateManagedWslConfiguration(LinuxWorkspacePath) with
+                    {
+                        ExecutionTarget = new OpenCodeRuntimeExecutionTarget(
+                            OpenCodeRuntimeTargetKind.WslDistro,
+                            "Ubuntu-24.04",
+                            "relative/workspace"),
+                    },
+                    ExpectedMessageFragment: "absolute Linux workspace path"),
+            };
+
+            foreach (var testCase in cases)
+            {
+                var startupCount = 0;
+                var control = new OpenCodeControl
+                {
+                    StartupMode = OpenCodeControlStartupMode.HostManaged,
+                    RuntimeConfiguration = testCase.Configuration,
+                };
+                SetNonPublicField(
+                    control,
+                    "_startBuiltInSessionAsync",
+                    new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) =>
+                    {
+                        startupCount++;
+                        return Task.FromResult<IOpenCodeSession>(FakeSession.CreateRuntimeReadyNoActiveSession());
+                    }));
+
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.StartAsync());
+
+                Assert.Equal(0, startupCount);
+                Assert.Contains(testCase.ExpectedMessageFragment, error.Message, StringComparison.OrdinalIgnoreCase);
+                await control.ResetAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+
+        static OpenCodeRuntimeConfiguration CreateManagedWslConfiguration(string linuxWorkspacePath)
+        {
+            return new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = linuxWorkspacePath,
+                AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                ExecutionTarget = new OpenCodeRuntimeExecutionTarget(
+                    OpenCodeRuntimeTargetKind.WslDistro,
+                    "Ubuntu-24.04",
+                    linuxWorkspacePath),
+            };
+        }
+    }
+
+    [Fact]
+    public async Task StartAsyncRejectsMissingLocalWorkspaceBeforeSessionCreation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var missingWorkspacePath = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.Controls.Tests", Guid.NewGuid().ToString("N"));
+            Assert.False(Directory.Exists(missingWorkspacePath));
+            var startupCount = 0;
+            var control = new OpenCodeControl
+            {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = missingWorkspacePath,
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) =>
+                {
+                    startupCount++;
+                    return Task.FromResult<IOpenCodeSession>(FakeSession.CreateRuntimeReadyNoActiveSession());
+                }));
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.StartAsync());
+
+            Assert.Equal(0, startupCount);
+            Assert.Contains("Workspace path must be an existing directory", error.Message, StringComparison.Ordinal);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task DifferentControlsStartBuiltInSessionsConcurrently()
     {
         await _session.Dispatch(async () =>

@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private const string StreamDiagnosticsEnvironmentVariable = "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS";
     private const long DefaultContextBytes = 800_000;
     private const long MaximumContextBytes = 10_000_000;
+    private const string DefaultManagedWslDistro = "Ubuntu";
 
     private readonly ObservableCollection<string> _debugEntries = new();
     private readonly List<DebugHostDebugLogEntry> _structuredDebugEntries = new();
@@ -27,6 +28,9 @@ public partial class MainWindow : Window
     private readonly string? _previousStreamDiagnosticsEnvironment;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
+    private readonly ComboBox _targetSelector;
+    private readonly TextBox _wslDistroBox;
+    private readonly TextBox _linuxWorkspacePathBox;
     private readonly TextBox _storageRootBox;
     private readonly TextBox _contextBytesBox;
     private readonly CheckBox _autosaveCheckBox;
@@ -64,7 +68,10 @@ public partial class MainWindow : Window
         }
 
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
+        _targetSelector = this.FindControl<ComboBox>("TargetSelector") ?? throw new InvalidOperationException("TargetSelector was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
+        _wslDistroBox = this.FindControl<TextBox>("WslDistroBox") ?? throw new InvalidOperationException("WslDistroBox was not found.");
+        _linuxWorkspacePathBox = this.FindControl<TextBox>("LinuxWorkspacePathBox") ?? throw new InvalidOperationException("LinuxWorkspacePathBox was not found.");
         _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
         _contextBytesBox = this.FindControl<TextBox>("ContextBytesBox") ?? throw new InvalidOperationException("ContextBytesBox was not found.");
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
@@ -82,7 +89,10 @@ public partial class MainWindow : Window
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
 
+        _targetSelector.SelectedIndex = 0;
         _workspacePathBox.Text = settings.WorkspacePath;
+        _wslDistroBox.Text = DefaultManagedWslDistro;
+        _linuxWorkspacePathBox.Text = "/home/user/repo";
         _storageRootBox.Text = settings.StorageRoot;
         ContextByteCount = DefaultContextBytes;
         _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
@@ -108,6 +118,24 @@ public partial class MainWindow : Window
     {
         get => _workspacePathBox.Text ?? string.Empty;
         set => _workspacePathBox.Text = value;
+    }
+
+    public bool ManagedUbuntuWslEnabled
+    {
+        get => _targetSelector.SelectedIndex == 1;
+        set => _targetSelector.SelectedIndex = value ? 1 : 0;
+    }
+
+    public string WslDistro
+    {
+        get => _wslDistroBox.Text ?? string.Empty;
+        set => _wslDistroBox.Text = value;
+    }
+
+    public string LinuxWorkspacePath
+    {
+        get => _linuxWorkspacePathBox.Text ?? string.Empty;
+        set => _linuxWorkspacePathBox.Text = value;
     }
 
     public string StorageRoot
@@ -150,27 +178,53 @@ public partial class MainWindow : Window
         pendingConfiguration = null;
         errorMessage = null;
 
+        var managedWsl = ManagedUbuntuWslEnabled;
         string workspacePath;
-        try
+        OpenCodeRuntimeExecutionTarget? executionTarget = null;
+        var acquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
+        if (managedWsl)
         {
-            workspacePath = NormalizePath(WorkspacePath);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Workspace path is invalid: {ex.Message}";
-            return false;
-        }
+            var distro = WslDistro.Trim();
+            if (string.IsNullOrWhiteSpace(distro))
+            {
+                errorMessage = "Ubuntu WSL distro is required for managed Ubuntu WSL.";
+                return false;
+            }
 
-        if (string.IsNullOrWhiteSpace(workspacePath) || !Directory.Exists(workspacePath))
+            if (!TryNormalizeLinuxWorkspacePath(LinuxWorkspacePath, out workspacePath))
+            {
+                errorMessage = "Linux workspace path must be an absolute Linux path such as /home/user/repo.";
+                return false;
+            }
+
+            acquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl;
+            executionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, distro, workspacePath);
+        }
+        else
         {
-            errorMessage = "Workspace path must be an existing directory.";
-            return false;
+            try
+            {
+                workspacePath = NormalizePath(WorkspacePath);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = $"Workspace path is invalid: {ex.Message}";
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(workspacePath) || !Directory.Exists(workspacePath))
+            {
+                errorMessage = "Workspace path must be an existing directory.";
+                return false;
+            }
         }
 
         var runtimeConfiguration = new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspacePath,
             ExistingSessionId = string.IsNullOrWhiteSpace(existingSessionId) ? null : existingSessionId.Trim(),
+            AcquisitionKind = acquisitionKind,
+            ExecutionTarget = executionTarget,
             PreferredModel = _startupModel,
         };
 
@@ -215,7 +269,16 @@ public partial class MainWindow : Window
         ControlSurface.AllowUserInput = true;
         ControlSurface.HeaderTitle = null;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
-        WorkspacePath = pendingConfiguration.RuntimeConfiguration.WorkspacePath;
+        if (pendingConfiguration.RuntimeConfiguration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            ManagedUbuntuWslEnabled = true;
+            WslDistro = pendingConfiguration.RuntimeConfiguration.ExecutionTarget?.Authority ?? DefaultManagedWslDistro;
+            LinuxWorkspacePath = pendingConfiguration.RuntimeConfiguration.ExecutionTarget?.WorkspacePath ?? pendingConfiguration.RuntimeConfiguration.WorkspacePath;
+        }
+        else
+        {
+            WorkspacePath = pendingConfiguration.RuntimeConfiguration.WorkspacePath;
+        }
         if (!string.IsNullOrWhiteSpace(pendingConfiguration.StorageRoot))
         {
             StorageRoot = pendingConfiguration.StorageRoot;
@@ -556,7 +619,10 @@ public partial class MainWindow : Window
 
     private void SetConfigurationEnabled(bool enabled)
     {
+        _targetSelector.IsEnabled = enabled;
         _workspacePathBox.IsEnabled = enabled;
+        _wslDistroBox.IsEnabled = enabled;
+        _linuxWorkspacePathBox.IsEnabled = enabled;
         _storageRootBox.IsEnabled = enabled;
         _contextBytesBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
@@ -671,6 +737,7 @@ public partial class MainWindow : Window
                 request.DebugLogLimit,
                 request.IncludePaths,
                 WorkspacePath,
+                LinuxWorkspacePath,
                 StorageRoot));
     }
 
@@ -930,6 +997,22 @@ public partial class MainWindow : Window
         }
 
         return Path.GetFullPath(path);
+    }
+
+    private static bool TryNormalizeLinuxWorkspacePath(string? path, out string normalized)
+    {
+        normalized = (path ?? string.Empty).Trim();
+        if (normalized.Length == 0 || !normalized.StartsWith("/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (normalized.Length > 1)
+        {
+            normalized = normalized.TrimEnd('/');
+        }
+
+        return normalized.Length > 0;
     }
 
     private static string TrimForLog(string text)

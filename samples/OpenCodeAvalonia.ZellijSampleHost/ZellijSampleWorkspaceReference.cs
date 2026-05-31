@@ -23,7 +23,7 @@ public sealed record ZellijSampleWorkspaceReference(
 
     public string TargetLabel => TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
         ? AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-            ? string.IsNullOrWhiteSpace(Authority) ? "Managed WSL" : $"Managed WSL: {Authority}"
+            ? string.IsNullOrWhiteSpace(Authority) ? "Managed Ubuntu WSL" : $"Managed Ubuntu WSL: {Authority}"
             : string.IsNullOrWhiteSpace(Authority) ? "WSL" : $"WSL: {Authority}"
         : "Windows/local";
 
