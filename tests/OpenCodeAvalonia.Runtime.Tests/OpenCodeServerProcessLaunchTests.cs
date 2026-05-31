@@ -67,7 +67,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 0,
                 pureMode: true,
                 credentials,
-                streamDiagnosticsEnabled: true);
+                streamDiagnosticsEnabled: true,
+                wslExecutablePath: "wsl.exe");
 
             Assert.Contains("--distribution", launch.StartInfo.ArgumentList);
             Assert.Contains("Ubuntu", launch.StartInfo.ArgumentList);
@@ -113,7 +114,8 @@ public sealed class OpenCodeServerProcessLaunchTests
             18080,
             pureMode: true,
             credentials,
-            streamDiagnosticsEnabled: true);
+            streamDiagnosticsEnabled: true,
+            wslExecutablePath: "wsl.exe");
 
         var script = launch.StartInfo.ArgumentList[launch.StartInfo.ArgumentList.IndexOf("-lc") + 1];
         Assert.Contains("$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs", script, StringComparison.Ordinal);
@@ -158,7 +160,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false);
+                streamDiagnosticsEnabled: false,
+                wslExecutablePath: "wsl.exe");
 
             Assert.True(
                 OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMilliseconds
@@ -218,6 +221,57 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.True(parsed);
         Assert.Equal(new Uri("http://127.0.0.1:18080/"), endpoint);
         Assert.False(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness("opencode server listening on http://127.0.0.1:18080/", out _));
+    }
+
+    [Fact]
+    public void ManagedWslExecutableResolutionDoesNotFallBackToAmbientPath()
+    {
+        var exception = Assert.Throws<FileNotFoundException>(() =>
+            OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath(
+                "/Windows",
+                static _ => false));
+
+        Assert.Contains("System32", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Sysnative", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("ambient PATH lookup is not used", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManagedWslExecutableResolutionSelectsSystem32BeforeSysnativeByDefault()
+    {
+        var expectedSystem32 = Path.Combine("/Windows", "System32", "wsl.exe");
+        var expectedSysnative = Path.Combine("/Windows", "Sysnative", "wsl.exe");
+        var resolved = OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath(
+            "/Windows",
+            path => string.Equals(path, expectedSystem32, StringComparison.Ordinal)
+                    || string.Equals(path, expectedSysnative, StringComparison.Ordinal));
+
+        Assert.Equal(expectedSystem32, resolved);
+    }
+
+    [Fact]
+    public void ManagedWslExecutableResolutionCanPreferSysnativeForWow64Hosts()
+    {
+        var expectedSystem32 = Path.Combine("/Windows", "System32", "wsl.exe");
+        var expectedSysnative = Path.Combine("/Windows", "Sysnative", "wsl.exe");
+        var resolved = OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath(
+            "/Windows",
+            path => string.Equals(path, expectedSystem32, StringComparison.Ordinal)
+                    || string.Equals(path, expectedSysnative, StringComparison.Ordinal),
+            preferSysnative: true);
+
+        Assert.Equal(expectedSysnative, resolved);
+    }
+
+    [Fact]
+    public void ManagedWslExecutableResolutionFallsBackToSysnativeWhenSystem32IsMissing()
+    {
+        var expectedSysnative = Path.Combine("/Windows", "Sysnative", "wsl.exe");
+        var resolved = OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath(
+            "/Windows",
+            path => string.Equals(path, expectedSysnative, StringComparison.Ordinal));
+
+        Assert.Equal(expectedSysnative, resolved);
     }
 
     [Fact]

@@ -5,7 +5,7 @@ Date: 2026-05-31
 ## Status
 
 - Phase: Phase 5 managed Ubuntu WSL DebugHost/SampleHost smoke surfaces implemented in source; live WSL/server/GUI proof remains out of scope for this lane.
-- Branch context: follows `ai/wsl-windows-sidecar-investigation`, where source-tested managed WSL acquisition exists but live Windows+WSL proof and packaged Linux sidecar runtime provisioning are still missing.
+- Branch context: follows `ai/wsl-windows-sidecar-investigation`, where source-tested managed WSL acquisition, packaged Linux sidecar provisioning, and runner launch/cleanup foundations exist, while live Windows+WSL/server/GUI proof remains blocked/not run by this lane scope.
 - User decision: remove the manual WSL external-server path from the RC test-client direction. The desired route is managed WSL only.
 - Superseding clarification: final packaged Windows app/EXE runtime must own Ubuntu WSL sidecar install, verification, launch, lifecycle, and cleanup. `run-windows.cmd` and `debug-windows.cmd` may remain development convenience launchers and package/build asset warmers, but they must not be the product provisioning architecture.
 - Current recommendation: package the repo-selected Windows sidecar plus the Ubuntu WSL `linux-x64` sidecar asset/manifest with the Windows app, then install/verify the Linux asset into the selected Ubuntu distro on first managed WSL use and before each launch as needed.
@@ -180,12 +180,12 @@ Open implementation details to settle during coding:
 
 ### Phase 4: Runtime-Owned WSL Launch And Lifecycle
 
-The current managed WSL launch shape can remain the foundation, but support claims need harder lifecycle proof.
+The source managed WSL launch shape now uses the runtime-owned runner/supervisor foundation, but support claims still need live lifecycle proof.
 
 Required behavior:
 
 - Resolve `wsl.exe` from `%SystemRoot%\System32\wsl.exe` or `%SystemRoot%\Sysnative\wsl.exe`; do not use ambient `PATH` lookup for packaged managed WSL.
-- Launch through a runtime-owned WSL-side runner/supervisor. The current direct `wsl.exe --distribution <UbuntuDistro> --exec <installed-sidecar> serve ...` shape may remain a development stepping stone, but it is not enough for support claims.
+- Launch through a runtime-owned WSL-side runner/supervisor. Direct `wsl.exe --distribution <UbuntuDistro> --exec <installed-sidecar> serve ...` startup is not enough for support claims and is no longer the source launch path for managed WSL.
 - Bind to loopback only for first support. Reject non-loopback reported endpoints.
 - Keep generated credentials runtime-owned, ephemeral, redacted, not persisted, and not passed on command-line arguments. If credentials are passed via environment/`WSLENV`, document the non-hostile local-user threat model; use a private pipe/socket or runner-mediated channel if stronger secrecy is promoted.
 - Continue using allowlisted WSL environment/`WSLENV` only if accepted for the local-user threat model; consider a tiny WSL-side runner or private readiness/auth channel if live proof or threat review shows environment handoff is insufficient.
@@ -266,14 +266,14 @@ Live validation for support claims:
 | Item | Status | Notes |
 | --- | --- | --- |
 | Manual WSL external server route | Rejected for RC test-client direction | Remove from SampleHost/DebugHost intended route. Do not add external endpoint auth as WSL solution. |
-| Runtime-managed packaged provisioning | Required | Final app runtime must install/verify/launch managed Ubuntu WSL from packaged assets; wrappers are dev convenience only. |
+| Runtime-managed packaged provisioning | Source implemented; live proof blocked/not run | Runtime source installs/verifies/launches managed Ubuntu WSL from packaged `linux-x64` assets; final support still requires packaged Windows+Ubuntu WSL proof outside repo/worktree artifacts. |
 | Ubuntu distro identity | Defaulted | Existing installed Ubuntu WSL 2 only. Exact `Ubuntu`, default Ubuntu, sole `Ubuntu-*`, or explicit setting; fail otherwise. |
 | WSL default user | Defaulted | Non-root selected/default user only; fail clearly rather than using sudo/root-owned state. |
 | Same-user credential threat model | Defaulted | Environment/`WSLENV` auth is accepted only for non-hostile local-user scope; hostile same-user secrecy is a separate decision. |
 | Literal single-file EXE versus app package/folder | Defaulted to package/folder assets | Single-file can be revisited if explicitly required. |
-| Linux custom sidecar packaged asset | Required | Build/release tooling must produce an immutable Ubuntu `linux-x64` custom sidecar archive/manifest for runtime to install. |
+| Linux custom sidecar packaged asset | Source implemented; live proof blocked/not run | Build/release tooling source emits the immutable Ubuntu `linux-x64` custom sidecar archive/manifest for runtime install; package-output proof remains required before support claim. |
 | WSL install/cache location | Defaulted | WSL-local app-owned XDG cache/fallback under selected distro user; no workspace/system/global path writes. |
-| WSL-side runner/supervisor | Required before support claim | Needed for exact process group, host liveness, readiness, and cleanup proof. |
+| WSL-side runner/supervisor | Source implemented; live cleanup proof blocked/not run | Source launch path uses the runtime-owned runner/supervisor for exact process group, host liveness, readiness, and cleanup shape; live Windows+Ubuntu WSL cleanup proof remains required before support claim. |
 | Live Windows+Ubuntu WSL proof | Blocked/not run | Requires explicit operator authorization and available Windows+Ubuntu WSL environment. |
 | WSL process cleanup proof | Blocked/not run | Required before support claim; source tests and Windows Job Object containment are not enough. |
 | External `ServerEndpoint` product contract removal | Not decided | This plan rejects the simple test-client manual WSL external route; broader public contract removal needs separate compatibility review. |
@@ -301,3 +301,4 @@ Live validation for support claims:
 - [x] Implemented Phase 5 UI smoke surfaces for this lane: DebugHost now exposes Windows/local versus managed Ubuntu WSL startup configuration with Ubuntu distro and Linux workspace path mapping to `AcquisitionKind = ManagedWsl` plus WSL `ExecutionTarget`; DebugHost and SampleHost show first-use managed WSL copy about app-owned cache install/no sudo/no system-profile-workspace writes/no Windows credential copying/provider-config separation; SampleHost target labels use `Managed Ubuntu WSL`, `Ubuntu WSL distro`, and `Linux workspace path`, disables Windows folder pickers for managed WSL Linux paths, preserves `/mnt/<drive>` warning, and source tests cover the new mapping/labels/state behavior. Live WSL/server/GUI proof remains out of scope and not run for this lane.
 - [x] Fixed managed WSL UI review blockers: SampleHost now preserves the `/mnt/<drive>` mounted-Windows-filesystem warning on successful workspace and pane status paths, DebugHost/SampleHost first-use copy tells operators that the app-owned WSL cache can be removed from that distro user's cache/home area, and focused source tests cover warning preservation plus copy assertions. Live WSL/server/GUI proof remains out of scope and not run for this lane.
 - [x] Fixed the reusable control startup preflight blocker: `OpenCodeControl.StartAsync()` and automatic startup now skip host-local `Directory.Exists` validation only for `AcquisitionKind = ManagedWsl`, validate the public WSL target shape (`WslDistro`, authority, absolute Linux workspace path, no public endpoint/server-workspace override), keep local/current-RID and advanced external-endpoint host directory validation, and focused control tests prove managed WSL Linux paths reach runtime session creation while missing local paths still fail before session creation. Live WSL/server/GUI proof remains out of scope and not run for this lane.
+- [x] Fixed final managed WSL resolver/docs gaps: runtime source now resolves packaged managed WSL `wsl.exe` only from `%SystemRoot%\System32\wsl.exe` or `%SystemRoot%\Sysnative\wsl.exe` with no ambient `PATH` fallback, focused source tests cover no-fallback and System32/Sysnative selection, current-state no longer claims an optional managed WSL Linux RID override, and this plan/ledger now distinguish source implementation from blocked/not-run live proof.

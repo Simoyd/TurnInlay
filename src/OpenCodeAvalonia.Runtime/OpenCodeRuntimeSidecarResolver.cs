@@ -399,13 +399,40 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     internal static string ResolveWslExecutablePath()
     {
-        var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var candidate = string.IsNullOrWhiteSpace(windowsRoot)
-            ? null
-            : Path.Combine(windowsRoot, "System32", "wsl.exe");
-        return !string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate)
-            ? candidate
-            : "wsl.exe";
+        return ResolveWslExecutablePath(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            File.Exists,
+            Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess);
+    }
+
+    internal static string ResolveWslExecutablePath(
+        string? windowsRoot,
+        Func<string, bool> fileExists,
+        bool preferSysnative = false)
+    {
+        ArgumentNullException.ThrowIfNull(fileExists);
+
+        if (string.IsNullOrWhiteSpace(windowsRoot))
+        {
+            throw new FileNotFoundException(
+                "Could not resolve managed WSL host executable because the Windows directory is unavailable. Managed WSL requires %SystemRoot%\\System32\\wsl.exe or %SystemRoot%\\Sysnative\\wsl.exe; ambient PATH lookup is not used.");
+        }
+
+        var system32 = Path.Combine(windowsRoot.Trim(), "System32", "wsl.exe");
+        var sysnative = Path.Combine(windowsRoot.Trim(), "Sysnative", "wsl.exe");
+        var candidates = preferSysnative
+            ? new[] { sysnative, system32 }
+            : new[] { system32, sysnative };
+        foreach (var candidate in candidates)
+        {
+            if (fileExists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException(
+            $"Could not resolve managed WSL host executable. Expected '{system32}' or '{sysnative}'; ambient PATH lookup is not used.");
     }
 
     private static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateProvenance(

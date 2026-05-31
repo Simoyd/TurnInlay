@@ -22,7 +22,8 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled)
+        bool streamDiagnosticsEnabled,
+        string? wslExecutablePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(distro);
         ArgumentException.ThrowIfNullOrWhiteSpace(linuxExecutablePath);
@@ -37,7 +38,9 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         var launchId = "oca-" + Guid.NewGuid().ToString("N");
         var startInfo = new ProcessStartInfo
         {
-            FileName = OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath(),
+            FileName = string.IsNullOrWhiteSpace(wslExecutablePath)
+                ? OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath()
+                : wslExecutablePath,
             WorkingDirectory = OpenCodeServerProcess.ResolveNeutralSidecarStartupDirectory(),
             UseShellExecute = false,
             RedirectStandardOutput = true,
