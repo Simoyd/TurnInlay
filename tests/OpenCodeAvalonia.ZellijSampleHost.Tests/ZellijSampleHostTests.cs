@@ -2936,7 +2936,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.NotSame(selectMenu, shellMenu);
             Assert.Equal(headers, shellMenuItems.Select(item => item.Header).Cast<string>().ToArray());
             Assert.Equal(
-                new[] { "Default", "Folder", "Terminal", "Code", "Branch", "Database", "Server", "Bug", "Docs", "Lab", "Release", "Security", "Polish" },
+                new[] { "Default", "Folder", "Repo", "Code", "App", "Frontend", "Backend", "Mobile", "Desktop", "CLI", "Library", "Platform", "Infra", "Automation", "Tools", "Connectors", "Data", "Analytics", "Docs", "Research", "Design", "Security", "Quality", "Admin" },
                 GetWorkspaceIconMenuItems(selectButton).Select(item => item.Header).Cast<string>().ToArray());
             Assert.DoesNotContain(headers, header => header.StartsWith("Workspace default:", StringComparison.Ordinal));
             Assert.DoesNotContain("Set workspace default from current pane", headers);
@@ -3006,24 +3006,24 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.Show();
             await Task.Delay(50);
 
-            InvokeWorkspaceIconMenuItem(window, "Workspace B", "Code");
+            InvokeWorkspaceIconMenuItem(window, "Workspace B", "Frontend");
 
             Assert.Equal("Workspace A", window.ActiveTab.Title);
             Assert.Equal("default", window.Tabs[0].WorkspaceIconId);
-            Assert.Equal("code", window.Tabs[1].WorkspaceIconId);
-            Assert.Contains("Workspace icon for Workspace B set to Code", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal("frontend", window.Tabs[1].WorkspaceIconId);
+            Assert.Contains("Workspace icon for Workspace B set to Frontend", window.StatusText, StringComparison.Ordinal);
             var iconContent = Assert.IsType<StackPanel>(FindButton(window, "Select workspace Workspace B").Content);
             var renderedIcon = Assert.IsType<PathIcon>(iconContent.Children[0]);
-            Assert.Equal("Code workspace icon for Workspace B", AutomationProperties.GetName(renderedIcon));
+            Assert.Equal("Frontend workspace icon for Workspace B", AutomationProperties.GetName(renderedIcon));
             await window.FlushShellStateAutosaveForTestingAsync();
             window.Close();
 
             var state = await ReadShellStateAsync(statePath);
             Assert.Equal("default", state.Tabs[0].WorkspaceIconId);
-            Assert.Equal("code", state.Tabs[1].WorkspaceIconId);
+            Assert.Equal("frontend", state.Tabs[1].WorkspaceIconId);
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-            Assert.Equal("code", restored.Tabs[1].WorkspaceIconId);
+            Assert.Equal("frontend", restored.Tabs[1].WorkspaceIconId);
             restored.Close();
             return true;
         }, CancellationToken.None);
@@ -3050,7 +3050,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                   "selectedLayoutName": "test1",
                   "nextPaneOrdinal": 2,
                   "selectedStackedPaneIds": {},
-                  "workspaceIconId": "missing-icon",
+                  "workspaceIconId": "sparkles",
                   "panes": [
                     {
                       "id": "a-1",
@@ -3071,7 +3071,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Empty(recovered.ModalMessagesForTesting);
             Assert.True(File.Exists(statePath));
             Assert.Equal("default", recovered.Tabs[0].WorkspaceIconId);
-            Assert.Empty(FindControls<PathIcon>(recovered, "Missing workspace icon for Recovered A"));
+            Assert.Empty(FindControls<PathIcon>(recovered, "Polish workspace icon for Recovered A"));
             recovered.SaveShellStateForTesting(statePath);
             Assert.Equal("default", recovered.ExportShellStateForTesting().Tabs[0].WorkspaceIconId);
             recovered.Close();

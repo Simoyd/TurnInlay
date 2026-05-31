@@ -47,6 +47,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Zellij sample percent layout sizing fix | `plans/2026-05-07-zellij-percent-layout-fix-plan.md` |
 | Zellij workspace tab chrome cleanup | `plans/2026-05-21-zellij-tab-chrome-plan.md` |
 | Zellij Chrome-inspired workspace tabs and icon picker planning | `plans/2026-05-29-zellij-chrome-like-tabs-icon-plan.md` |
+| Zellij workspace project-kind icon catalog update | `plans/2026-05-31-zellij-workspace-icon-catalog-plan.md` |
 | Zellij workspace tab-to-pane no-gap polish | `plans/2026-05-29-zellij-tab-pane-no-gap-plan.md` |
 | Zellij workspace tab interaction cleanup planning | `plans/2026-05-29-zellij-tab-interaction-cleanup-plan.md` |
 | Zellij workspace tab badge removal, title focus outline, and layout stability polish | `plans/2026-05-31-zellij-tab-session-focus-stability-plan.md` |
