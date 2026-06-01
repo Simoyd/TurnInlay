@@ -942,30 +942,66 @@ public partial class OpenCodeControl
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(messageId))
+            await OpenExternalRequestAsync(request, messageId).ConfigureAwait(false);
+        });
+    }
+
+    private void OnRichProseLinkOpenRequested(object? sender, OpenCodeRichProseLinkRequestedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (!TryCreateExternalRequest(e.Target, out var request, out var messageId))
             {
-                await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
+                return;
             }
 
-            if (string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(_activeSession?.SessionId))
+            await OpenExternalRequestAsync(request, messageId).ConfigureAwait(false);
+        });
+    }
+
+    private void OnRichProseLinkCopyRequested(object? sender, OpenCodeRichProseLinkCopyRequestedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Text) || string.IsNullOrWhiteSpace(e.MessageId))
             {
-                request = request with { SessionId = _activeSession.SessionId };
+                return;
             }
 
-            var hostBridge = HostBridge;
-            await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
-            if (hostBridge is not null)
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(e.MessageId, e.Action)).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
             {
-                var cancellationToken = _hostBridgeCts.Token;
-                try
-                {
-                    await hostBridge.OpenExternalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                }
+                await clipboard.SetTextAsync(e.Text).ConfigureAwait(false);
             }
         });
+    }
+
+    private async Task OpenExternalRequestAsync(OpenCodeExternalOpenRequest request, string? messageId)
+    {
+        if (!string.IsNullOrWhiteSpace(messageId))
+        {
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(_activeSession?.SessionId))
+        {
+            request = request with { SessionId = _activeSession.SessionId };
+        }
+
+        var hostBridge = HostBridge;
+        await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
+        if (hostBridge is not null)
+        {
+            var cancellationToken = _hostBridgeCts.Token;
+            try
+            {
+                await hostBridge.OpenExternalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
     }
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)

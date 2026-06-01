@@ -24,6 +24,7 @@ internal sealed class OpenCodeTextBlockViewItem
         string? language,
         IReadOnlyList<OpenCodeCodeLineViewItem> codeLines,
         IReadOnlyList<OpenCodeExternalTargetViewItem> links,
+        OpenCodeRichTextLineViewItem? richLine = null,
         IReadOnlyList<OpenCodeTextBlockViewItem>? richProseBlocks = null,
         bool isSimpleFlatListItem = false,
         OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
@@ -37,6 +38,7 @@ internal sealed class OpenCodeTextBlockViewItem
         Language = language;
         CodeLines = codeLines;
         Links = links;
+        RichLine = richLine;
         RichProseBlocks = richProseBlocks ?? Array.Empty<OpenCodeTextBlockViewItem>();
         IsSimpleFlatListItem = isSimpleFlatListItem;
         SurfaceFacts = surfaceFacts ?? OpenCodeRenderedSurfaceFacts.FromLegacyKind(kind, links, isSimpleFlatListItem);
@@ -59,6 +61,8 @@ internal sealed class OpenCodeTextBlockViewItem
     public IReadOnlyList<OpenCodeCodeLineViewItem> CodeLines { get; }
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> Links { get; }
+
+    public OpenCodeRichTextLineViewItem? RichLine { get; }
 
     public IReadOnlyList<OpenCodeTextBlockViewItem> RichProseBlocks { get; }
 
@@ -96,9 +100,13 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool CanJoinSelectionIsland => SurfaceFacts.CanJoinSelectionIsland;
 
-    public string DisplayText => string.IsNullOrWhiteSpace(Prefix)
+    public bool RequiresRichProseOwner => RichLine?.RequiresRichOwner == true;
+
+    public bool HasStandaloneLinks => HasLinks && HasInteractiveSurface;
+
+    public string DisplayText => string.IsNullOrEmpty(Prefix)
         ? Text
-        : $"{Prefix} {Text}";
+        : $"{Prefix}{(Prefix.EndsWith(' ') ? string.Empty : " ")}{Text}";
 
     public string DetailText => IsCodeBlock ? Code : DisplayText;
 
@@ -143,9 +151,9 @@ internal sealed class OpenCodeTextBlockViewItem
             0,
             null,
             string.Empty,
-            null,
-            Array.Empty<OpenCodeCodeLineViewItem>(),
-            Array.Empty<OpenCodeExternalTargetViewItem>());
+                null,
+                Array.Empty<OpenCodeCodeLineViewItem>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>());
     }
 
     public static IReadOnlyList<OpenCodeTextBlockViewItem> CreateSelectableRenderBlocks(IReadOnlyList<OpenCodeTextBlockViewItem> blocks)
@@ -165,7 +173,7 @@ internal sealed class OpenCodeTextBlockViewItem
                 return;
             }
 
-            if (pendingProse.Count == 1)
+            if (pendingProse.Count == 1 && !pendingProse[0].RequiresRichProseOwner)
             {
                 rendered.Add(pendingProse[0]);
                 pendingProse.Clear();
@@ -184,14 +192,22 @@ internal sealed class OpenCodeTextBlockViewItem
                 null,
                 Array.Empty<OpenCodeCodeLineViewItem>(),
                 Array.Empty<OpenCodeExternalTargetViewItem>(),
+                null,
                 proseBlocks,
                 surfaceFacts: OpenCodeRenderedSurfaceFacts.OrdinaryText()));
             pendingProse.Clear();
         }
 
-        foreach (var block in blocks)
+        for (var index = 0; index < blocks.Count; index++)
         {
+            var block = blocks[index];
             if (block.CanJoinSelectionIsland)
+            {
+                pendingProse.Add(block);
+                continue;
+            }
+
+            if (CanJoinInlineLinkBlock(block))
             {
                 pendingProse.Add(block);
                 continue;
@@ -203,6 +219,16 @@ internal sealed class OpenCodeTextBlockViewItem
 
         FlushProseIsland();
         return rendered;
+    }
+
+    private static bool CanJoinInlineLinkBlock(OpenCodeTextBlockViewItem block)
+    {
+        return block.RendersAsOrdinaryTextLine
+            && block.HasLinks
+            && block.RichLine?.LinkSpans.Count > 0
+            && !block.IsUnsupportedBoundary
+            && !block.HasInlineContentTruncation
+            && !block.HasLinkBudgetOverflow;
     }
 
 }

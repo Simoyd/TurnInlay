@@ -137,8 +137,8 @@ internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSur
     {
         return kind switch
         {
-            OpenCodeTextBlockKind.Paragraph or OpenCodeTextBlockKind.Heading => OrdinaryText(links.Count > 0),
-            OpenCodeTextBlockKind.ListItem => isSimpleFlatListItem ? OrdinaryText(links.Count > 0) : VisualChrome(),
+            OpenCodeTextBlockKind.Paragraph or OpenCodeTextBlockKind.Heading => OrdinaryText(),
+            OpenCodeTextBlockKind.ListItem => OrdinaryText(),
             OpenCodeTextBlockKind.Quote => QuoteSurface(links.Count > 0),
             OpenCodeTextBlockKind.CodeBlock => CodeSurface(),
             OpenCodeTextBlockKind.HorizontalRule => VisualChrome(),

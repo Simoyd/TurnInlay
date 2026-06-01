@@ -86,6 +86,42 @@ $E = mc^2$
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public void RenderHandlesHeadingListCodeAndTrailingLinkSample()
+    {
+        var result = OpenCodeMarkdownRenderer.Render("""
+        # Build Plan
+
+        - review transcript
+        - render markdown
+
+        ```csharp
+        var answer = 42;
+        Console.WriteLine(answer);
+        ```
+
+        [Docs](https://example.com/docs)
+        """);
+
+        Assert.Equal([
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.ListItem,
+            OpenCodeTextBlockKind.ListItem,
+            OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.Paragraph,
+        ], result.Blocks.Select(block => block.Kind).ToArray());
+        Assert.Equal("Docs", Assert.Single(result.Blocks[^1].Links).DisplayName);
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(result.Bind("msg-sample"));
+        Assert.Equal([
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+        ], rendered.Select(block => block.Kind).ToArray());
+    }
+
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public void RenderKeepsCodeAndTableBlocksAsSelectionBoundaries()
     {
         var blocks = OpenCodeMarkdownRenderer.Render("""
@@ -208,7 +244,7 @@ Outro paragraph.
     [Trait("Risk", "TranscriptRendering")]
     [InlineData("file:///tmp/readme.md", OpenCodeExternalOpenKind.File)]
     [InlineData("docs/readme.md", OpenCodeExternalOpenKind.File)]
-    public void AcceptedFileAndRelativeMarkdownLinksRemainInteractiveSelectionBoundaries(string target, OpenCodeExternalOpenKind expectedKind)
+    public void AcceptedFileAndRelativeMarkdownLinksRemainSelectableInlineSpans(string target, OpenCodeExternalOpenKind expectedKind)
     {
         var block = Assert.Single(OpenCodeMarkdownRenderer.Render($"[target label]({target})").Blocks);
 
@@ -217,6 +253,11 @@ Outro paragraph.
         Assert.Equal(expectedKind, link.Kind);
         Assert.True(block.SurfaceFacts.HasInteractiveSurface);
         Assert.False(block.SurfaceFacts.CanJoinSelectionIsland);
+        Assert.NotNull(block.RichLine);
+        var linkSpan = Assert.Single(block.RichLine!.LinkSpans);
+        Assert.Equal("target label", linkSpan.LabelText);
+        Assert.Equal(0, linkSpan.TextStart);
+        Assert.Equal("target label".Length, linkSpan.TextLength);
     }
 
     [Fact]
@@ -315,6 +356,42 @@ Outro paragraph.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public void SelectableRenderBlocksPromotesSingleLeadingAndConsecutiveInlineLinkProseToRichOwners()
+    {
+        var singleLinkOnly = OpenCodeMarkdownRenderer.Render("[Only](https://example.com/only)").Bind("msg-single-link");
+
+        var singleRendered = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(singleLinkOnly));
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, singleRendered.Kind);
+        var singleBlock = Assert.Single(singleRendered.RichProseBlocks);
+        Assert.Equal("Only", singleBlock.DisplayText);
+        Assert.Single(singleBlock.RichLine!.LinkSpans);
+
+        var source = OpenCodeMarkdownRenderer.Render("""
+        Leading [first](https://example.com/first) paragraph.
+
+        Consecutive [second](https://example.com/second) paragraph.
+
+        Consecutive [third](https://example.com/third) paragraph.
+        """).Bind("msg-consecutive-links");
+
+        var rendered = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source));
+
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, rendered.Kind);
+        Assert.Equal([
+            "Leading first paragraph.",
+            "Consecutive second paragraph.",
+            "Consecutive third paragraph.",
+        ], rendered.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+        Assert.All(rendered.RichProseBlocks, block =>
+        {
+            Assert.True(block.HasLinks);
+            Assert.NotNull(block.RichLine);
+            Assert.Single(block.RichLine!.LinkSpans);
+        });
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public void SelectableRenderBlocksKeepsInlineTruncationAndLinkOverflowOutOfOrdinaryIslands()
     {
         var overBudgetInlineText = string.Concat(Enumerable.Repeat("`x` ", 4_050));
@@ -344,6 +421,114 @@ Outro paragraph.
         Assert.True(rendered[3].HasLinkBudgetOverflow);
         Assert.False(rendered[1].CanJoinSelectionIsland);
         Assert.False(rendered[3].CanJoinSelectionIsland);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void RichInlineModelPreservesRenderedTextStylesAndLinkOffsets()
+    {
+        var block = Assert.Single(OpenCodeMarkdownRenderer.Render("This has **bold**, *italic*, ***both***, ~~strike~~, `code`, &amp;, and [GitHub](https://github.com).").Blocks);
+
+        Assert.Equal("This has bold, italic, both, strike, code, &, and GitHub.", block.Text);
+        Assert.NotNull(block.RichLine);
+        Assert.Equal(block.Text, block.RichLine!.Text);
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "bold" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Strong));
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "italic" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Emphasis));
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "both" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Strong) && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Emphasis));
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "strike" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Strikethrough));
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "code" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.InlineCode));
+        var linkSpan = Assert.Single(block.RichLine.LinkSpans);
+        Assert.Equal("GitHub", block.Text.Substring(linkSpan.TextStart, linkSpan.TextLength));
+        Assert.Contains(block.RichLine.Spans, span => span.Text == "GitHub" && span.Style.HasFlag(OpenCodeRichTextSpanStyle.Link));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void ScreenshotFormattingPayloadGroupsHeadingParagraphAndLinkLabelIntoOneSelectableIsland()
+    {
+        var source = OpenCodeMarkdownRenderer.Render("""
+        # Complex Markdown Example
+
+        ## Text Formatting
+
+        This paragraph includes **bold text**, *italic text*, ***bold italic text***, ~~strikethrough text~~, `inline code`, and a [link to GitHub](https://github.com).
+        """).Bind("msg-screenshot");
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
+
+        var island = Assert.Single(rendered);
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
+        Assert.Equal("Complex Markdown Example\nText Formatting\nThis paragraph includes bold text, italic text, bold italic text, strikethrough text, inline code, and a link to GitHub.", island.Text);
+        Assert.Equal(3, island.RichProseBlocks.Count);
+        Assert.Contains(island.RichProseBlocks.SelectMany(block => block.RichLine?.LinkSpans ?? []), span => span.LabelText == "link to GitHub");
+        Assert.Contains(island.RichProseBlocks, block => block.HasLinks && block.RichLine?.LinkSpans.Count == 1);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void NestedAndLooseListsJoinOnlyAfterIndentedRenderedTextIsFaithful()
+    {
+        var source = OpenCodeMarkdownRenderer.Render("""
+        Intro.
+
+        3. Parent item
+
+           continuation paragraph
+           - Nested bullet
+             - Deep bullet
+
+        Outro.
+        """).Bind("msg-nested-list");
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
+
+        var island = Assert.Single(rendered);
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
+        Assert.Equal([
+            "Intro.",
+            "3. Parent item",
+            "   continuation paragraph",
+            "  • Nested bullet",
+            "    • Deep bullet",
+            "Outro.",
+        ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+        Assert.All(island.RichProseBlocks, block => Assert.True(block.CanJoinSelectionIsland));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void LooseListContinuationParagraphWithAcceptedLinkKeepsIndentationWhenJoined()
+    {
+        var source = OpenCodeMarkdownRenderer.Render("""
+        Intro.
+
+        3. Parent item
+
+           continuation with [Docs](https://example.com/docs)
+
+        Outro.
+        """).Bind("msg-link-list-continuation");
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
+
+        var island = Assert.Single(rendered);
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
+        Assert.Equal("Intro.\n3. Parent item\n   continuation with Docs\nOutro.", island.Text);
+        Assert.Equal([
+            "Intro.",
+            "3. Parent item",
+            "   continuation with Docs",
+            "Outro.",
+        ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+
+        var continuation = island.RichProseBlocks[2];
+        Assert.False(continuation.CanJoinSelectionIsland);
+        Assert.True(continuation.HasLinks);
+        Assert.NotNull(continuation.RichLine);
+        Assert.Equal("   continuation with Docs", continuation.RichLine!.Text);
+        var link = Assert.Single(continuation.RichLine.LinkSpans);
+        Assert.Equal("Docs", link.LabelText);
+        Assert.Equal("   continuation with ".Length, link.TextStart);
     }
 
     private static int CountOccurrences(string text, string value)

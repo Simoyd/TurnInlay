@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls.Tests;
 
@@ -52,6 +53,254 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains(block.Inlines!.OfType<Run>(), run => NormalizeNewlines(run.Text)?.Contains("AdapterBody", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(block.Inlines!, inline => inline is LineBreak);
             Assert.True(block.Inlines!.OfType<Run>().Count(run => NormalizeNewlines(run.Text)?.EndsWith('\n') == true) >= sourceBlocks.Length - 1);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextRendersStyledMarkdownRunsAndContextLinkActions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("## Text Formatting\n\nThis has **bold**, *italic*, ~~strike~~, `code`, a [link label](https://example.com/docs), and ~~[struck link](https://example.com/strike)~~.")
+                .Bind("msg-rich-inline");
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 260,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Null(block.Text);
+            var runs = block.Inlines!.OfType<Run>().ToArray();
+            Assert.Contains(runs, run => run.Text?.StartsWith("Text Formatting", StringComparison.Ordinal) == true && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text == "bold" && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text == "italic" && run.FontStyle == FontStyle.Italic);
+            Assert.Contains(runs, run => run.Text == "strike" && run.TextDecorations is { Count: 1 });
+            Assert.Contains(runs, run => run.Text == "code" && run.FontFamily?.ToString().Contains("Cascadia", StringComparison.Ordinal) == true);
+            Assert.Contains(runs, run => run.Text == "link label" && run.TextDecorations is { Count: 1 });
+            Assert.Contains(runs, run => run.Text == "struck link" && run.TextDecorations is { Count: >= 2 });
+            Assert.NotNull(block.ContextMenu);
+            var menuItems = block.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Open link", StringComparison.Ordinal) == true);
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy target", StringComparison.Ordinal) == true);
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy text", StringComparison.Ordinal) == true);
+            Assert.Contains("https://example.com/docs", ToolTip.GetTip(block)?.ToString(), StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextCtrlClickOpensExactlyOnceAndCtrlDragDoesNotOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Plain [link label](https://example.com/docs) tail.")
+                .Bind("msg-link-click-once");
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Plain link label tail.";
+            var linkPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length, leadingEdge: true);
+            window.MouseMove(linkPoint, RawInputModifiers.Control);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.Control);
+            await WaitForLayoutAsync(2);
+
+            var openedTarget = Assert.Single(opened);
+            Assert.Equal("https://example.com/docs", openedTarget.Target);
+
+            var tailPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("tail", StringComparison.Ordinal), "tail".Length, leadingEdge: false);
+            window.MouseMove(linkPoint, RawInputModifiers.Control);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(tailPoint, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(tailPoint, MouseButton.Left, RawInputModifiers.Control);
+            await WaitForLayoutAsync(2);
+
+            Assert.Single(opened);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextHitsDuplicateAndWrappedLinksByGlyphBoundsAndFailsClosedInBlankSpace()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Alpha [same](https://example.com/first) filler words force wrap before [same](https://example.com/second) tail")
+                .Bind("msg-link-hit-test");
+            var block = new SelectableRichProseText
+            {
+                Width = 210,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Alpha same filler words force wrap before same tail";
+            Assert.True(block.TextLayout.TextLines.Count > 1, "Expected wrapped link test text.");
+            var firstStart = expectedText.IndexOf("same", StringComparison.Ordinal);
+            var secondStart = expectedText.LastIndexOf("same", StringComparison.Ordinal);
+            Assert.NotEqual(firstStart, secondStart);
+
+            var secondPoint = GetValidatedGlyphPoint(window, block, secondStart, "same".Length, leadingEdge: true);
+            CtrlClick(window, secondPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("https://example.com/second", Assert.Single(opened).Target);
+
+            var firstPoint = GetValidatedGlyphPoint(window, block, firstStart, "same".Length, leadingEdge: true);
+            CtrlClick(window, firstPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/first", opened[^1].Target);
+
+            var secondRect = GetValidatedGlyphRect(block, secondStart, "same".Length, leadingEdge: false);
+            var blankLocalPoint = new Point(block.Bounds.Width - 3, secondRect.Y + (secondRect.Height / 2));
+            Assert.True(blankLocalPoint.X > secondRect.Right + 1, $"Expected blank point after wrapped link. Blank={blankLocalPoint}, LinkRect={secondRect}, Bounds={block.Bounds}.");
+            var blankWindowPoint = block.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankWindowPoint);
+
+            CtrlClick(window, blankWindowPoint!.Value);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextSelectsThroughScreenshotPayloadIncludingLinkLabel()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("""
+            ## Text Formatting
+
+            This paragraph includes **bold text**, *italic text*, ***bold italic text***, ~~strikethrough text~~, `inline code`, and a [link to GitHub](https://github.com).
+            """).Bind("msg-screenshot-select");
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 620,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var expectedText = NormalizeNewlines(island.Text)!;
+            var window = new Window
+            {
+                Width = 760,
+                Height = 620,
+                Content = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Padding = new Thickness(16, 96, 16, 16),
+                    Child = block,
+                },
+            };
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, expectedText, "Text Formatting", "link to GitHub", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextPlainClickSelectsAndContextMenuOpensLink()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Plain [link label](https://example.com/docs) tail.")
+                .Bind("msg-link-click");
+            var block = new SelectableRichProseText
+            {
+                Width = 240,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            OpenCodeExternalTargetViewItem? opened = null;
+            block.LinkOpenRequested += (_, args) => opened = args.Target;
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Plain link label tail.";
+            var linkPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length, leadingEdge: true);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(opened);
+
+            var openItem = block.ContextMenu!.Items.OfType<MenuItem>().First(item => Equals(item.Header, "Open link"));
+            openItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.NotNull(opened);
+            Assert.Equal("https://example.com/docs", opened!.Target);
 
             window.Close();
             return true;
@@ -260,13 +509,7 @@ public sealed partial class OpenCodeControlTests
         int tokenLength,
         bool leadingEdge)
     {
-        var glyphBounds = block.TextLayout.HitTestTextRange(tokenStart, tokenLength)
-            .Where(rect => rect.Width > 0 && rect.Height > 0)
-            .ToArray();
-        var glyphRect = glyphBounds.Length == 0
-            ? block.TextLayout.HitTestTextPosition(leadingEdge ? tokenStart : tokenStart + tokenLength - 1)
-            : leadingEdge ? glyphBounds.First() : glyphBounds.Last();
-        Assert.True(glyphRect.Width > 0 && glyphRect.Height > 0, $"Expected text layout to expose a positive rectangle for token range {tokenStart}..{tokenStart + tokenLength}. Lines={string.Join(";", block.TextLayout.TextLines.Select(line => $"{line.FirstTextSourceIndex}+{line.Length}@{line.Height}"))}.");
+        var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
         var localPoint = new Point(
             glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
             glyphRect.Y + (glyphRect.Height / 2));
@@ -282,5 +525,24 @@ public sealed partial class OpenCodeControlTests
             ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
             $"Expected glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
         return windowPoint.Value;
+    }
+
+    private static Rect GetValidatedGlyphRect(SelectableTextBlock block, int tokenStart, int tokenLength, bool leadingEdge)
+    {
+        var glyphBounds = block.TextLayout.HitTestTextRange(tokenStart, tokenLength)
+            .Where(rect => rect.Width > 0 && rect.Height > 0)
+            .ToArray();
+        var glyphRect = glyphBounds.Length == 0
+            ? block.TextLayout.HitTestTextPosition(leadingEdge ? tokenStart : tokenStart + tokenLength - 1)
+            : leadingEdge ? glyphBounds.First() : glyphBounds.Last();
+        Assert.True(glyphRect.Width > 0 && glyphRect.Height > 0, $"Expected text layout to expose a positive rectangle for token range {tokenStart}..{tokenStart + tokenLength}. Lines={string.Join(";", block.TextLayout.TextLines.Select(line => $"{line.FirstTextSourceIndex}+{line.Length}@{line.Height}"))}.");
+        return glyphRect;
+    }
+
+    private static void CtrlClick(Window window, Point point)
+    {
+        window.MouseMove(point, RawInputModifiers.Control);
+        window.MouseDown(point, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseUp(point, MouseButton.Left, RawInputModifiers.Control);
     }
 }

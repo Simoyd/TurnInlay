@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence planning complete; implementation not started.
+- Phase: implementation pass complete in working tree; local commit intentionally deferred by user request.
 - Last updated: 2026-06-01.
 - Current confidence: high for the architecture and default product behavior after six read-only investigate/xhigh review lanes.
-- Next action: implement in a separate write pass, starting with an internal rich text line/span model, then rich inline styling, nested/loose list fidelity, and inline selectable links with Ctrl/Cmd-click host-routed open.
+- Next action: review uncommitted implementation, then hand off to a separate commit lane.
 
 ## Goal
 
@@ -228,8 +228,8 @@ Manual/operator checklist:
 | Manual desktop visible-highlight proof | Not run | Operator-owned unless explicitly delegated. Automated headless selection/copy can pass without claiming subjective desktop highlight quality. |
 | Formal accessibility validation | Out of scope | Add obvious keyboard/context affordances and automation/help text; formal pass remains separate. |
 | Exact screenshot runtime state | Unknown | If screenshot displayed raw Markdown syntax literally, implementation must diagnose markdown-disabled/plain fallback separately and not auto-promote plain text to Markdown. |
-| Link keyboard affordance replacement | Required before removing buttons | Context/focused-owner link actions are the conservative path. |
-| Native link hit-test reliability | Implementation risk | If unreliable, fail closed for that block and keep current boundary/button behavior. |
+| Link keyboard affordance replacement | Satisfied for rich prose; fallback buttons retained | Context/focused-owner link actions are implemented for ordinary rich prose, and visible buttons remain only for non-prose external-target rows and unsupported/fallback surfaces. |
+| Native link hit-test reliability | Automated proof added | Owner-level link span hit testing now checks actual link glyph bounds instead of clamping to the nearest text position. Headless Ctrl/Cmd-click, Ctrl/Cmd-drag no-open, duplicate/multiple link targeting, wrapped-link targeting, and blank-space fail-closed coverage were added; manual desktop visible proof remains not run. |
 
 ## Lifecycle Ledger
 
@@ -240,8 +240,10 @@ Manual/operator checklist:
 | Planning worktree created | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-rich-selection-plan` on `ai/markdown-rich-selection-plan`. |
 | Max-confidence lanes | Done | Six read-only investigate lanes reviewed root cause, Avalonia link selection, Markdig model, UX/accessibility, architecture sequencing, and validation. |
 | Plan artifact | Done | This file. |
-| Product implementation | Pending | Stop before implementation until a separate implementation prompt. |
-| Validation | Pending for implementation | Docs-only checks apply to this plan commit; product validation starts when code changes. |
+| Product implementation | Done | Added internal rich line/span/link models, rich native inlines, nested/loose list indentation joining, inline link labels inside rich prose islands, context open/copy actions, and host-routed rich-link open handling. The remaining button fallback is limited to non-prose external-target rows and unsupported/fallback cases outside ordinary rich prose. |
+| Review-blocking fixes | Done | Removed neighbor-gated inline-link grouping so ordinary single, leading, and consecutive link-bearing prose uses rich owners; replaced nearest-position link hit testing with glyph-bound fail-closed checks; preserved combined link+strikethrough decorations; prefixed joinable loose list-continuation rich-link paragraphs before grouping; added routing/input/grouping/list-continuation tests; refreshed current docs. |
+| Validation | Done | After first review fixes, focused new rich-link tests passed (`4/4`), `dotnet build OpenCodeAvalonia.sln -m:1` passed with `0` warnings/errors, `Risk=ControlRichSurface` passed (`13/13`), `Risk=TranscriptScroll` passed (`15/15`), and exact conflict-marker scan passed after excluding a Markdown setext heading false positive. After the second review list-continuation/docs fixes, the focused list-continuation regression passed (`1/1`), `Risk=TranscriptRendering` passed in Controls tests (`46/46`), broad `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed across all projects (`914/914`), and `git diff --check` passed. |
+| Commit handoff | Pending | User explicitly requested no commit in this lane. |
 
 ## Implementation Handoff
 

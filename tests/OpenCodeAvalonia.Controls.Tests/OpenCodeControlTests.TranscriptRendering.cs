@@ -1409,6 +1409,8 @@ Standalone single paragraph stays plain.
                 "BoundaryRichHeadingToken",
                 "Following paragraph carries BoundaryParagraphToken.",
                 "• BoundaryLowerListToken tail",
+                "Docs",
+                "Standalone single paragraph stays plain.",
             ]);
             const string standaloneParagraph = "Standalone single paragraph stays plain.";
             var transcriptBubble = FindTranscriptTextBubble(window, expectedIslandText);
@@ -1428,21 +1430,17 @@ Standalone single paragraph stays plain.
             Assert.True(runs.Length >= 2, "Rich prose owner should keep at least one styled heading run and one normal body/list run.");
             var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
             Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
-            Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "• src/OpenCodeAvalonia.Controls\n", StringComparison.Ordinal));
-            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Contains(runs, run => NormalizeNewlines(run.Text)?.Contains("src/OpenCodeAvalonia.Controls", StringComparison.Ordinal) == true);
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem", "Paragraph", "Paragraph"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
             Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "BoundaryRichHeadingToken\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
             var boundaryInlineText = NormalizeNewlines(ReadSelectableText(proseIsland));
             Assert.Equal(expectedIslandText, boundaryInlineText);
             Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
             Assert.Contains("7. OrderedRichListToken first\n8. OrderedRichListToken second\n• [x] TaskRichListToken done\n• [ ] TaskRichListToken pending", boundaryInlineText, StringComparison.Ordinal);
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
             Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
-            Assert.NotNull(AssertVisibleSelectableText(window, "Docs"));
-            var standalonePlainBlock = AssertVisibleSelectableText(window, standaloneParagraph);
-            Assert.IsNotType<SelectableRichProseText>(standalonePlainBlock);
-            Assert.Equal(standaloneParagraph, standalonePlainBlock.Text);
-            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
 
             await AssertNativeDragSelectionAsync(
                 window,
@@ -1500,18 +1498,17 @@ Safe paragraph.
                 "Safe heading",
                 "Safe paragraph.",
                 "• simple flat item",
+                "  • nested item stays separate",
+                "• [ ] task item after nested boundary stays separate",
             ]);
             var safeIsland = Assert.Single(window.GetVisualDescendants()
                 .OfType<SelectableRichProseText>()
                 .Where(block => IsEffectivelyVisible(block)
                     && string.Equals(NormalizeNewlines(ReadSelectableText(block)), safeIslandText, StringComparison.Ordinal)));
 
-            Assert.Equal(["Heading", "Paragraph", "ListItem"], safeIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
-            Assert.All(safeIsland.Blocks.Where(block => block.IsListItem), block => Assert.True(block.IsSimpleFlatListItem));
-            Assert.DoesNotContain("nested item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
-            Assert.DoesNotContain("task item after nested boundary stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
-            Assert.NotNull(AssertVisibleSelectableText(window, "• nested item stays separate"));
-            Assert.NotNull(AssertVisibleSelectableText(window, "• [ ] task item after nested boundary stays separate"));
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem"], safeIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Contains("nested item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+            Assert.Contains("task item after nested boundary stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2965,12 +2962,6 @@ Safe paragraph.
             window.Show();
             await Task.Delay(100);
 
-            var docsButton = Assert.Single(window.GetVisualDescendants()
-                .OfType<Button>()
-                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs")));
-            Assert.Equal("https://example.com/docs", ToolTip.GetTip(docsButton));
-            Assert.Equal("https://example.com/docs", AutomationProperties.GetHelpText(docsButton));
-
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -2993,7 +2984,7 @@ Safe paragraph.
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task FooterOpenMessageTargetIsRemovedButInlineLinkAndFileOpenRemain()
+    public async Task FooterOpenMessageTargetAndInlineLinkButtonAreRemovedButInlineLinkAndFileOpenRemain()
     {
         await _session.Dispatch(async () =>
         {
@@ -3022,7 +3013,7 @@ Safe paragraph.
                 .ToArray();
 
             Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open message target");
-            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
+            Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
             Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open file part");
             Assert.Single(visibleButtons.Where(button => AutomationProperties.GetName(button) == "Copy message"));
 
@@ -3066,6 +3057,60 @@ Safe paragraph.
             Assert.NotNull(raised);
             Assert.True(raised!.HandledByHostBridge);
             Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Open [Docs](https://example.com/docs) through the rich owner.");
+            var hostBridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                HostBridge = hostBridge,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var raised = new List<OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs>();
+            control.ExternalOpenRequested += (_, args) => raised.Add(args);
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var docsPoint = GetValidatedGlyphPoint(window, richOwner, ownerText.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length, leadingEdge: true);
+
+            CtrlClick(window, docsPoint);
+            await WaitUntilAsync(() => raised.Count == 1 && hostBridge.ExternalOpenRequestCount == 1, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            var request = Assert.Single(raised).Request;
+            Assert.True(raised[0].HandledByHostBridge);
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, request.Kind);
+            Assert.Equal("https://example.com/docs", request.Target);
+            Assert.Equal("msg-markdown", request.MessageId);
+            Assert.Equal("MarkdownLink", request.SourceSurface);
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
             Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
 

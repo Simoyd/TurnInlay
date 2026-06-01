@@ -33,6 +33,7 @@ internal sealed record OpenCodeMarkdownBlockSpec(
     IReadOnlyList<OpenCodeCodeLineSpec> CodeLines,
     IReadOnlyList<OpenCodeExternalTargetSpec> Links,
     OpenCodeRenderedSurfaceFacts SurfaceFacts,
+    OpenCodeRichTextLineSpec? RichLine = null,
     bool IsSimpleFlatListItem = false)
 {
     public OpenCodeTextBlockViewItem Bind(string messageId)
@@ -47,25 +48,37 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             Language,
             CodeLines.Select(line => line.Bind()).ToArray(),
             Links.Select(link => link.Bind(messageId)).ToArray(),
+            RichLine?.Bind(messageId),
             surfaceFacts: SurfaceFacts,
             isSimpleFlatListItem: IsSimpleFlatListItem);
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateParagraph(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
+    public static OpenCodeMarkdownBlockSpec CreateParagraph(
+        string text,
+        IReadOnlyList<OpenCodeExternalTargetSpec> links,
+        OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
+        OpenCodeRichTextLineSpec? richLine = null,
+        string? prefix = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.Paragraph,
             text,
             0,
-            null,
+            prefix,
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
             links,
-            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0));
+            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(),
+            richLine);
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateHeading(string text, int headingLevel, IReadOnlyList<OpenCodeExternalTargetSpec> links, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
+    public static OpenCodeMarkdownBlockSpec CreateHeading(
+        string text,
+        int headingLevel,
+        IReadOnlyList<OpenCodeExternalTargetSpec> links,
+        OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
+        OpenCodeRichTextLineSpec? richLine = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.Heading,
@@ -76,7 +89,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
             links,
-            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0));
+            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(),
+            richLine);
     }
 
     public static OpenCodeMarkdownBlockSpec CreateQuote(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
@@ -93,7 +107,13 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             OpenCodeRenderedSurfaceFacts.QuoteSurface(links.Count > 0));
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, bool isSimpleFlatListItem, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
+    public static OpenCodeMarkdownBlockSpec CreateListItem(
+        string prefix,
+        string text,
+        IReadOnlyList<OpenCodeExternalTargetSpec> links,
+        bool isSimpleFlatListItem,
+        OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
+        OpenCodeRichTextLineSpec? richLine = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.ListItem,
@@ -104,7 +124,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
             links,
-            surfaceFacts ?? (isSimpleFlatListItem ? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0) : OpenCodeRenderedSurfaceFacts.VisualChrome()),
+            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(),
+            richLine,
             isSimpleFlatListItem);
     }
 
@@ -162,6 +183,8 @@ internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Tar
 internal sealed record InlineRenderResult(
     string Text,
     IReadOnlyList<OpenCodeExternalTargetSpec> Links,
+    IReadOnlyList<OpenCodeRichTextSpanSpec> Spans,
+    IReadOnlyList<OpenCodeRichTextLinkSpec> LinkSpans,
     OpenCodeRenderedSurfaceFacts SurfaceFacts);
 
 internal static class OpenCodeMarkdownRenderer
@@ -238,13 +261,23 @@ internal static class OpenCodeMarkdownRenderer
             case HeadingBlock heading:
             {
                 var inline = RenderInlines(heading.Inline);
-                return [OpenCodeMarkdownBlockSpec.CreateHeading(inline.Text, Math.Clamp(heading.Level, 1, 6), inline.Links, inline.SurfaceFacts)];
+                var level = Math.Clamp(heading.Level, 1, 6);
+                return [OpenCodeMarkdownBlockSpec.CreateHeading(
+                    inline.Text,
+                    level,
+                    inline.Links,
+                    inline.SurfaceFacts,
+                    CreateRichLine(inline, OpenCodeRichTextLineRole.Heading, level, 0, OpenCodeRichTextListContinuationKind.None))];
             }
 
             case ParagraphBlock paragraph:
             {
                 var inline = RenderInlines(paragraph.Inline);
-                return [OpenCodeMarkdownBlockSpec.CreateParagraph(inline.Text, inline.Links, inline.SurfaceFacts)];
+                return [OpenCodeMarkdownBlockSpec.CreateParagraph(
+                    inline.Text,
+                    inline.Links,
+                    inline.SurfaceFacts,
+                    CreateRichLine(inline, OpenCodeRichTextLineRole.Paragraph, 0, 0, OpenCodeRichTextListContinuationKind.None))];
             }
 
             case FencedCodeBlock fenced:
@@ -335,7 +368,6 @@ internal static class OpenCodeMarkdownRenderer
         foreach (var item in list.OfType<ListItemBlock>())
         {
             var marker = list.IsOrdered ? $"{orderedStart + index}." : "•";
-            var prefix = marker;
             var children = item.ToArray();
             var paragraph = children.OfType<ParagraphBlock>().FirstOrDefault();
             var primaryBlock = paragraph ?? children.FirstOrDefault(child => child is not ListBlock);
@@ -343,15 +375,27 @@ internal static class OpenCodeMarkdownRenderer
                 ? new InlineRenderResult(
                     primaryBlock is null ? string.Empty : RenderBlockText(primaryBlock).Trim(),
                     Array.Empty<OpenCodeExternalTargetSpec>(),
+                    Array.Empty<OpenCodeRichTextSpanSpec>(),
+                    Array.Empty<OpenCodeRichTextLinkSpec>(),
                     OpenCodeRenderedSurfaceFacts.UnsupportedBoundary(OpenCodeRenderedSurfaceFlags.IsUnknownBlockFallback))
                 : RenderInlines(paragraph.Inline);
             var hasAdditionalNonListBlocks = children.Any(child => !ReferenceEquals(child, primaryBlock) && child is not ListBlock);
             var isSimpleFlatListItem = nesting == 0 && paragraph is not null && !hasAdditionalNonListBlocks;
-            var listSurfaceFacts = isSimpleFlatListItem
-                ? inline.SurfaceFacts
-                : OpenCodeRenderedSurfaceFacts.VisualChrome();
+            var markerPrefix = CreateListMarkerPrefix(marker, nesting);
 
-            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, inline.Text, inline.Links, isSimpleFlatListItem, listSurfaceFacts));
+            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(
+                markerPrefix,
+                inline.Text,
+                inline.Links,
+                isSimpleFlatListItem,
+                inline.SurfaceFacts,
+                CreateRichLine(
+                    inline,
+                    OpenCodeRichTextLineRole.ListItem,
+                    0,
+                    nesting,
+                    OpenCodeRichTextListContinuationKind.Marker,
+                    markerPrefix)));
 
             foreach (var child in children)
             {
@@ -366,7 +410,7 @@ internal static class OpenCodeMarkdownRenderer
                     continue;
                 }
 
-                AppendBlocks(blocks, ConvertBlock(child, nesting).Select(KeepListContinuationOutOfOrdinarySelectionIsland));
+                AppendBlocks(blocks, ConvertBlock(child, nesting).Select(block => CreateListContinuationBlock(block, nesting, marker.Length)));
             }
 
             index++;
@@ -375,11 +419,104 @@ internal static class OpenCodeMarkdownRenderer
         return blocks;
     }
 
-    private static OpenCodeMarkdownBlockSpec KeepListContinuationOutOfOrdinarySelectionIsland(OpenCodeMarkdownBlockSpec block)
+    private static OpenCodeMarkdownBlockSpec CreateListContinuationBlock(OpenCodeMarkdownBlockSpec block, int nesting, int markerLength)
     {
-        return block.SurfaceFacts.CanJoinSelectionIsland
-            ? block with { SurfaceFacts = OpenCodeRenderedSurfaceFacts.ListFidelityBoundary() }
-            : block;
+        if (block.Kind is not (OpenCodeTextBlockKind.Paragraph or OpenCodeTextBlockKind.Heading or OpenCodeTextBlockKind.ListItem)
+            || !CanJoinListContinuationSelectionIsland(block))
+        {
+            return block;
+        }
+
+        var prefix = new string(' ', (nesting * 2) + markerLength + 1);
+        return block with
+        {
+            Prefix = prefix,
+            RichLine = AddRichLinePrefix(block.RichLine, block.Text, prefix, OpenCodeRichTextListContinuationKind.Continuation, nesting),
+        };
+    }
+
+    private static bool CanJoinListContinuationSelectionIsland(OpenCodeMarkdownBlockSpec block)
+    {
+        return block.SurfaceFacts.CanJoinSelectionIsland || CanJoinInlineLinkBlock(block);
+    }
+
+    private static bool CanJoinInlineLinkBlock(OpenCodeMarkdownBlockSpec block)
+    {
+        return block.SurfaceFacts.RendersAsOrdinaryTextLine
+            && block.Links.Count > 0
+            && block.RichLine?.LinkSpans.Count > 0
+            && !block.SurfaceFacts.IsUnsupportedBoundary
+            && !block.SurfaceFacts.HasInlineContentTruncation
+            && !block.SurfaceFacts.HasLinkBudgetOverflow;
+    }
+
+    private static string CreateListMarkerPrefix(string marker, int nesting)
+    {
+        return new string(' ', nesting * 2) + marker;
+    }
+
+    private static OpenCodeRichTextLineSpec CreateRichLine(
+        InlineRenderResult inline,
+        OpenCodeRichTextLineRole role,
+        int headingLevel,
+        int listDepth,
+        OpenCodeRichTextListContinuationKind continuationKind,
+        string? prefix = null)
+    {
+        var text = string.IsNullOrEmpty(prefix)
+            ? inline.Text
+            : $"{prefix}{(prefix.EndsWith(' ') ? string.Empty : " ")}{inline.Text}";
+        var prefixLength = text.Length - inline.Text.Length;
+        var spans = new List<OpenCodeRichTextSpanSpec>();
+        if (prefixLength > 0)
+        {
+            spans.Add(new OpenCodeRichTextSpanSpec(text[..prefixLength], OpenCodeRichTextSpanStyle.ListMarker));
+        }
+
+        spans.AddRange(inline.Spans);
+        return new OpenCodeRichTextLineSpec(
+            text,
+            role,
+            headingLevel,
+            listDepth,
+            continuationKind,
+            spans,
+            inline.LinkSpans.Select(link => link with { TextStart = link.TextStart + prefixLength }).ToArray());
+    }
+
+    private static OpenCodeRichTextLineSpec AddRichLinePrefix(
+        OpenCodeRichTextLineSpec? line,
+        string text,
+        string prefix,
+        OpenCodeRichTextListContinuationKind continuationKind,
+        int listDepth)
+    {
+        var prefixText = prefix.EndsWith(' ') ? prefix : $"{prefix} ";
+        if (line is null)
+        {
+            return new OpenCodeRichTextLineSpec(
+                prefixText + text,
+                OpenCodeRichTextLineRole.Paragraph,
+                0,
+                listDepth,
+                continuationKind,
+                [
+                    new OpenCodeRichTextSpanSpec(prefixText, OpenCodeRichTextSpanStyle.ListMarker),
+                    new OpenCodeRichTextSpanSpec(text, OpenCodeRichTextSpanStyle.None),
+                ],
+                Array.Empty<OpenCodeRichTextLinkSpec>());
+        }
+
+        return line with
+        {
+            Text = prefixText + line.Text,
+            ListDepth = listDepth,
+            ContinuationKind = continuationKind,
+            Spans = new[] { new OpenCodeRichTextSpanSpec(prefixText, OpenCodeRichTextSpanStyle.ListMarker) }
+                .Concat(line.Spans)
+                .ToArray(),
+            LinkSpans = line.LinkSpans.Select(link => link with { TextStart = link.TextStart + prefixText.Length }).ToArray(),
+        };
     }
 
     private static OpenCodeMarkdownBlockSpec RenderTable(Table table)
@@ -464,14 +601,22 @@ internal static class OpenCodeMarkdownRenderer
     {
         if (inline is null)
         {
-            return new InlineRenderResult(string.Empty, Array.Empty<OpenCodeExternalTargetSpec>(), OpenCodeRenderedSurfaceFacts.OrdinaryText());
+            return new InlineRenderResult(
+                string.Empty,
+                Array.Empty<OpenCodeExternalTargetSpec>(),
+                Array.Empty<OpenCodeRichTextSpanSpec>(),
+                Array.Empty<OpenCodeRichTextLinkSpec>(),
+                OpenCodeRenderedSurfaceFacts.OrdinaryText());
         }
 
         var state = new InlineRenderState(collectLinks: true);
         RenderInlineChildren(inline, state);
+        state.TrimAndNormalize();
         return new InlineRenderResult(
-            NormalizeTaskMarkerSpacing(state.Text.ToString().Trim()),
+            state.Text.ToString(),
             state.Links.ToArray(),
+            state.Spans.ToArray(),
+            state.LinkSpans.ToArray(),
             CreateInlineTextSurfaceFacts(state));
     }
 
@@ -484,7 +629,8 @@ internal static class OpenCodeMarkdownRenderer
 
         var state = new InlineRenderState(collectLinks: false);
         RenderInlineChildren(inline, state);
-        return NormalizeTaskMarkerSpacing(state.Text.ToString().Trim());
+        state.TrimAndNormalize();
+        return state.Text.ToString();
     }
 
     private static void RenderInlineChildren(ContainerInline inline, InlineRenderState state)
@@ -512,10 +658,16 @@ internal static class OpenCodeMarkdownRenderer
                 state.Append(literal.Content.ToString());
                 break;
             case CodeInline code:
-                state.Append(code.Content);
+                using (state.PushStyle(OpenCodeRichTextSpanStyle.InlineCode))
+                {
+                    state.Append(code.Content);
+                }
                 break;
             case LineBreakInline:
                 state.Append(Environment.NewLine);
+                break;
+            case EmphasisInline emphasis:
+                RenderEmphasis(emphasis, state);
                 break;
             case LinkInline link:
                 RenderLink(link, state);
@@ -529,6 +681,22 @@ internal static class OpenCodeMarkdownRenderer
             default:
                 RenderKnownExtensionInline(inline, state);
                 break;
+        }
+    }
+
+    private static void RenderEmphasis(EmphasisInline emphasis, InlineRenderState state)
+    {
+        var style = emphasis.DelimiterChar == '~'
+            ? OpenCodeRichTextSpanStyle.Strikethrough
+            : emphasis.DelimiterCount >= 3
+                ? OpenCodeRichTextSpanStyle.Strong | OpenCodeRichTextSpanStyle.Emphasis
+                : emphasis.DelimiterCount >= 2
+                    ? OpenCodeRichTextSpanStyle.Strong
+                    : OpenCodeRichTextSpanStyle.Emphasis;
+
+        using (state.PushStyle(style))
+        {
+            RenderInlineChildren(emphasis, state);
         }
     }
 
@@ -575,27 +743,60 @@ internal static class OpenCodeMarkdownRenderer
         }
 
         var displayName = string.IsNullOrWhiteSpace(label) ? target : label;
-        state.Append(displayName);
         if (string.IsNullOrWhiteSpace(target))
         {
+            state.Append(displayName);
             return;
         }
 
         if (IsAllowedExternalTarget(target))
         {
-            state.AddLink(displayName, target, InferOpenKind(target));
+            if (state.TryBeginLink(displayName, target, InferOpenKind(target), out var linkScope))
+            {
+                using (linkScope)
+                using (state.PushStyle(OpenCodeRichTextSpanStyle.Link))
+                {
+                    if (string.IsNullOrWhiteSpace(label))
+                    {
+                        state.Append(target);
+                    }
+                    else
+                    {
+                        RenderInlineChildren(link, state);
+                    }
+                }
+            }
+            else
+            {
+                state.Append(displayName);
+            }
+
             return;
         }
 
+        state.Append(displayName);
         state.Append($" ({target})");
     }
 
     private static void RenderKnownExtensionInline(Inline inline, InlineRenderState state)
     {
+        if (string.Equals(inline.GetType().Name, "HtmlEntityInline", StringComparison.Ordinal))
+        {
+            var transcoded = inline.GetType().GetProperty("Transcoded")?.GetValue(inline)?.ToString();
+            if (!string.IsNullOrEmpty(transcoded))
+            {
+                state.Append(transcoded);
+                return;
+            }
+        }
+
         if (string.Equals(inline.GetType().Name, "TaskList", StringComparison.Ordinal))
         {
             var checkedValue = inline.GetType().GetProperty("Checked")?.GetValue(inline) as bool?;
-            state.Append(checkedValue == true ? "[x] " : "[ ] ");
+            using (state.PushStyle(OpenCodeRichTextSpanStyle.ListMarker))
+            {
+                state.Append(checkedValue == true ? "[x]" : "[ ]");
+            }
             return;
         }
 
@@ -746,6 +947,8 @@ internal static class OpenCodeMarkdownRenderer
     {
         private readonly bool _collectLinks;
         private readonly HashSet<string> _seenTargets = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Stack<OpenCodeRichTextSpanStyle> _styleStack = new();
+        private OpenCodeRichTextSpanStyle _currentStyle;
 
         public InlineRenderState(bool collectLinks)
         {
@@ -755,6 +958,10 @@ internal static class OpenCodeMarkdownRenderer
         public StringBuilder Text { get; } = new();
 
         public List<OpenCodeExternalTargetSpec> Links { get; } = [];
+
+        public List<OpenCodeRichTextSpanSpec> Spans { get; } = [];
+
+        public List<OpenCodeRichTextLinkSpec> LinkSpans { get; } = [];
 
         public int NodeCount { get; set; }
 
@@ -768,24 +975,35 @@ internal static class OpenCodeMarkdownRenderer
         {
             if (!string.IsNullOrEmpty(text))
             {
-                Text.Append(NormalizeNewlines(text));
+                AppendNormalized(NormalizeNewlines(text), _currentStyle, null);
             }
         }
 
-        public void AddLink(string displayName, string target, OpenCodeExternalOpenKind kind)
+        public IDisposable PushStyle(OpenCodeRichTextSpanStyle style)
         {
-            if (!_collectLinks || !_seenTargets.Add(target))
+            _styleStack.Push(_currentStyle);
+            _currentStyle |= style;
+            return new PopStyleScope(this);
+        }
+
+        public bool TryBeginLink(string displayName, string target, OpenCodeExternalOpenKind kind, out IDisposable linkScope)
+        {
+            linkScope = NullScope.Instance;
+            if (!_collectLinks)
             {
-                return;
+                return false;
             }
 
-            if (Links.Count >= MaxLinksPerBlock)
+            if (LinkSpans.Count >= MaxLinksPerBlock)
             {
                 HasLinkBudgetOverflow = true;
-                return;
+                return false;
             }
 
-            Links.Add(new OpenCodeExternalTargetSpec(displayName, target, kind));
+            var linkId = $"link-{LinkSpans.Count}";
+            var start = Text.Length;
+            linkScope = new LinkScope(this, linkId, start, displayName, target, kind);
+            return true;
         }
 
         public void AppendInlineTruncation()
@@ -802,6 +1020,226 @@ internal static class OpenCodeMarkdownRenderer
         public void MarkUnknownInlineFallback()
         {
             HasUnknownInlineFallback = true;
+        }
+
+        public void TrimAndNormalize()
+        {
+            var originalText = Text.ToString();
+            var text = originalText.Trim();
+            if (text.Length == Text.Length && string.Equals(text, originalText, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var leadingTrim = CountLeadingTrim(originalText);
+            var trailingTrimStart = Text.Length - CountTrailingTrim(originalText);
+            Text.Clear();
+            Text.Append(text);
+
+            var spans = Spans.ToArray();
+            Spans.Clear();
+            var originalStart = 0;
+            foreach (var span in spans)
+            {
+                var originalEnd = originalStart + span.Text.Length;
+                if (originalEnd <= leadingTrim || originalStart >= trailingTrimStart)
+                {
+                    originalStart = originalEnd;
+                    continue;
+                }
+
+                var clippedStart = Math.Max(originalStart, leadingTrim);
+                var clippedEnd = Math.Min(originalEnd, trailingTrimStart);
+                var clippedText = span.Text.Substring(clippedStart - originalStart, clippedEnd - clippedStart);
+                AddSpan(clippedText, span.Style, span.LinkId);
+                originalStart = originalEnd;
+            }
+
+            RecalculateLinkSpansFromText();
+        }
+
+        private static int CountLeadingTrim(string value)
+        {
+            var count = 0;
+            while (count < value.Length && char.IsWhiteSpace(value[count]))
+            {
+                count++;
+            }
+
+            return count;
+        }
+
+        private static int CountTrailingTrim(string value)
+        {
+            var count = 0;
+            while (count < value.Length && char.IsWhiteSpace(value[^(count + 1)]))
+            {
+                count++;
+            }
+
+            return count;
+        }
+
+        private void RecalculateLinkSpansFromText()
+        {
+            if (LinkSpans.Count == 0)
+            {
+                return;
+            }
+
+            var existing = LinkSpans.ToArray();
+            LinkSpans.Clear();
+            var offset = 0;
+            foreach (var span in Spans)
+            {
+                if (!string.IsNullOrWhiteSpace(span.LinkId))
+                {
+                    var link = existing.FirstOrDefault(item => string.Equals(item.LinkId, span.LinkId, StringComparison.Ordinal));
+                    if (link is not null)
+                    {
+                        LinkSpans.Add(link with { TextStart = offset, TextLength = span.Text.Length, LabelText = span.Text });
+                    }
+                }
+
+                offset += span.Text.Length;
+            }
+        }
+
+        private void AppendNormalized(string text, OpenCodeRichTextSpanStyle style, string? linkId)
+        {
+            Text.Append(text);
+            AddSpan(text, style, linkId);
+        }
+
+        private void AddSpan(string text, OpenCodeRichTextSpanStyle style, string? linkId)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            if (Spans.Count > 0)
+            {
+                var previous = Spans[^1];
+                if (previous.Style == style && string.Equals(previous.LinkId, linkId, StringComparison.Ordinal))
+                {
+                    Spans[^1] = previous with { Text = previous.Text + text };
+                    return;
+                }
+            }
+
+            Spans.Add(new OpenCodeRichTextSpanSpec(text, style, linkId));
+        }
+
+        private sealed class LinkScope : IDisposable
+        {
+            private readonly InlineRenderState _state;
+            private readonly string _linkId;
+            private readonly int _start;
+            private readonly string _displayName;
+            private readonly string _target;
+            private readonly OpenCodeExternalOpenKind _kind;
+            private bool _disposed;
+
+            public LinkScope(InlineRenderState state, string linkId, int start, string displayName, string target, OpenCodeExternalOpenKind kind)
+            {
+                _state = state;
+                _linkId = linkId;
+                _start = start;
+                _displayName = displayName;
+                _target = target;
+                _kind = kind;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                var length = _state.Text.Length - _start;
+                if (length <= 0)
+                {
+                    return;
+                }
+
+                _state.ApplyLinkId(_start, length, _linkId);
+                var label = _state.Text.ToString(_start, length);
+                _state.LinkSpans.Add(new OpenCodeRichTextLinkSpec(_linkId, _start, length, label, _target, _kind));
+                if (_state._seenTargets.Add(_target))
+                {
+                    _state.Links.Add(new OpenCodeExternalTargetSpec(_displayName, _target, _kind));
+                }
+            }
+        }
+
+        private void ApplyLinkId(int start, int length, string linkId)
+        {
+            var existing = Spans.ToArray();
+            Spans.Clear();
+            var offset = 0;
+            foreach (var span in existing)
+            {
+                var spanStart = offset;
+                var spanEnd = offset + span.Text.Length;
+                var linkStart = start;
+                var linkEnd = start + length;
+                if (spanEnd <= linkStart || spanStart >= linkEnd)
+                {
+                    AddSpan(span.Text, span.Style, span.LinkId);
+                    offset = spanEnd;
+                    continue;
+                }
+
+                if (spanStart < linkStart)
+                {
+                    AddSpan(span.Text[..(linkStart - spanStart)], span.Style, span.LinkId);
+                }
+
+                var innerStart = Math.Max(spanStart, linkStart);
+                var innerEnd = Math.Min(spanEnd, linkEnd);
+                AddSpan(span.Text[(innerStart - spanStart)..(innerEnd - spanStart)], span.Style, linkId);
+
+                if (spanEnd > linkEnd)
+                {
+                    AddSpan(span.Text[(linkEnd - spanStart)..], span.Style, span.LinkId);
+                }
+
+                offset = spanEnd;
+            }
+        }
+
+        private sealed class PopStyleScope : IDisposable
+        {
+            private readonly InlineRenderState _state;
+            private bool _disposed;
+
+            public PopStyleScope(InlineRenderState state)
+            {
+                _state = state;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _state._currentStyle = _state._styleStack.Pop();
+            }
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+
+            public void Dispose()
+            {
+            }
         }
     }
 
