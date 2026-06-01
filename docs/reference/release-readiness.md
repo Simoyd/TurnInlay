@@ -7,6 +7,7 @@ This note records the current pre-release packaging and validation stance.
 - Product assemblies target `.NET 10` only; release validation and package inspection should expect `lib/net10.0` assets only.
 - The sample host is intentionally not packable; it remains a debug-container starter and manual smoke path.
 - Packages include the root `README.md` and `NOTICE` for context and upstream attribution.
+- The pre-release tech-demo may additionally produce an extracted app/demo artifact for manual review. That artifact is separate from the product NuGet packages and must not imply the sample hosts are product packages.
 
 ## First RC Scope
 - First RC is single/current-RID only: it supports the repo-selected custom sidecar identity supplied through the app-local or override path for the host's current RID, currently release `1.15.10-avalonia.20260524.1` or stamped dev `1.15.10-avalonia.dev`.
@@ -27,6 +28,15 @@ This note records the current pre-release packaging and validation stance.
 - Official OpenCode sidecars, old official runtime caches, and ambient `PATH` executables are rejected as fallbacks.
 - Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC. Publication/provenance for the selected `1.15.10-avalonia.20260524.1` custom release assets is still required before claiming release-artifact availability for that identity.
 
+## V0 Alpha Tech-Demo Stance
+- A manual/local v0 alpha tech-demo package is acceptable before final WU11/RC closeout if it is labeled as a pre-release/manual-review artifact and does not claim release-candidate readiness.
+- The minimum package-side evidence for that checkpoint is: release build/pack at the exact package commit, product package inspection, extracted app/demo artifact inspection when the demo includes a runnable app, package-facing notes/README wording, current-RID sidecar provenance for the demo path, and the safe automated test/risk evidence available at that commit.
+- The first pre-release tech-demo must cover the extracted self-hosting scenario routed through `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md`: running the packaged EXE directly from an app/demo copy installed or extracted outside the source checkout can target the WSL OpenCodeAvalonia repo path while keeping package-owned shell state and derived runtime storage separate from source-run/debug-run state; `run-windows.cmd` from PowerShell against the WSL source directory remains a separate source-checkout route.
+- The user/operator owns the demo acceptance pass: sidecar-security conversation, extracted-folder-to-WSL-repo manual smoke, DebugHost/SampleHost manual smoke, provider/demo-account setup safety, clean demo state, and review of screenshots/logs/diagnostics/snapshots/autosaves/shell-state files for secrets or local-path leakage.
+- HTTP/SSE between the host and built-in managed sidecar is acceptable for a local alpha demo only under the current built-in protections: loopback-only endpoint validation, generated Basic auth on runtime HTTP/SSE requests, selected custom current-RID sidecar artifact proof, fail-closed unsafe endpoint/auth behavior, and no host-provided arbitrary `ServerEndpoint` demo path.
+- If custom release assets/provenance for `1.15.10-avalonia.20260524.1` are not published/proven, the alpha notes must say the demo uses a local/dev current-RID sidecar artifact instead of implying public release-artifact availability.
+- This checkpoint does not replace final WU11 Windows/current-RID validation, formal RC packaging evidence, provider/account manual QA, formal accessibility validation, stable API review, CI automation, signing/checksum policy, multi-RID sidecar support, or package-managed sidecar acquisition.
+
 ## Current Not Claimed
 - Production-ready release posture.
 - Stable `1.0` API compatibility.
@@ -36,6 +46,7 @@ This note records the current pre-release packaging and validation stance.
 - Release-grade sidecar checksum/signature policy.
 - Full accessibility validation across supported operating systems.
 - Desktop-native IPC, PTY terminal, editor, browser, file-viewer, updater, or window-control parity in the reusable control.
+- Embedded terminal, editor, browser, or file-viewer surfaces as OpenCodeAvalonia repo-owned product or sample-host work; external opens remain delegated to host apps or the operating system.
 
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.

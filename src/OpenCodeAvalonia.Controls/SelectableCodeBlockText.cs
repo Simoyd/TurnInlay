@@ -24,6 +24,8 @@ internal sealed class SelectableCodeBlockText : SelectableTextBlock
         set => SetValue(CodeLinesProperty, value);
     }
 
+    protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

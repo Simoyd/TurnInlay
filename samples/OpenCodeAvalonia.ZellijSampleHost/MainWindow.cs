@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private const double ThinPaneGap = 1;
     private const double WorkspaceChromeGap = 4;
     private const double WorkspaceChromeRowHeight = 26;
+    private const double WorkspaceChromeControlHeight = 24;
     private const double WorkspaceChromeIconTarget = 24;
     private const double WorkspaceLeftRailWidth = 206;
     private const double WorkspaceLayoutSelectorTopMinWidth = 134;
@@ -37,7 +38,6 @@ public sealed class MainWindow : Window
     private const int MaxConcurrentPaneShutdowns = 3;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
-    private static readonly IBrush FocusCueBrush = Brush.Parse("#7AA2F7");
     private static readonly OpenCodePersistenceOptions PanePersistenceOptions = new()
     {
         Enabled = true,
@@ -61,7 +61,6 @@ public sealed class MainWindow : Window
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     private readonly Dictionary<string, Border> _paneSlotHosts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeControl> _mountedPaneControls = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, TextBlock> _workspaceActivityBadges = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<TextBlock>> _paneActivityBadges = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TextBlock> _panePlaceholderStatusBlocks = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
@@ -76,17 +75,19 @@ public sealed class MainWindow : Window
         IsHitTestVisible = false,
     };
     private readonly Grid _workspaceHeaderContent = new() { Focusable = false };
-    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
-    private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
+    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
+    private readonly Button _addPaneButton = new() { Content = "+ Pane", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
     private bool _rendering;
+    private bool _renderSchedulerRunning;
     private long _renderGeneration;
     private string _paneGridLayoutFingerprint = string.Empty;
     private CancellationTokenSource? _renderHydrationCts;
     private Task _renderHydrationTask = Task.CompletedTask;
     private FocusRestoreTarget? _lastRenderFocusRestoreTarget;
+    private PendingRenderRequest? _pendingRenderRequest;
     private int _renderHydrationCancellationDisposalCount;
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
@@ -121,7 +122,11 @@ public sealed class MainWindow : Window
 
     private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
 
+    internal sealed record RenderPlaceholderCommitContext(long Generation, string Reason);
+
     internal sealed record RenderHydrationGateContext(long Generation, string Reason, string PaneId, CancellationToken CancellationToken);
+
+    private sealed record PendingRenderRequest(long Generation, string Reason, FocusRestoreTarget? FocusedTarget);
 
     private sealed record PaneOperationSnapshot(string PaneId, long OperationGeneration);
 
@@ -269,6 +274,8 @@ public sealed class MainWindow : Window
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+
+    internal Action<RenderPlaceholderCommitContext>? RenderPlaceholderCommitGateForTesting { get; set; }
 
     internal Func<RenderHydrationGateContext, Task>? RenderHydrationGateForTesting { get; set; }
 
@@ -1104,7 +1111,7 @@ public sealed class MainWindow : Window
         _layoutSelector.Classes.Add("zellijChromeCombo");
         ToolTip.SetTip(_layoutSelector, "Choose the active Zellij sample layout.");
 
-        var placementButton = new Button { Content = "⇄", MinHeight = WorkspaceChromeRowHeight, MinWidth = WorkspaceChromeIconTarget, Width = WorkspaceChromeIconTarget, Padding = new Thickness(0) };
+        var placementButton = new Button { Content = "⇄", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight, MinWidth = WorkspaceChromeIconTarget, Width = WorkspaceChromeIconTarget, Padding = new Thickness(0) };
         placementButton.Classes.Add("zellijChromeButton");
         placementButton.Classes.Add("zellijWorkspaceAction");
         placementButton.Click += (_, _) => ToggleWorkspaceHeaderPlacement();
@@ -1119,6 +1126,9 @@ public sealed class MainWindow : Window
         return new WrapPanel
         {
             Orientation = Orientation.Horizontal,
+            Height = WorkspaceChromeControlHeight,
+            Margin = new Thickness(0, 1),
+            VerticalAlignment = VerticalAlignment.Center,
             Focusable = false,
             Children =
             {
@@ -1126,7 +1136,11 @@ public sealed class MainWindow : Window
                 _addPaneButton,
                 _layoutSelector,
             },
-        }.Also(panel => AutomationProperties.SetName(panel, "Workspace header controls"));
+        }.Also(panel =>
+        {
+            panel.Classes.Add("zellijWorkspaceControls");
+            AutomationProperties.SetName(panel, "Workspace header controls");
+        });
     }
 
     private void RefreshLayoutSelectorOptions(IReadOnlyList<ZellijPaneDescriptor> panes)
@@ -1224,24 +1238,60 @@ public sealed class MainWindow : Window
             return;
         }
 
-        if (_rendering)
-        {
-            return;
-        }
-
         var generation = unchecked(++_renderGeneration);
-        var hydrationCts = new CancellationTokenSource();
+        var resolvedFocusedTarget = focusedTarget ?? CaptureFocusedRestoreTarget();
         var previousHydrationCts = _renderHydrationCts;
         var previousHydrationTask = _renderHydrationTask;
-        _renderHydrationCts = hydrationCts;
+        _renderHydrationCts = null;
+        _pendingRenderRequest = new PendingRenderRequest(generation, reason, resolvedFocusedTarget);
         previousHydrationCts?.Cancel();
         if (previousHydrationCts is not null)
         {
             _ = DisposeCancellationTokenSourceAfterCompletionAsync(previousHydrationCts, previousHydrationTask);
         }
 
-        var hydrationItems = CommitRenderPlaceholders(generation, hydrationCts.Token, focusedTarget);
-        _renderHydrationTask = HydrateRenderAsync(generation, reason, hydrationItems, hydrationCts.Token);
+        RunPendingRenderRequests();
+    }
+
+    private void RunPendingRenderRequests()
+    {
+        if (_renderSchedulerRunning)
+        {
+            return;
+        }
+
+        _renderSchedulerRunning = true;
+        try
+        {
+            while (_pendingRenderRequest is { } request)
+            {
+                _pendingRenderRequest = null;
+                var hydrationCts = new CancellationTokenSource();
+                IReadOnlyList<RenderHydrationItem> hydrationItems;
+                try
+                {
+                    hydrationItems = CommitRenderPlaceholders(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
+                }
+                catch
+                {
+                    hydrationCts.Dispose();
+                    throw;
+                }
+
+                if (request.Generation != _renderGeneration || hydrationCts.IsCancellationRequested)
+                {
+                    hydrationCts.Dispose();
+                    continue;
+                }
+
+                _renderHydrationCts = hydrationCts;
+                _renderHydrationTask = HydrateRenderAsync(request.Generation, request.Reason, hydrationItems, hydrationCts.Token);
+            }
+        }
+        finally
+        {
+            _renderSchedulerRunning = false;
+        }
     }
 
     private async Task DisposeCancellationTokenSourceAfterCompletionAsync(CancellationTokenSource cancellationTokenSource, Task task)
@@ -1261,14 +1311,13 @@ public sealed class MainWindow : Window
         }
     }
 
-    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
+    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
     {
         focusedTarget ??= CaptureFocusedRestoreTarget();
         _lastRenderFocusRestoreTarget = focusedTarget;
         _rendering = true;
         try
         {
-            _workspaceActivityBadges.Clear();
             _paneActivityBadges.Clear();
             _panePlaceholderStatusBlocks.Clear();
             _tabButtons.Children.Clear();
@@ -1328,6 +1377,7 @@ public sealed class MainWindow : Window
                 : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
             PlaceholderCommittedRenderGenerationForTesting = generation;
             RestoreFocus(focusedTarget);
+            RenderPlaceholderCommitGateForTesting?.Invoke(new RenderPlaceholderCommitContext(generation, reason));
             return paneSlotAssignments
                 .Select(assignment => new RenderHydrationItem(assignment.Pane.Id, assignment, cancellationToken))
                 .ToArray();
@@ -1416,12 +1466,11 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         var tabContent = CreateWorkspaceTabContent(tab, icon, titleText);
-        var activityBadge = CreateWorkspaceActivityBadge(tab);
 
         var selectButton = new Button
         {
             Content = tabContent,
-            FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
+            FontWeight = FontWeight.Normal,
             MinWidth = 0,
             MinHeight = WorkspaceChromeRowHeight,
             MaxWidth = _workspaceHeadersOnLeft ? WorkspaceLeftSelectMaxWidth : 196,
@@ -1435,21 +1484,6 @@ public sealed class MainWindow : Window
         }
 
         var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
-        selectButton.GotFocus += (_, _) =>
-        {
-            if (!selectButton.Classes.Contains("zellijWorkspaceFocus"))
-            {
-                selectButton.Classes.Add("zellijWorkspaceFocus");
-            }
-
-            selectButton.BorderBrush = FocusCueBrush;
-        };
-        selectButton.LostFocus += (_, _) =>
-        {
-            selectButton.Classes.Remove("zellijWorkspaceFocus");
-            selectButton.ClearValue(BorderBrushProperty);
-        };
-
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
@@ -1497,12 +1531,10 @@ public sealed class MainWindow : Window
         {
             MinHeight = WorkspaceChromeRowHeight,
             Focusable = false,
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
         };
         itemContent.Children.Add(selectButton);
-        Grid.SetColumn(activityBadge, 1);
-        itemContent.Children.Add(activityBadge);
-        Grid.SetColumn(removeButton, 2);
+        Grid.SetColumn(removeButton, 1);
         itemContent.Children.Add(removeButton);
 
         var item = new Border
@@ -1539,15 +1571,9 @@ public sealed class MainWindow : Window
         item.Classes.Add("zellijWorkspaceTab");
         item.Classes.Add(_workspaceHeadersOnLeft ? "zellijWorkspaceVerticalTab" : "zellijWorkspaceHorizontalTab");
         item.Classes.Add(isActive ? "zellijWorkspaceTabActive" : "zellijWorkspaceTabInactive");
-        if (ShouldShowWorkspaceDividerAfter(tabIndex))
-        {
-            item.Classes.Add("zellijWorkspaceDividerAfter");
-        }
-
         if (isActive)
         {
             item.Classes.Add("zellijChromeActive");
-            item.Margin = _workspaceHeadersOnLeft ? new Thickness(0, 0, -1, 0) : new Thickness(0, 0, 0, -1);
             item.SetValue(Panel.ZIndexProperty, 1);
         }
 
@@ -1587,23 +1613,6 @@ public sealed class MainWindow : Window
                 titleText,
             },
         };
-    }
-
-    private bool ShouldShowWorkspaceDividerAfter(int tabIndex)
-    {
-        if (_workspaceHeadersOnLeft)
-        {
-            return false;
-        }
-
-        var tab = _tabs[tabIndex];
-        if (string.Equals(tab.Id, ActiveTab.Id, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return tabIndex == _tabs.Count - 1
-            || !string.Equals(_tabs[tabIndex + 1].Id, ActiveTab.Id, StringComparison.Ordinal);
     }
 
     private static bool HasVisualAncestor<T>(object? source)
@@ -1882,7 +1891,7 @@ public sealed class MainWindow : Window
         var selectButton = new Button
         {
             Content = selectContent,
-            FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal,
+            FontWeight = FontWeight.Normal,
             MinWidth = 0,
             MinHeight = WorkspaceChromeRowHeight,
             MaxWidth = StackedPaneTabMaxWidth + 24,
@@ -2369,15 +2378,6 @@ public sealed class MainWindow : Window
         return string.IsNullOrWhiteSpace(activity) ? status : $"{activity} {status}";
     }
 
-    private Control CreateWorkspaceActivityBadge(ZellijSampleTab tab)
-    {
-        var text = CreateWorkspaceActivityBadgeText(tab);
-        var badge = CreateActivityBadge($"Workspace activity for {tab.Title}", text, CreateWorkspaceActivityHelpText(tab));
-        _workspaceActivityBadges[tab.Id] = (TextBlock)badge.Child!;
-        UpdateActivityBadgeClasses(badge, ResolveWorkspaceActivityClass(tab));
-        return badge;
-    }
-
     private Border CreatePaneActivityBadge(ZellijSamplePane pane, string automationName)
     {
         var text = CreatePaneActivityBadgeText(pane);
@@ -2425,11 +2425,6 @@ public sealed class MainWindow : Window
 
     private void RefreshLightweightPaneActivityChrome(ZellijSamplePane pane)
     {
-        if (TryFindPaneOwner(pane, out var ownerTab))
-        {
-            UpdateWorkspaceActivityBadge(ownerTab);
-        }
-
         if (_paneActivityBadges.TryGetValue(pane.Id, out var badges))
         {
             var text = CreatePaneActivityBadgeText(pane);
@@ -2461,25 +2456,6 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void UpdateWorkspaceActivityBadge(ZellijSampleTab tab)
-    {
-        if (!_workspaceActivityBadges.TryGetValue(tab.Id, out var badgeText))
-        {
-            return;
-        }
-
-        var text = CreateWorkspaceActivityBadgeText(tab);
-        var helpText = CreateWorkspaceActivityHelpText(tab);
-        badgeText.Text = text;
-        if (badgeText.Parent is Border badge)
-        {
-            badge.IsVisible = !string.IsNullOrWhiteSpace(text);
-            UpdateActivityBadgeClasses(badge, ResolveWorkspaceActivityClass(tab));
-            AutomationProperties.SetHelpText(badge, helpText);
-            ToolTip.SetTip(badge, helpText);
-        }
-    }
-
     private static void UpdateActivityBadgeClasses(Border badge, string activityClass)
     {
         badge.Classes.Remove("zellijActivityRunning");
@@ -2491,77 +2467,6 @@ public sealed class MainWindow : Window
         {
             badge.Classes.Add(activityClass);
         }
-    }
-
-    private static string CreateWorkspaceActivityBadgeText(ZellijSampleTab tab)
-    {
-        if (tab.Panes.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var attentionCount = tab.Panes.Count(static pane => pane.HasPendingApprovalRequest || pane.HasPendingQuestionRequest);
-        if (attentionCount > 0)
-        {
-            return attentionCount == 1 ? "Approval" : $"Approval {attentionCount}";
-        }
-
-        var errorCount = tab.Panes.Count(static pane => pane.HasRaisedError || pane.StartupFailed);
-        if (errorCount > 0)
-        {
-            return errorCount == 1 ? "Error" : $"Errors {errorCount}";
-        }
-
-        var pendingCount = tab.Panes.Count(static pane => pane.IsOperationInProgress);
-        if (pendingCount > 0)
-        {
-            return pendingCount == 1 ? "Pending" : $"Pending {pendingCount}";
-        }
-
-        var runningCount = tab.Panes.Count(static pane => IsPaneRunningOrThinking(pane));
-        if (runningCount > 0)
-        {
-            return runningCount == 1 ? "Working" : $"Working {runningCount}";
-        }
-
-        var sessionCount = tab.Panes.Count(static pane => HasPaneSessionActivity(pane));
-        return sessionCount > 0 ? $"Session {sessionCount}" : string.Empty;
-    }
-
-    private static string CreateWorkspaceActivityHelpText(ZellijSampleTab tab)
-    {
-        var details = tab.Panes
-            .Select(CreatePaneActivityHelpText)
-            .Where(static detail => !string.IsNullOrWhiteSpace(detail))
-            .ToArray();
-        return details.Length == 0
-            ? $"No active pane activity recorded for {tab.Title}."
-            : $"{tab.Title}: {string.Join(" ", details)}";
-    }
-
-    private static string ResolveWorkspaceActivityClass(ZellijSampleTab tab)
-    {
-        if (tab.Panes.Any(static pane => pane.HasPendingApprovalRequest || pane.HasPendingQuestionRequest))
-        {
-            return "zellijActivityAttention";
-        }
-
-        if (tab.Panes.Any(static pane => pane.HasRaisedError || pane.StartupFailed))
-        {
-            return "zellijActivityError";
-        }
-
-        if (tab.Panes.Any(static pane => pane.IsOperationInProgress))
-        {
-            return "zellijActivityPending";
-        }
-
-        if (tab.Panes.Any(static pane => IsPaneRunningOrThinking(pane)))
-        {
-            return "zellijActivityRunning";
-        }
-
-        return tab.Panes.Any(static pane => HasPaneSessionActivity(pane)) ? "zellijActivitySession" : string.Empty;
     }
 
     private static string CreatePaneActivityBadgeText(ZellijSamplePane pane)
@@ -3279,6 +3184,9 @@ public sealed class MainWindow : Window
         finally
         {
             EndPaneOperation(pane, operationGeneration);
+            var statusBeforeRender = _statusText;
+            RequestRender("pane startup finished");
+            _statusText = statusBeforeRender;
         }
     }
 

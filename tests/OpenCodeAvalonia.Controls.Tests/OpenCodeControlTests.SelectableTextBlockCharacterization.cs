@@ -1,0 +1,613 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextRendersHeadingAndBodyInlinesWithoutTextFallback()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = new[]
+            {
+                new OpenCodeTextBlockViewItem(
+                    "msg-rich-prose",
+                    OpenCodeTextBlockKind.Heading,
+                    "AdapterHead",
+                    1,
+                    null,
+                    string.Empty,
+                    null,
+                    Array.Empty<OpenCodeCodeLineViewItem>(),
+                    Array.Empty<OpenCodeExternalTargetViewItem>()),
+                OpenCodeTextBlockViewItem.CreateParagraph("msg-rich-prose", "AdapterBody wraps through alpha beta gamma delta AdapterEnd"),
+            };
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 170,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Null(block.Text);
+            Assert.NotNull(block.Inlines);
+            Assert.Contains(block.Inlines!.OfType<Run>(), run => string.Equals(run.Text, "AdapterHead\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(block.Inlines!.OfType<Run>(), run => NormalizeNewlines(run.Text)?.Contains("AdapterBody", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(block.Inlines!, inline => inline is LineBreak);
+            Assert.True(block.Inlines!.OfType<Run>().Count(run => NormalizeNewlines(run.Text)?.EndsWith('\n') == true) >= sourceBlocks.Length - 1);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextRendersStyledMarkdownRunsAndContextLinkActions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("## Text Formatting\n\nThis has **bold**, *italic*, ~~strike~~, `code`, a [link label](https://example.com/docs), and ~~[struck link](https://example.com/strike)~~.")
+                .Bind("msg-rich-inline");
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 260,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Null(block.Text);
+            var runs = block.Inlines!.OfType<Run>().ToArray();
+            Assert.Contains(runs, run => run.Text?.StartsWith("Text Formatting", StringComparison.Ordinal) == true && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text == "bold" && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text == "italic" && run.FontStyle == FontStyle.Italic);
+            Assert.Contains(runs, run => run.Text == "strike" && run.TextDecorations is { Count: 1 });
+            Assert.Contains(runs, run => run.Text == "code" && run.FontFamily?.ToString().Contains("Cascadia", StringComparison.Ordinal) == true);
+            Assert.Contains(runs, run => run.Text == "link label" && run.TextDecorations is { Count: 1 });
+            Assert.Contains(runs, run => run.Text == "struck link" && run.TextDecorations is { Count: >= 2 });
+            Assert.NotNull(block.ContextMenu);
+            var menuItems = block.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Open link", StringComparison.Ordinal) == true);
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy target", StringComparison.Ordinal) == true);
+            Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy text", StringComparison.Ordinal) == true);
+            Assert.Contains("https://example.com/docs", ToolTip.GetTip(block)?.ToString(), StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextCtrlClickOpensExactlyOnceAndCtrlDragDoesNotOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Plain [link label](https://example.com/docs) tail.")
+                .Bind("msg-link-click-once");
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Plain link label tail.";
+            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.Control);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.Control);
+            await WaitForLayoutAsync(2);
+
+            var openedTarget = Assert.Single(opened);
+            Assert.Equal("https://example.com/docs", openedTarget.Target);
+
+            block.SelectionStart = 0;
+            block.SelectionEnd = "Plain".Length;
+            Assert.Equal("Plain", block.SelectedText);
+            CtrlClick(window, linkPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/docs", opened[^1].Target);
+
+            CtrlDrag(window, linkPoint, new Point(linkPoint.X + 2, linkPoint.Y));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(3, opened.Count);
+            Assert.Equal("https://example.com/docs", opened[^1].Target);
+
+            var tailPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("tail", StringComparison.Ordinal), "tail".Length, leadingEdge: false);
+            CtrlDrag(window, linkPoint, tailPoint);
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal(3, opened.Count);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextHitsDuplicateAndWrappedLinksByTextPositionAndFailsClosedInBlankSpace()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Alpha [same](https://example.com/first) filler words force wrap before [same](https://example.com/second) tail")
+                .Bind("msg-link-hit-test");
+            var block = new SelectableRichProseText
+            {
+                Width = 210,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Alpha same filler words force wrap before same tail";
+            Assert.True(block.TextLayout.TextLines.Count > 1, "Expected wrapped link test text.");
+            var firstStart = expectedText.IndexOf("same", StringComparison.Ordinal);
+            var secondStart = expectedText.LastIndexOf("same", StringComparison.Ordinal);
+            Assert.NotEqual(firstStart, secondStart);
+
+            var secondPoint = GetNativeTextPositionPoint(window, block, secondStart, "same".Length);
+            CtrlClick(window, secondPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("https://example.com/second", Assert.Single(opened).Target);
+
+            var firstPoint = GetNativeTextPositionPoint(window, block, firstStart, "same".Length);
+            CtrlClick(window, firstPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/first", opened[^1].Target);
+
+            var (line, lineTop) = GetTextLineForPosition(block, secondStart);
+            var blankLocalPoint = new Point(Math.Min(block.Bounds.Width - 3, line.Width + 12), lineTop + (line.Height / 2));
+            Assert.True(blankLocalPoint.X > line.Width + 1, $"Expected blank point after wrapped link. Blank={blankLocalPoint}, LineWidth={line.Width}, Bounds={block.Bounds}.");
+            var blankWindowPoint = block.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankWindowPoint);
+
+            CtrlClick(window, blankWindowPoint!.Value);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextSelectsThroughScreenshotPayloadIncludingLinkLabel()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("""
+            ## Text Formatting
+
+            This paragraph includes **bold text**, *italic text*, ***bold italic text***, ~~strikethrough text~~, `inline code`, and a [link to GitHub](https://github.com).
+            """).Bind("msg-screenshot-select");
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 620,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var expectedText = NormalizeNewlines(island.Text)!;
+            var window = new Window
+            {
+                Width = 760,
+                Height = 620,
+                Content = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Padding = new Thickness(16, 96, 16, 16),
+                    Child = block,
+                },
+            };
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, expectedText, "Text Formatting", "link to GitHub", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextPlainClickSelectsAndContextMenuOpensLink()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Plain [link label](https://example.com/docs) tail.")
+                .Bind("msg-link-click");
+            var block = new SelectableRichProseText
+            {
+                Width = 240,
+                Background = Brushes.Transparent,
+                Blocks = sourceBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            OpenCodeExternalTargetViewItem? opened = null;
+            block.LinkOpenRequested += (_, args) => opened = args.Target;
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            const string expectedText = "Plain link label tail.";
+            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(opened);
+
+            var tailPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("tail", StringComparison.Ordinal), "tail".Length, leadingEdge: false);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(tailPoint, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(tailPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(opened);
+
+            var openItem = block.ContextMenu!.Items.OfType<MenuItem>().First(item => Equals(item.Header, "Open link"));
+            openItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.NotNull(opened);
+            Assert.Equal("https://example.com/docs", opened!.Target);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NativePointerSelectionSpansPlainWrappedText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string text = "PlainStart wraps through alpha beta gamma delta epsilon zeta eta theta iota kappa PlainEnd tail";
+            var block = CreateWrappedSelectableTextBlock();
+            block.Text = text;
+
+            var window = CreateSelectableTextWindow(block);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, text, "PlainStart", "PlainEnd", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NativePointerSelectionSpansUniformRichWrappedRuns()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var block = CreateWrappedSelectableTextBlock();
+            block.Text = null;
+            block.Inlines = new InlineCollection
+            {
+                new Run("RichStart wraps through alpha beta gamma delta epsilon zeta eta theta "),
+                new Run("RichBody continues through iota kappa lambda RichEnd tail"),
+            };
+
+            const string text = "RichStart wraps through alpha beta gamma delta epsilon zeta eta theta RichBody continues through iota kappa lambda RichEnd tail";
+            var window = CreateSelectableTextWindow(block);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, text, "RichStart", "RichEnd", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NativePointerSelectionSpansBoldHeadingRichWrappedRuns()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var block = CreateWrappedSelectableTextBlock();
+            block.Text = null;
+            block.Inlines = new InlineCollection
+            {
+                new Run("HeadKey ") { FontWeight = FontWeight.Bold },
+                new Run("BodyAlpha wraps through beta gamma delta epsilon zeta eta theta BodyOmega tail"),
+            };
+
+            const string text = "HeadKey BodyAlpha wraps through beta gamma delta epsilon zeta eta theta BodyOmega tail";
+            var window = CreateSelectableTextWindow(block);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, text, "HeadKey", "BodyOmega", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NativePointerSelectionSpansLargerBoldHeadingRichWrappedRuns()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var block = CreateWrappedSelectableTextBlock();
+            block.Text = null;
+            block.Inlines = new InlineCollection
+            {
+                new Run("BigHead ") { FontSize = 22, FontWeight = FontWeight.Bold },
+                new Run("BigBody wraps through beta gamma delta epsilon zeta eta theta BigOmega tail"),
+            };
+
+            const string text = "BigHead BigBody wraps through beta gamma delta epsilon zeta eta theta BigOmega tail";
+            var window = CreateSelectableTextWindow(block);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, text, "BigHead", "BigOmega", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NativePointerSelectionSpansSplitListPrefixRichWrappedRuns()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var block = CreateWrappedSelectableTextBlock();
+            block.Text = null;
+            block.Inlines = new InlineCollection
+            {
+                new Run("•"),
+                new Run(" "),
+                new Run("ListAlpha") { FontWeight = FontWeight.Bold },
+                new Run(" wraps through beta gamma delta epsilon zeta eta theta ListOmega tail"),
+            };
+
+            const string text = "• ListAlpha wraps through beta gamma delta epsilon zeta eta theta ListOmega tail";
+            var window = CreateSelectableTextWindow(block);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            await AssertNativeDragSelectionAsync(window, block, text, "•", "ListOmega", expectedWrapped: true);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static SelectableTextBlock CreateWrappedSelectableTextBlock()
+    {
+        return new SelectableTextBlock
+        {
+            Width = 170,
+            Background = Brushes.Transparent,
+            FontSize = 16,
+            TextWrapping = TextWrapping.Wrap,
+        };
+    }
+
+    private static Window CreateSelectableTextWindow(SelectableTextBlock block)
+    {
+        return new Window
+        {
+            Width = 260,
+            Height = 620,
+            Content = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = new Thickness(16, 96, 16, 16),
+                Child = block,
+            },
+        };
+    }
+
+    private static async Task AssertNativeDragSelectionAsync(
+        Window window,
+        SelectableTextBlock block,
+        string expectedText,
+        string startToken,
+        string endToken,
+        bool expectedWrapped)
+    {
+        Assert.True(block.Bounds.Width > 0, "Selectable text must be laid out before dragging.");
+        Assert.True(block.Bounds.Height > 0, "Selectable text must be laid out before dragging.");
+        Assert.True(!expectedWrapped || block.TextLayout.TextLines.Count > 1, $"Expected wrapped text layout for '{expectedText}'.");
+
+        var startIndex = expectedText.IndexOf(startToken, StringComparison.Ordinal);
+        Assert.True(startIndex >= 0, $"Missing start token '{startToken}'.");
+        var endTokenStart = expectedText.IndexOf(endToken, StringComparison.Ordinal);
+        Assert.True(endTokenStart >= 0, $"Missing end token '{endToken}'.");
+        var start = GetValidatedGlyphPoint(window, block, startIndex, startToken.Length, leadingEdge: true);
+        var end = GetValidatedGlyphPoint(window, block, endTokenStart, endToken.Length, leadingEdge: false);
+
+        window.MouseMove(start, RawInputModifiers.None);
+        await WaitForLayoutAsync(1);
+        window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+        await WaitForLayoutAsync(1);
+        Assert.True(block.IsFocused, "Pointer press should focus the native selectable text owner without test pre-focus.");
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        await WaitForLayoutAsync(1);
+        window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+        await WaitForLayoutAsync(2);
+
+        var selectedText = NormalizeNewlines(block.SelectedText);
+        Assert.False(string.IsNullOrWhiteSpace(selectedText));
+        Assert.NotNull(selectedText);
+        Assert.Contains(startToken, selectedText!, StringComparison.Ordinal);
+        Assert.Contains(endToken, selectedText!, StringComparison.Ordinal);
+        Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
+    }
+
+    private static Point GetValidatedGlyphPoint(
+        Window window,
+        SelectableTextBlock block,
+        int tokenStart,
+        int tokenLength,
+        bool leadingEdge)
+    {
+        var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
+        var localPoint = new Point(
+            glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
+            glyphRect.Y + (glyphRect.Height / 2));
+
+        var hitPoint = localPoint;
+        var layoutHit = block.TextLayout.HitTestPoint(hitPoint);
+        Assert.InRange(layoutHit.TextPosition, tokenStart, tokenStart + tokenLength);
+
+        var windowPoint = block.TranslatePoint(localPoint, window);
+        Assert.NotNull(windowPoint);
+        var ownerHit = window.InputHitTest(windowPoint!.Value);
+        Assert.True(
+            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
+        return windowPoint.Value;
+    }
+
+    private static Rect GetValidatedGlyphRect(SelectableTextBlock block, int tokenStart, int tokenLength, bool leadingEdge)
+    {
+        var glyphBounds = block.TextLayout.HitTestTextRange(tokenStart, tokenLength)
+            .Where(rect => rect.Width > 0 && rect.Height > 0)
+            .ToArray();
+        var glyphRect = glyphBounds.Length == 0
+            ? block.TextLayout.HitTestTextPosition(leadingEdge ? tokenStart : tokenStart + tokenLength - 1)
+            : leadingEdge ? glyphBounds.First() : glyphBounds.Last();
+        Assert.True(glyphRect.Width > 0 && glyphRect.Height > 0, $"Expected text layout to expose a positive rectangle for token range {tokenStart}..{tokenStart + tokenLength}. Lines={string.Join(";", block.TextLayout.TextLines.Select(line => $"{line.FirstTextSourceIndex}+{line.Length}@{line.Height}"))}.");
+        return glyphRect;
+    }
+
+    private static Point GetNativeTextPositionPoint(Window window, SelectableTextBlock block, int tokenStart, int tokenLength)
+    {
+        var textPosition = tokenStart + Math.Min(tokenLength - 1, Math.Max(0, tokenLength / 2));
+        var positionRect = block.TextLayout.HitTestTextPosition(textPosition);
+        Assert.True(positionRect.Width > 0 && positionRect.Height > 0, $"Expected text position {textPosition} in token range {tokenStart}..{tokenStart + tokenLength} to expose a positive rectangle.");
+
+        var localPoint = new Point(positionRect.X + (positionRect.Width / 2), positionRect.Y + (positionRect.Height / 2));
+        var hit = block.TextLayout.HitTestPoint(localPoint);
+        Assert.True(
+            IsHitInsideRange(hit.TextPosition, hit.IsTrailing, tokenStart, tokenLength),
+            $"Expected native text hit at {localPoint} to resolve inside token range {tokenStart}..{tokenStart + tokenLength}, but got position {hit.TextPosition} trailing={hit.IsTrailing}.");
+
+        var windowPoint = block.TranslatePoint(localPoint, window);
+        Assert.NotNull(windowPoint);
+        var ownerHit = window.InputHitTest(windowPoint!.Value);
+        Assert.True(
+            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected text-position point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, PositionRect={positionRect}, BlockBounds={block.Bounds}.");
+        return windowPoint.Value;
+    }
+
+    private static (Avalonia.Media.TextFormatting.TextLine Line, double Top) GetTextLineForPosition(SelectableTextBlock block, int textPosition)
+    {
+        var lineIndex = block.TextLayout.GetLineIndexFromCharacterIndex(textPosition, trailingEdge: false);
+        var top = block.TextLayout.TextLines.Take(lineIndex).Sum(line => line.Height);
+        return (block.TextLayout.TextLines[lineIndex], top);
+    }
+
+    private static bool IsHitInsideRange(int textPosition, bool isTrailing, int tokenStart, int tokenLength)
+    {
+        return IsInsideRange(textPosition, tokenStart, tokenLength)
+            || (isTrailing && IsInsideRange(textPosition - 1, tokenStart, tokenLength));
+    }
+
+    private static bool IsInsideRange(int textPosition, int tokenStart, int tokenLength)
+    {
+        return textPosition >= tokenStart && textPosition < tokenStart + tokenLength;
+    }
+
+    private static void CtrlClick(Window window, Point point)
+    {
+        window.MouseMove(point, RawInputModifiers.Control);
+        window.MouseDown(point, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseUp(point, MouseButton.Left, RawInputModifiers.Control);
+    }
+
+    private static void CtrlDrag(Window window, Point start, Point end)
+    {
+        window.MouseMove(start, RawInputModifiers.Control);
+        window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseUp(end, MouseButton.Left, RawInputModifiers.Control);
+    }
+}

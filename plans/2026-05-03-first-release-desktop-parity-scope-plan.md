@@ -61,7 +61,7 @@ These are valid concerns for downstream hosts or sample shells, but they are not
 | App routes, tabs, panes, docking, navigation stack, workspace chrome, and window layout | Host app | Expose normalized session/navigation requests; do not own the shell. |
 | Updater UI, window controls, app preferences, native settings, and workspace identity | Host app | Provide runtime/control mechanics only where reusable; do not own app policy. |
 | Storage location, retention policy, autosave enablement policy, and app-shell persistence | Host app | Provide snapshot/import/export/autosave mechanics inside host-approved storage roots. |
-| Surrounding editor, browser, file viewer, and terminal surfaces | Host app or future sample shell | Raise external-open requests or one-shot runtime shell output; do not embed the surfaces. |
+| Surrounding editor, browser, file viewer, and terminal surfaces | Downstream host app outside this repo | Raise external-open requests or one-shot runtime shell output; do not embed the surfaces in product code or bundled sample hosts. |
 | Approval policy and optional approval/question dialogs | Host app | Surface pending decisions and route to `HostBridge` only when enabled. |
 | Provider/account UX and credential handling | Host app and OpenCode runtime | OpenCodeAvalonia may provide optional replaceable non-secret pass-through/status UI only after explicit promotion. |
 | Command/MCP/skill/custom-tool configuration UI and organization policy | Host app and OpenCode runtime | Runtime command discovery/execution stays pass-through; OpenCodeAvalonia does not own config policy. |

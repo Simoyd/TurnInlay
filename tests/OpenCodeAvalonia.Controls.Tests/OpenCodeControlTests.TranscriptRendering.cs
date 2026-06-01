@@ -1280,6 +1280,244 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptCodeBlockSupportsPointerSelectionWhileKeepingSyntaxCopyAndHorizontalScroll()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var longLine = "var veryLongValueName = \"" + new string('x', 160) + "\";";
+            var expectedCode = string.Join("\n", [
+                "var answer = 42;",
+                "return answer;",
+                longLine,
+            ]);
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText($"""
+Here is code.
+
+```csharp
+{expectedCode}
+```
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 360,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var codeBlock = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "MarkdownCodeBlock" && IsEffectivelyVisible(border)));
+            var codeContentOwner = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<SelectableCodeBlockText>()
+                .Where(IsEffectivelyVisible));
+            var codeScrollViewer = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .Where(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto));
+            var copyButton = Assert.Single(codeBlock.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Copy code")));
+
+            Assert.True(codeScrollViewer.Extent.Width > codeScrollViewer.Viewport.Width, $"Expected wide code to preserve horizontal scrolling. Extent={codeScrollViewer.Extent.Width}, Viewport={codeScrollViewer.Viewport.Width}");
+            Assert.Null(codeContentOwner.Text);
+            Assert.NotNull(codeContentOwner.Inlines);
+            Assert.Equal(expectedCode, NormalizeNewlines(codeContentOwner.Code));
+
+            var runs = codeContentOwner.Inlines!.OfType<Run>().ToArray();
+            var returnRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "return", StringComparison.Ordinal)));
+            var numberRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "42", StringComparison.Ordinal)));
+            var stringRun = Assert.Single(runs.Where(run => string.Equals(run.Text, "\"" + new string('x', 160) + "\"", StringComparison.Ordinal)));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Keyword)), BrushColor(returnRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.Number)), BrushColor(numberRun.Foreground));
+            Assert.Equal(BrushColor(SyntaxTokenForegroundConverter.BrushFor(OpenCodeSyntaxTokenKind.String)), BrushColor(stringRun.Foreground));
+
+            await DragSelectTextAsync(window, codeContentOwner);
+            var selectedText = NormalizeNewlines(codeContentOwner.SelectedText);
+            Assert.False(string.IsNullOrWhiteSpace(selectedText));
+            Assert.Contains("\n", selectedText);
+            Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
+
+            copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(expectedCode, NormalizeNewlines(await window.Clipboard!.TryGetTextAsync()));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptRichProseIslandGroupsHeadingAndSafeAdjacentMarkdown()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("""
+> Lead-in quote remains separate.
+
+# SelectionRichHeadingToken
+
+Workspace directory contains:
+
+- src/OpenCodeAvalonia.Controls
+- tests/OpenCodeAvalonia.Controls.Tests
+- docs/reference/transcript-projection.md
+
+7. OrderedRichListToken first
+8. OrderedRichListToken second
+
+- [x] TaskRichListToken done
+- [ ] TaskRichListToken pending
+
+## BoundaryRichHeadingToken
+
+Following paragraph carries BoundaryParagraphToken.
+
+- BoundaryLowerListToken tail
+
+[Docs](https://example.com/docs)
+
+Standalone single paragraph stays plain.
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var expectedIslandText = string.Join("\n", [
+                "SelectionRichHeadingToken",
+                "Workspace directory contains:",
+                "• src/OpenCodeAvalonia.Controls",
+                "• tests/OpenCodeAvalonia.Controls.Tests",
+                "• docs/reference/transcript-projection.md",
+                "7. OrderedRichListToken first",
+                "8. OrderedRichListToken second",
+                "• [x] TaskRichListToken done",
+                "• [ ] TaskRichListToken pending",
+                "BoundaryRichHeadingToken",
+                "Following paragraph carries BoundaryParagraphToken.",
+                "• BoundaryLowerListToken tail",
+                "Docs",
+                "Standalone single paragraph stays plain.",
+            ]);
+            const string standaloneParagraph = "Standalone single paragraph stays plain.";
+            var transcriptBubble = FindTranscriptTextBubble(window, expectedIslandText);
+            var proseIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), expectedIslandText, StringComparison.Ordinal)));
+
+            AssertTranscriptSelectableHitArea(proseIsland);
+            Assert.Null(proseIsland.Text);
+            Assert.NotNull(proseIsland.Inlines);
+            Assert.NotEmpty(proseIsland.Inlines!);
+            Assert.All(proseIsland.Inlines!, inline => Assert.True(inline is Run, $"Rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
+            var runs = proseIsland.Inlines!.OfType<Run>().ToArray();
+            Assert.DoesNotContain(proseIsland.Inlines!, inline => inline is LineBreak);
+            Assert.True(runs.Count(run => NormalizeNewlines(run.Text)?.EndsWith('\n') == true) >= proseIsland.Blocks.Count - 1, "Rich prose owner should separate logical blocks with native-safe trailing newlines in content runs.");
+            Assert.True(runs.Length >= 2, "Rich prose owner should keep at least one styled heading run and one normal body/list run.");
+            var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
+            Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
+            Assert.Contains(runs, run => NormalizeNewlines(run.Text)?.Contains("src/OpenCodeAvalonia.Controls", StringComparison.Ordinal) == true);
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem", "Paragraph", "Paragraph"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "BoundaryRichHeadingToken\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
+            var boundaryInlineText = NormalizeNewlines(ReadSelectableText(proseIsland));
+            Assert.Equal(expectedIslandText, boundaryInlineText);
+            Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
+            Assert.Contains("7. OrderedRichListToken first\n8. OrderedRichListToken second\n• [x] TaskRichListToken done\n• [ ] TaskRichListToken pending", boundaryInlineText, StringComparison.Ordinal);
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
+            Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
+
+            await AssertNativeDragSelectionAsync(
+                window,
+                proseIsland,
+                expectedIslandText,
+                "BoundaryRichHeadingToken",
+                "BoundaryLowerListToken",
+                expectedWrapped: true);
+            var selectedText = NormalizeNewlines(proseIsland.SelectedText);
+            Assert.False(string.IsNullOrWhiteSpace(selectedText));
+            Assert.Contains("\n", selectedText);
+            Assert.Contains("BoundaryRichHeadingToken", selectedText, StringComparison.Ordinal);
+            Assert.Contains("BoundaryParagraphToken", selectedText, StringComparison.Ordinal);
+            Assert.Contains("BoundaryLowerListToken", selectedText, StringComparison.Ordinal);
+            Assert.True(selectedText!.IndexOf("BoundaryRichHeadingToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal));
+            Assert.True(selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryLowerListToken", StringComparison.Ordinal));
+            Assert.NotEqual(expectedIslandText, selectedText);
+
+            Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptRichProseIslandKeepsNestedListItemsAsBoundaries()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("""
+# Safe heading
+
+Safe paragraph.
+
+- simple flat item
+  - nested item stays separate
+- [ ] task item after nested boundary stays separate
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var safeIslandText = string.Join("\n", [
+                "Safe heading",
+                "Safe paragraph.",
+                "• simple flat item",
+                "  • nested item stays separate",
+                "• [ ] task item after nested boundary stays separate",
+            ]);
+            var safeIsland = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), safeIslandText, StringComparison.Ordinal)));
+
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem"], safeIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Contains("nested item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+            Assert.Contains("task item after nested boundary stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptBodyAndCodeLeavesUseSelectableTextWithoutSelectingToggleChrome()
     {
         await _session.Dispatch(async () =>
@@ -1316,7 +1554,7 @@ public sealed partial class OpenCodeControlTests
                 .Where(IsEffectivelyVisible));
 
             Assert.NotEmpty(markdownLeaves);
-            Assert.All(markdownLeaves.Select(block => Assert.IsType<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
+            Assert.All(markdownLeaves.Select(block => Assert.IsAssignableFrom<SelectableTextBlock>(block)), AssertTranscriptSelectableHitArea);
             AssertTranscriptSelectableHitArea(codeContentOwner);
             Assert.Empty(codeBlock.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -1523,9 +1761,14 @@ public sealed partial class OpenCodeControlTests
 
             Assert.All(NamedBorders("TranscriptTextBlock"), border =>
             {
-                Assert.Equal(transcriptPadding, border.Padding);
                 Assert.Equal(bubbleRadius, border.CornerRadius);
             });
+            var transcriptTextContents = window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.Name == "TranscriptTextBlockContent")
+                .ToArray();
+            Assert.NotEmpty(transcriptTextContents);
+            Assert.All(transcriptTextContents, panel => Assert.Equal(transcriptPadding, panel.Margin));
             Assert.All(NamedBorders("FilePartBlock"), border =>
             {
                 Assert.Equal(transcriptPadding, border.Padding);
@@ -2712,6 +2955,7 @@ public sealed partial class OpenCodeControlTests
             };
             OpenCodeExternalOpenRequest? raisedRequest = null;
             OpenCodeControl.OpenCodeMessageInvokedEventArgs? invoked = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raisedRequest = args.Request;
             control.MessageInvoked += (_, args) => invoked = args;
@@ -2729,7 +2973,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("https://example.com/docs", raisedRequest.Target);
             Assert.Equal("msg-markdown", raisedRequest.MessageId);
             Assert.Equal("MarkdownLink", raisedRequest.SourceSurface);
-            Assert.Equal("Docs", raisedRequest.DisplayContext);
+            Assert.Equal("https://example.com/docs", raisedRequest.DisplayContext);
+            Assert.Empty(defaultOpens);
             Assert.NotNull(invoked);
             Assert.Equal("open-external", invoked!.Action);
 
@@ -2741,7 +2986,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task FooterOpenMessageTargetIsRemovedButInlineLinkAndFileOpenRemain()
+    public async Task FooterOpenMessageTargetAndInlineLinkButtonAreRemovedButInlineLinkAndFileOpenRemain()
     {
         await _session.Dispatch(async () =>
         {
@@ -2770,7 +3015,7 @@ public sealed partial class OpenCodeControlTests
                 .ToArray();
 
             Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open message target");
-            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
+            Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
             Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open file part");
             Assert.Single(visibleButtons.Where(button => AutomationProperties.GetName(button) == "Copy message"));
 
@@ -2800,6 +3045,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
             OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
@@ -2816,6 +3062,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
             Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await control.ResetAsync();
@@ -2825,7 +3072,101 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ExternalOpenWithoutHostBridgeLeavesEventAsInteractionPath()
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Open [Docs](https://example.com/docs) through the rich owner.");
+            var hostBridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                HostBridge = hostBridge,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var raised = new List<OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs>();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+            control.ExternalOpenRequested += (_, args) => raised.Add(args);
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var docsPoint = GetNativeTextPositionPoint(window, richOwner, ownerText.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length);
+
+            CtrlClick(window, docsPoint);
+            await WaitUntilAsync(() => raised.Count == 1 && hostBridge.ExternalOpenRequestCount == 1, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            var request = Assert.Single(raised).Request;
+            Assert.True(raised[0].HandledByHostBridge);
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, request.Kind);
+            Assert.Equal("https://example.com/docs", request.Target);
+            Assert.Equal("msg-markdown", request.MessageId);
+            Assert.Equal("MarkdownLink", request.SourceSurface);
+            Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+            Assert.Empty(defaultOpens);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenWithoutHostRouteUsesDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, defaultOpen.Kind);
+            Assert.Equal("https://example.com/docs", defaultOpen.Target);
+            Assert.Equal("msg-markdown", defaultOpen.MessageId);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenEventSubscriberSuppressesDefaultOpenWithoutHostBridge()
     {
         await _session.Dispatch(async () =>
         {
@@ -2841,6 +3182,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
             OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
@@ -2854,8 +3196,8 @@ public sealed partial class OpenCodeControlTests
 
             Assert.NotNull(raised);
             Assert.False(raised!.HandledByHostBridge);
-            Assert.Equal(OpenCodeExternalOpenKind.Url, raised.Request.Kind);
-            Assert.Equal("msg-markdown", raised.Request.MessageId);
+            Assert.Equal("https://example.com/docs", raised.Request.Target);
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await control.ResetAsync();
@@ -2894,6 +3236,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var requests = new List<OpenCodeExternalOpenRequest>();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
             control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
 
             window.Show();
@@ -2906,9 +3249,55 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
             Assert.Contains(requests, request => request.SourceSurface == "ToolDetail" && request.ToolCallId == "call-open" && request.MessageId == "msg-rich");
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeExternalOpenKind.Url, "http://example.com", "MarkdownLink", true)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "https://example.com", "MarkdownLink", true)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "file:///tmp/readme.md", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "javascript:alert(1)", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "file:///tmp/readme.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "C:/repo/README.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "src/App.cs", "ToolDetail", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", "RawTarget", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", null, false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "httpx://example.com", "ToolDetail", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "data:text/plain,unsafe", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "<unsafe>", "MarkdownLink", false)]
+    public void DefaultExternalOpenGuardAllowsOnlyAcceptedTargets(OpenCodeExternalOpenKind kind, string target, string? sourceSurface, bool expected)
+    {
+        var request = new OpenCodeExternalOpenRequest(kind, target, target)
+        {
+            SourceSurface = sourceSurface,
+        };
+
+        Assert.Equal(expected, OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request));
+    }
+
+    [Fact]
+    public async Task UnsafeDefaultExternalOpenRequestDoesNotInvokeDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "javascript:alert(1)", "unsafe")
+            {
+                SourceSurface = "RawTarget",
+                DisplayContext = "javascript:alert(1)",
+            };
+
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+
+            Assert.Empty(defaultOpens);
+            await control.ResetAsync();
             return true;
         }, CancellationToken.None);
     }

@@ -267,10 +267,16 @@ public partial class OpenCodeControl : UserControl
     private int _selectedComposerSuggestionIndex = -1;
     private bool _shareConsentAccepted;
     private Func<string, CancellationToken, Task>? _clipboardTextSetterOverride;
+    private Func<OpenCodeExternalOpenRequest, CancellationToken, Task> _defaultExternalOpenAsync = OpenCodeDefaultExternalOpenLauncher.OpenAsync;
 
     private void SetClipboardTextSetterForTesting(Func<string, CancellationToken, Task>? setter)
     {
         _clipboardTextSetterOverride = setter;
+    }
+
+    private void SetDefaultExternalOpenForTesting(Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? opener)
+    {
+        _defaultExternalOpenAsync = opener ?? OpenCodeDefaultExternalOpenLauncher.OpenAsync;
     }
     private int? _promptHistoryIndex;
     private string? _promptHistoryDraft;

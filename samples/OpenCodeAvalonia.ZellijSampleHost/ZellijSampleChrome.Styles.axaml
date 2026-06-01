@@ -33,6 +33,12 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:focus">
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
   <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:pointerover">
     <Setter Property="Foreground" Value="#E8ECF2" />
     <Setter Property="Background" Value="Transparent" />
@@ -45,46 +51,42 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus">
-    <Setter Property="BorderBrush" Value="#7AA2F7" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="#7AA2F7" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus:pointerover">
-    <Setter Property="BorderBrush" Value="#7AA2F7" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect.zellijWorkspaceFocus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="#7AA2F7" />
-  </Style>
   <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:focus:pointerover">
-    <Setter Property="BorderBrush" Value="#7AA2F7" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab Button.zellijWorkspaceSelect:focus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceHorizontalTab">
+    <Setter Property="BorderThickness" Value="1,1,1,0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceVerticalTab">
+    <Setter Property="BorderThickness" Value="1,1,0,1" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabInactive:pointerover">
     <Setter Property="Background" Value="#111A27" />
   </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabInactive.zellijWorkspaceHorizontalTab:pointerover">
+    <Setter Property="CornerRadius" Value="8,8,0,0" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabInactive.zellijWorkspaceVerticalTab:pointerover">
+    <Setter Property="CornerRadius" Value="8,0,0,8" />
+  </Style>
   <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabActive.zellijWorkspaceHorizontalTab">
     <Setter Property="Background" Value="#121D2D" />
     <Setter Property="BorderBrush" Value="#2D466E" />
-    <Setter Property="BorderThickness" Value="1,1,1,0" />
     <Setter Property="CornerRadius" Value="8,8,0,0" />
   </Style>
   <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceTabActive.zellijWorkspaceVerticalTab">
     <Setter Property="Background" Value="#121D2D" />
     <Setter Property="BorderBrush" Value="#2D466E" />
-    <Setter Property="BorderThickness" Value="1,1,0,1" />
     <Setter Property="CornerRadius" Value="8,0,0,8" />
-  </Style>
-  <Style Selector="Border.zellijWorkspaceTab.zellijWorkspaceHorizontalTab.zellijWorkspaceDividerAfter">
-    <Setter Property="BorderBrush" Value="#263244" />
-    <Setter Property="BorderThickness" Value="0,0,1,0" />
   </Style>
   <Style Selector="PathIcon.zellijWorkspaceIcon">
     <Setter Property="Foreground" Value="#9AA6B4" />
@@ -110,6 +112,9 @@
   </Style>
   <Style Selector="Border.zellijStackedPaneTabBubble">
     <Setter Property="Background" Value="#101A28" />
+  </Style>
+  <Style Selector="WrapPanel.zellijWorkspaceControls Button.zellijChromeButton">
+    <Setter Property="Padding" Value="5,0" />
   </Style>
   <Style Selector="Button.zellijWorkspaceAction">
     <Setter Property="Foreground" Value="#9AA6B4" />
@@ -149,6 +154,9 @@
     <Setter Property="Padding" Value="6,0" />
     <Setter Property="MinHeight" Value="26" />
     <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="WrapPanel.zellijWorkspaceControls ComboBox.zellijChromeCombo">
+    <Setter Property="Padding" Value="4,0" />
   </Style>
   <Style Selector="ComboBox.zellijChromeCombo:pointerover">
     <Setter Property="Background" Value="#182231" />

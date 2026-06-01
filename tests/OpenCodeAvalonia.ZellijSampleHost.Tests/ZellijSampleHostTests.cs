@@ -3142,7 +3142,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.False(window.WorkspaceHeadersOnLeft);
             var workspaceCard = Assert.Single(FindControls<Border>(window, "Workspace header card"));
@@ -3170,9 +3171,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(0, workspaceButtons.Spacing);
             Assert.False(workspaceButtons.Focusable);
             Assert.False(workspaceControls.Focusable);
+            Assert.Contains("zellijWorkspaceControls", workspaceControls.Classes);
+            Assert.Equal(24, workspaceControls.Height);
+            Assert.Equal(new Thickness(0, 1), workspaceControls.Margin);
+            AssertAligned(24, workspaceControls.Bounds.Height);
+            AssertAligned(26, workspaceControls.Bounds.Height + workspaceControls.Margin.Top + workspaceControls.Margin.Bottom);
             Assert.True(workspaceControlsSeparator.IsVisible);
             Assert.Equal(1, workspaceControlsSeparator.Width);
             Assert.Equal(26, workspaceControlsSeparator.Height);
+            AssertAligned(26, workspaceControlsSeparator.Bounds.Height);
             Assert.False(workspaceControlsSeparator.Focusable);
             Assert.False(workspaceControlsSeparator.IsHitTestVisible);
             AssertDescendantOf(workspaceControls, workspaceCard);
@@ -3187,17 +3194,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijChromeButton", placementButton.Classes);
             Assert.Contains("zellijWorkspaceAction", placementButton.Classes);
             Assert.Equal(24, placementButton.Width);
+            Assert.Equal(24, placementButton.Height);
             Assert.Equal(24, placementButton.MinWidth);
-            Assert.Equal(26, placementButton.MinHeight);
+            Assert.Equal(24, placementButton.MinHeight);
+            Assert.Equal(new Thickness(0), placementButton.Padding);
+            AssertAligned(24, placementButton.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(placementButton));
             Assert.Contains("zellijChromeButton", addPaneButton.Classes);
-            Assert.Equal(26, addPaneButton.MinHeight);
+            Assert.Equal(new Thickness(5, 0), addPaneButton.Padding);
+            Assert.Equal(24, addPaneButton.Height);
+            Assert.Equal(24, addPaneButton.MinHeight);
+            AssertAligned(24, addPaneButton.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(addPaneButton));
             Assert.Contains("zellijChromeCombo", layoutSelector.Classes);
+            Assert.Equal(new Thickness(4, 0), layoutSelector.Padding);
             Assert.Equal(134, layoutSelector.MinWidth);
             Assert.Equal(150, layoutSelector.MaxWidth);
             Assert.True(double.IsNaN(layoutSelector.Width));
-            Assert.Equal(26, layoutSelector.MinHeight);
+            Assert.Equal(24, layoutSelector.Height);
+            Assert.Equal(24, layoutSelector.MinHeight);
+            AssertAligned(24, layoutSelector.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(layoutSelector));
             Assert.Empty(FindButtons(window, "Edit active workspace path"));
             Assert.Empty(FindButtons(window, "Edit workspace path for Workspace A"));
@@ -3212,15 +3228,19 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijChromeButton", selectWorkspaceA.Classes);
             Assert.Contains("zellijWorkspaceSelect", selectWorkspaceA.Classes);
             Assert.Contains("zellijChromeActive", selectWorkspaceA.Classes);
-            Assert.Equal(FontWeight.SemiBold, selectWorkspaceA.FontWeight);
+            Assert.Equal(new Thickness(10, 2), selectWorkspaceA.Padding);
+            Assert.Equal(FontWeight.Normal, selectWorkspaceA.FontWeight);
             Assert.Equal(26, selectWorkspaceA.MinHeight);
+            AssertAligned(26, selectWorkspaceA.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(selectWorkspaceA));
             Assert.Contains("zellijChromeButton", selectWorkspaceB.Classes);
             Assert.Contains("zellijWorkspaceSelect", selectWorkspaceB.Classes);
             Assert.DoesNotContain("zellijChromeActive", selectWorkspaceB.Classes);
+            Assert.Equal(new Thickness(10, 2), selectWorkspaceB.Padding);
             Assert.Equal(FontWeight.Normal, selectWorkspaceB.FontWeight);
             Assert.Equal(26, selectWorkspaceB.MinHeight);
             var localWorkspaceLabel = $"Windows/local · {Path.GetFullPath(workspace.Path)}";
+            AssertAligned(26, selectWorkspaceB.Bounds.Height);
             Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model...", "Workspace icon" }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model...", "Workspace icon" }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Contains("zellijWorkspaceHoldClose", removeWorkspaceA.Classes);
@@ -3232,8 +3252,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijWorkspaceAdd", addWorkspace.Classes);
             Assert.Equal("+", addWorkspace.Content);
             Assert.Equal("Add workspace", AutomationProperties.GetName(addWorkspace));
+            Assert.Equal(new Thickness(7, 2), addWorkspace.Padding);
             Assert.Equal(24, addWorkspace.MinWidth);
             Assert.Equal(26, addWorkspace.MinHeight);
+            AssertAligned(26, addWorkspace.Bounds.Height);
             Assert.NotNull(ToolTip.GetTip(addWorkspace));
             var headerButtons = FindControl<StackPanel>(window, "Workspace header buttons");
             Assert.Equal(3, headerButtons.Children.Count);
@@ -3249,6 +3271,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijChromeActive", workspaceItemA.Classes);
             Assert.DoesNotContain("zellijWorkspaceTabBubble", workspaceItemA.Classes);
             Assert.DoesNotContain("zellijWorkspaceDividerAfter", workspaceItemA.Classes);
+            AssertWorkspaceHeaderItemHasNoActivityBadge(workspaceItemA);
             Assert.False(workspaceItemA.Focusable);
             Assert.Equal(26, workspaceItemA.MinHeight);
             Assert.Equal(new Thickness(2, 0), workspaceItemA.Padding);
@@ -3257,9 +3280,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijWorkspaceTab", workspaceItemB.Classes);
             Assert.Contains("zellijWorkspaceHorizontalTab", workspaceItemB.Classes);
             Assert.Contains("zellijWorkspaceTabInactive", workspaceItemB.Classes);
-            Assert.Contains("zellijWorkspaceDividerAfter", workspaceItemB.Classes);
+            Assert.DoesNotContain("zellijWorkspaceDividerAfter", workspaceItemB.Classes);
             Assert.DoesNotContain("zellijWorkspaceTabBubble", workspaceItemB.Classes);
             Assert.DoesNotContain("zellijChromeActive", workspaceItemB.Classes);
+            AssertWorkspaceHeaderItemHasNoActivityBadge(workspaceItemB);
             Assert.False(workspaceItemB.Focusable);
             Assert.Equal(26, workspaceItemB.MinHeight);
             Assert.Equal(new Thickness(2, 0), workspaceItemB.Padding);
@@ -3447,13 +3471,78 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(selectWorkspaceB.IsFocused);
 
             AssertBrushColor(workspaceItemB.Background, "#111A27", "Inactive workspace tab hover background");
+            Assert.Equal(new CornerRadius(8, 8, 0, 0), workspaceItemB.CornerRadius);
+            Assert.Equal(Colors.Transparent, BrushColor(workspaceItemB.BorderBrush));
             Assert.Equal(Colors.Transparent, BrushColor(selectWorkspaceB.Background));
             Assert.Equal(Colors.Transparent, BrushColor(selectPresenter.Background));
-            AssertBrushColor(selectWorkspaceB.BorderBrush, "#7AA2F7", "Focused workspace select hover border");
-            AssertBrushColor(selectPresenter.BorderBrush, "#7AA2F7", "Focused workspace select presenter hover border");
+            Assert.Equal(Colors.Transparent, BrushColor(selectWorkspaceB.BorderBrush));
+            Assert.Equal(Colors.Transparent, BrushColor(selectPresenter.BorderBrush));
+            Assert.DoesNotContain("zellijWorkspaceFocus", selectWorkspaceB.Classes);
 
             AssertStyleTextContains("Button.zellijWorkspaceHoldClose:pointerover", "#FCA5A5");
             Assert.Equal("Workspace A", window.ActiveTab.Title);
+
+            FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+
+            var leftWorkspaceItemB = FindWorkspaceHeaderItem(window, "Workspace B");
+            var leftSelectWorkspaceB = FindButton(window, "Select workspace Workspace B");
+            var leftSelectPresenter = FindTemplatePresenter(leftSelectWorkspaceB);
+            window.MouseMove(CenterOf(leftSelectWorkspaceB, window), RawInputModifiers.None);
+            await Task.Delay(50);
+
+            Assert.Contains("zellijWorkspaceVerticalTab", leftWorkspaceItemB.Classes);
+            Assert.Contains("zellijWorkspaceTabInactive", leftWorkspaceItemB.Classes);
+            AssertBrushColor(leftWorkspaceItemB.Background, "#111A27", "Inactive left workspace tab hover background");
+            Assert.Equal(new CornerRadius(8, 0, 0, 8), leftWorkspaceItemB.CornerRadius);
+            Assert.Equal(Colors.Transparent, BrushColor(leftWorkspaceItemB.BorderBrush));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectWorkspaceB.Background));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectPresenter.Background));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectWorkspaceB.BorderBrush));
+            Assert.Equal(Colors.Transparent, BrushColor(leftSelectPresenter.BorderBrush));
+            Assert.Equal("Workspace A", window.ActiveTab.Title);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceHeaderSelectionDoesNotShiftTabBounds()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var tabs = Assert.IsType<List<ZellijSampleTab>>(window.Tabs);
+            tabs.Add(new ZellijSampleTab("tab-c", "Workspace C", workspace.Path, [new ZellijSamplePane("c-1", "Operator")])
+            {
+                SelectedLayoutName = "test1",
+            });
+            StubSeededPaneLifecycle(window);
+            window.SelectTab(0);
+            window.Show();
+            await Task.Delay(50);
+
+            var root = Assert.IsType<Grid>(window.Content);
+            var topBefore = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
+            window.SelectTab(1);
+            await Task.Delay(50);
+            var topAfter = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
+
+            AssertStableBounds(topBefore, topAfter);
+            Assert.All(topAfter.Values, bounds => Assert.InRange(bounds.Height, 26, 28));
+
+            FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            var leftBefore = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
+            window.SelectTab(0);
+            await Task.Delay(50);
+            var leftAfter = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
+
+            AssertStableBounds(leftBefore, leftAfter);
+            Assert.All(leftAfter.Values, bounds => Assert.InRange(bounds.Height, 26, 28));
 
             window.Close();
             return true;
@@ -3532,6 +3621,19 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(206, workspaceCard.Width);
             Assert.Equal(new Thickness(4, 4, 0, 4), workspaceCard.Padding);
             Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
+            Assert.Equal(24, workspaceControls.Height);
+            Assert.Equal(new Thickness(0, 1), workspaceControls.Margin);
+            AssertAligned(24, workspaceControls.Bounds.Height);
+            AssertAligned(26, workspaceControls.Bounds.Height + workspaceControls.Margin.Top + workspaceControls.Margin.Bottom);
+            Assert.Equal(24, FindButton(window, "Toggle workspace headers top or left").Height);
+            Assert.Equal(24, FindButton(window, "Toggle workspace headers top or left").MinHeight);
+            AssertAligned(24, FindButton(window, "Toggle workspace headers top or left").Bounds.Height);
+            Assert.Equal(24, FindButton(window, "Add pane to active sample tab").Height);
+            Assert.Equal(24, FindButton(window, "Add pane to active sample tab").MinHeight);
+            AssertAligned(24, FindButton(window, "Add pane to active sample tab").Bounds.Height);
+            Assert.Equal(24, FindControl<ComboBox>(window, "Zellij swap layout selector").Height);
+            Assert.Equal(24, FindControl<ComboBox>(window, "Zellij swap layout selector").MinHeight);
+            AssertAligned(24, FindControl<ComboBox>(window, "Zellij swap layout selector").Bounds.Height);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").Width);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MaxWidth);
@@ -3575,6 +3677,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain("zellijWorkspaceTabBubble", leftWorkspaceItemA.Classes);
             Assert.DoesNotContain("zellijWorkspaceDividerAfter", leftWorkspaceItemA.Classes);
             Assert.Contains("zellijChromeActive", leftWorkspaceItemA.Classes);
+            AssertWorkspaceHeaderItemHasNoActivityBadge(leftWorkspaceItemA);
             Assert.False(leftWorkspaceItemA.Focusable);
             Assert.Equal(26, leftWorkspaceItemA.MinHeight);
             Assert.Contains("zellijChromeButton", FindButton(window, "Select workspace Workspace A").Classes);
@@ -3590,6 +3693,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijWorkspaceTabInactive", leftWorkspaceItemB.Classes);
             Assert.DoesNotContain("zellijWorkspaceDividerAfter", leftWorkspaceItemB.Classes);
             Assert.DoesNotContain("zellijWorkspaceTabBubble", leftWorkspaceItemB.Classes);
+            AssertWorkspaceHeaderItemHasNoActivityBadge(leftWorkspaceItemB);
             Assert.False(leftWorkspaceItemB.Focusable);
             Assert.Equal(new Thickness(2, 0), leftWorkspaceItemB.Padding);
             Assert.All(leftHeaderButtons.Children.OfType<Border>(), item => Assert.DoesNotContain("zellijWorkspaceDividerAfter", item.Classes));
@@ -3615,9 +3719,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(workspaceControlsSeparator.IsVisible);
             Assert.Equal(1, workspaceControlsSeparator.Width);
             Assert.Equal(26, workspaceControlsSeparator.Height);
+            AssertAligned(26, workspaceControlsSeparator.Bounds.Height);
             Assert.True(double.IsNaN(workspaceCard.Width));
             Assert.Equal(new Thickness(2, 2, 2, 0), workspaceCard.Padding);
             Assert.Equal(new Thickness(0), workspaceCard.BorderThickness);
+            Assert.Equal(24, workspaceControls.Height);
+            Assert.Equal(new Thickness(0, 1), workspaceControls.Margin);
+            AssertAligned(24, workspaceControls.Bounds.Height);
+            AssertAligned(26, workspaceControls.Bounds.Height + workspaceControls.Margin.Top + workspaceControls.Margin.Bottom);
             Assert.True(double.IsNaN(FindButton(window, "Add pane to active sample tab").Width));
             Assert.Equal(0, FindButton(window, "Add pane to active sample tab").MinWidth);
             Assert.True(double.IsPositiveInfinity(FindButton(window, "Add pane to active sample tab").MaxWidth));
@@ -3976,7 +4085,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.NotSame(selectMenu, shellMenu);
             Assert.Equal(headers, shellMenuItems.Select(item => item.Header).Cast<string>().ToArray());
             Assert.Equal(
-                new[] { "Default", "Folder", "Terminal", "Code", "Branch", "Database", "Server", "Bug", "Docs", "Lab", "Release", "Security", "Polish" },
+                new[] { "Default", "Folder", "Repo", "Code", "App", "Frontend", "Backend", "Mobile", "Desktop", "CLI", "Library", "Platform", "Infra", "Automation", "Tools", "Connectors", "Data", "Analytics", "Docs", "Research", "Design", "Security", "Quality", "Admin" },
                 GetWorkspaceIconMenuItems(selectButton).Select(item => item.Header).Cast<string>().ToArray());
             Assert.DoesNotContain(headers, header => header.StartsWith("Workspace default:", StringComparison.Ordinal));
             Assert.DoesNotContain("Set workspace default from current pane", headers);
@@ -4046,24 +4155,24 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.Show();
             await Task.Delay(50);
 
-            InvokeWorkspaceIconMenuItem(window, "Workspace B", "Code");
+            InvokeWorkspaceIconMenuItem(window, "Workspace B", "Frontend");
 
             Assert.Equal("Workspace A", window.ActiveTab.Title);
             Assert.Equal("default", window.Tabs[0].WorkspaceIconId);
-            Assert.Equal("code", window.Tabs[1].WorkspaceIconId);
-            Assert.Contains("Workspace icon for Workspace B set to Code", window.StatusText, StringComparison.Ordinal);
+            Assert.Equal("frontend", window.Tabs[1].WorkspaceIconId);
+            Assert.Contains("Workspace icon for Workspace B set to Frontend", window.StatusText, StringComparison.Ordinal);
             var iconContent = Assert.IsType<StackPanel>(FindButton(window, "Select workspace Workspace B").Content);
             var renderedIcon = Assert.IsType<PathIcon>(iconContent.Children[0]);
-            Assert.Equal("Code workspace icon for Workspace B", AutomationProperties.GetName(renderedIcon));
+            Assert.Equal("Frontend workspace icon for Workspace B", AutomationProperties.GetName(renderedIcon));
             await window.FlushShellStateAutosaveForTestingAsync();
             window.Close();
 
             var state = await ReadShellStateAsync(statePath);
             Assert.Equal("default", state.Tabs[0].WorkspaceIconId);
-            Assert.Equal("code", state.Tabs[1].WorkspaceIconId);
+            Assert.Equal("frontend", state.Tabs[1].WorkspaceIconId);
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-            Assert.Equal("code", restored.Tabs[1].WorkspaceIconId);
+            Assert.Equal("frontend", restored.Tabs[1].WorkspaceIconId);
             restored.Close();
             return true;
         }, CancellationToken.None);
@@ -4090,7 +4199,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                   "selectedLayoutName": "test1",
                   "nextPaneOrdinal": 2,
                   "selectedStackedPaneIds": {},
-                  "workspaceIconId": "missing-icon",
+                  "workspaceIconId": "sparkles",
                   "panes": [
                     {
                       "id": "a-1",
@@ -4111,7 +4220,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Empty(recovered.ModalMessagesForTesting);
             Assert.True(File.Exists(statePath));
             Assert.Equal("default", recovered.Tabs[0].WorkspaceIconId);
-            Assert.Empty(FindControls<PathIcon>(recovered, "Missing workspace icon for Recovered A"));
+            Assert.Empty(FindControls<PathIcon>(recovered, "Polish workspace icon for Recovered A"));
             recovered.SaveShellStateForTesting(statePath);
             Assert.Equal("default", recovered.ExportShellStateForTesting().Tabs[0].WorkspaceIconId);
             recovered.Close();
@@ -4554,7 +4663,49 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task HiddenWorkspaceSessionActivityUpdatesWorkspaceBadgeWithoutHydratingPane()
+    public async Task RenderRequestDuringPlaceholderCommitQueuesLatestGeneration()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var blockedGeneration = 0L;
+            var hookInvoked = false;
+            window.RenderPlaceholderCommitGateForTesting = context =>
+            {
+                if (hookInvoked || !string.Equals(context.Reason, "layout changed", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                hookInvoked = true;
+                blockedGeneration = context.Generation;
+                window.SelectTab(1);
+            };
+
+            window.SelectLayout("stacked");
+            window.RenderPlaceholderCommitGateForTesting = null;
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.True(hookInvoked);
+            Assert.Equal("tab-b", window.ActiveTab.Id);
+            Assert.True(window.RenderGenerationForTesting > blockedGeneration);
+            Assert.Equal(window.RenderGenerationForTesting, window.PlaceholderCommittedRenderGenerationForTesting);
+            Assert.Equal(window.RenderGenerationForTesting, window.HydratedRenderGenerationForTesting);
+            Assert.Equal(new[] { "b-1", "b-2", "b-3" }, GetMountedPaneIds(window));
+            Assert.DoesNotContain(GetMountedPaneIds(window), id => id.StartsWith("a-", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HiddenWorkspaceSessionActivityDoesNotRenderWorkspaceBadgeOrHydratePane()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -4569,10 +4720,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             hiddenPane.Control.Session = session;
 
             session.SetState(OpenCodeSessionState.Running, "Thinking in hidden workspace");
-            await WaitUntilAsync(() => FindControl<TextBlock>(window, "Workspace activity for Workspace B").Text == "Working");
+            await Task.Delay(50);
 
-            Assert.Equal("Working", FindControl<TextBlock>(window, "Workspace activity for Workspace B").Text);
-            Assert.Contains("Primary: Working", AutomationProperties.GetHelpText(FindControl<Border>(window, "Workspace activity for Workspace B")), StringComparison.Ordinal);
+            Assert.Empty(FindControls<TextBlock>(window, "Workspace activity for Workspace B"));
+            Assert.Empty(FindControls<Border>(window, "Workspace activity for Workspace B"));
+            AssertWorkspaceHeaderItemHasNoActivityBadge(FindWorkspaceHeaderItem(window, "Workspace B"));
             Assert.DoesNotContain("b-1", GetMountedPaneIds(window));
 
             window.Close();
@@ -5419,7 +5571,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Add workspace");
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.StartsWith("Hold to remove workspace", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<HoldToCloseButton>(), _ => true);
-            Assert.Contains("zellijStackedPaneSelect", FindButton(window, "Select stacked pane Planner").Classes);
+            var plannerButton = FindButton(window, "Select stacked pane Planner");
+            Assert.Contains("zellijStackedPaneSelect", plannerButton.Classes);
+            Assert.Equal(new Thickness(8, 2), plannerButton.Padding);
+            Assert.Equal(26, plannerButton.MinHeight);
+            AssertAligned(26, plannerButton.Bounds.Height);
+            Assert.DoesNotContain("zellijWorkspaceControls", plannerButton.Classes);
             AssertStyleTextContains("Button.zellijChromeButton:pointerover", "#182231");
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
 
@@ -5460,6 +5617,55 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
             Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StackedSubTabSelectionUsesStableTypography()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("stacked");
+            await WaitForRenderHydrationAsync(window);
+
+            var stackTabs = FindControl<StackPanel>(window, "Stacked pane tabs stacked:slot.2");
+            var reviewerBefore = FindButton(window, "Select stacked pane Reviewer");
+            var plannerBefore = FindButton(window, "Select stacked pane Planner");
+            var before = new Dictionary<string, Rect>
+            {
+                ["Reviewer"] = GetBoundsRelativeTo(reviewerBefore, stackTabs),
+                ["Planner"] = GetBoundsRelativeTo(plannerBefore, stackTabs),
+            };
+            Assert.Contains("zellijChromeActive", reviewerBefore.Classes);
+            Assert.DoesNotContain("zellijChromeActive", plannerBefore.Classes);
+            Assert.Equal(FontWeight.Normal, reviewerBefore.FontWeight);
+            Assert.Equal(FontWeight.Normal, plannerBefore.FontWeight);
+
+            plannerBefore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForRenderHydrationAsync(window);
+
+            var stackTabsAfter = FindControl<StackPanel>(window, "Stacked pane tabs stacked:slot.2");
+            var reviewerAfter = FindButton(window, "Select stacked pane Reviewer");
+            var plannerAfter = FindButton(window, "Select stacked pane Planner");
+            var after = new Dictionary<string, Rect>
+            {
+                ["Reviewer"] = GetBoundsRelativeTo(reviewerAfter, stackTabsAfter),
+                ["Planner"] = GetBoundsRelativeTo(plannerAfter, stackTabsAfter),
+            };
+            Assert.DoesNotContain("zellijChromeActive", reviewerAfter.Classes);
+            Assert.Contains("zellijChromeActive", plannerAfter.Classes);
+            Assert.Equal(FontWeight.Normal, reviewerAfter.FontWeight);
+            Assert.Equal(FontWeight.Normal, plannerAfter.FontWeight);
+            AssertStableBounds(before, after);
 
             window.Close();
             return true;
@@ -6134,22 +6340,23 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal("ses-created-no-prompt", pane.Control.ActiveSessionId);
             Assert.False(pane.HasRecordedUserPrompt);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is { IsVisible: true });
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddAssistantMessage("assistant-status", "Ready without a user prompt");
-            await Task.Delay(50);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton is { IsVisible: true });
 
             Assert.False(pane.HasRecordedUserPrompt);
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddUserMessage("user-first", "first real prompt");
-            await Task.Delay(50);
+            await WaitUntilAsync(() => pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: false });
 
             Assert.True(pane.HasRecordedUserPrompt);
             Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.ClearMessages();
-            await Task.Delay(50);
+            await WaitUntilAsync(() => !pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: true });
 
             Assert.False(pane.HasRecordedUserPrompt);
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
@@ -6565,7 +6772,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
@@ -6633,10 +6841,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(longWorkspacePath));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var expectedPath = $"Windows/local · {Path.GetFullPath(longWorkspacePath)}";
+            await WaitUntilAsync(() => pane.Control.ToolbarDetailContent is Grid);
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
@@ -6648,9 +6858,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(expectedPath, AutomationProperties.GetHelpText(pathText));
 
             FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
-            await Task.Delay(50);
 
             var detailPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarDetailPresenter")!;
+            await WaitUntilAsync(() =>
+                detailGrid.TranslatePoint(new Point(0, 0), detailPresenter) is not null
+                && pathText.TranslatePoint(new Point(0, 0), detailPresenter) is not null
+                && workspaceButton.TranslatePoint(new Point(0, 0), detailPresenter) is not null);
             var presenterWidth = detailPresenter.Bounds.Width;
             var gridBounds = GetBoundsRelativeTo(detailGrid, detailPresenter);
             var pathBounds = GetBoundsRelativeTo(pathText, detailPresenter);
@@ -6680,7 +6893,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var workspaceButton = Assert.IsType<Button>(pane.CurrentWorkspaceButton);
@@ -6966,6 +7179,25 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             .Single(border => string.Equals(AutomationProperties.GetName(border), $"Workspace header item {workspaceTitle}", StringComparison.Ordinal));
     }
 
+    private static void AssertWorkspaceHeaderItemHasNoActivityBadge(Border item)
+    {
+        var content = Assert.IsType<Grid>(item.Child);
+        Assert.Equal(2, content.ColumnDefinitions.Count);
+        Assert.DoesNotContain(content.Children, child => child is Border border && border.Classes.Contains("zellijActivityBadge"));
+        Assert.DoesNotContain(item.GetVisualDescendants().OfType<Border>(), border => border.Classes.Contains("zellijActivityBadge"));
+        Assert.DoesNotContain(item.GetVisualDescendants().OfType<Control>(), control => AutomationProperties.GetName(control)?.StartsWith("Workspace activity for ", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain(item.GetVisualDescendants().OfType<TextBlock>(), text => IsWorkspaceActivityText(text.Text));
+    }
+
+    private static bool IsWorkspaceActivityText(string? text)
+    {
+        return text?.StartsWith("Session ", StringComparison.Ordinal) == true
+            || text?.StartsWith("Working", StringComparison.Ordinal) == true
+            || text?.StartsWith("Pending", StringComparison.Ordinal) == true
+            || text?.StartsWith("Approval", StringComparison.Ordinal) == true
+            || text?.StartsWith("Error", StringComparison.Ordinal) == true;
+    }
+
     private static ContentPresenter FindTemplatePresenter(Button button)
     {
         return Assert.Single(button.GetVisualDescendants()
@@ -7214,6 +7446,24 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var point = control.TranslatePoint(new Point(0, 0), relativeTo);
         Assert.NotNull(point);
         return point.Value;
+    }
+
+    private static Dictionary<string, Rect> GetWorkspaceHeaderBounds(Window window, Visual relativeTo, params string[] titles)
+    {
+        return titles.ToDictionary(title => title, title => GetBoundsRelativeTo(FindWorkspaceHeaderItem(window, title), relativeTo));
+    }
+
+    private static void AssertStableBounds(IReadOnlyDictionary<string, Rect> expected, IReadOnlyDictionary<string, Rect> actual)
+    {
+        Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), actual.Keys.Order(StringComparer.Ordinal));
+        foreach (var (key, expectedBounds) in expected)
+        {
+            var actualBounds = actual[key];
+            AssertAligned(expectedBounds.X, actualBounds.X);
+            AssertAligned(expectedBounds.Y, actualBounds.Y);
+            AssertAligned(expectedBounds.Width, actualBounds.Width);
+            AssertAligned(expectedBounds.Height, actualBounds.Height);
+        }
     }
 
     private static Rect GetBoundsRelativeTo(Control control, Visual relativeTo)

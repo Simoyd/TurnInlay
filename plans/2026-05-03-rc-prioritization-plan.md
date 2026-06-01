@@ -14,6 +14,8 @@ Current status note, 2026-05-29: transcript text selection recovery is a visible
 
 Current status note, 2026-05-31: the WSL test-client route is managed Ubuntu WSL only. The manual WSL external-server path is rejected for the RC test-client direction because it adds setup and security surface without value for the desired simple smoke path. Route implementation planning through `plans/2026-05-31-managed-ubuntu-wsl-self-provisioning-plan.md`: the packaged Windows app/runtime, not `run-windows.cmd`/`debug-windows.cmd`, should install/verify the packaged Ubuntu `linux-x64` repo-selected custom sidecar inside Ubuntu WSL and launch managed WSL without requiring an operator-started `opencode serve` or manual `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH` setup. Wrappers may remain dev convenience only.
 
+Current status note, 2026-05-31: after the WSL/Windows-sidecar route and transcript text-selection recovery land, the next user-accepted checkpoint is a **pre-release tech demo** before final WU11/RC validation. The tech-demo route is intentionally narrower than a release-candidate claim: the user will review sidecar security conversationally with agents, run manual DebugHost/SampleHost/demo-path testing, and decide whether any polish remains necessary. Agent-side work for that checkpoint is packaging/evidence/writing only: release build/pack, product package inspection, extracted app/demo artifact inspection, package-facing notes, and final automated evidence at the chosen package commit. The checkpoint must also satisfy the extracted-app/self-hosting isolation gate in `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md`: an app artifact installed or extracted outside the source checkout, such as under Documents, can target this repo in the normal WSL workspace while keeping demo shell state/runtime storage separate from source-run/debug-run state. The required UX is direct/natural: running the packaged EXE from the release package location uses a package-owned state profile by default, while `run-windows.cmd` from PowerShell against the WSL source directory remains a separate source-checkout route. This does not promote CI automation, multi-RID sidecar distribution, release signing/checksums, provider OAuth/account UX, formal accessibility validation, or stable `1.0` API guarantees.
+
 Earlier status note, 2026-05-03: the broad read-only research step requested by this plan is recorded in `plans/2026-05-03-rc-broad-research-synthesis-plan.md`. That synthesis raises implementation confidence and records validation matrices, but it does not implement or validate the remaining pre-RC work units.
 
 ## Review Input
@@ -33,6 +35,10 @@ Earlier status note, 2026-05-03: the broad read-only research step requested by 
 | Active-run control UX review | `session-id-0743` | Max-confidence review of control affordance and CLI parity UX | Recommended visible `Follow up`/`Send follow-up to active run` semantics, Stop coexistence, approval/question precedence, no RC queue dock unless real queue behavior is deliberately selected, and a distinct active-follow-up path rather than widening shared ready-only rules. |
 | Active-run state/isolation review | `session-id-0742` | Max-confidence review of concurrency, cancellation, and shared-sidecar isolation risks | Recommended prompt-only active-run follow-up, hard-blocking slash/shell/runtime-action branches while active unless separately designed, runtime rechecks for pending operator state, multi-id prompt tracking, and targeted order/cancel/rejection/isolation tests. |
 | Active-run validation review | `session-id-0741` | Max-confidence review of proof quality and docs gates | Recommended fast tests, targeted control/runtime tests, likely `Risk=RuntimePolling` if settling changes, and required live current-RID `Risk=RuntimeSidecar` proof before documenting support. |
+| Pre-release sidecar security review | `session-id-0615` | Read-only review of sidecar/host communication security and process containment for a v0 alpha tech demo | Built-in managed sidecar HTTP/SSE is acceptable for local v0 alpha only with loopback enforcement, generated Basic auth, selected current-RID custom artifact proof, and no host-provided arbitrary endpoint path in the demo. Windows containment is stronger than Linux/macOS. |
+| Pre-release packaging review | `session-id-0614` | Read-only review of package/release/evidence risks for a v0 alpha tech demo | Manual/local alpha packaging is acceptable if release build/pack/package inspection and package-facing notes are recorded at the exact package commit. Root README packaging risk and sidecar artifact availability wording must be handled. |
+| Pre-release runtime privacy review | `session-id-0613` | Read-only review of data/privacy/secrets/snapshots/diagnostics/provider-account risks | Before demo, manually review visible diagnostics/startup errors, snapshots/autosaves/shell state, copied diagnostics, screenshots, and provider/workspace contents for secrets or local paths; current metadata redaction and provider-boundary mitigations remain useful but not a substitute for demo-machine review. |
+| Pre-release demo readiness review | `session-id-0612` | Read-only review of UX/demo validation, parity gaps, and product-scope wording | Critical tech-demo checks are Windows/current-RID launch path, sidecar provenance story, Zellij current UX smoke, transcript selection, provider setup, clean demo state, and careful wording around current-RID, Zellij-style sample, release identity, persistence, and provider support. |
 
 ## Broad Research Status And Remaining Research Gates
 
@@ -141,23 +147,32 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
    - Add hidden/off notifications, pane archive/reopen behavior, runtime delete/kill behavior, recovered/orphan tab behavior, and final fork/select-turn handling only when the owning runtime/control behavior is implemented and validated.
    - Future pane archive/retention direction is staged: Stage B may add host/sample-owned archived pane or session metadata and reopen UX without runtime deletion; Stage C may add real runtime archive/delete/retention only after normalized runtime APIs, catalog archived-state fields, selected-sidecar proof, safety policy, and snapshot/recovery truth exist. Automatic destructive deletion should remain disabled unless explicitly enabled; if later enabled, keep the most recent `100` archived root sessions or all archived root sessions from the last `30 days`, whichever keeps more, and delete only archived inactive candidates outside both rules.
    - Drag/drop uses a dedicated host-provided control-header/chrome grip/context surface, not the whole control body. Dragging over a tab switches tabs; dropping into a slot swaps assignments, including cross-tab swaps.
-   - Do not implement Zellij startup pane creation, Zellij app tabs, commands, CWD execution, plugin panes, embedded editors/browsers/viewers/terminals, PTY behavior, provider configuration ownership, host tool mediation, or command execution as part of the reusable product.
+   - Do not implement Zellij startup pane creation, Zellij app tabs, commands, CWD execution, plugin panes, embedded editors/browsers/viewers/terminals, PTY behavior, provider configuration ownership, host tool mediation, or command execution as part of the reusable product or bundled sample hosts.
    - Any repeated runtime/session/control integration needed by DebugHost and the sample host should be moved to `src/`, not into a sample orchestration layer.
 
 10. Post-Parity DebugHost And SampleHost Regression Smoke.
    - Run after the operator parity, provider/account, snapshot/recovery, and SampleHost reproof slices.
    - Cover DebugHost one-control smoke plus SampleHost shell proof with the final product/runtime seams, including no sample-only fallback claims.
 
-11. Final RC Polish Sweep.
+11. Pre-Release Tech-Demo Checkpoint.
+    - Run after the current WSL/Windows-sidecar route and transcript selection recovery land, and before final WU11/RC claims.
+    - Purpose: produce a v0 alpha/pre-release tech-demo artifact and evidence target for user review, not a stable RC claim.
+    - Agent-side required work: release build/pack smoke, product-only package inspection, extracted app/demo artifact creation or inspection, package-facing README/release-note wording, exact commit/package identity, current-RID sidecar provenance for the demo path, isolated demo shell-state/runtime-storage launch notes, and final automated evidence that is safe to run from the assigned task worktree.
+    - Extracted self-hosting requirement: follow `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md` so a copy installed/extracted outside the repo, for example under Documents, can be launched by running the packaged EXE directly, can target the WSL repo workspace path without source-checkout build/provisioning, and does not share default source-run SampleHost state. The source checkout's `run-windows.cmd` PowerShell route must remain separately usable.
+    - User/operator-owned work: conversational sidecar-security review, extracted-folder-to-WSL-repo manual smoke, DebugHost/SampleHost manual smoke, provider/demo-account safety review, screenshots/logs/diagnostics/snapshot/shell-state secret review, and any final subjective polish decision.
+    - Acceptable alpha caveats when explicit: manual-only build/CI, current-RID sidecar only, local/dev artifact use when release assets are unpublished, no package-managed sidecar acquisition, no multi-RID support, no signing/checksum policy, no production/stable API promise, no provider OAuth/account/settings ownership, and no formal accessibility validation.
+    - Do not claim RC/WU11 completion from this checkpoint. Final WU11 Windows/current-RID validation and RC evidence remain separate gates if stronger release-candidate wording is wanted later.
+
+12. Final RC Polish Sweep.
    - Treat these as RC pull-ins when adjacent to WU6-WU10 or sample-host work, provided they do not create new product seams: payload-derived tool labels/status/detail cleanup, command badges/hints from existing `GET /command`, disabled/unsupported wording, sample-host UX/docs polish, current composer affordance cleanup for `@`, `/`, `/new`, `!`, and attachments, plus obvious accessibility names/focus fixes on touched UI.
    - These are polish only while they use current payloads, current runtime routes, current control contracts, and sample-owned shell state. If a change requires a new upstream route, public host contract, provider credential proof, host tool mediation, or broad UI architecture change, route it back to a specific pre-RC work unit or post-RC/advanced scope instead of treating it as polish.
 
-12. WU11 Windows Current-RID Live Validation Closeout.
+13. WU11 Windows Current-RID Live Validation Closeout.
    - This is the final integrated evidence gate, not an implementation bucket.
    - Run build, fast tests, relevant slow risk groups, fail-closed validation for changed runtime/control seams, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `Risk=TranscriptScroll` after the layout-aware bottom-follow fix/proof, and docs/status reconciliation after runner, cross-workspace safety, sidecar security, early SampleHost, operator parity, provider/account, snapshot/recovery, DebugHost, and final SampleHost work.
    - Record unavailable provider/manual proof honestly.
 
-13. RC Packaging And Evidence Closeout.
+14. RC Packaging And Evidence Closeout.
    - Run release build/pack smoke and package inspection before any RC claim, including `dotnet pack OpenCodeAvalonia.sln -c Release` and product-only package shape verification.
    - Tie package version, repo-selected sidecar identity, current-RID-only scope, and known unsupported behavior together in release docs/notes.
    - Verify sample/debug projects remain non-packable samples and are not accidentally shipped as product packages.
@@ -199,7 +214,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - `SampleOrchestration` or equivalent sample orchestration engine.
 - A maintained one-to-one wrapper surface for every upstream OpenCode API or feature.
 - Raw public access to the managed built-in sidecar endpoint, generated auth, PID, lease identity, process path, cache path, or manager-owned event hub.
-- Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl`.
+- Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl` or bundled sample hosts.
 - Arbitrary dynamic sidecar-version support or `/global/capabilities` for unknown sidecars.
 - Full OpenCode Desktop shell clone.
 - Tauri/Electron IPC porting.
@@ -220,7 +235,8 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - WU9 now precedes WU8 so provider/model status truth and any explicitly promoted non-secret provider/account pass-through or unsupported states are known before snapshot/recovery truth rechecks stale provider/account facts.
 - Snapshot/recovery truth remains later because runner bindings, sample recovery, imported provider/action/catalog rows, and recovered/orphan tabs must not persist sidecar internals or fake catalog/session facts.
 - DebugHost smoke is split: an early baseline can catch one-control regressions after scroll/SampleHost work, while post-parity smoke confirms the final product path after WU7/WU9/WU8 and SampleHost reproof.
-- WU11 and RC packaging/evidence closeout happen last because they are claim/evidence gates.
+- The pre-release tech-demo checkpoint intentionally sits before final WU11/RC claims so the user can review sidecar security, manual UX, and parity conversationally against a concrete alpha artifact without overstating release-candidate readiness.
+- WU11 and RC packaging/evidence closeout happen last because they are stronger claim/evidence gates.
 
 ## Open Decisions And Manual Proof
 
@@ -232,6 +248,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - Early SampleHost project/path/name should be decided in its implementation plan; recommended direction is a separate non-packable Zellij sample host path, not the rejected `SampleOrchestration` path and not the one-control DebugHost.
 - Exact CLI/Desktop parity for pane off/close/delete/archive, hidden-running notification claims, and fork/select-turn replacement behavior must be resolved before post-parity SampleHost reproof claims those behaviors.
 - Early SampleHost may show different-workspace shell state and current runtime behavior, but any failed cross-workspace reusable-runtime claim must block or be fixed under `src/`; do not add fallback sidecar pools while claiming one-process sharing.
+- Pre-release tech demo scope is accepted as a v0 alpha/manual-review checkpoint only. It does not replace WU11, release-candidate packaging evidence, sidecar release publication/provenance, or any manual QA checkpoint needed for stronger provider/account/security/accessibility claims.
 
 ## Done Ledger
 
@@ -247,6 +264,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 | Promote layout-aware transcript bottom-follow fix to pre-RC | Complete | User correction after scroll investigation; historical order made scroll fix/proof the next implementation slice and rejected compaction-only or fixed-pass-only handling. |
 | Promote active-run follow-up steering to next RC slice | Complete | User explicit promotion on 2026-05-27; local implementation records route-first prompt-only steering semantics before split smoke/reproof, final validation, and RC evidence closeout. |
 | Run max-confidence review for active-run CLI parity | Complete | Read-only investigate lanes `session-id-0745`, `session-id-0744`, `session-id-0743`, `session-id-0742`, and `session-id-0741`; synthesis recorded above. |
+| Record pre-release tech-demo risk review | Complete | Read-only investigate lanes `session-id-0615`, `session-id-0614`, `session-id-0613`, and `session-id-0612` plus user decision recorded a v0 alpha/manual-review checkpoint before final WU11/RC claims. |
 | Implement active-run prompt follow-up path | Complete | Added `SupportsActiveRunPromptFollowUp`, `IOpenCodeActiveRunPromptSession`, `OpenCodeControl.SubmitActiveRunFollowUpAsync(...)`, active composer `Send` routing, runtime active-state gates, prompt-only blocking for slash/runtime-action/shell branches, draft preservation on rejection, and focused control/runtime/core tests. |
 | Close active-run follow-up residual review test gaps | Complete | Added focused controls regressions for active `/new` slash blocking, active staged/visible-context state rejection without follow-up routing, and active draft plus attachment preservation on sidecar rejection and unsupported active state. |
 | Consolidate RC sequence after three xhigh review lanes | Complete | User requested durable lock after `session-id-1153`, `session-id-1152`, and `session-id-1151`; this remains historical evidence superseded by the 2026-05-04 reordered proof-slice split. |
@@ -269,12 +287,16 @@ These are not blockers for this docs-only replan, but they are required before t
 | Provider/account/OAuth claims | Avoid implying credential/auth ownership | Explicit manual QA acceptance with covered/uncovered scope before real provider/account claims | WU9 | Early SampleHost uses CLI/manual provider setup and makes no provider/account UI claim. |
 | Runtime recovery/orphan sessions | Avoid fake catalog/session recovery | WU8 snapshot/recovery validation after provider/action/catalog state is known | WU8 and post-parity SampleHost reproof | Early SampleHost may persist shell layout only, not recovered runtime sessions. |
 | Final live RC evidence | Avoid treating early smoke as release proof | WU11 current-RID live validation and RC packaging evidence | WU11 and packaging closeout | Earlier fake/headless/sample smoke is supplemental only. |
+| Pre-release tech-demo artifact | Avoid treating a v0 alpha/manual-review artifact as final RC evidence | Package-facing notes, package inspection, current-RID sidecar provenance, and user manual review for the chosen demo path | Pre-release tech-demo checkpoint | Allowed as alpha/manual-review checkpoint only; must not claim stable API, package-managed sidecar, multi-RID, CI-backed release quality, provider OAuth/account support, or WU11 completion. |
+| Extracted self-hosting isolation | Avoid a demo that only works from the source checkout or shares source-run host state | App/demo artifact inspection, isolated shell-state/runtime-storage launch route, explicit WSL workspace target, and manual extracted-folder smoke | Pre-release tech-demo checkpoint; detailed plan in `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md` | Not optional for the first pre-release tech demo; if manual UI proof is unavailable, report the tech demo as blocked or alpha artifact-only rather than claiming the self-hosting scenario. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Active-run follow-up steering selected-sidecar proof | RC steering support | Live current-RID `Risk=RuntimeSidecar` proof against the repo-selected sidecar artifact | Agent supplied linux-x64 proof through the staged DebugHost app-local sidecar artifact; Windows/manual WU11 evidence is a later gate, not part of this slice | No bypass needed for local linux-x64 proof | User promoted item to current RC scope on 2026-05-27; no human decision remains for CLI parity | Clear for this slice | Continue to later split smoke/reproof, Windows/current-RID WU11 evidence, and RC closeout |
+| Pre-release sidecar-security conversation and manual demo review | V0 alpha confidence and public-demo safety | User-led conversation with agents, DebugHost/SampleHost manual smoke, provider/workspace/demo-data safety review, and screenshot/log/diagnostic/snapshot/shell-state review | Agents can inspect code/docs and run safe automated validation, but cannot observe the user's Windows desktop, provider account, real workspace contents, or subjective polish acceptance without delegated manual evidence | Package/demo can proceed as alpha only after caveats are explicit; no RC/WU11/security-certification claim | User requested this checkpoint on 2026-05-31 | Pending user review | After WSL/text selection land, prepare package/evidence target and checklist, then record accepted/uncovered manual scope honestly |
+| Extracted Documents-to-WSL self-hosting proof | First pre-release must be runnable from outside the source checkout while working on this WSL repo without app-state interference | Operator-run extracted artifact from an out-of-repo folder, explicit WSL workspace path, and state-location verification | Agents must not launch GUI/app commands by default and cannot inspect the operator's Documents/manual desktop state without exact delegation | Implement artifact/launcher/docs and record automated inspection first; manual UI proof remains required for the scenario claim | User explicitly promoted this to first pre-release scope on 2026-05-31 | Pending implementation/proof | Use `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md` as the owning gate before claiming the tech demo works for self-hosting |
 
 ## Validation
 
