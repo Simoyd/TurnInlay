@@ -990,7 +990,12 @@ public partial class OpenCodeControl
         }
 
         var hostBridge = HostBridge;
-        await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
+        var externalOpenRequested = ExternalOpenRequested;
+        if (externalOpenRequested is not null)
+        {
+            await RaiseOnUiThreadAsync(externalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
+        }
+
         if (hostBridge is not null)
         {
             var cancellationToken = _hostBridgeCts.Token;
@@ -1001,6 +1006,22 @@ public partial class OpenCodeControl
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
             }
+
+            return;
+        }
+
+        if (externalOpenRequested is not null || !OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request))
+        {
+            return;
+        }
+
+        var defaultOpenCancellationToken = _shutdownCts.Token;
+        try
+        {
+            await _defaultExternalOpenAsync(request, defaultOpenCancellationToken).WaitAsync(defaultOpenCancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (defaultOpenCancellationToken.IsCancellationRequested)
+        {
         }
     }
 

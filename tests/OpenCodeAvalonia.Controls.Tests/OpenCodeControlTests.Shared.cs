@@ -1680,6 +1680,29 @@ var value = {index};
         method!.Invoke(target, arguments);
     }
 
+    private static async Task InvokeNonPublicTaskHandlerAsync(object target, string methodName, params object?[] arguments)
+    {
+        var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var task = Assert.IsAssignableFrom<Task>(method!.Invoke(target, arguments));
+        await task;
+    }
+
+    private static List<OpenCodeExternalOpenRequest> CaptureDefaultExternalOpens(OpenCodeControl control)
+    {
+        var opened = new List<OpenCodeExternalOpenRequest>();
+        InvokeNonPublicHandler(
+            control,
+            "SetDefaultExternalOpenForTesting",
+            (Func<OpenCodeExternalOpenRequest, CancellationToken, Task>)((request, _) =>
+            {
+                opened.Add(request);
+                return Task.CompletedTask;
+            }));
+
+        return opened;
+    }
+
     private static T ReadResource<T>(OpenCodeControl control, string key)
     {
         Assert.True(control.Resources.TryGetResource(key, null, out var value), $"Missing resource '{key}'.");

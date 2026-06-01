@@ -2955,6 +2955,7 @@ Safe paragraph.
             };
             OpenCodeExternalOpenRequest? raisedRequest = null;
             OpenCodeControl.OpenCodeMessageInvokedEventArgs? invoked = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raisedRequest = args.Request;
             control.MessageInvoked += (_, args) => invoked = args;
@@ -2973,6 +2974,7 @@ Safe paragraph.
             Assert.Equal("msg-markdown", raisedRequest.MessageId);
             Assert.Equal("MarkdownLink", raisedRequest.SourceSurface);
             Assert.Equal("https://example.com/docs", raisedRequest.DisplayContext);
+            Assert.Empty(defaultOpens);
             Assert.NotNull(invoked);
             Assert.Equal("open-external", invoked!.Action);
 
@@ -3043,6 +3045,7 @@ Safe paragraph.
                 Content = control,
             };
             OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
@@ -3059,6 +3062,7 @@ Safe paragraph.
             Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
             Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await control.ResetAsync();
@@ -3088,6 +3092,7 @@ Safe paragraph.
                 Content = control,
             };
             var raised = new List<OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs>();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
             control.ExternalOpenRequested += (_, args) => raised.Add(args);
 
             window.Show();
@@ -3113,6 +3118,7 @@ Safe paragraph.
             Assert.Equal("MarkdownLink", request.SourceSurface);
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
             Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await control.ResetAsync();
@@ -3122,7 +3128,45 @@ Safe paragraph.
     }
 
     [Fact]
-    public async Task ExternalOpenWithoutHostBridgeLeavesEventAsInteractionPath()
+    public async Task ExternalOpenWithoutHostRouteUsesDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, defaultOpen.Kind);
+            Assert.Equal("https://example.com/docs", defaultOpen.Target);
+            Assert.Equal("msg-markdown", defaultOpen.MessageId);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenEventSubscriberSuppressesDefaultOpenWithoutHostBridge()
     {
         await _session.Dispatch(async () =>
         {
@@ -3138,6 +3182,7 @@ Safe paragraph.
                 Content = control,
             };
             OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+            var defaultOpens = CaptureDefaultExternalOpens(control);
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
@@ -3151,8 +3196,8 @@ Safe paragraph.
 
             Assert.NotNull(raised);
             Assert.False(raised!.HandledByHostBridge);
-            Assert.Equal(OpenCodeExternalOpenKind.Url, raised.Request.Kind);
-            Assert.Equal("msg-markdown", raised.Request.MessageId);
+            Assert.Equal("https://example.com/docs", raised.Request.Target);
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await control.ResetAsync();
@@ -3191,6 +3236,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var requests = new List<OpenCodeExternalOpenRequest>();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
             control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
 
             window.Show();
@@ -3203,9 +3249,55 @@ Safe paragraph.
 
             Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
             Assert.Contains(requests, request => request.SourceSurface == "ToolDetail" && request.ToolCallId == "call-open" && request.MessageId == "msg-rich");
+            Assert.Empty(defaultOpens);
 
             window.Close();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeExternalOpenKind.Url, "http://example.com", "MarkdownLink", true)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "https://example.com", "MarkdownLink", true)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "file:///tmp/readme.md", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.Url, "javascript:alert(1)", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "file:///tmp/readme.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "C:/repo/README.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", "FilePart", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "src/App.cs", "ToolDetail", true)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", "RawTarget", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "README.md", null, false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "httpx://example.com", "ToolDetail", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "data:text/plain,unsafe", "MarkdownLink", false)]
+    [InlineData(OpenCodeExternalOpenKind.File, "<unsafe>", "MarkdownLink", false)]
+    public void DefaultExternalOpenGuardAllowsOnlyAcceptedTargets(OpenCodeExternalOpenKind kind, string target, string? sourceSurface, bool expected)
+    {
+        var request = new OpenCodeExternalOpenRequest(kind, target, target)
+        {
+            SourceSurface = sourceSurface,
+        };
+
+        Assert.Equal(expected, OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request));
+    }
+
+    [Fact]
+    public async Task UnsafeDefaultExternalOpenRequestDoesNotInvokeDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "javascript:alert(1)", "unsafe")
+            {
+                SourceSurface = "RawTarget",
+                DisplayContext = "javascript:alert(1)",
+            };
+
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+
+            Assert.Empty(defaultOpens);
+            await control.ResetAsync();
             return true;
         }, CancellationToken.None);
     }
