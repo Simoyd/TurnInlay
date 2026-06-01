@@ -1010,7 +1010,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        if (externalOpenRequested is not null || !OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request))
+        if (externalOpenRequested is not null || !CanOpenExternalByDefault(request))
         {
             return;
         }
@@ -1023,6 +1023,17 @@ public partial class OpenCodeControl
         catch (OperationCanceledException) when (defaultOpenCancellationToken.IsCancellationRequested)
         {
         }
+    }
+
+    private bool CanOpenExternalByDefault(OpenCodeExternalOpenRequest request)
+    {
+        if (RuntimeConfiguration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+            && request.Kind == OpenCodeExternalOpenKind.File)
+        {
+            return false;
+        }
+
+        return OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request);
     }
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)

@@ -12,23 +12,27 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
     private readonly Action<string> _log;
     private readonly Action<DebugHostDebugLogEntry>? _structuredLog;
     private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? _openExternalAsync;
+    private readonly Func<OpenCodeExternalOpenRequest, bool>? _suppressDefaultShellOpen;
 
     public DebugHostBridge(
         Func<Window?> ownerProvider,
         Action<string> log,
-        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
+        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null,
+        Func<OpenCodeExternalOpenRequest, bool>? suppressDefaultShellOpen = null)
     {
         _ownerProvider = ownerProvider;
         _log = log;
         _openExternalAsync = openExternalAsync;
+        _suppressDefaultShellOpen = suppressDefaultShellOpen;
     }
 
     internal DebugHostBridge(
         Func<Window?> ownerProvider,
         Action<string> log,
         Action<DebugHostDebugLogEntry> structuredLog,
-        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
-        : this(ownerProvider, log, openExternalAsync)
+        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null,
+        Func<OpenCodeExternalOpenRequest, bool>? suppressDefaultShellOpen = null)
+        : this(ownerProvider, log, openExternalAsync, suppressDefaultShellOpen)
     {
         _structuredLog = structuredLog;
     }
@@ -61,6 +65,15 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
         if (_openExternalAsync is not null)
         {
             await _openExternalAsync(request, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (_suppressDefaultShellOpen?.Invoke(request) == true)
+        {
+            Log(DebugHostDebugLogEntry.CreateExternalOpenEntry(
+                "bridge external open suppressed",
+                request,
+                "; host-owned handling required for managed WSL file targets"));
             return;
         }
 

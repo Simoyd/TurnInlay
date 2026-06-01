@@ -33,7 +33,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Ensuring OpenCode dev sidecar...
+echo Ensuring OpenCode dev sidecar and managed WSL package asset...
 dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%"
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
@@ -45,7 +45,7 @@ if errorlevel 1 (
 set "OpenCodeAvaloniaEnsureDevSidecar=false"
 
 echo Building DebugHost...
-dotnet build "samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=false
+dotnet build "samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=true
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
     echo DebugHost build failed with exit code !EXIT_CODE!. 1>&2

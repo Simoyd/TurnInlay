@@ -85,7 +85,11 @@ public partial class MainWindow : Window
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
-        HostBridge = new DebugHostBridge(() => this, AppendDebugEntry, AppendDebugEntry);
+        HostBridge = new DebugHostBridge(
+            () => this,
+            AppendDebugEntry,
+            AppendDebugEntry,
+            suppressDefaultShellOpen: request => ShouldSuppressDefaultShellOpenForManagedWsl(ControlSurface.RuntimeConfiguration, request));
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
 
@@ -111,6 +115,14 @@ public partial class MainWindow : Window
     public OpenCodeControl ControlSurface { get; }
 
     public DebugHostBridge HostBridge { get; }
+
+    internal static bool ShouldSuppressDefaultShellOpenForManagedWsl(
+        OpenCodeRuntimeConfiguration? configuration,
+        OpenCodeExternalOpenRequest request)
+    {
+        return configuration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+            && request.Kind == OpenCodeExternalOpenKind.File;
+    }
 
     public IReadOnlyList<string> DebugLogEntries => _debugEntries;
 

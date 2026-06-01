@@ -153,6 +153,17 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
     }
 
+    [Fact]
+    public void WindowsLaunchersExplicitlyRequestManagedWslPackageAsset()
+    {
+        foreach (var relativePath in new[] { "run-windows.cmd", "debug-windows.cmd" })
+        {
+            var script = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
+            Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", script, StringComparison.Ordinal);
+            Assert.Contains("managed WSL package asset", script, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     public void Dispose()
     {
         try

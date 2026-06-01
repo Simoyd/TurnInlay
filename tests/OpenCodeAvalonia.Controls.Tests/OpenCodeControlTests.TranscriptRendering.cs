@@ -3282,6 +3282,46 @@ Safe paragraph.
     }
 
     [Fact]
+    public async Task ManagedWslFileExternalOpenDoesNotUseDefaultHostShellButUrlsRemainDefaultOpenable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "/home/user/repo",
+                    AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                    ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/user/repo"),
+                },
+            };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+            var linuxFileRequest = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "/home/user/repo/README.md", "README.md")
+            {
+                SourceSurface = "FilePart",
+            };
+            var mountedWindowsFileRequest = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "/mnt/c/source/repo/README.md", "README.md")
+            {
+                SourceSurface = "ToolDetail",
+            };
+            var urlRequest = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.com/docs", "Docs")
+            {
+                SourceSurface = "MarkdownLink",
+            };
+
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", linuxFileRequest, null);
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", mountedWindowsFileRequest, null);
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", urlRequest, null);
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, defaultOpen.Kind);
+            Assert.Equal("https://example.com/docs", defaultOpen.Target);
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task UnsafeDefaultExternalOpenRequestDoesNotInvokeDefaultOpen()
     {
         await _session.Dispatch(async () =>

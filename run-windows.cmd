@@ -32,7 +32,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Ensuring OpenCode dev sidecar...
+echo Ensuring OpenCode dev sidecar and managed WSL package asset...
 dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%"
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
@@ -44,9 +44,9 @@ if errorlevel 1 (
 set "OpenCodeAvaloniaEnsureDevSidecar=false"
 
 if "%~1"=="" (
-    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --workspace "%DEFAULT_WORKSPACE%"
+    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -- --workspace "%DEFAULT_WORKSPACE%"
 ) else (
-    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- %*
+    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -- %*
 )
 set "EXIT_CODE=%ERRORLEVEL%"
 

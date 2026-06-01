@@ -349,6 +349,30 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
     }
 
     [Fact]
+    public void ManagedWslFileExternalOpenSuppressionAppliesOnlyToFileTargets()
+    {
+        var managedWslConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = "/home/user/repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/user/repo"),
+        };
+        var localConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = "C:\\Users\\operator\\source\\repos\\chat",
+        };
+        var linuxFile = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "/home/user/repo/README.md");
+        var mountedWindowsFile = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "/mnt/c/source/repo/README.md");
+        var url = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test");
+
+        Assert.True(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, linuxFile));
+        Assert.True(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, mountedWindowsFile));
+        Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, url));
+        Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(localConfiguration, linuxFile));
+        Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(null, linuxFile));
+    }
+
+    [Fact]
     public async Task BridgeStructuredExternalOpenLogRedactsTargetAndDisplayContextForDiagnostics()
     {
         var structuredLog = new List<DebugHostDebugLogEntry>();

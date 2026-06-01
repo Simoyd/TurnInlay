@@ -10,6 +10,7 @@ Date: 2026-05-31
 - Superseding clarification: final packaged Windows app/EXE runtime must own Ubuntu WSL sidecar install, verification, launch, lifecycle, and cleanup. `run-windows.cmd` and `debug-windows.cmd` may remain development convenience launchers and package/build asset warmers, but they must not be the product provisioning architecture.
 - Current recommendation: package the repo-selected Windows sidecar plus the Ubuntu WSL `linux-x64` sidecar asset/manifest with the Windows app, then install/verify the Linux asset into the selected Ubuntu distro on first managed WSL use and before each launch as needed.
 - Merge note, 2026-06-01: task branch integration from `origin/dev` at `88b88b13185542bebf6a5f13e7447f4443c5582e` preserved the managed WSL runtime/sample-host source path while taking upstream markdown/external-open and Zellij workspace icon/focus polish. No new WSL product decision blocker was introduced; live Windows+Ubuntu WSL proof remains blocked/not run by existing manual/environment gates.
+- Post-merge adaptation note, 2026-06-01: Windows dev/smoke launchers now explicitly request managed WSL `linux-x64` package asset staging, and managed WSL file external-open defaults now fail closed unless a host intentionally handles them. URLs remain eligible for normal URL open behavior. Live package/GUI/WSL proof remains blocked/not run by this lane scope.
 
 ## Human Decisions
 
@@ -203,6 +204,7 @@ Required behavior:
 - Both hosts should show a first-use managed WSL notice before provisioning: selected distro/user scope, app-owned cache install, no sudo/system/profile/workspace writes, no Windows credential copying, provider/config separation, and where/how app-owned cache can be removed.
 - Use operator wording such as `Managed Ubuntu WSL`, `Ubuntu WSL distro`, and `Linux workspace path`; do not expose sidecar path, endpoint, auth, pid, process group, or cache internals in normal UI.
 - Disable the Windows folder picker for managed WSL paths unless a later explicit UNC-to-Linux preview flow is designed. Keep `/mnt/<drive>` allowed only with a warning that it is Linux execution against a mounted Windows filesystem.
+- Do not shell-open managed WSL file targets on the Windows host by default. Host apps may later add an explicit, tested mapping/open policy, but the conservative source behavior suppresses both Linux-native paths and `/mnt/<drive>` paths while preserving normal URL opens.
 - Add managed-WSL-specific redacted diagnostics/failure categories: missing WSL, WSL 1, no Ubuntu distro, ambiguous Ubuntu distro, root default user, invalid Linux path, missing packaged asset, provenance/hash mismatch, localhost forwarding failure, WSL provider not configured, and cleanup uncertainty.
 - The reusable `OpenCodeControl` should not own sidecar building/provisioning. The control consumes runtime configuration; provisioning belongs to runtime/package/tooling boundaries.
 - Runtime should continue to own generated endpoint/auth/process details for managed WSL.
@@ -218,6 +220,7 @@ Required live proof:
 - Package proof is from a published/unpacked Windows app output outside the repo/worktree with development source launch disabled and dev env vars cleared.
 - DebugHost can start a managed Ubuntu WSL session.
 - SampleHost can start a managed Ubuntu WSL pane.
+- Managed WSL file/path external-open requests do not call the Windows host shell by default; URLs still open through the normal URL route or host route.
 - Windows and managed Ubuntu WSL panes run concurrently without sharing the wrong sidecar/server.
 - Multiple managed Ubuntu WSL panes share the compatible Ubuntu WSL lease.
 - WSL requests send the Linux workspace path in `x-opencode-directory`.
@@ -273,10 +276,12 @@ Live validation for support claims:
 | Same-user credential threat model | Defaulted | Environment/`WSLENV` auth is accepted only for non-hostile local-user scope; hostile same-user secrecy is a separate decision. |
 | Literal single-file EXE versus app package/folder | Defaulted to package/folder assets | Single-file can be revisited if explicitly required. |
 | Linux custom sidecar packaged asset | Source implemented; live proof blocked/not run | Build/release tooling source emits the immutable Ubuntu `linux-x64` custom sidecar archive/manifest for runtime install; package-output proof remains required before support claim. |
+| Windows dev/smoke launcher managed WSL asset staging | Source implemented; live proof blocked/not run | `run-windows.cmd` and `debug-windows.cmd` explicitly request managed WSL package asset staging/build output; actual Windows package/GUI/WSL smoke remains blocked/not run by lane scope. |
 | WSL install/cache location | Defaulted | WSL-local app-owned XDG cache/fallback under selected distro user; no workspace/system/global path writes. |
 | WSL-side runner/supervisor | Source implemented; live cleanup proof blocked/not run | Source launch path uses the runtime-owned runner/supervisor for exact process group, host liveness, readiness, and cleanup shape; live Windows+Ubuntu WSL cleanup proof remains required before support claim. |
 | Live Windows+Ubuntu WSL proof | Blocked/not run | Requires explicit operator authorization and available Windows+Ubuntu WSL environment. |
 | WSL process cleanup proof | Blocked/not run | Required before support claim; source tests and Windows Job Object containment are not enough. |
+| Managed WSL file external-open mapping | Conservative fail-closed source behavior | Control-owned default opens and DebugHost default bridge suppression avoid shell-opening WSL file targets on the Windows host. Intentional `/mnt/<drive>` or Linux-path mapping remains host-owned future work and requires explicit tests/proof. |
 | External `ServerEndpoint` product contract removal | Not decided | This plan rejects the simple test-client manual WSL external route; broader public contract removal needs separate compatibility review. |
 
 ## Done Ledger
@@ -304,3 +309,4 @@ Live validation for support claims:
 - [x] Fixed the reusable control startup preflight blocker: `OpenCodeControl.StartAsync()` and automatic startup now skip host-local `Directory.Exists` validation only for `AcquisitionKind = ManagedWsl`, validate the public WSL target shape (`WslDistro`, authority, absolute Linux workspace path, no public endpoint/server-workspace override), keep local/current-RID and advanced external-endpoint host directory validation, and focused control tests prove managed WSL Linux paths reach runtime session creation while missing local paths still fail before session creation. Live WSL/server/GUI proof remains out of scope and not run for this lane.
 - [x] Fixed final managed WSL resolver/docs gaps: runtime source now resolves packaged managed WSL `wsl.exe` only from `%SystemRoot%\System32\wsl.exe` or `%SystemRoot%\Sysnative\wsl.exe` with no ambient `PATH` fallback, focused source tests cover no-fallback and System32/Sysnative selection, current-state no longer claims an optional managed WSL Linux RID override, and this plan/ledger now distinguish source implementation from blocked/not-run live proof.
 - [x] Merged latest `origin/dev` (`88b88b13185542bebf6a5f13e7447f4443c5582e`) into `ai/wsl-windows-sidecar-investigation`, resolving conflicts in current-state docs, RC prioritization docs, Zellij SampleHost workspace header code, and Zellij SampleHost tests by preserving managed WSL target labels/state plus upstream icon/focus assertions. Validation after resolution: `dotnet build OpenCodeAvalonia.sln -m:1` passed and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; live WSL/server/GUI proof remains blocked/not run.
+- [x] Implemented post-merge WSL source adaptations: top-level Windows dev/smoke launchers explicitly request managed WSL `linux-x64` package asset staging, control-owned default external-open behavior suppresses managed WSL file targets including `/home/...` and `/mnt/<drive>/...` while preserving URL opens, DebugHost suppresses managed WSL file targets in its default bridge shell-open path, and focused source tests/docs cover the behavior. Live Windows package/GUI/WSL proof remains blocked/not run by lane scope.
