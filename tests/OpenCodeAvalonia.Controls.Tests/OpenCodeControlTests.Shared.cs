@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -1710,7 +1711,7 @@ var value = {index};
         return new Rect(point!.Value, child.Bounds.Size);
     }
 
-    private static async Task DragSelectTextAsync(Window window, SelectableTextBlock block, bool avoidTopChrome = false)
+    private static async Task DragSelectTextAsync(Window window, SelectableTextBlock block, bool avoidTopChrome = false, double startLineOffsetMultiplier = 0.5)
     {
         Assert.True(block.Bounds.Width > 0, "Selectable text must be laid out before dragging.");
         Assert.True(block.Bounds.Height > 0, "Selectable text must be laid out before dragging.");
@@ -1719,12 +1720,13 @@ var value = {index};
         var lineHeight = ResolveLineHeight(block);
         var startY = avoidTopChrome && bounds.Top < 80
             ? bounds.Top + Math.Min(bounds.Height / 2, lineHeight * 3)
-            : bounds.Top + Math.Min(bounds.Height / 2, lineHeight / 2);
+            : bounds.Top + Math.Min(bounds.Height / 2, lineHeight * startLineOffsetMultiplier);
         var start = new Point(bounds.Left + Math.Min(Math.Max(4, bounds.Width / 8), 32), startY);
         var end = new Point(
             bounds.Left + Math.Max(12, Math.Min(bounds.Width - 4, 220)),
             bounds.Top + Math.Max(lineHeight + 2, bounds.Height - (lineHeight / 2)));
 
+        start = ResolveSelectableHitPoint(window, block, bounds, start, lineHeight);
         AssertSelectableHitTarget(window, block, start);
         window.MouseMove(start, RawInputModifiers.None);
         await WaitForLayoutAsync(1);
@@ -1756,6 +1758,36 @@ var value = {index};
             $"Expected drag start to hit selectable text owner '{block.Name ?? block.GetType().Name}', but hit '{hit?.GetType().Name ?? "<null>"}'.");
     }
 
+    private static Point ResolveSelectableHitPoint(Window window, SelectableTextBlock block, Rect bounds, Point preferred, double lineHeight)
+    {
+        if (IsSelectableHitTarget(window, block, preferred))
+        {
+            return preferred;
+        }
+
+        foreach (var yOffset in new[] { lineHeight / 2, lineHeight, lineHeight * 1.5, lineHeight * 2 })
+        {
+            foreach (var xOffset in new[] { 4d, 12d, 24d, 40d, 64d })
+            {
+                var candidate = new Point(
+                    bounds.Left + Math.Min(Math.Max(1, bounds.Width - 1), xOffset),
+                    bounds.Top + Math.Min(Math.Max(1, bounds.Height - 1), yOffset));
+                if (IsSelectableHitTarget(window, block, candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return preferred;
+    }
+
+    private static bool IsSelectableHitTarget(Window window, SelectableTextBlock block, Point point)
+    {
+        var hit = window.InputHitTest(point);
+        return hit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block));
+    }
+
     private static double ResolveLineHeight(TextBlock block)
     {
         return block.LineHeight > 0 && !double.IsNaN(block.LineHeight) && !double.IsInfinity(block.LineHeight)
@@ -1767,7 +1799,7 @@ var value = {index};
     {
         var bubbles = window.GetVisualDescendants()
             .OfType<TextBlock>()
-            .Where(block => block.IsVisible && string.Equals(block.Text, text, StringComparison.Ordinal))
+            .Where(block => block.IsVisible && string.Equals(NormalizeNewlines(ReadTextBlockText(block)), NormalizeNewlines(text), StringComparison.Ordinal))
             .Select(block => block.GetVisualAncestors()
                 .OfType<Border>()
                 .FirstOrDefault(border => border.Name == "TranscriptTextBlock"))
@@ -1781,9 +1813,50 @@ var value = {index};
     {
         var block = Assert.Single(window.GetVisualDescendants()
             .OfType<SelectableTextBlock>()
-            .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(candidate.Text, text, StringComparison.Ordinal)));
-        Assert.Equal(text, block.Text);
+            .Where(candidate => IsEffectivelyVisible(candidate) && string.Equals(NormalizeNewlines(ReadSelectableText(candidate)), NormalizeNewlines(text), StringComparison.Ordinal)));
+        Assert.Equal(NormalizeNewlines(text), NormalizeNewlines(ReadSelectableText(block)));
         return block;
+    }
+
+    private static SelectableTextBlock AssertVisibleSelectableTextContaining(Window window, string text)
+    {
+        return Assert.Single(window.GetVisualDescendants()
+            .OfType<SelectableTextBlock>()
+            .Where(candidate => IsEffectivelyVisible(candidate)
+                && NormalizeNewlines(ReadSelectableText(candidate))?.Contains(text, StringComparison.Ordinal) == true));
+    }
+
+    private static string? ReadTextBlockText(TextBlock block)
+    {
+        return block is SelectableTextBlock selectable ? ReadSelectableText(selectable) : block.Text;
+    }
+
+    private static string? ReadSelectableText(SelectableTextBlock block)
+    {
+        if (block.Text is not null)
+        {
+            return block.Text;
+        }
+
+        if (block.Inlines is null)
+        {
+            return null;
+        }
+
+        var builder = new StringBuilder();
+        foreach (var inline in block.Inlines)
+        {
+            if (inline is Run run)
+            {
+                builder.Append(run.Text);
+            }
+            else if (inline is LineBreak)
+            {
+                builder.Append('\n');
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static TextBlock AssertVisibleNonSelectableText(Window window, string text)

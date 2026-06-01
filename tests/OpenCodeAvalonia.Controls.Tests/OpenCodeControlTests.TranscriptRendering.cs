@@ -1353,13 +1353,15 @@ Here is code.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task RenderedTranscriptProseIslandSupportsPointerSelectionAcrossSafeAdjacentMarkdown()
+    public async Task RenderedTranscriptRichProseIslandGroupsHeadingAndSafeAdjacentMarkdown()
     {
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateMarkdownMessage();
             fakeSession.UpdateTailMarkdownText("""
-# Selection fixture
+> Lead-in quote remains separate.
+
+# SelectionRichHeadingToken
 
 Workspace directory contains:
 
@@ -1367,11 +1369,15 @@ Workspace directory contains:
 - tests/OpenCodeAvalonia.Controls.Tests
 - docs/reference/transcript-projection.md
 
-## Boundary heading
+## BoundaryRichHeadingToken
 
-After the heading is a separate island.
+Following paragraph carries BoundaryParagraphToken.
+
+- BoundaryLowerListToken tail
 
 [Docs](https://example.com/docs)
+
+Standalone single paragraph stays plain.
 """);
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window
@@ -1385,31 +1391,130 @@ After the heading is a separate island.
             await WaitForLayoutAsync(6);
 
             var expectedIslandText = string.Join("\n", [
+                "SelectionRichHeadingToken",
                 "Workspace directory contains:",
                 "• src/OpenCodeAvalonia.Controls",
                 "• tests/OpenCodeAvalonia.Controls.Tests",
                 "• docs/reference/transcript-projection.md",
             ]);
+            var expectedBoundaryText = string.Join("\n", [
+                "BoundaryRichHeadingToken",
+                "Following paragraph carries BoundaryParagraphToken.",
+                "• BoundaryLowerListToken tail",
+            ]);
+            const string standaloneParagraph = "Standalone single paragraph stays plain.";
             var transcriptBubble = FindTranscriptTextBubble(window, expectedIslandText);
             var proseIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
-                .OfType<SelectableTextBlock>()
+                .OfType<SelectableRichProseText>()
                 .Where(block => IsEffectivelyVisible(block)
-                    && string.Equals(NormalizeNewlines(block.Text), expectedIslandText, StringComparison.Ordinal)));
+                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), expectedIslandText, StringComparison.Ordinal)));
+            var boundaryIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), expectedBoundaryText, StringComparison.Ordinal)));
 
-            Assert.IsType<SelectableTextBlock>(proseIsland);
             AssertTranscriptSelectableHitArea(proseIsland);
-            Assert.DoesNotContain("Boundary heading", proseIsland.Text, StringComparison.Ordinal);
-            Assert.NotNull(AssertVisibleSelectableText(window, "Boundary heading"));
+            Assert.Null(proseIsland.Text);
+            Assert.NotNull(proseIsland.Inlines);
+            Assert.NotEmpty(proseIsland.Inlines!);
+            Assert.All(proseIsland.Inlines!, inline => Assert.True(inline is Run, $"Rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
+            var runs = proseIsland.Inlines!.OfType<Run>().ToArray();
+            Assert.DoesNotContain(proseIsland.Inlines!, inline => inline is LineBreak);
+            Assert.True(runs.Count(run => NormalizeNewlines(run.Text)?.EndsWith('\n') == true) >= proseIsland.Blocks.Count - 1, "Rich prose owner should separate logical blocks with native-safe trailing newlines in content runs.");
+            Assert.True(runs.Length >= 2, "Rich prose owner should keep at least one styled heading run and one normal body/list run.");
+            var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
+            Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
+            Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "• src/OpenCodeAvalonia.Controls\n", StringComparison.Ordinal));
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Equal(["Heading", "Paragraph", "ListItem"], boundaryIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Null(boundaryIsland.Text);
+            Assert.NotNull(boundaryIsland.Inlines);
+            Assert.NotEmpty(boundaryIsland.Inlines!);
+            Assert.All(boundaryIsland.Inlines!, inline => Assert.True(inline is Run, $"Target rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
+            Assert.DoesNotContain(boundaryIsland.Inlines!, inline => inline is LineBreak);
+            var boundaryRuns = boundaryIsland.Inlines!.OfType<Run>().ToArray();
+            Assert.True(boundaryRuns.Length >= 3, "Target rich prose owner should keep heading, paragraph, and list text as native runs.");
+            var boundaryInlineText = NormalizeNewlines(ReadSelectableText(boundaryIsland));
+            Assert.Equal(expectedBoundaryText, boundaryInlineText);
+            Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
+            Assert.DoesNotContain("BoundaryRichHeadingToken", ReadSelectableText(proseIsland), StringComparison.Ordinal);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
+            Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
             Assert.NotNull(AssertVisibleSelectableText(window, "Docs"));
+            var standalonePlainBlock = AssertVisibleSelectableText(window, standaloneParagraph);
+            Assert.IsNotType<SelectableRichProseText>(standalonePlainBlock);
+            Assert.Equal(standaloneParagraph, standalonePlainBlock.Text);
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
 
-            await DragSelectTextAsync(window, proseIsland, avoidTopChrome: true);
-            var selectedText = NormalizeNewlines(proseIsland.SelectedText);
+            await AssertNativeDragSelectionAsync(
+                window,
+                boundaryIsland,
+                expectedBoundaryText,
+                "BoundaryRichHeadingToken",
+                "BoundaryLowerListToken",
+                expectedWrapped: true);
+            var selectedText = NormalizeNewlines(boundaryIsland.SelectedText);
             Assert.False(string.IsNullOrWhiteSpace(selectedText));
             Assert.Contains("\n", selectedText);
-            Assert.Contains("tests/OpenCodeAvalonia.Controls.Tests", selectedText, StringComparison.Ordinal);
+            Assert.Contains("BoundaryRichHeadingToken", selectedText, StringComparison.Ordinal);
+            Assert.Contains("BoundaryParagraphToken", selectedText, StringComparison.Ordinal);
+            Assert.Contains("BoundaryLowerListToken", selectedText, StringComparison.Ordinal);
+            Assert.True(selectedText!.IndexOf("BoundaryRichHeadingToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal));
+            Assert.True(selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryLowerListToken", StringComparison.Ordinal));
+            Assert.NotEqual(expectedBoundaryText, selectedText);
 
             Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RenderedTranscriptRichProseIslandKeepsAmbiguousListItemsOutOfCompatibleGroup()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("""
+# Safe heading
+
+Safe paragraph.
+
+- simple flat item
+  - nested item stays separate
+- [ ] task item stays separate
+""");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var safeIslandText = string.Join("\n", [
+                "Safe heading",
+                "Safe paragraph.",
+                "• simple flat item",
+            ]);
+            var safeIsland = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), safeIslandText, StringComparison.Ordinal)));
+
+            Assert.Equal(["Heading", "Paragraph", "ListItem"], safeIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.All(safeIsland.Blocks.Where(block => block.IsListItem), block => Assert.True(block.IsSimpleFlatListItem));
+            Assert.DoesNotContain("nested item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+            Assert.DoesNotContain("task item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+            Assert.NotNull(AssertVisibleSelectableText(window, "• nested item stays separate"));
+            Assert.NotNull(AssertVisibleSelectableText(window, "• [ ] task item stays separate"));
 
             window.Close();
             await fakeSession.DisposeAsync();

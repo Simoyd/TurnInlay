@@ -26,7 +26,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
     string Code,
     string? Language,
     IReadOnlyList<OpenCodeCodeLineSpec> CodeLines,
-    IReadOnlyList<OpenCodeExternalTargetSpec> Links)
+    IReadOnlyList<OpenCodeExternalTargetSpec> Links,
+    bool IsSimpleFlatListItem = false)
 {
     public OpenCodeTextBlockViewItem Bind(string messageId)
     {
@@ -39,7 +40,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             Code,
             Language,
             CodeLines.Select(line => line.Bind()).ToArray(),
-            Links.Select(link => link.Bind(messageId)).ToArray());
+            Links.Select(link => link.Bind(messageId)).ToArray(),
+            isSimpleFlatListItem: IsSimpleFlatListItem);
     }
 
     public static OpenCodeMarkdownBlockSpec CreateParagraph(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
@@ -81,7 +83,7 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             links);
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, bool isSimpleFlatListItem)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.ListItem,
@@ -91,7 +93,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            links);
+            links,
+            isSimpleFlatListItem);
     }
 
     public static OpenCodeMarkdownBlockSpec CreateCodeBlock(string code, string? language, IReadOnlyList<OpenCodeCodeLineSpec> codeLines)
@@ -238,11 +241,11 @@ internal static class OpenCodeMarkdownRenderer
                 continue;
             }
 
-            if (TryParseListItem(line, out var prefix, out var listText))
+            if (TryParseListItem(line, out var prefix, out var listText, out var isSimpleFlatListItem))
             {
                 FlushParagraph();
                 var (text, links) = ParseInlineText(listText);
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links));
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links, isSimpleFlatListItem));
                 continue;
             }
 
@@ -344,19 +347,27 @@ internal static class OpenCodeMarkdownRenderer
         return true;
     }
 
-    private static bool TryParseListItem(string line, out string prefix, out string text)
+    private static bool TryParseListItem(string line, out string prefix, out string text, out bool isSimpleFlatListItem)
     {
         var match = ListPattern.Match(line);
         if (!match.Success)
         {
             prefix = string.Empty;
             text = string.Empty;
+            isSimpleFlatListItem = false;
             return false;
         }
 
         prefix = match.Groups[1].Value.EndsWith(".", StringComparison.Ordinal) ? match.Groups[1].Value : "•";
         text = match.Groups[2].Value.Trim();
+        isSimpleFlatListItem = match.Groups[1].Index == 0 && !IsTaskListText(text);
         return true;
+    }
+
+    private static bool IsTaskListText(string text)
+    {
+        return text.StartsWith("[ ] ", StringComparison.Ordinal)
+            || text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryParseQuote(string line, out string text)

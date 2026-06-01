@@ -22,7 +22,9 @@ internal sealed class OpenCodeTextBlockViewItem
         string code,
         string? language,
         IReadOnlyList<OpenCodeCodeLineViewItem> codeLines,
-        IReadOnlyList<OpenCodeExternalTargetViewItem> links)
+        IReadOnlyList<OpenCodeExternalTargetViewItem> links,
+        IReadOnlyList<OpenCodeTextBlockViewItem>? richProseBlocks = null,
+        bool isSimpleFlatListItem = false)
     {
         MessageId = messageId;
         Kind = kind;
@@ -33,6 +35,8 @@ internal sealed class OpenCodeTextBlockViewItem
         Language = language;
         CodeLines = codeLines;
         Links = links;
+        RichProseBlocks = richProseBlocks ?? Array.Empty<OpenCodeTextBlockViewItem>();
+        IsSimpleFlatListItem = isSimpleFlatListItem;
     }
 
     public string MessageId { get; }
@@ -52,6 +56,10 @@ internal sealed class OpenCodeTextBlockViewItem
     public IReadOnlyList<OpenCodeCodeLineViewItem> CodeLines { get; }
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> Links { get; }
+
+    public IReadOnlyList<OpenCodeTextBlockViewItem> RichProseBlocks { get; }
+
+    public bool IsSimpleFlatListItem { get; }
 
     public string DisplayText => string.IsNullOrWhiteSpace(Prefix)
         ? Text
@@ -120,9 +128,17 @@ internal sealed class OpenCodeTextBlockViewItem
                 return;
             }
 
-            var text = string.Join(Environment.NewLine, pendingProse.Select(block => block.DisplayText));
+            if (pendingProse.Count == 1)
+            {
+                rendered.Add(pendingProse[0]);
+                pendingProse.Clear();
+                return;
+            }
+
+            var proseBlocks = pendingProse.ToArray();
+            var text = string.Join(Environment.NewLine, proseBlocks.Select(block => block.DisplayText));
             rendered.Add(new OpenCodeTextBlockViewItem(
-                pendingProse[0].MessageId,
+                proseBlocks[0].MessageId,
                 OpenCodeTextBlockKind.SelectableProseIsland,
                 text,
                 0,
@@ -130,12 +146,20 @@ internal sealed class OpenCodeTextBlockViewItem
                 string.Empty,
                 null,
                 Array.Empty<OpenCodeCodeLineViewItem>(),
-                Array.Empty<OpenCodeExternalTargetViewItem>()));
+                Array.Empty<OpenCodeExternalTargetViewItem>(),
+                proseBlocks));
             pendingProse.Clear();
         }
 
         foreach (var block in blocks)
         {
+            if (IsSafeSelectableHeading(block))
+            {
+                FlushProseIsland();
+                pendingProse.Add(block);
+                continue;
+            }
+
             if (IsSafeSelectableProse(block))
             {
                 pendingProse.Add(block);
@@ -154,7 +178,12 @@ internal sealed class OpenCodeTextBlockViewItem
     {
         return block.Links.Count == 0
             && (block.Kind == OpenCodeTextBlockKind.Paragraph
-                || block.Kind == OpenCodeTextBlockKind.ListItem);
+                || (block.Kind == OpenCodeTextBlockKind.ListItem && block.IsSimpleFlatListItem));
+    }
+
+    private static bool IsSafeSelectableHeading(OpenCodeTextBlockViewItem block)
+    {
+        return block.Links.Count == 0 && block.Kind == OpenCodeTextBlockKind.Heading;
     }
 }
 
