@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence review complete; ready for a separate implementation prompt.
+- Phase: conservative first implementation slice in progress; code/docs changed and focused validation passed, pending review/handoff.
 - Last updated: 2026-06-01.
-- Current confidence: high after six initial investigation lanes plus six max-confidence review lanes; no human decision blocks the conservative implementation path. Implementation still needs a focused write pass plus automated/headless proof, and manual desktop visible-highlight proof remains separate.
-- Next action: in a separate implementation prompt, add explicit internal rendered-surface/fallback classification first, then broaden native rich-prose grouping for constructs that render as ordinary same-bubble text with no intervening visual, interactive, scroll, code, unsupported, or message/part boundary.
+- Current confidence: high after six initial investigation lanes plus six max-confidence review lanes plus focused implementation validation for the first slice. Manual desktop visible-highlight proof remains separate.
+- Next action: review the first slice, then run broader validation/handoff as directed without broadening beyond rendered ordinary text-line grouping.
 
 ## Goal
 
@@ -340,9 +340,10 @@ Manual validation later:
 | Multi-agent investigation | Done | Six useful read-only lanes plus one superseded lane; no product files mutated by subagents. |
 | Synthesis plan artifact | Done | This file. |
 | Max-confidence review | Done | Six read-only review lanes found no human-decision blocker; conservative defaults were synthesized into this plan. |
-| Product implementation | Pending | No selection code changes in this investigation pass. |
-| Validation | Pending for implementation | Docs-only checks apply to plan commits; product tests are not applicable until code changes. |
-| Docs current-state/reference updates | Pending for implementation | Behavior docs update when selection behavior actually changes. |
+| Conservative first implementation slice | Done | Added internal rendered-surface facts, fallback/truncation/link-overflow provenance, facts-driven grouping, ordered/task list ordinary joining, and boundary tests. |
+| Product implementation | Partial | First conservative code slice is implemented; later rich inline styling, complex nested/loose list fidelity, and broader validation/handoff remain separate. |
+| Focused validation | Done | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed in this worktree on 2026-06-01. |
+| Docs current-state/reference updates | Done for first slice | Updated `docs/architecture/current-state.md` and `docs/reference/transcript-projection.md` for facts-driven grouping, ordered/task joining, and retained boundaries. |
 
 ## Implementation Handoff
 

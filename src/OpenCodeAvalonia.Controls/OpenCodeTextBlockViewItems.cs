@@ -25,7 +25,8 @@ internal sealed class OpenCodeTextBlockViewItem
         IReadOnlyList<OpenCodeCodeLineViewItem> codeLines,
         IReadOnlyList<OpenCodeExternalTargetViewItem> links,
         IReadOnlyList<OpenCodeTextBlockViewItem>? richProseBlocks = null,
-        bool isSimpleFlatListItem = false)
+        bool isSimpleFlatListItem = false,
+        OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
     {
         MessageId = messageId;
         Kind = kind;
@@ -38,6 +39,7 @@ internal sealed class OpenCodeTextBlockViewItem
         Links = links;
         RichProseBlocks = richProseBlocks ?? Array.Empty<OpenCodeTextBlockViewItem>();
         IsSimpleFlatListItem = isSimpleFlatListItem;
+        SurfaceFacts = surfaceFacts ?? OpenCodeRenderedSurfaceFacts.FromLegacyKind(kind, links, isSimpleFlatListItem);
     }
 
     public string MessageId { get; }
@@ -61,6 +63,38 @@ internal sealed class OpenCodeTextBlockViewItem
     public IReadOnlyList<OpenCodeTextBlockViewItem> RichProseBlocks { get; }
 
     public bool IsSimpleFlatListItem { get; }
+
+    public OpenCodeRenderedSurfaceFacts SurfaceFacts { get; }
+
+    public bool RendersAsOrdinaryTextLine => SurfaceFacts.RendersAsOrdinaryTextLine;
+
+    public bool HasInteractiveSurface => SurfaceFacts.HasInteractiveSurface;
+
+    public bool HasVisualChrome => SurfaceFacts.HasVisualChrome;
+
+    public bool OwnsScroll => SurfaceFacts.OwnsScroll;
+
+    public bool RequiresSeparateCopyAction => SurfaceFacts.RequiresSeparateCopyAction;
+
+    public bool IsUnsupportedBoundary => SurfaceFacts.IsUnsupportedBoundary;
+
+    public bool IsOverBudgetFallback => SurfaceFacts.IsOverBudgetFallback;
+
+    public bool IsParserFallback => SurfaceFacts.IsParserFallback;
+
+    public bool IsRenderedBlockBudgetFallback => SurfaceFacts.IsRenderedBlockBudgetFallback;
+
+    public bool HasInlineContentTruncation => SurfaceFacts.HasInlineContentTruncation;
+
+    public bool HasLinkBudgetOverflow => SurfaceFacts.HasLinkBudgetOverflow;
+
+    public bool IsUnknownBlockFallback => SurfaceFacts.IsUnknownBlockFallback;
+
+    public bool IsUnknownInlineFallback => SurfaceFacts.IsUnknownInlineFallback;
+
+    public bool RequiresListFidelityBoundary => SurfaceFacts.RequiresListFidelityBoundary;
+
+    public bool CanJoinSelectionIsland => SurfaceFacts.CanJoinSelectionIsland;
 
     public string DisplayText => string.IsNullOrWhiteSpace(Prefix)
         ? Text
@@ -150,13 +184,14 @@ internal sealed class OpenCodeTextBlockViewItem
                 null,
                 Array.Empty<OpenCodeCodeLineViewItem>(),
                 Array.Empty<OpenCodeExternalTargetViewItem>(),
-                proseBlocks));
+                proseBlocks,
+                surfaceFacts: OpenCodeRenderedSurfaceFacts.OrdinaryText()));
             pendingProse.Clear();
         }
 
         foreach (var block in blocks)
         {
-            if (IsSafeSelectableTextLine(block))
+            if (block.CanJoinSelectionIsland)
             {
                 pendingProse.Add(block);
                 continue;
@@ -170,13 +205,6 @@ internal sealed class OpenCodeTextBlockViewItem
         return rendered;
     }
 
-    private static bool IsSafeSelectableTextLine(OpenCodeTextBlockViewItem block)
-    {
-        return block.Links.Count == 0
-            && (block.Kind == OpenCodeTextBlockKind.Heading
-                || block.Kind == OpenCodeTextBlockKind.Paragraph
-                || (block.Kind == OpenCodeTextBlockKind.ListItem && block.IsSimpleFlatListItem));
-    }
 }
 
 internal sealed record OpenCodeCodeLineViewItem(IReadOnlyList<OpenCodeCodeTokenViewItem> Tokens);

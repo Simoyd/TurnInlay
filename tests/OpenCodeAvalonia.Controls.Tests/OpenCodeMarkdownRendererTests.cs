@@ -46,8 +46,11 @@ Paragraph with **strong**, *emphasis*, `inline code`, ~~strike~~, and https://ex
         Assert.Equal(OpenCodeExternalOpenKind.File, fileLink.Kind);
         Assert.Equal("[x] completed task", result.Blocks[3].Text);
         Assert.Equal("[ ] pending task", result.Blocks[4].Text);
+        Assert.True(result.Blocks[3].SurfaceFacts.CanJoinSelectionIsland);
+        Assert.True(result.Blocks[4].SurfaceFacts.CanJoinSelectionIsland);
         Assert.Contains("| Name", result.Blocks[5].Text, StringComparison.Ordinal);
         Assert.Contains("alpha", result.Blocks[5].Text, StringComparison.Ordinal);
+        Assert.True(result.Blocks[5].SurfaceFacts.IsTableSurface);
     }
 
     [Fact]
@@ -71,7 +74,9 @@ $E = mc^2$
 
         Assert.DoesNotContain(result.Blocks.SelectMany(block => block.Links), link => string.Equals(link.Target, "javascript:alert(1)", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(result.Blocks, block => block.Kind == OpenCodeTextBlockKind.Paragraph && block.Text.Contains("<script>", StringComparison.Ordinal));
-        Assert.Contains(result.Blocks, block => block.Kind == OpenCodeTextBlockKind.Paragraph && block.Text.Contains("Image: Architecture (https://example.com/diagram.png)", StringComparison.Ordinal));
+        var imageBlock = Assert.Single(result.Blocks.Where(block => block.Kind == OpenCodeTextBlockKind.Paragraph && block.Text.Contains("Image: Architecture (https://example.com/diagram.png)", StringComparison.Ordinal)));
+        Assert.Empty(imageBlock.Links);
+        Assert.True(imageBlock.SurfaceFacts.CanJoinSelectionIsland);
         Assert.Contains(result.Blocks, block => block.Kind == OpenCodeTextBlockKind.Paragraph && block.Text.Contains("run it (javascript:alert(1))", StringComparison.Ordinal));
         var mermaid = Assert.Single(result.Blocks.Where(block => block.Kind == OpenCodeTextBlockKind.CodeBlock));
         Assert.Equal("mermaid", mermaid.Language);
@@ -157,6 +162,34 @@ Outro paragraph.
 
         Assert.Equal(1, CountOccurrences(block.Text, "[inline content truncated]"));
         Assert.DoesNotContain("TAIL_SHOULD_NOT_RENDER", block.Text, StringComparison.Ordinal);
+        Assert.True(block.SurfaceFacts.HasInlineContentTruncation);
+        Assert.True(block.SurfaceFacts.IsUnsupportedBoundary);
+        Assert.False(block.SurfaceFacts.CanJoinSelectionIsland);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void RenderMarksMarkdownBudgetFallbackAsUnsupportedSelectionBoundary()
+    {
+        var block = Assert.Single(OpenCodeMarkdownRenderer.Render(new string('x', 200_001)).Blocks);
+
+        Assert.True(block.SurfaceFacts.IsOverBudgetFallback);
+        Assert.True(block.SurfaceFacts.IsUnsupportedBoundary);
+        Assert.False(block.SurfaceFacts.CanJoinSelectionIsland);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void RenderMarksLinkBudgetOverflowAsUnsupportedInteractiveBoundary()
+    {
+        var links = string.Join(" ", Enumerable.Range(0, 66).Select(index => $"[link{index}](https://example.com/{index})"));
+        var block = Assert.Single(OpenCodeMarkdownRenderer.Render(links).Blocks);
+
+        Assert.Equal(64, block.Links.Count);
+        Assert.True(block.SurfaceFacts.HasInteractiveSurface);
+        Assert.True(block.SurfaceFacts.HasLinkBudgetOverflow);
+        Assert.True(block.SurfaceFacts.IsUnsupportedBoundary);
+        Assert.False(block.SurfaceFacts.CanJoinSelectionIsland);
     }
 
     [Fact]
@@ -169,6 +202,44 @@ Outro paragraph.
         Assert.Equal("safe label", link.DisplayName);
         Assert.Equal("https://example.com/actual-target", link.Target);
         Assert.Equal("https://example.com/actual-target", link.DisplayContext);
+    }
+
+    [Theory]
+    [Trait("Risk", "TranscriptRendering")]
+    [InlineData("file:///tmp/readme.md", OpenCodeExternalOpenKind.File)]
+    [InlineData("docs/readme.md", OpenCodeExternalOpenKind.File)]
+    public void AcceptedFileAndRelativeMarkdownLinksRemainInteractiveSelectionBoundaries(string target, OpenCodeExternalOpenKind expectedKind)
+    {
+        var block = Assert.Single(OpenCodeMarkdownRenderer.Render($"[target label]({target})").Blocks);
+
+        var link = Assert.Single(block.Links);
+        Assert.Equal(target, link.Target);
+        Assert.Equal(expectedKind, link.Kind);
+        Assert.True(block.SurfaceFacts.HasInteractiveSurface);
+        Assert.False(block.SurfaceFacts.CanJoinSelectionIsland);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void ImagesWithAcceptedLookingTargetsStayInertOrdinaryText()
+    {
+        var result = OpenCodeMarkdownRenderer.Render("""
+![Web](https://example.com/diagram.png)
+
+![File](file:///tmp/diagram.png)
+
+![Windows](C:/repo/diagram.png)
+
+![Relative](docs/diagram.png)
+""");
+
+        Assert.Equal(4, result.Blocks.Count);
+        Assert.All(result.Blocks, block =>
+        {
+            Assert.Empty(block.Links);
+            Assert.StartsWith("Image:", block.Text, StringComparison.Ordinal);
+            Assert.True(block.SurfaceFacts.CanJoinSelectionIsland);
+        });
     }
 
     [Fact]
@@ -209,6 +280,70 @@ After boundary.
         Assert.Equal("Heading B", rendered[0].RichProseBlocks[2].Text);
         Assert.Equal("simple item", rendered[0].RichProseBlocks[3].Text);
         Assert.Equal("After boundary.", rendered[2].Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void SelectableRenderBlocksGroupsOrderedAndTaskListOrdinaryTextLines()
+    {
+        var source = OpenCodeMarkdownRenderer.Render("""
+Intro paragraph.
+
+3. ordered first
+4. ordered second
+
+- [x] completed task
+- [ ] pending task
+
+Outro paragraph.
+""").Bind("msg-selection-lists");
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
+
+        var island = Assert.Single(rendered);
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
+        Assert.Equal([
+            "Intro paragraph.",
+            "3. ordered first",
+            "4. ordered second",
+            "• [x] completed task",
+            "• [ ] pending task",
+            "Outro paragraph.",
+        ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+        Assert.All(island.RichProseBlocks, block => Assert.True(block.CanJoinSelectionIsland));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void SelectableRenderBlocksKeepsInlineTruncationAndLinkOverflowOutOfOrdinaryIslands()
+    {
+        var overBudgetInlineText = string.Concat(Enumerable.Repeat("`x` ", 4_050));
+        var linkOverflowText = string.Join(" ", Enumerable.Range(0, 66).Select(index => $"[link{index}](https://example.com/{index})"));
+        var source = OpenCodeMarkdownRenderer.Render($$"""
+Intro paragraph.
+
+{{overBudgetInlineText}}
+
+Middle paragraph.
+
+{{linkOverflowText}}
+
+Outro paragraph.
+""").Bind("msg-selection-fallback-boundaries");
+
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
+
+        Assert.Equal([
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.Paragraph,
+        ], rendered.Select(block => block.Kind).ToArray());
+        Assert.True(rendered[1].HasInlineContentTruncation);
+        Assert.True(rendered[3].HasLinkBudgetOverflow);
+        Assert.False(rendered[1].CanJoinSelectionIsland);
+        Assert.False(rendered[3].CanJoinSelectionIsland);
     }
 
     private static int CountOccurrences(string text, string value)

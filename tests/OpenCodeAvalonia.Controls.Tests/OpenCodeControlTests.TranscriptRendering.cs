@@ -1369,6 +1369,12 @@ Workspace directory contains:
 - tests/OpenCodeAvalonia.Controls.Tests
 - docs/reference/transcript-projection.md
 
+7. OrderedRichListToken first
+8. OrderedRichListToken second
+
+- [x] TaskRichListToken done
+- [ ] TaskRichListToken pending
+
 ## BoundaryRichHeadingToken
 
 Following paragraph carries BoundaryParagraphToken.
@@ -1396,6 +1402,10 @@ Standalone single paragraph stays plain.
                 "• src/OpenCodeAvalonia.Controls",
                 "• tests/OpenCodeAvalonia.Controls.Tests",
                 "• docs/reference/transcript-projection.md",
+                "7. OrderedRichListToken first",
+                "8. OrderedRichListToken second",
+                "• [x] TaskRichListToken done",
+                "• [ ] TaskRichListToken pending",
                 "BoundaryRichHeadingToken",
                 "Following paragraph carries BoundaryParagraphToken.",
                 "• BoundaryLowerListToken tail",
@@ -1419,11 +1429,12 @@ Standalone single paragraph stays plain.
             var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
             Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
             Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "• src/OpenCodeAvalonia.Controls\n", StringComparison.Ordinal));
-            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
             Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "BoundaryRichHeadingToken\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
             var boundaryInlineText = NormalizeNewlines(ReadSelectableText(proseIsland));
             Assert.Equal(expectedIslandText, boundaryInlineText);
             Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
+            Assert.Contains("7. OrderedRichListToken first\n8. OrderedRichListToken second\n• [x] TaskRichListToken done\n• [ ] TaskRichListToken pending", boundaryInlineText, StringComparison.Ordinal);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
             Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
@@ -1460,7 +1471,7 @@ Standalone single paragraph stays plain.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task RenderedTranscriptRichProseIslandKeepsAmbiguousListItemsOutOfCompatibleGroup()
+    public async Task RenderedTranscriptRichProseIslandKeepsNestedListItemsAsBoundaries()
     {
         await _session.Dispatch(async () =>
         {
@@ -1472,7 +1483,7 @@ Safe paragraph.
 
 - simple flat item
   - nested item stays separate
-- [ ] task item stays separate
+- [ ] task item after nested boundary stays separate
 """);
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window
@@ -1498,9 +1509,9 @@ Safe paragraph.
             Assert.Equal(["Heading", "Paragraph", "ListItem"], safeIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
             Assert.All(safeIsland.Blocks.Where(block => block.IsListItem), block => Assert.True(block.IsSimpleFlatListItem));
             Assert.DoesNotContain("nested item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
-            Assert.DoesNotContain("task item stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
+            Assert.DoesNotContain("task item after nested boundary stays separate", ReadSelectableText(safeIsland), StringComparison.Ordinal);
             Assert.NotNull(AssertVisibleSelectableText(window, "• nested item stays separate"));
-            Assert.NotNull(AssertVisibleSelectableText(window, "• [ ] task item stays separate"));
+            Assert.NotNull(AssertVisibleSelectableText(window, "• [ ] task item after nested boundary stays separate"));
 
             window.Close();
             await fakeSession.DisposeAsync();

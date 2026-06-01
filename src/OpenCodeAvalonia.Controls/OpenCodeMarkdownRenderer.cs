@@ -32,6 +32,7 @@ internal sealed record OpenCodeMarkdownBlockSpec(
     string? Language,
     IReadOnlyList<OpenCodeCodeLineSpec> CodeLines,
     IReadOnlyList<OpenCodeExternalTargetSpec> Links,
+    OpenCodeRenderedSurfaceFacts SurfaceFacts,
     bool IsSimpleFlatListItem = false)
 {
     public OpenCodeTextBlockViewItem Bind(string messageId)
@@ -46,10 +47,11 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             Language,
             CodeLines.Select(line => line.Bind()).ToArray(),
             Links.Select(link => link.Bind(messageId)).ToArray(),
+            surfaceFacts: SurfaceFacts,
             isSimpleFlatListItem: IsSimpleFlatListItem);
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateParagraph(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    public static OpenCodeMarkdownBlockSpec CreateParagraph(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.Paragraph,
@@ -59,10 +61,11 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            links);
+            links,
+            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0));
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateHeading(string text, int headingLevel, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    public static OpenCodeMarkdownBlockSpec CreateHeading(string text, int headingLevel, IReadOnlyList<OpenCodeExternalTargetSpec> links, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.Heading,
@@ -72,7 +75,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            links);
+            links,
+            surfaceFacts ?? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0));
     }
 
     public static OpenCodeMarkdownBlockSpec CreateQuote(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
@@ -85,10 +89,11 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            links);
+            links,
+            OpenCodeRenderedSurfaceFacts.QuoteSurface(links.Count > 0));
     }
 
-    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, bool isSimpleFlatListItem)
+    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links, bool isSimpleFlatListItem, OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
     {
         return new OpenCodeMarkdownBlockSpec(
             OpenCodeTextBlockKind.ListItem,
@@ -99,6 +104,7 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
             links,
+            surfaceFacts ?? (isSimpleFlatListItem ? OpenCodeRenderedSurfaceFacts.OrdinaryText(links.Count > 0) : OpenCodeRenderedSurfaceFacts.VisualChrome()),
             isSimpleFlatListItem);
     }
 
@@ -112,7 +118,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             code,
             language,
             codeLines,
-            Array.Empty<OpenCodeExternalTargetSpec>());
+            Array.Empty<OpenCodeExternalTargetSpec>(),
+            OpenCodeRenderedSurfaceFacts.CodeSurface());
     }
 
     public static OpenCodeMarkdownBlockSpec CreateHorizontalRule()
@@ -125,7 +132,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            Array.Empty<OpenCodeExternalTargetSpec>());
+            Array.Empty<OpenCodeExternalTargetSpec>(),
+            OpenCodeRenderedSurfaceFacts.VisualChrome());
     }
 
     public static OpenCodeMarkdownBlockSpec CreateTable(string text)
@@ -138,7 +146,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             string.Empty,
             null,
             Array.Empty<OpenCodeCodeLineSpec>(),
-            Array.Empty<OpenCodeExternalTargetSpec>());
+            Array.Empty<OpenCodeExternalTargetSpec>(),
+            OpenCodeRenderedSurfaceFacts.TableSurface());
     }
 }
 
@@ -149,6 +158,11 @@ internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Tar
         return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind, "MarkdownLink", Target);
     }
 }
+
+internal sealed record InlineRenderResult(
+    string Text,
+    IReadOnlyList<OpenCodeExternalTargetSpec> Links,
+    OpenCodeRenderedSurfaceFacts SurfaceFacts);
 
 internal static class OpenCodeMarkdownRenderer
 {
@@ -178,7 +192,7 @@ internal static class OpenCodeMarkdownRenderer
         var normalized = NormalizeNewlines(markdown);
         if (normalized.Length > MaxMarkdownCharacters)
         {
-            return CreatePlainFallback(normalized);
+            return CreatePlainFallback(normalized, OpenCodeRenderedSurfaceFlags.IsOverBudgetFallback);
         }
 
         MarkdownDocument document;
@@ -188,7 +202,7 @@ internal static class OpenCodeMarkdownRenderer
         }
         catch (Exception)
         {
-            return CreatePlainFallback(normalized);
+            return CreatePlainFallback(normalized, OpenCodeRenderedSurfaceFlags.IsParserFallback);
         }
 
         var blocks = new List<OpenCodeMarkdownBlockSpec>();
@@ -197,7 +211,7 @@ internal static class OpenCodeMarkdownRenderer
             AppendBlocks(blocks, ConvertBlock(block, nesting: 0));
             if (blocks.Count > MaxRenderedBlocks)
             {
-                return CreatePlainFallback(normalized);
+                return CreatePlainFallback(normalized, OpenCodeRenderedSurfaceFlags.IsRenderedBlockBudgetFallback);
             }
         }
 
@@ -223,14 +237,14 @@ internal static class OpenCodeMarkdownRenderer
         {
             case HeadingBlock heading:
             {
-                var (text, links) = RenderInlines(heading.Inline);
-                return [OpenCodeMarkdownBlockSpec.CreateHeading(text, Math.Clamp(heading.Level, 1, 6), links)];
+                var inline = RenderInlines(heading.Inline);
+                return [OpenCodeMarkdownBlockSpec.CreateHeading(inline.Text, Math.Clamp(heading.Level, 1, 6), inline.Links, inline.SurfaceFacts)];
             }
 
             case ParagraphBlock paragraph:
             {
-                var (text, links) = RenderInlines(paragraph.Inline);
-                return [OpenCodeMarkdownBlockSpec.CreateParagraph(text, links)];
+                var inline = RenderInlines(paragraph.Inline);
+                return [OpenCodeMarkdownBlockSpec.CreateParagraph(inline.Text, inline.Links, inline.SurfaceFacts)];
             }
 
             case FencedCodeBlock fenced:
@@ -269,7 +283,10 @@ internal static class OpenCodeMarkdownRenderer
                 var text = RenderBlockText(block).Trim();
                 return string.IsNullOrWhiteSpace(text)
                     ? Array.Empty<OpenCodeMarkdownBlockSpec>()
-                    : [OpenCodeMarkdownBlockSpec.CreateParagraph(text, Array.Empty<OpenCodeExternalTargetSpec>())];
+                    : [OpenCodeMarkdownBlockSpec.CreateParagraph(
+                        text,
+                        Array.Empty<OpenCodeExternalTargetSpec>(),
+                        OpenCodeRenderedSurfaceFacts.UnsupportedBoundary(OpenCodeRenderedSurfaceFlags.IsUnknownBlockFallback))];
             }
         }
     }
@@ -322,14 +339,19 @@ internal static class OpenCodeMarkdownRenderer
             var children = item.ToArray();
             var paragraph = children.OfType<ParagraphBlock>().FirstOrDefault();
             var primaryBlock = paragraph ?? children.FirstOrDefault(child => child is not ListBlock);
-            var (text, links) = paragraph is null
-                ? (primaryBlock is null ? string.Empty : RenderBlockText(primaryBlock).Trim(), (IReadOnlyList<OpenCodeExternalTargetSpec>)Array.Empty<OpenCodeExternalTargetSpec>())
+            var inline = paragraph is null
+                ? new InlineRenderResult(
+                    primaryBlock is null ? string.Empty : RenderBlockText(primaryBlock).Trim(),
+                    Array.Empty<OpenCodeExternalTargetSpec>(),
+                    OpenCodeRenderedSurfaceFacts.UnsupportedBoundary(OpenCodeRenderedSurfaceFlags.IsUnknownBlockFallback))
                 : RenderInlines(paragraph.Inline);
-            var isTaskItem = paragraph?.Inline is not null && StartsWithTaskListMarker(paragraph.Inline);
             var hasAdditionalNonListBlocks = children.Any(child => !ReferenceEquals(child, primaryBlock) && child is not ListBlock);
-            var isSimpleFlatListItem = nesting == 0 && !isTaskItem && paragraph is not null && !hasAdditionalNonListBlocks;
+            var isSimpleFlatListItem = nesting == 0 && paragraph is not null && !hasAdditionalNonListBlocks;
+            var listSurfaceFacts = isSimpleFlatListItem
+                ? inline.SurfaceFacts
+                : OpenCodeRenderedSurfaceFacts.VisualChrome();
 
-            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links, isSimpleFlatListItem));
+            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, inline.Text, inline.Links, isSimpleFlatListItem, listSurfaceFacts));
 
             foreach (var child in children)
             {
@@ -344,13 +366,20 @@ internal static class OpenCodeMarkdownRenderer
                     continue;
                 }
 
-                AppendBlocks(blocks, ConvertBlock(child, nesting));
+                AppendBlocks(blocks, ConvertBlock(child, nesting).Select(KeepListContinuationOutOfOrdinarySelectionIsland));
             }
 
             index++;
         }
 
         return blocks;
+    }
+
+    private static OpenCodeMarkdownBlockSpec KeepListContinuationOutOfOrdinarySelectionIsland(OpenCodeMarkdownBlockSpec block)
+    {
+        return block.SurfaceFacts.CanJoinSelectionIsland
+            ? block with { SurfaceFacts = OpenCodeRenderedSurfaceFacts.ListFidelityBoundary() }
+            : block;
     }
 
     private static OpenCodeMarkdownBlockSpec RenderTable(Table table)
@@ -431,16 +460,19 @@ internal static class OpenCodeMarkdownRenderer
         return OpenCodeMarkdownBlockSpec.CreateTable(RemoveSingleTrailingNewline(builder.ToString()));
     }
 
-    private static (string Text, IReadOnlyList<OpenCodeExternalTargetSpec> Links) RenderInlines(ContainerInline? inline)
+    private static InlineRenderResult RenderInlines(ContainerInline? inline)
     {
         if (inline is null)
         {
-            return (string.Empty, Array.Empty<OpenCodeExternalTargetSpec>());
+            return new InlineRenderResult(string.Empty, Array.Empty<OpenCodeExternalTargetSpec>(), OpenCodeRenderedSurfaceFacts.OrdinaryText());
         }
 
         var state = new InlineRenderState(collectLinks: true);
         RenderInlineChildren(inline, state);
-        return (NormalizeTaskMarkerSpacing(state.Text.ToString().Trim()), state.Links.ToArray());
+        return new InlineRenderResult(
+            NormalizeTaskMarkerSpacing(state.Text.ToString().Trim()),
+            state.Links.ToArray(),
+            CreateInlineTextSurfaceFacts(state));
     }
 
     private static string RenderInlineTextOnly(ContainerInline? inline)
@@ -500,6 +532,32 @@ internal static class OpenCodeMarkdownRenderer
         }
     }
 
+    private static OpenCodeRenderedSurfaceFacts CreateInlineTextSurfaceFacts(InlineRenderState state)
+    {
+        var flags = OpenCodeRenderedSurfaceFlags.RendersAsOrdinaryTextLine;
+        if (state.Links.Count > 0)
+        {
+            flags |= OpenCodeRenderedSurfaceFlags.HasInteractiveSurface;
+        }
+
+        if (state.HasTruncatedInlineContent)
+        {
+            flags |= OpenCodeRenderedSurfaceFlags.IsUnsupportedBoundary | OpenCodeRenderedSurfaceFlags.HasInlineContentTruncation;
+        }
+
+        if (state.HasLinkBudgetOverflow)
+        {
+            flags |= OpenCodeRenderedSurfaceFlags.IsUnsupportedBoundary | OpenCodeRenderedSurfaceFlags.HasLinkBudgetOverflow;
+        }
+
+        if (state.HasUnknownInlineFallback)
+        {
+            flags |= OpenCodeRenderedSurfaceFlags.IsUnsupportedBoundary | OpenCodeRenderedSurfaceFlags.IsUnknownInlineFallback;
+        }
+
+        return new OpenCodeRenderedSurfaceFacts(flags);
+    }
+
     private static void RenderLink(LinkInline link, InlineRenderState state)
     {
         var label = RenderInlineTextOnly(link);
@@ -546,6 +604,8 @@ internal static class OpenCodeMarkdownRenderer
         {
             state.Append(text);
         }
+
+        state.MarkUnknownInlineFallback();
     }
 
     private static string RenderBlockText(Block block)
@@ -575,12 +635,6 @@ internal static class OpenCodeMarkdownRenderer
             default:
                 return block.ToString() ?? string.Empty;
         }
-    }
-
-    private static bool StartsWithTaskListMarker(ContainerInline inline)
-    {
-        return inline.FirstChild is not null
-            && string.Equals(inline.FirstChild.GetType().Name, "TaskList", StringComparison.Ordinal);
     }
 
     private static string NormalizeCalloutText(string text)
@@ -655,10 +709,13 @@ internal static class OpenCodeMarkdownRenderer
             : OpenCodeExternalOpenKind.File;
     }
 
-    private static OpenCodeMarkdownParseResult CreatePlainFallback(string text)
+    private static OpenCodeMarkdownParseResult CreatePlainFallback(string text, OpenCodeRenderedSurfaceFlags provenance)
     {
         return new OpenCodeMarkdownParseResult([
-            OpenCodeMarkdownBlockSpec.CreateParagraph(text.Trim(), Array.Empty<OpenCodeExternalTargetSpec>()),
+            OpenCodeMarkdownBlockSpec.CreateParagraph(
+                text.Trim(),
+                Array.Empty<OpenCodeExternalTargetSpec>(),
+                OpenCodeRenderedSurfaceFacts.UnsupportedBoundary(provenance)),
         ]);
     }
 
@@ -703,6 +760,10 @@ internal static class OpenCodeMarkdownRenderer
 
         public bool HasTruncatedInlineContent { get; private set; }
 
+        public bool HasLinkBudgetOverflow { get; private set; }
+
+        public bool HasUnknownInlineFallback { get; private set; }
+
         public void Append(string? text)
         {
             if (!string.IsNullOrEmpty(text))
@@ -713,8 +774,14 @@ internal static class OpenCodeMarkdownRenderer
 
         public void AddLink(string displayName, string target, OpenCodeExternalOpenKind kind)
         {
-            if (!_collectLinks || Links.Count >= MaxLinksPerBlock || !_seenTargets.Add(target))
+            if (!_collectLinks || !_seenTargets.Add(target))
             {
+                return;
+            }
+
+            if (Links.Count >= MaxLinksPerBlock)
+            {
+                HasLinkBudgetOverflow = true;
                 return;
             }
 
@@ -730,6 +797,11 @@ internal static class OpenCodeMarkdownRenderer
 
             Append(" [inline content truncated]");
             HasTruncatedInlineContent = true;
+        }
+
+        public void MarkUnknownInlineFallback()
+        {
+            HasUnknownInlineFallback = true;
         }
     }
 
