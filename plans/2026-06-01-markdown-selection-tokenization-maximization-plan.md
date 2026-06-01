@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: investigation complete; implementation not started.
+- Phase: max-confidence review complete; ready for a separate implementation prompt.
 - Last updated: 2026-06-01.
-- Current confidence: high for the selection architecture direction and token classification; implementation still needs a focused write pass plus headless/manual proof.
-- Next action: implement the explicit rendered-surface classifier and broaden native rich-prose grouping for every construct that renders as ordinary same-bubble text with no intervening visual, interactive, scroll, code, unsupported, or message/part boundary.
+- Current confidence: high after six initial investigation lanes plus six max-confidence review lanes; no human decision blocks the conservative implementation path. Implementation still needs a focused write pass plus automated/headless proof, and manual desktop visible-highlight proof remains separate.
+- Next action: in a separate implementation prompt, add explicit internal rendered-surface/fallback classification first, then broaden native rich-prose grouping for constructs that render as ordinary same-bubble text with no intervening visual, interactive, scroll, code, unsupported, or message/part boundary.
 
 ## Goal
 
@@ -51,6 +51,34 @@ The user explicitly requested subagents. Six useful read-only investigation lane
 | 5 | `session-id-0572` | Test/proof matrix | Existing headless tests cover rich-prose grouping and code selection; gaps remain for soft/hard breaks, blank lines, ordered/task/nested list expansion, quote/table/link/fallback boundaries, and manual visible highlight. |
 | 6 | `session-id-0571` | Product/security/API boundaries | Selection broadening can stay internal to Controls if public contracts do not change; link/open, unsafe content, raw HTML/image/media policy, and manual-proof wording must remain honest. |
 | Superseded | `session-id-0574` | Original Avalonia lane | Returned no actionable research and was replaced by lane 3. |
+
+## Max-Confidence Review Lanes
+
+| Lane | Task/session | Lens | Material outcome |
+| --- | --- | --- | --- |
+| 1 | `session-id-0569` | Product/user outcome and scope | No human decision needed; default blank lines to rendered output, not source Markdown; keep nested/loose lists fail-closed until visible fidelity exists. |
+| 2 | `session-id-0568` | Controls architecture and integration fit | Add internal facts, bind message ids late, keep grouping within transcript text blocks, and resolve single-block/rich-inline tension by allowing rich owner use when inline styling requires it. |
+| 3 | `session-id-0567` | Markdown/token edge cases and fallback failure modes | Fallback/truncation/unknown/link-overflow provenance must exist before broad grouping; entity handling needs explicit proof. |
+| 4 | `session-id-0566` | Validation and proof quality | Use exhaustive classifier/source tests plus representative exact headless selection/copy tests; broaden `Risk=TranscriptScroll` when grouping affects row height/wrapping/realization. |
+| 5 | `session-id-0565` | Security, privacy, external-open, and public contracts | Accepted `http`/`https`/`file`/Windows/relative targets all remain link-action boundaries; images with accepted-looking targets must stay inert. |
+| 6 | `session-id-0564` | Sequencing, hidden coupling, and partial delivery | Move fallback classification ahead of broadening, default first implementation to one `\n` between ordinary rendered blocks, and defer rich inline styling unless needed for selection. |
+
+## Human Decisions
+
+None for the conservative implementation path.
+
+The following remain explicit future product decisions, not blockers for this plan: link-through/inline-link interaction redesign, live images/media, raw HTML rendering, live Mermaid/math rendering, exact source-blank-line preservation beyond rendered output, and cross-control/global selection.
+
+## Defaults Locked By Max-Confidence Review
+
+- **Fallback facts before grouping:** over-budget, parser-fallback, inline-truncation, unknown-extension, unsafe/chromed fallback, and link-budget-overflow provenance must be explicit internal classification data before any broader “ordinary paragraph joins” rule is enabled.
+- **Blank-line policy:** default to the rendered output, not the raw Markdown source. Use one selectable `\n` between adjacent ordinary rendered text surfaces; use `\n\n` only when the renderer intentionally draws an empty ordinary text line. Lock the exact selected/copied text in tests.
+- **Nested and loose lists:** do not join these cases until visible depth, indentation, markers, and continuation lines are represented as ordinary selectable text. Child code/table/quote/rule/link-action surfaces split even inside lists.
+- **Task lists:** current read-only `[x]`/`[ ]` markers are ordinary text and may join. Any future checkbox/glyph/control promotion makes them boundaries.
+- **Single ordinary blocks:** plain single blocks may stay on the existing simple templates, but any single block that needs rich inline runs should be allowed to render through the rich native owner instead of losing style fidelity.
+- **Rich inline styling:** not required for the first selection-maximization slice. Flattened inline text can remain selectable; any later styling must stay native text runs and avoid chip/control chrome.
+- **Grouping scope:** keep grouping inside one `OpenCodeTranscriptBlockViewItem.RenderedTextBlocks`. Do not group above the text-part flush boundary, across non-text parts, or across messages.
+- **External opens:** every accepted target that creates an open affordance remains a boundary, including `http`, `https`, `file`, Windows drive paths, and relative/path-like targets. Accepted-looking image targets still do not create image/open actions unless a future product decision changes image policy.
 
 ## Current Implementation Facts
 
@@ -159,7 +187,7 @@ These should become selectable through each other when all involved surfaces cla
 | nested list text -> surrounding prose | One native prose island after list depth is preserved as ordinary text/indentation. |
 | loose list paragraph continuations -> surrounding prose | One native prose island if continuations render as ordinary text lines. |
 | soft break/hard break inside paragraphs/lists/headings | Stay inside the same owner. |
-| blank line between ordinary text blocks | Prefer selectable newline separator; exact one-newline vs two-newline policy must be chosen and tested. |
+| blank line between ordinary text blocks | Use rendered-output policy: one selectable newline between adjacent ordinary rendered text surfaces; two newlines only when an empty ordinary text line is intentionally rendered. |
 | emphasis/strong/strike/inline code/style changes | Stay inside the same owner. |
 | unsafe link/image/html/math literal text -> ordinary prose | Can join if rendered literally with no action/chrome. |
 
@@ -179,46 +207,49 @@ These remain boundaries:
 
 ## Proposed Implementation Shape
 
-### Stage 1 - Add explicit rendered-surface classification
+### Stage 1 - Add explicit rendered-surface and fallback classification
 
 - Add internal selection/rendering facts to the Controls-layer Markdown projection model.
 - Avoid broadening by `OpenCodeTextBlockKind` alone.
 - Preserve existing public APIs and host contracts.
 - Classify link-bearing, code, table, quote/callout, rule, unsupported/chromed fallback, and part/message boundaries explicitly.
+- Classify parser fallback, over-budget fallback, inline truncation, unknown extensions, unsafe/chromed fallback, and link-budget overflow before broadening any grouping rule.
 
 Exit criteria:
 
 - Unit tests can assert why each block joins or does not join without inferring only from block kind.
+- Fallback/truncation/unknown provenance cannot accidentally look like an ordinary joinable paragraph.
 - Existing behavior remains unchanged before broadening.
 
 ### Stage 2 - Broaden ordinary text-line grouping
 
 - Replace `IsSafeSelectableTextLine(...)` with a classifier such as `CanJoinSelectionIsland(...)` over rendered-surface facts.
-- Allow ordinary text-line permutations across headings, paragraphs, ordered/unordered lists, read-only task markers, soft/hard breaks, blank-line policy, inline style changes, and safe literal fallback text.
+- Allow ordinary text-line permutations across headings, paragraphs, ordered/unordered lists, read-only task markers, soft/hard breaks, the locked rendered-output blank-line policy, inline style changes, and safe literal fallback text.
 - Keep accepted link action blocks as boundaries while current external-open buttons remain separate controls.
-- Keep single ordinary text blocks as their existing shape unless consistency or tests favor always using `SelectableRichProseText`.
+- Keep plain single ordinary text blocks as their existing shape unless consistency or tests favor always using `SelectableRichProseText`; route single blocks that need rich inline runs through the rich native owner rather than losing style fidelity.
 
 Exit criteria:
 
 - Source/rendered-item tests cover the full matrix above.
 - Native headless drag/copy tests prove selection across representative multi-line/multi-style islands.
 
-### Stage 3 - Preserve list and fallback fidelity before joining complex cases
+### Stage 3 - Preserve list fidelity before joining complex cases
 
 - Preserve list depth/indentation and loose-list continuation identity before joining nested or multi-paragraph list content.
 - Treat read-only task markers as text, not checkboxes.
-- Add explicit fallback categories so raw HTML/image/math/unknown literal text can join only when it is actually ordinary text and not an unsupported/chromed fallback surface.
+- Keep nested/loose list joining disabled until selected/copied text visibly preserves indentation, marker, and continuation fidelity.
 
 Exit criteria:
 
 - Nested, mixed, ordered-start, loose, and task-list tests prove selected text is readable and not misleading.
-- Unsupported/risky constructs remain visible and inert.
+- Child code/table/quote/rule/link-action surfaces still split list content.
 
 ### Stage 4 - Rich inline styling inside one owner
 
 - Move more inline style data into `SelectableRichProseText` runs where useful: emphasis, strong, strikethrough, inline code, heading levels, list/task markers, and literal HTML/entity text.
 - Continue using top-level `Run` inlines and newline characters in run text unless `LineBreak` is separately re-proven safe in project templates.
 - Coalesce adjacent same-style runs to keep layout/performance bounded.
+- Treat this as optional late scope for selection maximization; do not block text-selection grouping on polished inline style rendering unless the implementation intentionally changes inline visuals.
 
 Exit criteria:
 
@@ -249,20 +280,23 @@ Recommended automated additions:
 | Task lists | Read-only marker text joins ordinary prose. |
 | Nested/mixed/loose lists | Preserve indentation/continuation and split only at child hard surfaces. |
 | Inline styles | Emphasis/strong/strike/inline code/entities do not split native owner. |
-| Unsafe links/images/raw HTML/math literals | Visible inert text and no open/fetch/execute behavior; join only if ordinary text. |
-| Accepted Markdown links/autolinks | Link-bearing block remains boundary while external-open button exists. |
+| Unsafe links/images/raw HTML/math literals | Visible inert text and no open/fetch/execute behavior; join only if ordinary text. Include `HtmlEntityInline` decoded/transcoded text proof. |
+| Accepted Markdown links/autolinks | Link-bearing block remains boundary while external-open button exists. Cover `http`, `https`, `file`, Windows drive paths, and relative/path-like targets. |
+| Image targets | Images with accepted-looking `https`, `file`, Windows, or relative targets still render inert placeholder text and do not create external-open affordances. |
 | Quote/callout | Quote text selectable within quote, but quote surface does not join surrounding prose. |
 | Code blocks | Existing code syntax/copy/horizontal-scroll tests remain green plus boundary adjacency proof. |
 | Tables | Table selectable internally and exact text copied; table does not join surrounding prose. |
 | Horizontal rules | Rule splits ordinary text islands. |
 | Fallback/over-budget | Visible selectable fallback; no accidental join unless deliberately classified ordinary. |
+| Inline truncation/link overflow/unknown extensions | Visible fallback/provenance exists and cannot be misclassified as complete ordinary prose. |
 | Non-text part/message boundary | No grouping across normalized part or message boundaries. |
 
 Required implementation validation later:
 
 - `dotnet build OpenCodeAvalonia.sln`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`.
-- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` if list/table/code layout or scroll behavior changes.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` if grouping changes row height, wrapping, realized item count, list/table/code layout, scroll anchoring, or scroll surfaces.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` if implementation touches link/open/copy action rows, button visibility, message-action clusters, or external-open affordances.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - `git diff --check` and changed-file conflict-marker scan.
 
@@ -294,8 +328,8 @@ Manual validation later:
 | Cross-control/global selection | Rejected for this plan | Would require custom selection engine or third-party document control. |
 | Link-through selection | Deferred | Current external-open buttons create interactive chrome; future inline-link design needs separate proof. |
 | Live image/Mermaid/math/raw HTML rendering | Out of scope | Requires future product/security/host-resource policy decision. |
-| Exact one-newline vs two-newline blank-line policy | Open implementation choice | Must be chosen and locked by tests during implementation. |
-| Nested/loose list visual indentation policy | Open implementation choice | Must preserve readable selected text before those cases join. |
+| Exact one-newline vs two-newline blank-line policy | Defaulted | Use one selectable newline between adjacent ordinary rendered text surfaces; use two only when the renderer intentionally draws an empty ordinary text line. Lock exact selected/copied text in tests. |
+| Nested/loose list visual indentation policy | Defaulted | Keep nested/loose list joining disabled until readable indentation, markers, and continuation lines are represented and tested. |
 
 ## Lifecycle Ledger
 
@@ -305,8 +339,9 @@ Manual validation later:
 | Selection maximization worktree created | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-selection-tokenization-investigation` on `ai/selection-tokenization-investigation`. |
 | Multi-agent investigation | Done | Six useful read-only lanes plus one superseded lane; no product files mutated by subagents. |
 | Synthesis plan artifact | Done | This file. |
+| Max-confidence review | Done | Six read-only review lanes found no human-decision blocker; conservative defaults were synthesized into this plan. |
 | Product implementation | Pending | No selection code changes in this investigation pass. |
-| Validation | Pending for implementation | Docs-only checks apply to this plan commit; product tests not applicable until code changes. |
+| Validation | Pending for implementation | Docs-only checks apply to plan commits; product tests are not applicable until code changes. |
 | Docs current-state/reference updates | Pending for implementation | Behavior docs update when selection behavior actually changes. |
 
 ## Implementation Handoff
