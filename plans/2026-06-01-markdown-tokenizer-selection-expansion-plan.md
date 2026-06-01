@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: planning record only; no component research or implementation has started.
+- Phase: precursor planning record; component research and max-confidence implementation planning are now captured by `plans/2026-06-01-markdig-markdown-rendering-max-confidence-plan.md`.
 - Last updated: 2026-06-01.
-- Current confidence: the product direction is coherent, but implementation should be split into parser/tokenizer research, renderer capability audit, selection-boundary design, and incremental rendering/selection work.
-- Next action: run a dedicated component/tokenizer research pass before choosing a Markdown parser or changing product code.
+- Current confidence: superseded for implementation routing by the Markdig max-confidence plan; this file remains evidence for the selection-boundary philosophy.
+- Next action: follow `plans/2026-06-01-markdig-markdown-rendering-max-confidence-plan.md` for implementation.
 
 ## Goal
 
@@ -138,7 +138,7 @@ The future component research should evaluate parser/tokenizer libraries, not UI
 - What dependency, license, performance, trimming/AOT, and maintenance risks does it introduce?
 - Can OpenCodeAvalonia keep all Avalonia rendering and selection grouping in its own code?
 
-Candidate names should be researched later. This plan intentionally does not select a component.
+Candidate research later selected Markdig as the preferred parser/AST dependency; see `plans/2026-06-01-markdig-markdown-rendering-max-confidence-plan.md` for the active implementation plan.
 
 ## Proposed Pipeline
 
@@ -332,7 +332,7 @@ Do not implement full CommonMark/GFM support as one monolithic task. Split work 
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Markdown parser/tokenizer choice | Pending research | No component is selected by this plan. A later research pass should evaluate candidates before dependencies are added. |
+| Markdown parser/tokenizer choice | Resolved in follow-up plan | Markdig is selected by `plans/2026-06-01-markdig-markdown-rendering-max-confidence-plan.md`; this precursor plan intentionally did not select a component. |
 | Full CommonMark/GFM completeness | Future scope | This plan frames the target but does not promote spec-complete rendering as immediate work. |
 | Manual desktop selection proof | Not run | Manual drag/visible-highlight validation remains operator-owned until explicitly requested. |
 | Full accessibility validation | Out of scope | Selection and parser work should preserve obvious accessibility affordances, but formal validation is separate. |
@@ -346,5 +346,5 @@ Do not implement full CommonMark/GFM support as one monolithic task. Split work 
 | User clarified selection-boundary philosophy | Done | Boundaries should come from rendered non-text/interactive/visual surfaces, not Markdown semantics alone. |
 | User raised Markdown completeness concern | Done | Current renderer is considered partial; future decisions need a parser/tokenizer-backed basis. |
 | Parser/tokenizer direction captured | Done | Plan records preference for tokenizer/parser plus custom Avalonia renderer. |
-| Component research | Pending | No research or dependency choice has been performed in this plan. |
+| Component research | Done in follow-up | Markdig research and max-confidence implementation planning are captured by `plans/2026-06-01-markdig-markdown-rendering-max-confidence-plan.md`. |
 | Implementation | Pending | No code changes are included in this planning slice. |
