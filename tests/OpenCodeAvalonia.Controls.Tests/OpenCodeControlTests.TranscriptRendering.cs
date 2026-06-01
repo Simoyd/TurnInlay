@@ -1396,8 +1396,6 @@ Standalone single paragraph stays plain.
                 "• src/OpenCodeAvalonia.Controls",
                 "• tests/OpenCodeAvalonia.Controls.Tests",
                 "• docs/reference/transcript-projection.md",
-            ]);
-            var expectedBoundaryText = string.Join("\n", [
                 "BoundaryRichHeadingToken",
                 "Following paragraph carries BoundaryParagraphToken.",
                 "• BoundaryLowerListToken tail",
@@ -1408,10 +1406,6 @@ Standalone single paragraph stays plain.
                 .OfType<SelectableRichProseText>()
                 .Where(block => IsEffectivelyVisible(block)
                     && string.Equals(NormalizeNewlines(ReadSelectableText(block)), expectedIslandText, StringComparison.Ordinal)));
-            var boundaryIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
-                .OfType<SelectableRichProseText>()
-                .Where(block => IsEffectivelyVisible(block)
-                    && string.Equals(NormalizeNewlines(ReadSelectableText(block)), expectedBoundaryText, StringComparison.Ordinal)));
 
             AssertTranscriptSelectableHitArea(proseIsland);
             Assert.Null(proseIsland.Text);
@@ -1425,19 +1419,11 @@ Standalone single paragraph stays plain.
             var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
             Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
             Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "• src/OpenCodeAvalonia.Controls\n", StringComparison.Ordinal));
-            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
-            Assert.Equal(["Heading", "Paragraph", "ListItem"], boundaryIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
-            Assert.Null(boundaryIsland.Text);
-            Assert.NotNull(boundaryIsland.Inlines);
-            Assert.NotEmpty(boundaryIsland.Inlines!);
-            Assert.All(boundaryIsland.Inlines!, inline => Assert.True(inline is Run, $"Target rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
-            Assert.DoesNotContain(boundaryIsland.Inlines!, inline => inline is LineBreak);
-            var boundaryRuns = boundaryIsland.Inlines!.OfType<Run>().ToArray();
-            Assert.True(boundaryRuns.Length >= 3, "Target rich prose owner should keep heading, paragraph, and list text as native runs.");
-            var boundaryInlineText = NormalizeNewlines(ReadSelectableText(boundaryIsland));
-            Assert.Equal(expectedBoundaryText, boundaryInlineText);
+            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "BoundaryRichHeadingToken\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
+            var boundaryInlineText = NormalizeNewlines(ReadSelectableText(proseIsland));
+            Assert.Equal(expectedIslandText, boundaryInlineText);
             Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
-            Assert.DoesNotContain("BoundaryRichHeadingToken", ReadSelectableText(proseIsland), StringComparison.Ordinal);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
             Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
@@ -1449,12 +1435,12 @@ Standalone single paragraph stays plain.
 
             await AssertNativeDragSelectionAsync(
                 window,
-                boundaryIsland,
-                expectedBoundaryText,
+                proseIsland,
+                expectedIslandText,
                 "BoundaryRichHeadingToken",
                 "BoundaryLowerListToken",
                 expectedWrapped: true);
-            var selectedText = NormalizeNewlines(boundaryIsland.SelectedText);
+            var selectedText = NormalizeNewlines(proseIsland.SelectedText);
             Assert.False(string.IsNullOrWhiteSpace(selectedText));
             Assert.Contains("\n", selectedText);
             Assert.Contains("BoundaryRichHeadingToken", selectedText, StringComparison.Ordinal);
@@ -1462,7 +1448,7 @@ Standalone single paragraph stays plain.
             Assert.Contains("BoundaryLowerListToken", selectedText, StringComparison.Ordinal);
             Assert.True(selectedText!.IndexOf("BoundaryRichHeadingToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal));
             Assert.True(selectedText.IndexOf("BoundaryParagraphToken", StringComparison.Ordinal) < selectedText.IndexOf("BoundaryLowerListToken", StringComparison.Ordinal));
-            Assert.NotEqual(expectedBoundaryText, selectedText);
+            Assert.NotEqual(expectedIslandText, selectedText);
 
             Assert.Equal(selectedText, await CopySelectedTextThroughKeyboardAsync(window));
 
@@ -2968,6 +2954,12 @@ Safe paragraph.
             window.Show();
             await Task.Delay(100);
 
+            var docsButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs")));
+            Assert.Equal("https://example.com/docs", ToolTip.GetTip(docsButton));
+            Assert.Equal("https://example.com/docs", AutomationProperties.GetHelpText(docsButton));
+
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -2978,7 +2970,7 @@ Safe paragraph.
             Assert.Equal("https://example.com/docs", raisedRequest.Target);
             Assert.Equal("msg-markdown", raisedRequest.MessageId);
             Assert.Equal("MarkdownLink", raisedRequest.SourceSurface);
-            Assert.Equal("Docs", raisedRequest.DisplayContext);
+            Assert.Equal("https://example.com/docs", raisedRequest.DisplayContext);
             Assert.NotNull(invoked);
             Assert.Equal("open-external", invoked!.Action);
 

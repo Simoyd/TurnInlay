@@ -331,9 +331,16 @@
                                      <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
                                         <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      </Border>
-                                      <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                                    <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
-                                    <Border x:Name="MarkdownCodeBlock" IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
+                                     <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                     <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
+                                     <Border IsVisible="{Binding IsTable}" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
+                                       <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
+                                         <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
+                                           <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Text="{Binding DisplayText}" TextWrapping="NoWrap" automation:AutomationProperties.Name="Markdown table" />
+                                         </Border>
+                                       </ScrollViewer>
+                                     </Border>
+                                     <Border x:Name="MarkdownCodeBlock" IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
                                       <StackPanel Spacing="0">
                                          <Border x:Name="MarkdownCodeBlockHeader" Padding="{DynamicResource OpenCodeControlCodeBlockHeaderPadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="0,0,0,1">
                                           <DockPanel>
@@ -356,7 +363,7 @@
                                       </ItemsControl.ItemsPanel>
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                          <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open external target" />
+                                           <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" ToolTip.Tip="{Binding Target}" automation:AutomationProperties.Name="Open external target" automation:AutomationProperties.HelpText="{Binding Target}" />
                                         </DataTemplate>
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>

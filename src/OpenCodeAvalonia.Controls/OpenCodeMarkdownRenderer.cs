@@ -1,4 +1,9 @@
-using System.Text.RegularExpressions;
+using System.Text;
+using Markdig;
+using Markdig.Extensions.EmphasisExtras;
+using Markdig.Extensions.Tables;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -122,29 +127,46 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             Array.Empty<OpenCodeCodeLineSpec>(),
             Array.Empty<OpenCodeExternalTargetSpec>());
     }
+
+    public static OpenCodeMarkdownBlockSpec CreateTable(string text)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.Table,
+            text,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            Array.Empty<OpenCodeExternalTargetSpec>());
+    }
 }
 
 internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Target, OpenCodeExternalOpenKind Kind)
 {
     public OpenCodeExternalTargetViewItem Bind(string messageId)
     {
-        return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind, "MarkdownLink", DisplayName);
+        return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind, "MarkdownLink", Target);
     }
 }
 
 internal static class OpenCodeMarkdownRenderer
 {
-    private static readonly Regex HeadingPattern = new(@"^\s*(#{1,6})\s+(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex ListPattern = new(@"^\s*((?:[-+*])|(?:\d+\.))\s+(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex QuotePattern = new(@"^\s*>\s?(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex FencePattern = new(@"^\s*(`{3,}|~{3,})(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex ImagePattern = new("""!\[(?<label>[^\]]*)\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex LinkPattern = new("""\[(?<label>[^\]]+)\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex BareUrlPattern = new(@"(?<target>https?://[^\s<>()]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    private static readonly Regex InlineCodePattern = new(@"`(?<value>[^`]+)`", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex StrongPattern = new(@"\*\*(?<value>.+?)\*\*|__(?<value>.+?)__", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex EmphasisPattern = new(@"\*(?<value>[^*\n]+)\*|_(?<value>[^_\n]+)_", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex StrikePattern = new(@"~~(?<value>.+?)~~", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private const int MaxMarkdownCharacters = 200_000;
+    private const int MaxRenderedBlocks = 800;
+    private const int MaxInlineNodes = 4_000;
+    private const int MaxLinksPerBlock = 64;
+    private const int MaxTableRows = 128;
+    private const int MaxTableColumns = 16;
+    private const int MaxTableCells = 1_024;
+
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .DisableHtml()
+        .UsePipeTables()
+        .UseTaskLists()
+        .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
+        .UseAutoLinks()
+        .Build();
 
     public static OpenCodeMarkdownParseResult Render(string markdown)
     {
@@ -153,246 +175,475 @@ internal static class OpenCodeMarkdownRenderer
             return new OpenCodeMarkdownParseResult(Array.Empty<OpenCodeMarkdownBlockSpec>());
         }
 
-        var normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var normalized = NormalizeNewlines(markdown);
+        if (normalized.Length > MaxMarkdownCharacters)
+        {
+            return CreatePlainFallback(normalized);
+        }
+
+        MarkdownDocument document;
+        try
+        {
+            document = Markdown.Parse(normalized, Pipeline);
+        }
+        catch (Exception)
+        {
+            return CreatePlainFallback(normalized);
+        }
+
         var blocks = new List<OpenCodeMarkdownBlockSpec>();
-        var paragraphLines = new List<string>();
-        var codeLines = new List<string>();
-        string? fenceMarker = null;
-        string? fenceLanguage = null;
-
-        void FlushParagraph()
+        foreach (var block in document)
         {
-            if (paragraphLines.Count == 0)
+            AppendBlocks(blocks, ConvertBlock(block, nesting: 0));
+            if (blocks.Count > MaxRenderedBlocks)
             {
-                return;
-            }
-
-            var paragraphText = string.Join(Environment.NewLine, paragraphLines).Trim();
-            paragraphLines.Clear();
-            if (string.IsNullOrWhiteSpace(paragraphText))
-            {
-                return;
-            }
-
-            var (text, links) = ParseInlineText(paragraphText);
-            if (!string.IsNullOrWhiteSpace(text) || links.Count > 0)
-            {
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateParagraph(text, links));
+                return CreatePlainFallback(normalized);
             }
         }
 
-        void FlushCodeBlock()
-        {
-            var code = string.Join(Environment.NewLine, codeLines);
-            codeLines.Clear();
-            blocks.Add(OpenCodeMarkdownBlockSpec.CreateCodeBlock(code, fenceLanguage, OpenCodeSyntaxHighlighter.Highlight(code, fenceLanguage)));
-            fenceLanguage = null;
-        }
-
-        foreach (var line in normalized.Split('\n'))
-        {
-            if (fenceMarker is not null)
-            {
-                if (IsFenceClose(line, fenceMarker))
-                {
-                    FlushCodeBlock();
-                    fenceMarker = null;
-                    continue;
-                }
-
-                codeLines.Add(line);
-                continue;
-            }
-
-            if (TryParseFenceStart(line, out var marker, out var language))
-            {
-                FlushParagraph();
-                fenceMarker = marker;
-                fenceLanguage = language;
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                FlushParagraph();
-                continue;
-            }
-
-            if (TryParseHeading(line, out var headingLevel, out var headingText))
-            {
-                FlushParagraph();
-                var (text, links) = ParseInlineText(headingText);
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateHeading(text, headingLevel, links));
-                continue;
-            }
-
-            if (IsHorizontalRule(line))
-            {
-                FlushParagraph();
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateHorizontalRule());
-                continue;
-            }
-
-            if (TryParseQuote(line, out var quoteText))
-            {
-                FlushParagraph();
-                var (text, links) = ParseInlineText(quoteText);
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateQuote(text, links));
-                continue;
-            }
-
-            if (TryParseListItem(line, out var prefix, out var listText, out var isSimpleFlatListItem))
-            {
-                FlushParagraph();
-                var (text, links) = ParseInlineText(listText);
-                blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links, isSimpleFlatListItem));
-                continue;
-            }
-
-            paragraphLines.Add(line);
-        }
-
-        if (fenceMarker is not null)
-        {
-            FlushCodeBlock();
-        }
-
-        FlushParagraph();
         return new OpenCodeMarkdownParseResult(blocks);
     }
 
-    private static (string Text, IReadOnlyList<OpenCodeExternalTargetSpec> Links) ParseInlineText(string text)
+    private static void AppendBlocks(List<OpenCodeMarkdownBlockSpec> destination, IEnumerable<OpenCodeMarkdownBlockSpec> blocks)
     {
+        foreach (var block in blocks)
+        {
+            if (block.Kind == OpenCodeTextBlockKind.Paragraph && string.IsNullOrWhiteSpace(block.Text) && block.Links.Count == 0)
+            {
+                continue;
+            }
+
+            destination.Add(block);
+        }
+    }
+
+    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> ConvertBlock(Block block, int nesting)
+    {
+        switch (block)
+        {
+            case HeadingBlock heading:
+            {
+                var (text, links) = RenderInlines(heading.Inline);
+                return [OpenCodeMarkdownBlockSpec.CreateHeading(text, Math.Clamp(heading.Level, 1, 6), links)];
+            }
+
+            case ParagraphBlock paragraph:
+            {
+                var (text, links) = RenderInlines(paragraph.Inline);
+                return [OpenCodeMarkdownBlockSpec.CreateParagraph(text, links)];
+            }
+
+            case FencedCodeBlock fenced:
+            {
+                var code = NormalizeNewlines(fenced.Lines.ToString());
+                var language = ParseCodeLanguage(fenced.Info);
+                return [OpenCodeMarkdownBlockSpec.CreateCodeBlock(code, language, OpenCodeSyntaxHighlighter.Highlight(code, language))];
+            }
+
+            case CodeBlock codeBlock:
+            {
+                var code = NormalizeNewlines(codeBlock.Lines.ToString());
+                return [OpenCodeMarkdownBlockSpec.CreateCodeBlock(code, null, OpenCodeSyntaxHighlighter.Highlight(code, null))];
+            }
+
+            case ThematicBreakBlock:
+                return [OpenCodeMarkdownBlockSpec.CreateHorizontalRule()];
+
+            case QuoteBlock quote:
+                return [RenderQuote(quote)];
+
+            case ListBlock list:
+                return RenderList(list, nesting);
+
+            case Table table:
+                return [RenderTable(table)];
+
+            case HtmlBlock html:
+            {
+                var text = NormalizeNewlines(html.Lines.ToString()).Trim();
+                return [OpenCodeMarkdownBlockSpec.CreateParagraph(text, Array.Empty<OpenCodeExternalTargetSpec>())];
+            }
+
+            default:
+            {
+                var text = RenderBlockText(block).Trim();
+                return string.IsNullOrWhiteSpace(text)
+                    ? Array.Empty<OpenCodeMarkdownBlockSpec>()
+                    : [OpenCodeMarkdownBlockSpec.CreateParagraph(text, Array.Empty<OpenCodeExternalTargetSpec>())];
+            }
+        }
+    }
+
+    private static OpenCodeMarkdownBlockSpec RenderQuote(QuoteBlock quote)
+    {
+        var lines = new List<string>();
         var links = new List<OpenCodeExternalTargetSpec>();
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        text = ImagePattern.Replace(text, match =>
+        foreach (var child in quote)
         {
-            var label = match.Groups["label"].Value;
-            return string.IsNullOrWhiteSpace(label) ? "Image" : $"Image: {label}";
-        });
-
-        text = LinkPattern.Replace(text, match =>
-        {
-            var label = match.Groups["label"].Value.Trim();
-            var target = match.Groups["target"].Value.Trim();
-            if (seenTargets.Add(target))
+            foreach (var block in ConvertBlock(child, nesting: 0))
             {
-                links.Add(new OpenCodeExternalTargetSpec(
-                    string.IsNullOrWhiteSpace(label) ? target : label,
-                    target,
-                    InferOpenKind(target)));
-            }
+                var text = block.DetailTextForQuote();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    lines.Add(text);
+                }
 
-            return string.IsNullOrWhiteSpace(label) ? target : label;
-        });
-
-        foreach (Match match in BareUrlPattern.Matches(text))
-        {
-            var target = match.Groups["target"].Value.Trim();
-            if (seenTargets.Add(target))
-            {
-                links.Add(new OpenCodeExternalTargetSpec(target, target, OpenCodeExternalOpenKind.Url));
+                foreach (var link in block.Links)
+                {
+                    if (seenTargets.Add(link.Target))
+                    {
+                        links.Add(link);
+                    }
+                }
             }
         }
 
-        text = InlineCodePattern.Replace(text, match => match.Groups["value"].Value);
-        text = StrongPattern.Replace(text, match => match.Groups["value"].Value);
-        text = EmphasisPattern.Replace(text, match => match.Groups["value"].Value);
-        text = StrikePattern.Replace(text, match => match.Groups["value"].Value);
-        return (text.Trim(), links);
+        var quoteText = string.Join(Environment.NewLine, lines).Trim();
+        quoteText = NormalizeCalloutText(quoteText);
+        return OpenCodeMarkdownBlockSpec.CreateQuote(quoteText, links);
     }
 
-    private static bool TryParseFenceStart(string line, out string marker, out string? language)
+    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> RenderList(ListBlock list, int nesting)
     {
-        var match = FencePattern.Match(line);
-        if (!match.Success)
+        var blocks = new List<OpenCodeMarkdownBlockSpec>();
+        var orderedStart = 1;
+        if (list.IsOrdered && int.TryParse(list.OrderedStart, out var parsedStart))
         {
-            marker = string.Empty;
-            language = null;
+            orderedStart = parsedStart;
+        }
+
+        var index = 0;
+        foreach (var item in list.OfType<ListItemBlock>())
+        {
+            var marker = list.IsOrdered ? $"{orderedStart + index}." : "•";
+            var prefix = marker;
+            var children = item.ToArray();
+            var paragraph = children.OfType<ParagraphBlock>().FirstOrDefault();
+            var primaryBlock = paragraph ?? children.FirstOrDefault(child => child is not ListBlock);
+            var (text, links) = paragraph is null
+                ? (primaryBlock is null ? string.Empty : RenderBlockText(primaryBlock).Trim(), (IReadOnlyList<OpenCodeExternalTargetSpec>)Array.Empty<OpenCodeExternalTargetSpec>())
+                : RenderInlines(paragraph.Inline);
+            var isTaskItem = paragraph?.Inline is not null && StartsWithTaskListMarker(paragraph.Inline);
+            var hasAdditionalNonListBlocks = children.Any(child => !ReferenceEquals(child, primaryBlock) && child is not ListBlock);
+            var isSimpleFlatListItem = nesting == 0 && !isTaskItem && paragraph is not null && !hasAdditionalNonListBlocks;
+
+            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links, isSimpleFlatListItem));
+
+            foreach (var child in children)
+            {
+                if (ReferenceEquals(child, primaryBlock))
+                {
+                    continue;
+                }
+
+                if (child is ListBlock childList)
+                {
+                    blocks.AddRange(RenderList(childList, nesting + 1));
+                    continue;
+                }
+
+                AppendBlocks(blocks, ConvertBlock(child, nesting));
+            }
+
+            index++;
+        }
+
+        return blocks;
+    }
+
+    private static OpenCodeMarkdownBlockSpec RenderTable(Table table)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        var rowCount = 0;
+        var cellCount = 0;
+
+        foreach (var row in table.OfType<TableRow>())
+        {
+            if (rowCount >= MaxTableRows)
+            {
+                rows.Add(["[table truncated: too many rows]"]);
+                break;
+            }
+
+            var cells = new List<string>();
+            foreach (var cell in row.OfType<TableCell>())
+            {
+                if (cells.Count >= MaxTableColumns || cellCount >= MaxTableCells)
+                {
+                    cells.Add("[truncated]");
+                    break;
+                }
+
+                cells.Add(RenderBlockText(cell).Replace("|", "\\|", StringComparison.Ordinal).Trim());
+                cellCount++;
+            }
+
+            rows.Add(cells);
+            rowCount++;
+        }
+
+        if (rows.Count == 0)
+        {
+            return OpenCodeMarkdownBlockSpec.CreateTable("[empty table]");
+        }
+
+        var columnCount = rows.Max(row => row.Count);
+        var widths = new int[columnCount];
+        foreach (var row in rows)
+        {
+            for (var column = 0; column < row.Count; column++)
+            {
+                widths[column] = Math.Max(widths[column], row[column].Length);
+            }
+        }
+
+        var builder = new StringBuilder();
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            builder.Append("| ");
+            for (var column = 0; column < columnCount; column++)
+            {
+                var cell = column < row.Count ? row[column] : string.Empty;
+                builder.Append(cell.PadRight(widths[column]));
+                builder.Append(" | ");
+            }
+
+            TrimTrailingSpace(builder);
+            builder.AppendLine();
+
+            if (rowIndex == 0)
+            {
+                builder.Append("| ");
+                for (var column = 0; column < columnCount; column++)
+                {
+                    builder.Append(new string('-', Math.Max(3, widths[column])));
+                    builder.Append(" | ");
+                }
+
+                TrimTrailingSpace(builder);
+                builder.AppendLine();
+            }
+        }
+
+        return OpenCodeMarkdownBlockSpec.CreateTable(RemoveSingleTrailingNewline(builder.ToString()));
+    }
+
+    private static (string Text, IReadOnlyList<OpenCodeExternalTargetSpec> Links) RenderInlines(ContainerInline? inline)
+    {
+        if (inline is null)
+        {
+            return (string.Empty, Array.Empty<OpenCodeExternalTargetSpec>());
+        }
+
+        var state = new InlineRenderState(collectLinks: true);
+        RenderInlineChildren(inline, state);
+        return (NormalizeTaskMarkerSpacing(state.Text.ToString().Trim()), state.Links.ToArray());
+    }
+
+    private static string RenderInlineTextOnly(ContainerInline? inline)
+    {
+        if (inline is null)
+        {
+            return string.Empty;
+        }
+
+        var state = new InlineRenderState(collectLinks: false);
+        RenderInlineChildren(inline, state);
+        return NormalizeTaskMarkerSpacing(state.Text.ToString().Trim());
+    }
+
+    private static void RenderInlineChildren(ContainerInline inline, InlineRenderState state)
+    {
+        var child = inline.FirstChild;
+        while (child is not null && !state.HasTruncatedInlineContent)
+        {
+            RenderInline(child, state);
+            child = child.NextSibling;
+        }
+    }
+
+    private static void RenderInline(Inline inline, InlineRenderState state)
+    {
+        state.NodeCount++;
+        if (state.NodeCount > MaxInlineNodes)
+        {
+            state.AppendInlineTruncation();
+            return;
+        }
+
+        switch (inline)
+        {
+            case LiteralInline literal:
+                state.Append(literal.Content.ToString());
+                break;
+            case CodeInline code:
+                state.Append(code.Content);
+                break;
+            case LineBreakInline:
+                state.Append(Environment.NewLine);
+                break;
+            case LinkInline link:
+                RenderLink(link, state);
+                break;
+            case HtmlInline html:
+                state.Append(html.Tag);
+                break;
+            case ContainerInline container:
+                RenderInlineChildren(container, state);
+                break;
+            default:
+                RenderKnownExtensionInline(inline, state);
+                break;
+        }
+    }
+
+    private static void RenderLink(LinkInline link, InlineRenderState state)
+    {
+        var label = RenderInlineTextOnly(link);
+        var target = link.Url?.Trim() ?? string.Empty;
+
+        if (link.IsImage)
+        {
+            state.Append(string.IsNullOrWhiteSpace(label) ? "Image" : $"Image: {label}");
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                state.Append($" ({target})");
+            }
+
+            return;
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(label) ? target : label;
+        state.Append(displayName);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return;
+        }
+
+        if (IsAllowedExternalTarget(target))
+        {
+            state.AddLink(displayName, target, InferOpenKind(target));
+            return;
+        }
+
+        state.Append($" ({target})");
+    }
+
+    private static void RenderKnownExtensionInline(Inline inline, InlineRenderState state)
+    {
+        if (string.Equals(inline.GetType().Name, "TaskList", StringComparison.Ordinal))
+        {
+            var checkedValue = inline.GetType().GetProperty("Checked")?.GetValue(inline) as bool?;
+            state.Append(checkedValue == true ? "[x] " : "[ ] ");
+            return;
+        }
+
+        var text = inline.ToString();
+        if (!string.IsNullOrWhiteSpace(text) && !string.Equals(text, inline.GetType().FullName, StringComparison.Ordinal))
+        {
+            state.Append(text);
+        }
+    }
+
+    private static string RenderBlockText(Block block)
+    {
+        switch (block)
+        {
+            case ParagraphBlock paragraph:
+                return RenderInlineTextOnly(paragraph.Inline);
+            case HeadingBlock heading:
+                return RenderInlineTextOnly(heading.Inline);
+            case LeafBlock leaf:
+                return RemoveSingleTrailingNewline(NormalizeNewlines(leaf.Lines.ToString()));
+            case ContainerBlock container:
+            {
+                var parts = new List<string>();
+                foreach (var child in container)
+                {
+                    var text = RenderBlockText(child).Trim();
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        parts.Add(text);
+                    }
+                }
+
+                return string.Join(Environment.NewLine, parts);
+            }
+            default:
+                return block.ToString() ?? string.Empty;
+        }
+    }
+
+    private static bool StartsWithTaskListMarker(ContainerInline inline)
+    {
+        return inline.FirstChild is not null
+            && string.Equals(inline.FirstChild.GetType().Name, "TaskList", StringComparison.Ordinal);
+    }
+
+    private static string NormalizeCalloutText(string text)
+    {
+        foreach (var marker in new[] { "NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION" })
+        {
+            var source = $"[!{marker}]";
+            if (text.StartsWith(source, StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = text[source.Length..].TrimStart();
+                return string.IsNullOrWhiteSpace(rest) ? marker : $"{marker}{Environment.NewLine}{rest}";
+            }
+        }
+
+        return text;
+    }
+
+    private static string NormalizeTaskMarkerSpacing(string text)
+    {
+        return text
+            .Replace("[ ]  ", "[ ] ", StringComparison.Ordinal)
+            .Replace("[x]  ", "[x] ", StringComparison.Ordinal)
+            .Replace("[X]  ", "[X] ", StringComparison.Ordinal);
+    }
+
+    private static string? ParseCodeLanguage(string? info)
+    {
+        if (string.IsNullOrWhiteSpace(info))
+        {
+            return null;
+        }
+
+        return info.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+    }
+
+    private static bool IsAllowedExternalTarget(string target)
+    {
+        if (target.IndexOfAny(['\r', '\n', '\0']) >= 0)
+        {
             return false;
         }
 
-        marker = match.Groups[1].Value;
-        var info = match.Groups[2].Value.Trim();
-        language = string.IsNullOrWhiteSpace(info)
-            ? null
-            : info.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-        return true;
-    }
-
-    private static bool IsFenceClose(string line, string marker)
-    {
-        var trimmed = line.Trim();
-        if (trimmed.Length < marker.Length || trimmed[0] != marker[0])
+        if (IsWindowsDrivePath(target))
         {
-            return false;
+            return true;
         }
 
-        return trimmed.All(character => character == marker[0]);
-    }
-
-    private static bool TryParseHeading(string line, out int level, out string text)
-    {
-        var match = HeadingPattern.Match(line);
-        if (!match.Success)
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var uri))
         {
-            level = 0;
-            text = string.Empty;
-            return false;
+            return !target.StartsWith('<') && !target.StartsWith('>');
         }
 
-        level = match.Groups[1].Value.Length;
-        text = match.Groups[2].Value.Trim();
-        return true;
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TryParseListItem(string line, out string prefix, out string text, out bool isSimpleFlatListItem)
+    private static bool IsWindowsDrivePath(string target)
     {
-        var match = ListPattern.Match(line);
-        if (!match.Success)
-        {
-            prefix = string.Empty;
-            text = string.Empty;
-            isSimpleFlatListItem = false;
-            return false;
-        }
-
-        prefix = match.Groups[1].Value.EndsWith(".", StringComparison.Ordinal) ? match.Groups[1].Value : "•";
-        text = match.Groups[2].Value.Trim();
-        isSimpleFlatListItem = match.Groups[1].Index == 0 && !IsTaskListText(text);
-        return true;
-    }
-
-    private static bool IsTaskListText(string text)
-    {
-        return text.StartsWith("[ ] ", StringComparison.Ordinal)
-            || text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool TryParseQuote(string line, out string text)
-    {
-        var match = QuotePattern.Match(line);
-        if (!match.Success)
-        {
-            text = string.Empty;
-            return false;
-        }
-
-        text = match.Groups[1].Value.Trim();
-        return true;
-    }
-
-    private static bool IsHorizontalRule(string line)
-    {
-        var trimmed = line.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
-        if (trimmed.Length < 3)
-        {
-            return false;
-        }
-
-        var marker = trimmed[0];
-        return (marker == '-' || marker == '*' || marker == '_') && trimmed.All(character => character == marker);
+        return target.Length >= 3
+            && char.IsAsciiLetter(target[0])
+            && target[1] == ':'
+            && (target[2] == '\\' || target[2] == '/');
     }
 
     private static OpenCodeExternalOpenKind InferOpenKind(string target)
@@ -402,5 +653,90 @@ internal static class OpenCodeMarkdownRenderer
                    || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             ? OpenCodeExternalOpenKind.Url
             : OpenCodeExternalOpenKind.File;
+    }
+
+    private static OpenCodeMarkdownParseResult CreatePlainFallback(string text)
+    {
+        return new OpenCodeMarkdownParseResult([
+            OpenCodeMarkdownBlockSpec.CreateParagraph(text.Trim(), Array.Empty<OpenCodeExternalTargetSpec>()),
+        ]);
+    }
+
+    private static string NormalizeNewlines(string text)
+    {
+        return text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
+    private static string RemoveSingleTrailingNewline(string text)
+    {
+        if (text.EndsWith("\r\n", StringComparison.Ordinal))
+        {
+            return text[..^2];
+        }
+
+        return text.EndsWith('\n') || text.EndsWith('\r') ? text[..^1] : text;
+    }
+
+    private static void TrimTrailingSpace(StringBuilder builder)
+    {
+        while (builder.Length > 0 && builder[^1] == ' ')
+        {
+            builder.Length--;
+        }
+    }
+
+    private sealed class InlineRenderState
+    {
+        private readonly bool _collectLinks;
+        private readonly HashSet<string> _seenTargets = new(StringComparer.OrdinalIgnoreCase);
+
+        public InlineRenderState(bool collectLinks)
+        {
+            _collectLinks = collectLinks;
+        }
+
+        public StringBuilder Text { get; } = new();
+
+        public List<OpenCodeExternalTargetSpec> Links { get; } = [];
+
+        public int NodeCount { get; set; }
+
+        public bool HasTruncatedInlineContent { get; private set; }
+
+        public void Append(string? text)
+        {
+            if (!string.IsNullOrEmpty(text))
+            {
+                Text.Append(NormalizeNewlines(text));
+            }
+        }
+
+        public void AddLink(string displayName, string target, OpenCodeExternalOpenKind kind)
+        {
+            if (!_collectLinks || Links.Count >= MaxLinksPerBlock || !_seenTargets.Add(target))
+            {
+                return;
+            }
+
+            Links.Add(new OpenCodeExternalTargetSpec(displayName, target, kind));
+        }
+
+        public void AppendInlineTruncation()
+        {
+            if (HasTruncatedInlineContent)
+            {
+                return;
+            }
+
+            Append(" [inline content truncated]");
+            HasTruncatedInlineContent = true;
+        }
+    }
+
+    private static string DetailTextForQuote(this OpenCodeMarkdownBlockSpec block)
+    {
+        return block.Kind == OpenCodeTextBlockKind.CodeBlock
+            ? block.Code
+            : string.IsNullOrWhiteSpace(block.Prefix) ? block.Text : $"{block.Prefix} {block.Text}";
     }
 }

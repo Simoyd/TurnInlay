@@ -8,6 +8,7 @@ internal enum OpenCodeTextBlockKind
     ListItem,
     CodeBlock,
     HorizontalRule,
+    Table,
     SelectableProseIsland,
 }
 
@@ -83,6 +84,8 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool IsHorizontalRule => Kind == OpenCodeTextBlockKind.HorizontalRule;
 
+    public bool IsTable => Kind == OpenCodeTextBlockKind.Table;
+
     public bool IsSelectableProseIsland => Kind == OpenCodeTextBlockKind.SelectableProseIsland;
 
     public bool HasLinks => Links.Count > 0;
@@ -153,14 +156,7 @@ internal sealed class OpenCodeTextBlockViewItem
 
         foreach (var block in blocks)
         {
-            if (IsSafeSelectableHeading(block))
-            {
-                FlushProseIsland();
-                pendingProse.Add(block);
-                continue;
-            }
-
-            if (IsSafeSelectableProse(block))
+            if (IsSafeSelectableTextLine(block))
             {
                 pendingProse.Add(block);
                 continue;
@@ -174,16 +170,12 @@ internal sealed class OpenCodeTextBlockViewItem
         return rendered;
     }
 
-    private static bool IsSafeSelectableProse(OpenCodeTextBlockViewItem block)
+    private static bool IsSafeSelectableTextLine(OpenCodeTextBlockViewItem block)
     {
         return block.Links.Count == 0
-            && (block.Kind == OpenCodeTextBlockKind.Paragraph
+            && (block.Kind == OpenCodeTextBlockKind.Heading
+                || block.Kind == OpenCodeTextBlockKind.Paragraph
                 || (block.Kind == OpenCodeTextBlockKind.ListItem && block.IsSimpleFlatListItem));
-    }
-
-    private static bool IsSafeSelectableHeading(OpenCodeTextBlockViewItem block)
-    {
-        return block.Links.Count == 0 && block.Kind == OpenCodeTextBlockKind.Heading;
     }
 }
 

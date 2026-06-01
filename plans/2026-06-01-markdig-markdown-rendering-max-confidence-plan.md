@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence planning complete; ready for separate implementation prompt.
+- Phase: review needs-changes fixes applied locally; awaiting coordinator review/handoff lane decision.
 - Last updated: 2026-06-01.
-- Current confidence: high for choosing Markdig and for the staged architecture; implementation confidence still depends on package restore/build/test proof and Avalonia rendered behavior proof.
-- Next action: implement in a write task using this plan, starting with dependency/package review and parser-adapter fixtures.
+- Current confidence: high for choosing Markdig and for the staged architecture; implementation confidence is high for this first Controls-layer parser/rendering slice after build, risk tests, fast-suite validation, and focused post-review regression validation passed.
+- Next action: coordinator review of the local needs-changes fixes, then decide whether to add more table/callout visual polish before the separate handoff commit lane.
 
 ## Goal
 
@@ -424,14 +424,15 @@ Manual validation:
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Markdig package restore/build proof | Pending implementation | Planning selected Markdig; package validation requires write-mode restore/build. |
-| Markdig license notice | Pending implementation | Add BSD-2 attribution when dependency is added. |
+| Markdig package restore/build proof | Done | Initial solution build hit transient sample `obj/bin` file locks; retry passed after focused tests. |
+| Markdig license notice | Done | `NOTICE` includes Markdig BSD-2 attribution. |
 | Live Mermaid/math/image rendering | Out of scope | Requires explicit future product/security decision and host/resource policy. |
 | Raw HTML rendering | Out of scope | Literal/inert fallback only. |
 | Exact GitHub parity | Out of scope | Reevaluate `cmark-gfm` only if exact parity becomes a hard requirement. |
 | Manual desktop selection proof | Not run | Operator-owned unless explicitly delegated; do not agent-launch GUI by default. |
 | Formal accessibility validation | Out of scope | Preserve obvious affordances; formal pass remains separate. |
 | NativeAOT/trimming proof | Not claimed | Requires separate publish/trim/AOT validation. |
+| Review needs-changes findings | Done locally | Multi-block list items, markdown link target exposure, inline budget terminal truncation, and generalized safe text-line selection grouping were patched in the implementation lane. |
 
 ## Lifecycle Ledger
 
@@ -442,9 +443,10 @@ Manual validation:
 | Max-confidence review lanes | Done | Six read-only investigation lanes reviewed scope, architecture, security, UX/performance, validation, and dependency choice. |
 | Human decisions identified | Done | None for conservative implementation; explicit opt-in needed only for live diagrams/math/images/HTML/exact parity. |
 | Implementation plan artifact | Done | This file. |
-| Product implementation | Pending | Requires separate implementation prompt. |
-| Validation | Pending | No build/test/package restore run in planning mode. |
-| Docs current-state/reference updates | Pending | To be completed with implementation. |
+| Product implementation | Done for first coherent slice | Controls uses Markdig internally with explicit pipeline, safe fallback, table boundary rendering, code-block preservation, link filtering, and focused parser tests. |
+| Validation | Done for this slice | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`, `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll"`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and `dotnet build OpenCodeAvalonia.sln` passed. |
+| Docs current-state/reference updates | Done for first coherent slice | Updated transcript projection, control contract, current state, NOTICE, and this implementation ledger. |
+| Review finding fixes | Done locally | Added focused regressions in `OpenCodeMarkdownRendererTests`, updated rich-prose/link headless coverage, and reran focused renderer/transcript tests plus `Risk=TranscriptRendering` after fixes. No commit by instruction. |
 
 ## Implementation Handoff
 
