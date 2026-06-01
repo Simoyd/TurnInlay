@@ -6,6 +6,8 @@ Date: 2026-05-28
 
 Investigation, max-confidence review, and conservative manual external WSL implementation slice complete. This file remains the option-tracking and handoff record; it does not accept first-class managed WSL sidecar launch or expand the first-RC current-RID built-in sidecar scope.
 
+2026-06-01 Controls follow-up: investigating and fixing recurring headless fast-suite failure in `OpenCodeControlTests.RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce` without weakening managed WSL external-open suppression or URL default-open behavior.
+
 Current recommendation: treat Windows and WSL as separate execution environments. A mixed Windows+WSL SampleHost should not start one sidecar per pane, but it likely needs one shared sidecar/server per active execution environment, for example one Windows sidecar for Windows workspaces and one manually supplied WSL external server for a chosen WSL distro in this slice. Workspace target/path selection is overridable at the pane level. First-class built-in WSL launch would require new product/runtime seams beyond this slice. Near-term manual WSL use is implemented as explicit external `ServerEndpoint` plus `ServerWorkspacePath` exploration; it still has auth, provenance, lifecycle, and shared-manager limitations and remains operator-owned.
 
 ## Questions Being Answered
@@ -526,6 +528,8 @@ No GUI app, WSL command, external sidecar, or server launch was run.
 - [x] Reconciled latest `origin/dev` Windows sidecar containment, fail-stop diagnostics/reset, launch coalescing, pane persistence, parallel catalog/pane startup, terminal-row persistence, `CompletedAt`, queued indicator, stable `Send` label, and code-block gutter changes with the manual external WSL work.
 - [x] Accepted post-fix runtime review `session-id-0698`.
 - [x] Accepted final SampleHost/docs review `session-id-0697`.
+- [x] Investigated recurring headless Controls failure in `RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce` and isolated it to test hit-test point readiness/selection before external-open routing.
+- [x] Stabilized the shared rich-prose text point resolver so it waits for a candidate point that both resolves inside the link text range and hits the selectable owner before sending ctrl-click input.
 
 Read-only investigation lanes used as evidence:
 
@@ -562,6 +566,7 @@ Read-only investigation lanes used as evidence:
 | Bypasses used | Source-test-only manual route proof | No live Windows+WSL external server smoke, WSL launch, or GUI launch was run; the manual route remains experimental/operator-owned until live proof is performed. |
 | Merge reconciliation live proof | Blocked/not run by scope | This implementation lane ran source/headless tests only; no GUI app, WSL, external sidecar, or server launch was authorized or run. |
 | `Risk=RuntimeSidecar` validation | Blocked by missing runtime asset root | Attempted after explicit authorization; command result was 11 failed, 7 passed, 18 total because the environment lacks `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` and the current-RID app-local sidecar path/executable required by those tests. |
+| Controls headless rich-link fix | No manual blocker | Product external-open behavior was not changed; validation stayed in headless/source tests and did not launch GUI, WSL, sidecar, or server processes. |
 
 ## Validation Notes
 
@@ -603,6 +608,11 @@ Validation run during implementation:
 - Final reconciliation risk validation passed: `Risk=TranscriptRendering` 9 tests, `Risk=TranscriptScroll` 15 tests, `Risk=ControlRichSurface` 7 tests, and `Risk=RuntimePolling` 2 tests.
 - Final reconciliation `Risk=RuntimeSidecar` validation was blocked after explicit authorization: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` reported 11 failed, 7 passed, 18 total, with common failure text requiring `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` and the current-RID app-local sidecar path/executable.
 - No GUI validation, manual WSL external server smoke, or managed WSL launch was run.
+- Controls headless link pre-fix signal: exact `RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce` passed once, then passed 20/20 repeated exact runs; full Controls project passed 333 tests, so this lane did not reproduce the intermittent failure locally before the stability fix.
+- Controls headless link fix validation: focused rich-prose link filter passed 3 tests; missed exact plain-click test `SelectableRichProseTextPlainClickSelectsAndContextMenuOpensLink` passed separately.
+- Controls external-open validation after fix: `ManagedWslFileExternalOpenDoesNotUseDefaultHostShellButUrlsRemainDefaultOpenable|ExternalOpenWithoutHostRouteUsesDefaultOpen|ExternalOpenEventSubscriberSuppressesDefaultOpenWithoutHostBridge|DefaultExternalOpenGuardAllowsOnlyAcceptedTargets` passed 16 tests.
+- Controls recurring-test validation after fix: exact `RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce` passed 20/20 repeated runs.
+- Controls project validation after fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --no-build -m:1` passed 333 tests.
 
 Future implementation validation should be option-split:
 

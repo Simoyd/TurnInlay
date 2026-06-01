@@ -132,7 +132,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
-            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
+            var linkPoint = await GetNativeTextPositionPointAsync(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
             window.MouseMove(linkPoint, RawInputModifiers.Control);
             window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
             await WaitForLayoutAsync(1);
@@ -198,12 +198,12 @@ public sealed partial class OpenCodeControlTests
             var secondStart = expectedText.LastIndexOf("same", StringComparison.Ordinal);
             Assert.NotEqual(firstStart, secondStart);
 
-            var secondPoint = GetNativeTextPositionPoint(window, block, secondStart, "same".Length);
+            var secondPoint = await GetNativeTextPositionPointAsync(window, block, secondStart, "same".Length);
             CtrlClick(window, secondPoint);
             await WaitForLayoutAsync(2);
             Assert.Equal("https://example.com/second", Assert.Single(opened).Target);
 
-            var firstPoint = GetNativeTextPositionPoint(window, block, firstStart, "same".Length);
+            var firstPoint = await GetNativeTextPositionPointAsync(window, block, firstStart, "same".Length);
             CtrlClick(window, firstPoint);
             await WaitForLayoutAsync(2);
             Assert.Equal(2, opened.Count);
@@ -297,7 +297,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
-            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
+            var linkPoint = await GetNativeTextPositionPointAsync(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
             window.MouseMove(linkPoint, RawInputModifiers.None);
             window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
             window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.None);
@@ -557,25 +557,73 @@ public sealed partial class OpenCodeControlTests
         return glyphRect;
     }
 
-    private static Point GetNativeTextPositionPoint(Window window, SelectableTextBlock block, int tokenStart, int tokenLength)
+    private static async Task<Point> GetNativeTextPositionPointAsync(Window window, SelectableTextBlock block, int tokenStart, int tokenLength)
     {
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
+        var diagnostic = string.Empty;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (TryGetNativeTextPositionPoint(window, block, tokenStart, tokenLength, out var point, out diagnostic))
+            {
+                return point;
+            }
+
+            await WaitForLayoutAsync(1);
+        }
+
+        Assert.True(TryGetNativeTextPositionPoint(window, block, tokenStart, tokenLength, out var finalPoint, out diagnostic), diagnostic);
+        return finalPoint;
+    }
+
+    private static bool TryGetNativeTextPositionPoint(Window window, SelectableTextBlock block, int tokenStart, int tokenLength, out Point point, out string diagnostic)
+    {
+        point = default;
+        diagnostic = string.Empty;
         var textPosition = tokenStart + Math.Min(tokenLength - 1, Math.Max(0, tokenLength / 2));
         var positionRect = block.TextLayout.HitTestTextPosition(textPosition);
-        Assert.True(positionRect.Width > 0 && positionRect.Height > 0, $"Expected text position {textPosition} in token range {tokenStart}..{tokenStart + tokenLength} to expose a positive rectangle.");
+        if (positionRect.Width <= 0 || positionRect.Height <= 0)
+        {
+            diagnostic = $"Expected text position {textPosition} in token range {tokenStart}..{tokenStart + tokenLength} to expose a positive rectangle.";
+            return false;
+        }
 
-        var localPoint = new Point(positionRect.X + (positionRect.Width / 2), positionRect.Y + (positionRect.Height / 2));
-        var hit = block.TextLayout.HitTestPoint(localPoint);
-        Assert.True(
-            IsHitInsideRange(hit.TextPosition, hit.IsTrailing, tokenStart, tokenLength),
-            $"Expected native text hit at {localPoint} to resolve inside token range {tokenStart}..{tokenStart + tokenLength}, but got position {hit.TextPosition} trailing={hit.IsTrailing}.");
+        foreach (var localPoint in GetNativeTextPositionCandidatePoints(block, tokenStart, tokenLength, positionRect))
+        {
+            var hit = block.TextLayout.HitTestPoint(localPoint);
+            if (!IsHitInsideRange(hit.TextPosition, hit.IsTrailing, tokenStart, tokenLength))
+            {
+                diagnostic = $"Expected native text hit at {localPoint} to resolve inside token range {tokenStart}..{tokenStart + tokenLength}, but got position {hit.TextPosition} trailing={hit.IsTrailing}.";
+                continue;
+            }
 
-        var windowPoint = block.TranslatePoint(localPoint, window);
-        Assert.NotNull(windowPoint);
-        var ownerHit = window.InputHitTest(windowPoint!.Value);
-        Assert.True(
-            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
-            $"Expected text-position point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, PositionRect={positionRect}, BlockBounds={block.Bounds}.");
-        return windowPoint.Value;
+            var windowPoint = block.TranslatePoint(localPoint, window);
+            if (windowPoint is null)
+            {
+                diagnostic = $"Expected text-position point for token range {tokenStart}..{tokenStart + tokenLength} to translate to window coordinates. Local={localPoint}, PositionRect={positionRect}, BlockBounds={block.Bounds}.";
+                continue;
+            }
+
+            var ownerHit = window.InputHitTest(windowPoint.Value);
+            if (ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)))
+            {
+                point = windowPoint.Value;
+                return true;
+            }
+
+            diagnostic = $"Expected text-position point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, PositionRect={positionRect}, BlockBounds={block.Bounds}.";
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<Point> GetNativeTextPositionCandidatePoints(SelectableTextBlock block, int tokenStart, int tokenLength, Rect positionRect)
+    {
+        foreach (var rect in block.TextLayout.HitTestTextRange(tokenStart, tokenLength).Where(rect => rect.Width > 0 && rect.Height > 0))
+        {
+            yield return new Point(rect.X + (rect.Width / 2), rect.Y + (rect.Height / 2));
+        }
+
+        yield return new Point(positionRect.X + (positionRect.Width / 2), positionRect.Y + (positionRect.Height / 2));
     }
 
     private static (Avalonia.Media.TextFormatting.TextLine Line, double Top) GetTextLineForPosition(SelectableTextBlock block, int textPosition)

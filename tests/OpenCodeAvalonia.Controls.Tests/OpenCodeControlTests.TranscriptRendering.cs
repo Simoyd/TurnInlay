@@ -3103,7 +3103,7 @@ Safe paragraph.
                 .Where(block => IsEffectivelyVisible(block)
                     && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true));
             var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
-            var docsPoint = GetNativeTextPositionPoint(window, richOwner, ownerText.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length);
+            var docsPoint = await GetNativeTextPositionPointAsync(window, richOwner, ownerText.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length);
 
             CtrlClick(window, docsPoint);
             await WaitUntilAsync(() => raised.Count == 1 && hostBridge.ExternalOpenRequestCount == 1, TimeSpan.FromSeconds(2));
