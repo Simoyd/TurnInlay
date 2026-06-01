@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: planning / investigation complete
+- Phase: implementation pass complete / awaiting coordinator review
 - Last updated: 2026-06-01
 - Current confidence: medium-high
-- Next action: implement a focused `SelectableRichProseText` link-activation fix, then validate with targeted headless tests plus normal transcript risk tests.
+- Next action: coordinator review, optional manual desktop smoke, then commit/handoff if accepted.
 
 ## Goal
 
@@ -178,7 +178,10 @@ None. The safe default is to preserve native selection and existing host-routed 
 
 - 2026-06-01: Created plan after user reported selection works but Ctrl-click link open does not. Read-only high-reasoning investigation identified `SelectedText` release-time veto as the most likely root cause and strict glyph hit testing as a secondary risk.
 - 2026-06-01: Updated after user clarified that no-movement Ctrl-click still fails. Corrective xhigh investigation `session-id-0556` revised the likely cause: strict link hit testing / coordinate mismatch is the primary local-code candidate; desktop modifier reporting is a secondary candidate; `SelectedText` suppression remains a hardening target but is not the main no-movement explanation.
+- 2026-06-01: Implemented local `SelectableRichProseText` fix: link activation now resolves pointer hits through `TextLayout.HitTestPoint` text positions with explicit text-line width/vertical guards, still requires same-link press/release plus platform modifier plus drag tolerance, and no longer uses `SelectedText` as the release-time veto. Updated direct-owner and full-control tests to use text-position click points instead of only `HitTestTextRange` glyph rectangles; added guards for pre-existing selection, within-tolerance movement, modifier-drag, plain drag, duplicate wrapped links, and blank trailing line space.
+- 2026-06-01: Validation evidence from implementation pass: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface"` passed (13 tests); `dotnet build OpenCodeAvalonia.sln` passed after rerunning sequentially; `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` passed (46 matching controls tests); `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed (15 matching controls tests); `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed (all fast suites); `git diff --check` passed; changed-file conflict-marker scan found no markers. An earlier parallel validation attempt produced transient file-lock errors and was superseded by the sequential pass results.
 
 ## Manual Blocker And Bypass Ledger
 
 - Manual desktop proof: not run in this planning pass. Implementation can proceed with headless regression tests; operator desktop smoke remains optional unless explicitly requested.
+- Manual desktop proof: not run in the implementation pass; no GUI/sample-host/manual UI command was launched.

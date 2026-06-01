@@ -132,7 +132,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
-            var linkPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length, leadingEdge: true);
+            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
             window.MouseMove(linkPoint, RawInputModifiers.Control);
             window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
             await WaitForLayoutAsync(1);
@@ -142,16 +142,24 @@ public sealed partial class OpenCodeControlTests
             var openedTarget = Assert.Single(opened);
             Assert.Equal("https://example.com/docs", openedTarget.Target);
 
+            block.SelectionStart = 0;
+            block.SelectionEnd = "Plain".Length;
+            Assert.Equal("Plain", block.SelectedText);
+            CtrlClick(window, linkPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/docs", opened[^1].Target);
+
+            CtrlDrag(window, linkPoint, new Point(linkPoint.X + 2, linkPoint.Y));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(3, opened.Count);
+            Assert.Equal("https://example.com/docs", opened[^1].Target);
+
             var tailPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("tail", StringComparison.Ordinal), "tail".Length, leadingEdge: false);
-            window.MouseMove(linkPoint, RawInputModifiers.Control);
-            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
-            await WaitForLayoutAsync(1);
-            window.MouseMove(tailPoint, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
-            await WaitForLayoutAsync(1);
-            window.MouseUp(tailPoint, MouseButton.Left, RawInputModifiers.Control);
+            CtrlDrag(window, linkPoint, tailPoint);
             await WaitForLayoutAsync(2);
 
-            Assert.Single(opened);
+            Assert.Equal(3, opened.Count);
 
             window.Close();
             return true;
@@ -161,7 +169,7 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task SelectableRichProseTextHitsDuplicateAndWrappedLinksByGlyphBoundsAndFailsClosedInBlankSpace()
+    public async Task SelectableRichProseTextHitsDuplicateAndWrappedLinksByTextPositionAndFailsClosedInBlankSpace()
     {
         await _session.Dispatch(async () =>
         {
@@ -190,20 +198,20 @@ public sealed partial class OpenCodeControlTests
             var secondStart = expectedText.LastIndexOf("same", StringComparison.Ordinal);
             Assert.NotEqual(firstStart, secondStart);
 
-            var secondPoint = GetValidatedGlyphPoint(window, block, secondStart, "same".Length, leadingEdge: true);
+            var secondPoint = GetNativeTextPositionPoint(window, block, secondStart, "same".Length);
             CtrlClick(window, secondPoint);
             await WaitForLayoutAsync(2);
             Assert.Equal("https://example.com/second", Assert.Single(opened).Target);
 
-            var firstPoint = GetValidatedGlyphPoint(window, block, firstStart, "same".Length, leadingEdge: true);
+            var firstPoint = GetNativeTextPositionPoint(window, block, firstStart, "same".Length);
             CtrlClick(window, firstPoint);
             await WaitForLayoutAsync(2);
             Assert.Equal(2, opened.Count);
             Assert.Equal("https://example.com/first", opened[^1].Target);
 
-            var secondRect = GetValidatedGlyphRect(block, secondStart, "same".Length, leadingEdge: false);
-            var blankLocalPoint = new Point(block.Bounds.Width - 3, secondRect.Y + (secondRect.Height / 2));
-            Assert.True(blankLocalPoint.X > secondRect.Right + 1, $"Expected blank point after wrapped link. Blank={blankLocalPoint}, LinkRect={secondRect}, Bounds={block.Bounds}.");
+            var (line, lineTop) = GetTextLineForPosition(block, secondStart);
+            var blankLocalPoint = new Point(Math.Min(block.Bounds.Width - 3, line.Width + 12), lineTop + (line.Height / 2));
+            Assert.True(blankLocalPoint.X > line.Width + 1, $"Expected blank point after wrapped link. Blank={blankLocalPoint}, LineWidth={line.Width}, Bounds={block.Bounds}.");
             var blankWindowPoint = block.TranslatePoint(blankLocalPoint, window);
             Assert.NotNull(blankWindowPoint);
 
@@ -289,10 +297,20 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
-            var linkPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length, leadingEdge: true);
+            var linkPoint = GetNativeTextPositionPoint(window, block, expectedText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
             window.MouseMove(linkPoint, RawInputModifiers.None);
             window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
             window.MouseUp(linkPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(opened);
+
+            var tailPoint = GetValidatedGlyphPoint(window, block, expectedText.IndexOf("tail", StringComparison.Ordinal), "tail".Length, leadingEdge: false);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(tailPoint, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(tailPoint, MouseButton.Left, RawInputModifiers.None);
             await WaitForLayoutAsync(2);
             Assert.Null(opened);
 
@@ -539,10 +557,57 @@ public sealed partial class OpenCodeControlTests
         return glyphRect;
     }
 
+    private static Point GetNativeTextPositionPoint(Window window, SelectableTextBlock block, int tokenStart, int tokenLength)
+    {
+        var textPosition = tokenStart + Math.Min(tokenLength - 1, Math.Max(0, tokenLength / 2));
+        var positionRect = block.TextLayout.HitTestTextPosition(textPosition);
+        Assert.True(positionRect.Width > 0 && positionRect.Height > 0, $"Expected text position {textPosition} in token range {tokenStart}..{tokenStart + tokenLength} to expose a positive rectangle.");
+
+        var localPoint = new Point(positionRect.X + (positionRect.Width / 2), positionRect.Y + (positionRect.Height / 2));
+        var hit = block.TextLayout.HitTestPoint(localPoint);
+        Assert.True(
+            IsHitInsideRange(hit.TextPosition, hit.IsTrailing, tokenStart, tokenLength),
+            $"Expected native text hit at {localPoint} to resolve inside token range {tokenStart}..{tokenStart + tokenLength}, but got position {hit.TextPosition} trailing={hit.IsTrailing}.");
+
+        var windowPoint = block.TranslatePoint(localPoint, window);
+        Assert.NotNull(windowPoint);
+        var ownerHit = window.InputHitTest(windowPoint!.Value);
+        Assert.True(
+            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected text-position point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, PositionRect={positionRect}, BlockBounds={block.Bounds}.");
+        return windowPoint.Value;
+    }
+
+    private static (Avalonia.Media.TextFormatting.TextLine Line, double Top) GetTextLineForPosition(SelectableTextBlock block, int textPosition)
+    {
+        var lineIndex = block.TextLayout.GetLineIndexFromCharacterIndex(textPosition, trailingEdge: false);
+        var top = block.TextLayout.TextLines.Take(lineIndex).Sum(line => line.Height);
+        return (block.TextLayout.TextLines[lineIndex], top);
+    }
+
+    private static bool IsHitInsideRange(int textPosition, bool isTrailing, int tokenStart, int tokenLength)
+    {
+        return IsInsideRange(textPosition, tokenStart, tokenLength)
+            || (isTrailing && IsInsideRange(textPosition - 1, tokenStart, tokenLength));
+    }
+
+    private static bool IsInsideRange(int textPosition, int tokenStart, int tokenLength)
+    {
+        return textPosition >= tokenStart && textPosition < tokenStart + tokenLength;
+    }
+
     private static void CtrlClick(Window window, Point point)
     {
         window.MouseMove(point, RawInputModifiers.Control);
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.Control);
+    }
+
+    private static void CtrlDrag(Window window, Point start, Point end)
+    {
+        window.MouseMove(start, RawInputModifiers.Control);
+        window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+        window.MouseUp(end, MouseButton.Left, RawInputModifiers.Control);
     }
 }

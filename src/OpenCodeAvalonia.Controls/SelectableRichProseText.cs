@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 
 namespace OpenCodeAvalonia.Controls;
@@ -85,8 +86,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
 
         if (TryGetLinkAt(releasePoint, out var released)
-            && string.Equals(released.Link.LinkId, pressed.Link.Link.LinkId, StringComparison.Ordinal)
-            && string.IsNullOrEmpty(SelectedText))
+            && string.Equals(released.Link.LinkId, pressed.Link.Link.LinkId, StringComparison.Ordinal))
         {
             LinkOpenRequested?.Invoke(this, new OpenCodeRichProseLinkRequestedEventArgs(released.Link.Target));
             e.Handled = true;
@@ -259,20 +259,42 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             return false;
         }
 
+        if (!TryFindTextLineAt(point, out var line) || point.X < 0 || point.X > line.Width)
+        {
+            return false;
+        }
+
+        var hit = TextLayout.HitTestPoint(point);
         foreach (var candidate in _ownerLinkSpans)
         {
-            if (candidate.Length <= 0)
-            {
-                continue;
-            }
-
-            var hitLinkGlyph = TextLayout.HitTestTextRange(candidate.Start, candidate.Length)
-                .Any(rect => rect.Width > 0 && rect.Height > 0 && rect.Contains(point));
-            if (hitLinkGlyph)
+            if (candidate.Contains(hit.TextPosition) || (hit.IsTrailing && candidate.Contains(hit.TextPosition - 1)))
             {
                 link = candidate;
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    private bool TryFindTextLineAt(Point point, out TextLine line)
+    {
+        line = default!;
+        if (TextLayout is null || point.Y < 0)
+        {
+            return false;
+        }
+
+        var currentY = 0d;
+        foreach (var candidate in TextLayout.TextLines)
+        {
+            if (point.Y < currentY + candidate.Height)
+            {
+                line = candidate;
+                return true;
+            }
+
+            currentY += candidate.Height;
         }
 
         return false;
@@ -306,7 +328,13 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         return InfiniteMeasureFallbackWidth;
     }
 
-    private readonly record struct OwnerLinkSpan(int Start, int Length, OpenCodeRichTextLinkViewItem Link);
+    private readonly record struct OwnerLinkSpan(int Start, int Length, OpenCodeRichTextLinkViewItem Link)
+    {
+        public bool Contains(int textPosition)
+        {
+            return Length > 0 && textPosition >= Start && textPosition < Start + Length;
+        }
+    }
 
     private sealed record PointerPressedLink(OwnerLinkSpan Link, Point Point, KeyModifiers Modifiers);
 }
