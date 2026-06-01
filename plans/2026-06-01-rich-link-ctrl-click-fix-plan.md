@@ -40,54 +40,72 @@ Make accepted inline Markdown links open on the documented modifier-click path w
 - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`
 - Existing rich selection plan: `plans/2026-06-01-markdown-rich-selection-completion-plan.md`
 - High-reasoning read-only investigation lane `session-id-0557`.
+- Corrective high-reasoning read-only investigation lane `session-id-0556` after user clarified that a no-movement Ctrl-click still fails.
 
 ## Current Evidence
 
 ### Most likely root cause
 
-`SelectableRichProseText.OnPointerReleased` opens only when `SelectedText` is empty after `base.OnPointerReleased(e)` runs:
+The current link hit test is too strict and may not match real desktop text hit testing even when the mouse does not move. `SelectableRichProseText` records `_pressedLink` only when `TryGetLinkAt(e.GetPosition(this))` succeeds on pointer press, then requires the same strict lookup again on release:
 
-- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:70-93`
+- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:59-93`
+- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:254-279`
 
-That is fragile on real desktop input. Avalonia native selection can leave a non-empty `SelectedText` after a modifier click because of tiny pointer movement, existing selection state, double-click behavior, or platform-specific selection processing. In that case selection still works, but link opening is silently suppressed.
+`TryGetLinkAt` only accepts exact `TextLayout.HitTestTextRange(...).Any(rect.Contains(point))` glyph rectangles. A stationary visible click can still fail if native selection/text hit testing maps the click to the link while the exact rectangle containment test rejects the point due to glyph bounds, underline/edge clicks, inter-character space, wrapping, DPI rounding, padding/coordinate origin differences, or text-layout geometry that is narrower than the practical clickable text shape.
 
 ### Secondary risk
 
-`TryGetLinkAt` currently requires the click point to fall inside strict glyph rectangles returned by `TextLayout.HitTestTextRange`:
+Desktop modifier reporting may not match the idealized headless test path. The release gate requires `Control` on Windows/Linux or `Meta` on macOS from press or release event modifiers:
 
-- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:254-279`
+- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:76`
+- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:281-285`
 
-Native text selection may accept nearby positions that this strict rectangle test rejects, especially on underline edges, inter-character gaps, high DPI rounding, or padding-adjacent points. This can produce the same user-visible symptom: selectable link text that will not open on modifier-click.
+The existing tests force `RawInputModifiers.Control`; they do not prove that real desktop pointer events carry the expected modifier in the same way.
+
+### Demoted risk
+
+`SelectableRichProseText.OnPointerReleased` also opens only when `SelectedText` is empty after `base.OnPointerReleased(e)` runs:
+
+- `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs:70-93`
+
+That remains a real hardening target for pre-existing selection, retry, and double-click edge cases, but it is no longer treated as the main explanation for the user's clarified no-movement failure. With no movement and no pre-existing selection, native `SelectableTextBlock` should usually leave `SelectedText` empty, so an earlier activation guard is more likely failing.
 
 ### Existing tests are too idealized
 
 Current tests prove an ideal headless route, but not the likely real-desktop shape:
 
 - `SelectableRichProseTextCtrlClickOpensExactlyOnceAndCtrlDragDoesNotOpen` clicks without jitter and does not simulate a pre-existing or click-created selection.
+- More importantly for the clarified user report, its click point is selected by `GetValidatedGlyphPoint`, which is derived from the same `TextLayout.HitTestTextRange` rectangles used by production hit testing. This validates the implementation's geometry assumption rather than a real desktop click that native selection accepts.
 - `RichMarkdownLinkCtrlClickRoutesThroughExternalOpenEventAndHostBridgeExactlyOnce` proves the routing path only after the rich owner raises `LinkOpenRequested`.
 - Manual desktop modifier-click proof was explicitly not run in the rich-selection completion work.
 
 ## Fix Plan
 
-1. Replace `SelectedText` as the link-open veto.
+1. Replace strict rectangle-only link hit testing with text-position-based link resolution.
+   - Resolve the click to the nearest/native text position using the same text-layout coordinate basis as `SelectableTextBlock` selection.
+   - Confirm the resolved character offset belongs to the candidate link span before activating.
+   - Keep fail-closed behavior for blank trailing/leading line space and wrong-link press/release.
+   - If a geometry tolerance is used, constrain it to the link line/row and same link span so blank far-right line space still fails closed.
+
+2. Add a narrow diagnostic guard for desktop modifier uncertainty if implementation tests still cannot reproduce the desktop failure.
+   - Keep the documented platform modifier gate: `Ctrl` on Windows/Linux, `Cmd`/`Meta` on macOS.
+   - If manual proof still fails after text-position hit testing, instrument or inspect which release predicate fails: pressed link, release link, modifier, initial button, selected text, or host route.
+
+3. Replace `SelectedText` as the link-open veto.
    - Keep the same-link press/release requirement.
    - Keep the left-button requirement.
    - Keep the platform modifier requirement.
    - Keep or refine `ClickDragTolerance` as the click-vs-drag guard.
    - Do not suppress a valid modifier-click merely because native selection currently contains text.
+   - Treat this as hardening and edge-case cleanup, not the primary no-movement failure fix.
 
-2. Track click-vs-drag explicitly in `SelectableRichProseText`.
+4. Track click-vs-drag explicitly in `SelectableRichProseText`.
    - Record the press point and pressed link as today.
    - Treat movement beyond tolerance as drag/select and do not open.
    - Treat same-link press/release within tolerance as activation when the modifier is present, even if `SelectedText` is non-empty.
    - Preserve plain click/drag selection behavior by requiring the modifier for open.
 
-3. Harden link hit testing without reintroducing wrong-target opens.
-   - Keep fail-closed behavior for blank trailing/leading line space.
-   - Prefer a text-layout hit position/range check that tolerates normal text-click variance but confirms the resolved character offset belongs to the same link span.
-   - If a small geometry tolerance is used, constrain it to the link line/row and same link span so blank far-right line space still fails closed.
-
-4. Keep existing host routing unchanged.
+5. Keep existing host routing unchanged.
    - `SelectableRichProseText` raises `LinkOpenRequested`.
    - `OpenCodeControl.OnRichProseLinkOpenRequested` continues to call `OpenExternalRequestAsync`.
    - `ExternalOpenRequested`, `HostBridge.OpenExternalAsync`, and `MessageInvoked("open-external")` remain the observable path.
@@ -96,21 +114,27 @@ Current tests prove an ideal headless route, but not the likely real-desktop sha
 
 Add or update tests before/with the fix:
 
-1. Direct rich owner: modifier-click opens even when `SelectedText` is already non-empty.
+1. Direct rich owner: stationary modifier-click opens exactly once using a click point resolved by native text-position hit testing, not a point manufactured from the production `HitTestTextRange` rectangle API.
+
+2. Direct rich owner: visually on-link click points near link text edges or inter-character areas open only when the resolved character offset belongs to the link span.
+   - Include a negative case for blank trailing line space that must not open.
+
+3. Direct rich owner: padded or otherwise offset `SelectableRichProseText` still opens when clicking visually on the link.
+
+4. Direct rich owner: modifier-click opens even when `SelectedText` is already non-empty.
    - Arrange a `SelectableRichProseText` with an inline link.
    - Create/select text first or otherwise leave `SelectedText` non-empty.
    - Ctrl-click the same link within tolerance.
    - Assert exactly one `LinkOpenRequested`.
 
-2. Direct rich owner: tiny movement within tolerance opens; movement beyond tolerance does not.
-   - This covers real mouse jitter without allowing drag-open regressions.
+5. Direct rich owner: tiny movement within tolerance opens; movement beyond tolerance does not.
+   - This covers real mouse jitter without allowing drag-open regressions, but it is not the primary user-reported failure.
 
-3. Direct rich owner: click near the link text edge opens only when resolved to the link span.
-   - Include a negative case for blank trailing line space that must not open.
+6. Full `OpenCodeControl`: stationary modifier-click rich Markdown link routes through `ExternalOpenRequested`, `HostBridge.OpenExternalAsync`, and `MessageInvoked("open-external")` exactly once after the direct-owner fix.
 
-4. Full `OpenCodeControl`: modifier-click rich Markdown link routes through `ExternalOpenRequested`, `HostBridge.OpenExternalAsync`, and `MessageInvoked("open-external")` exactly once after the direct-owner fix.
+7. Regression guard: plain click and plain drag on link text do not open.
 
-5. Regression guard: plain click and plain drag on link text do not open.
+8. Context-menu open/copy remains covered separately to prove target/routing works independent of pointer activation.
 
 ## Validation Strategy
 
@@ -133,12 +157,12 @@ Manual/operator validation, if desired:
 
 ## Human Decisions
 
-None. The safe default is to preserve native selection and existing host-routed open semantics while replacing the fragile `SelectedText` veto with explicit movement/same-link activation guards.
+None. The safe default is to preserve native selection and existing host-routed open semantics while fixing link hit resolution and hardening release guards locally inside `SelectableRichProseText`.
 
 ## Gaps, Concerns, And Blockers
 
-- Read-only investigation cannot prove whether the live failure is primarily `SelectedText` suppression, strict hit testing, or modifier reporting without a desktop event trace. The plan fixes the first two likely local causes and preserves the existing modifier gate.
-- If the fix still does not open links in manual smoke, next diagnosis should instrument or inspect whether desktop `PointerReleasedEventArgs.KeyModifiers` reports `Control`/`Meta` as expected.
+- Read-only investigation cannot conclusively separate strict link hit testing from desktop modifier reporting without a desktop event trace. The clarified no-movement report makes strict hit-test/coordinate mismatch the leading local-code candidate and demotes `SelectedText` suppression to a secondary hardening target.
+- If text-position hit resolution plus release-guard hardening still does not open links in manual smoke, next diagnosis should instrument or inspect which predicate fails: pressed link, release link, modifier, initial button, selected text, or host route.
 - No blocker to implementation identified.
 
 ## Acceptance Criteria
@@ -148,11 +172,12 @@ None. The safe default is to preserve native selection and existing host-routed 
 - Plain click/drag does not open links.
 - Modifier-drag beyond tolerance does not open links.
 - Blank line space near a link does not open the nearest link.
-- Tests cover pre-existing/non-empty selection and small pointer jitter cases.
+- Tests cover stationary no-movement modifier-click, text-position-based click points, pre-existing/non-empty selection, and small pointer jitter cases.
 
 ## Lifecycle Ledger
 
 - 2026-06-01: Created plan after user reported selection works but Ctrl-click link open does not. Read-only high-reasoning investigation identified `SelectedText` release-time veto as the most likely root cause and strict glyph hit testing as a secondary risk.
+- 2026-06-01: Updated after user clarified that no-movement Ctrl-click still fails. Corrective xhigh investigation `session-id-0556` revised the likely cause: strict link hit testing / coordinate mismatch is the primary local-code candidate; desktop modifier reporting is a secondary candidate; `SelectedText` suppression remains a hardening target but is not the main no-movement explanation.
 
 ## Manual Blocker And Bypass Ledger
 
