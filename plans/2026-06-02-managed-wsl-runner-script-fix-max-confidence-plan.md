@@ -4,11 +4,11 @@ Date: 2026-06-02
 
 ## Status
 
-- Phase: ready-for-implementation; max-confidence review complete; no source fix has been implemented in this artifact.
+- Phase: implementation-lane source/test fix applied; final automated validation lane passed; local handoff commit is the next action.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-windows-sidecar`.
 - Branch: `ai/wsl-windows-sidecar-investigation`.
 - Current confidence: high for the source/test implementation shape; live Windows/Ubuntu WSL proof remains unrun and must not be implied.
-- Next action: under a separate implementation prompt, apply the narrow runner script fix and validation below.
+- Next action: create the local task-branch handoff commit from the intended source, test, and plan changes only.
 
 ## Goal
 
@@ -140,6 +140,7 @@ Implement the narrow source/test change in this same task worktree/branch. Prefe
 | Live Windows/Ubuntu WSL proof | Claim that managed WSL startup works end-to-end after the fix | Explicit operator authorization for Windows GUI/launcher plus Ubuntu WSL2 environment | Agents must not launch GUI/Windows/WSL runtime by default | Automated source/unit proof only | Not authorized for this planning turn | Not run | Ask only if/when live proof is requested. |
 | Native WSL UNC picker proof | Claim stable native Browse WSL support | Manual picker browse over `\\wsl.localhost\...` | Requires desktop interaction | Source/parser tests only | Not authorized for this planning turn | Not run | Keep support wording blocked until operator proof. |
 | Broader audit backlog scope | Whether to fix SidecarEnsure/env/copy/public validation/redaction now | Product/tooling prioritization | Those items exceed the immediate runner failure | Defer to audit slices 2-5 | Defaulted by max-confidence review | Deferred | Implement only runner LF + IPv6 readiness in this slice. |
+| Local implementation commit | Durable task-branch handoff | Handoff lane authorization after final validation | This lane must avoid push/merge/cleanup and stage only intended files | Create one local task-branch commit | Authorized by handoff prompt | Pending | Commit after scope, diff, whitespace, conflict-marker, staged-diff, and secret/noise checks pass. |
 
 ## Lifecycle Ledger
 
@@ -148,7 +149,10 @@ Implement the narrow source/test change in this same task worktree/branch. Prefe
 - [x] Read the committed script/process audit artifact and key runner/test files.
 - [x] Ran five read-only investigate/xhigh review lanes.
 - [x] Synthesized review findings into this implementation handoff plan.
-- [ ] Implementation pass started under separate prompt.
-- [ ] Source/test fix implemented.
-- [ ] Automated validation run.
-- [ ] Local implementation commit created.
+- [x] Implementation pass started under separate prompt.
+- [x] Source/test fix implemented in `OpenCodeManagedWslRunnerSupervisor.cs` and `OpenCodeServerProcessLaunchTests.cs`.
+- [x] Focused automated validation run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~OpenCodeServerProcessLaunchTests` passed with 19 passed, 0 failed, 0 skipped.
+- [x] Final validation lane run: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~OpenCodeServerProcessLaunchTests -m:1` passed with 19 passed; `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings/errors; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed with 1069 tests; `git diff --check` passed; changed source/Markdown conflict-marker scan passed.
+- [x] `Risk=RuntimeSidecar` recorded as not applicable for this narrow source-shape runner-script slice; live WSL proof was not authorized and `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was unset.
+- [x] Live Windows/Ubuntu WSL proof recorded as not run/not authorized.
+- [ ] Local implementation commit created; authorized as the current handoff action after final commit-safety checks.
