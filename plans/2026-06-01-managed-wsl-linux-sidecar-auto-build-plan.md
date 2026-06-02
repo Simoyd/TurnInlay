@@ -9,6 +9,7 @@ Date: 2026-06-01
 - Problem: `run-windows.cmd` and `debug-windows.cmd` now request the managed WSL `linux-x64` package asset, but `OpenCodeAvalonia.SidecarEnsure` still fails when the repo-local Linux sidecar executable cache is missing. That leaves a hidden manual prerequisite for the exact Windows smoke the user wants to run.
 - Desired outcome: from a Windows dev/smoke launcher, the tool must build the repo-selected Linux `linux-x64` custom OpenCode sidecar automatically when the packaged WSL asset source is missing, then package it into the app output before the host launches.
 - Support posture: this plan removes the hidden dev-smoke packaging prerequisite. It does not by itself prove live managed WSL runtime startup, GUI behavior, or cleanup.
+- Max-confidence review: complete on 2026-06-01 with five read-only `investigate`/xhigh lanes. Current confidence is high for the source/tooling direction, with one human decision remaining around whether the tool may download/bootstrap Bun into a WSL-local tool cache.
 
 ## Human Decisions
 
@@ -22,8 +23,41 @@ Default assumptions unless explicitly changed:
 - The app/tool still does not install WSL or Ubuntu. Existing WSL 2 Ubuntu with a non-root default user remains required.
 - The auto-build path is development/smoke tooling only. Packaged runtime execution must still consume packaged immutable assets and must not depend on a repo checkout, Git, Bun, submodules, or wrapper scripts.
 - Official/ambient OpenCode sidecars remain rejected. The auto-build must produce the repo-selected custom sidecar from the parent-recorded `upstream/opencode` gitlink.
-- The tool may use WSL to build the Linux executable, but it must not mutate WSL system locations, shell profiles, global `PATH`, or the workspace.
+- The tool may initialize/update `upstream/opencode` in the source checkout and write ignored repo/tool artifacts as the existing dev sidecar workflow already does. It must not mutate the operator-selected workspace, WSL system locations, shell profiles, global `PATH`, or arbitrary WSL user files outside app/tool-owned cache roots.
 - If WSL-side build tooling such as Bun is unavailable, the preferred implementation should either use a repo/tool-owned WSL-local dev-tool cache or fail with one clear message. It must not silently rely on undocumented operator setup.
+
+## Max-Confidence Review Synthesis
+
+Review date: 2026-06-01.
+
+Read-only `investigate`/xhigh lanes used:
+
+| Lane | Session | Lens |
+| --- | --- | --- |
+| 1 | `session-id-0555` | Product/user outcome, support boundary, and hidden-prerequisite removal. |
+| 2 | `session-id-0554` | SidecarEnsure implementation feasibility, sequencing, fakeable process seams, cache reuse. |
+| 3 | `session-id-0553` | Security, provenance, WSL invocation hardening, environment leakage, safe cache writes. |
+| 4 | `session-id-0552` | Validation strategy, acceptance criteria, fake/live proof split. |
+| 5 | `session-id-0551` | Windows/WSL deployment operations, repeated launcher runs, distro/cache behavior. |
+
+Synthesized defaults and refinements:
+
+- Keep this as dev/smoke tooling. Packaged runtime still consumes immutable packaged assets and does not depend on repo checkout, Git, Bun, submodules, or launcher scripts.
+- `OpenCodeAvalonia.SidecarEnsure` should become the single prewarm path for both Windows current-RID and managed WSL `linux-x64` assets. `run-windows.cmd` and `debug-windows.cmd` should pass the managed WSL package option during the prewarm call, not rely only on the later MSBuild package-only target.
+- Both `--include-managed-wsl-package` and `--managed-wsl-package-only` must be auto-build-capable. The sample MSBuild targets currently call `--managed-wsl-package-only`.
+- The missing default Linux package source should trigger auto-build only after the default cache is proven absent or stale. A default raw-executable cache needs an identity/hash/version stamp tied to the parent gitlink and selected custom version; `File.Exists` alone is not enough.
+- Explicit `--managed-wsl-package-source` remains a trusted development override for now, while still rejecting archives. If release-grade explicit-source proof is needed, add adjacent stamp/hash validation in a separate promoted slice.
+- Use hardened `%SystemRoot%\System32\wsl.exe` / `%SystemRoot%\Sysnative\wsl.exe` resolution for all new `SidecarEnsure` WSL build invocations. Do not use ambient `PATH` lookup for `wsl.exe` in the auto-build path.
+- Build distro selection should default to: explicit build distro if added; otherwise the WSL UNC checkout distro when valid Ubuntu/WSL2/non-root; otherwise the managed-runtime Ubuntu policy default; otherwise the sole installed Ubuntu; otherwise clear failure.
+- Build in a selected-distro WSL-local cache under `${XDG_CACHE_HOME:-$HOME/.cache}/opencode-avalonia/dev-builds/...`. Do not build in the source checkout, selected operator workspace, `/mnt/<drive>`, system paths, or shell profile/global PATH locations.
+- Source export should prefer tracked/source-controlled content from the parent-recorded `upstream/opencode` gitlink, not arbitrary untracked files. Avoid symlink-dereference surprises; copy/archive behavior must be covered by tests.
+- New WSL process invocations need a fakeable process-runner seam for source tests, bounded timeouts for long-running WSL/Bun commands, and an environment allowlist that prevents leaking inherited `WSLENV`, `OPENCODE_*`, or host secrets into build commands.
+- Existing dev-tooling source-checkout mutations remain allowed only for the current source checkout workflow: `upstream/opencode` submodule init/update and ignored repo/tool artifacts. The “do not mutate workspace” rule means do not mutate the operator-selected workspace or WSL system/profile/global locations.
+- Validation must prove cold and warm behavior separately: cold missing Linux cache triggers build/package; warm rerun reuses the stamped cache without duplicate expensive build.
+
+Human decision from review:
+
+- WSL-side Bun/toolchain bootstrap remains open. If the requirement is truly no Bun prerequisite, approve pinned Bun bootstrap/download into a tool-owned WSL-local cache with recorded version/source/hash/network-failure policy. If not approved, the implementation must fail clearly with the exact missing WSL-side Bun/toolchain prerequisite; that removes the Linux sidecar prebuild prerequisite but still leaves a build-tool prerequisite.
 
 ## Goal
 
@@ -48,20 +82,26 @@ Running either top-level Windows launcher should have one coherent path:
 ### Phase 1: Make The Missing Linux Package Source A Build Trigger
 
 - Extend `OpenCodeAvalonia.SidecarEnsure` so `--include-managed-wsl-package` and `--managed-wsl-package-only` no longer immediately fail when the default Linux package source is missing.
+- Add a fakeable process-runner seam for `SidecarEnsure` before implementing WSL auto-build so WSL/git/Bun invocation shapes can be source-tested without live WSL.
+- Add bounded command timeouts for WSL/Bun build operations so launcher runs cannot hang indefinitely.
+- Ensure both `--include-managed-wsl-package` and `--managed-wsl-package-only` can trigger auto-build; the latter is required because sample MSBuild targets use package-only mode.
 - Keep `--managed-wsl-package-source <path>` as an explicit override. When supplied, preserve current strict behavior: it must be a raw repo-selected Linux executable, not an archive.
 - Add an explicit opt-out such as `--no-managed-wsl-auto-build` only if needed for tests/CI. The top-level Windows launchers should not use the opt-out.
 - Update failure text from “build it yourself” to the real blockers: missing WSL, no Ubuntu distro, root default user, WSL 1, missing WSL build toolchain after allowed bootstrap/cache attempts, dirty/mismatched submodule, or build output mismatch.
+- Validate stamped default-cache identity before reuse. Missing or stale stamp/hash/version must trigger rebuild rather than packaging arbitrary bytes from the default path.
 
 ### Phase 2: Select And Validate The Build Distro
 
 - Reuse the managed Ubuntu WSL selection policy already planned/implemented for runtime where practical:
-  - explicit distro option if added,
+  - explicit build distro option if added,
+  - otherwise the WSL UNC checkout distro when it is valid Ubuntu/WSL2/non-root,
   - otherwise default Ubuntu distro if valid,
   - otherwise sole installed `Ubuntu*` distro,
   - otherwise fail clearly.
 - Validate WSL 2, Ubuntu identity, and non-root user before building.
 - Resolve `wsl.exe` through the hardened System32/Sysnative route for Windows tooling, not ambient `PATH`, to match managed WSL launch expectations.
 - Keep build-target identity separate from runtime persisted execution target. The dev build distro is just where the Linux executable is built.
+- Invoke WSL build commands with an allowlisted environment. Do not inherit arbitrary host `WSLENV`, `OPENCODE_*`, credentials, or sidecar runtime state.
 
 ### Phase 3: Prepare A WSL-Local Build Workspace
 
@@ -70,6 +110,7 @@ Running either top-level Windows launcher should have one coherent path:
   - `${XDG_CACHE_HOME:-$HOME/.cache}/opencode-avalonia/dev-builds/<identity-hash>/source`
   - `${XDG_CACHE_HOME:-$HOME/.cache}/opencode-avalonia/dev-builds/<identity-hash>/output`
 - Copy the parent-recorded `upstream/opencode` content into that build workspace with excludes for `.git`, `node_modules`, `dist`, `.turbo`, `.sst`, and known generated artifacts.
+- Prefer a tracked-content export from the parent-recorded submodule commit over a broad filesystem copy. If copy-with-excludes remains the implementation, source tests must prove untracked files and unsafe links do not contaminate the build input.
 - Stamp the workspace with parent gitlink, upstream commit, dev version, excluded-name policy version, and source hash/identity so repeated launches can reuse a current WSL build workspace.
 - If the parent submodule is missing, initialize/update it through the existing assigned checkout flow before copying. If tracked upstream changes exist, fail rather than packaging an unrecorded custom sidecar.
 
@@ -87,24 +128,24 @@ Running either top-level Windows launcher should have one coherent path:
   - parent gitlink/provenance matches the repo-selected fork source commit,
   - output is not an official/ambient sidecar.
 - Copy or stream the raw Linux executable back to the Windows-side dev cache path expected by `ResolveManagedWslPackageSource`, preserving enough metadata for the later tar packaging step to set executable mode.
+- Write a Linux raw-executable cache stamp next to the default cache source, including parent gitlink, upstream commit, selected dev/release version, RID, executable hash, build distro, build workspace identity, and tool versions. Package the default source only when this stamp matches.
 - Then run the existing package step to create the runtime-compatible `tar.gz` and manifest in app output.
 
 ### Phase 5: Toolchain Handling Without Hidden Setup
 
-The implementation must make the WSL-side Bun/toolchain behavior explicit. Acceptable paths, in preference order:
+The implementation must make the WSL-side Bun/toolchain behavior explicit. This is the only open human decision from max-confidence review. Acceptable paths, in preference order:
 
-1. Use a repo/tool-owned WSL-local Bun/tool cache if already implemented or practical for this slice.
-2. If the tool is allowed to bootstrap Bun for dev smoke, install it only under the app/tool-owned WSL cache, never system locations or shell profiles, and record/download/version/hash decisions before implementation.
-3. If tool bootstrap is not accepted or not implemented, fail with one exact message naming the missing WSL-side tool and the command/environment needed. This is worse for “magic” but still better than a hidden Linux sidecar source prerequisite.
+1. If the user approves no-hidden-step tool bootstrap, use a repo/tool-owned WSL-local Bun/tool cache. Pin the Bun version to the repo/upstream-selected `packageManager` version, record download source and SHA-256 policy, and never write system locations or shell profiles.
+2. If tool bootstrap is not accepted or not implemented, fail with one exact message naming the missing WSL-side Bun/toolchain and the command/environment needed. This is worse for “magic” but still better than a hidden Linux sidecar source prerequisite.
 
-This phase needs an implementation-time decision. The current user direction strongly favors route 1 or 2 for the Windows launcher path.
+Current user direction strongly favors route 1, but network/download bootstrap needs explicit approval before implementation.
 
 ### Phase 6: Wire Top-Level Launchers And MSBuild Targets
 
 - `run-windows.cmd` and `debug-windows.cmd` should keep invoking `OpenCodeAvalonia.SidecarEnsure` before launching/building.
 - The explicit `OpenCodeAvaloniaPackageManagedWslSidecar=true` MSBuild property should remain.
 - Ensure the prewarm call and the MSBuild package target do not duplicate expensive Linux builds in one launcher run. Preferred shape:
-  - prewarm builds/caches both Windows and Linux dev sidecars once,
+  - prewarm passes the managed WSL package option and builds/caches both Windows and Linux dev sidecars once,
   - MSBuild package target reuses the current Linux cache and only repacks/copies if needed.
 - Keep artifact output under the existing launcher artifact root or repo-local ignored `artifacts/` cache. Do not write outside the repo/worktree/approved temp/dev artifact boundaries except the selected distro user's app/tool-owned WSL cache.
 
@@ -123,9 +164,11 @@ Add source tests that do not require live GUI/server startup:
   - copies source to WSL-local cache workspace,
   - runs frozen install/build command in WSL,
   - validates `--version`,
+  - validates default-cache stamp/hash/version before package reuse,
   - copies/streams the raw executable into the expected Linux cache,
+  - uses bounded timeouts and an allowlisted environment,
   - avoids `sudo`, shell profile writes, `wsl --shutdown`, `wsl --terminate`, and broad process cleanup.
-- Launcher tests proving `run-windows.cmd` and `debug-windows.cmd` use the auto-build-capable ensure route and no longer depend on a pre-existing Linux executable cache.
+- Launcher tests proving `run-windows.cmd` and `debug-windows.cmd` use the auto-build-capable ensure route during prewarm and no longer depend on a pre-existing Linux executable cache.
 - Packaging tests proving the final app output still includes:
   - `opencode-runtime/linux-x64/opencode-linux-x64-baseline.tar.gz`,
   - `opencode-runtime/linux-x64/opencode-wsl-sidecar.manifest.json`.
@@ -143,20 +186,20 @@ Live/manual validation before claiming the Windows smoke is ready:
 
 - Run `run-windows.cmd` on Windows with the Linux sidecar cache deleted/absent.
 - Verify the script builds the Linux sidecar automatically and then launches the Zellij SampleHost.
+- Rerun `run-windows.cmd` without deleting caches and verify the warm path reuses stamped cache state rather than rebuilding unnecessarily.
 - Verify the app output contains the managed WSL archive/manifest.
 - Select Windows/local and managed Ubuntu WSL targets and verify both startup paths.
 - Keep `Risk=RuntimeSidecar` blocked until `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is supplied, unless the validation lane also provisions that artifact.
 
 ## Manual Blocker And Bypass Ledger
 
-| Item | Status | Notes |
-| --- | --- | --- |
-| Existing WSL 2 Ubuntu distro | Required external prerequisite | The tool may validate and fail clearly, but it must not install WSL or Ubuntu. |
-| Non-root default WSL user | Required external prerequisite | Build and runtime should fail clearly for root default users. |
-| WSL-side Bun/toolchain | Open implementation decision | Preferred route is repo/tool-owned WSL-local cache or explicit bootstrap; hidden “install Bun yourself” setup is rejected for the desired launcher experience. |
-| Network access for tool bootstrap | Conditional blocker | Only relevant if implementation chooses WSL-local Bun bootstrap. If unavailable, fail clearly and record the narrowed proof. |
-| Live Windows launcher proof | Blocked/not run | Requires operator-authorized Windows execution. Agents must not launch GUI by default. |
-| RuntimeSidecar risk proof | Blocked by artifact root unless separately supplied | Auto-building the WSL sidecar does not automatically satisfy current-RID runtime asset-root tests. |
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Existing WSL 2 Ubuntu distro | Windows launcher auto-build and managed WSL runtime proof | Existing installed WSL 2 Ubuntu distro with non-root default user | App/tool must not install WSL or Ubuntu under current scope | Fail clearly when missing/invalid | Default requirement recorded; live proof not yet accepted | Open external prerequisite | Validate during implementation tests with fakes; live proof requires operator environment. |
+| WSL-side Bun/toolchain bootstrap | No hidden setup for launcher-side Linux sidecar build | Human approval for pinned Bun download/bootstrap into tool-owned WSL cache, or acceptance that missing Bun fails clearly | Network download/tool bootstrap changes external mutation and supply-chain posture | Conservative fallback is clear missing-tool failure | Not yet confirmed | Open human decision | Ask user whether pinned tool-owned Bun bootstrap is allowed before implementation. |
+| Network access for tool bootstrap | Fully automatic no-hidden-step build if Bun is absent | Network availability and approved pinned source/hash policy if bootstrap is chosen | Agent cannot guarantee operator network or approve supply-chain policy alone | Fail clearly if network unavailable or bootstrap not approved | Not yet confirmed | Conditional blocker | Record chosen policy and error path in implementation plan/update. |
+| Live Windows launcher proof | Claim that `run-windows.cmd` works from cold cache | Operator-authorized Windows execution with Linux cache absent | Agents must not launch GUI/Windows app by default | Source/fake tests only until manual proof | Not accepted | Blocked/not run | Run manually after implementation, capture package tree and startup result. |
+| RuntimeSidecar risk proof | Broader runtime sidecar support validation | Valid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` current-RID artifact root/executable | Missing artifact root in prior validation | Keep classified separately from WSL auto-build proof | Not accepted | Blocked by artifact root unless separately supplied | Provide artifact root and rerun risk suite when required. |
 
 ## Done Ledger
 
@@ -165,3 +208,5 @@ Live/manual validation before claiming the Windows smoke is ready:
 - [x] Preserved current managed WSL constraints: no manual external WSL server, no WSL/Ubuntu install, no official/ambient sidecar fallback, no public sidecar internals on `OpenCodeControl`.
 - [x] Defined the preferred auto-build sequence: validate Ubuntu WSL, prepare WSL-local build workspace, build repo-selected `linux-x64` sidecar, validate provenance/version, copy/cache raw executable, package archive/manifest, then launch.
 - [x] Recorded the open toolchain decision and validation gates before claiming the Windows smoke route is ready.
+- [x] Ran five max-confidence read-only review lanes covering product scope, tooling feasibility, security/safety, validation proof, and Windows/WSL operations.
+- [x] Tightened the plan after review: prewarm must be auto-build-capable, package-only must also trigger auto-build, default Linux cache reuse needs stamp/hash/version validation, WSL calls need hardened `wsl.exe` resolution and environment allowlisting, source export must avoid untracked/unsafe inputs, command timeouts and fake process seams are required, cold/warm validation is required, and the manual blocker ledger now uses the repo-required shape.
