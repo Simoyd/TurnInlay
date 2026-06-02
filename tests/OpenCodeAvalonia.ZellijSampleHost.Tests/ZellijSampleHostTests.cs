@@ -7,10 +7,12 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.SampleHostCommon;
 using OpenCodeAvalonia.Testing;
 using System.Reflection;
 using System.Text.Json;
@@ -32,7 +34,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
     public sealed class HeadlessFixture : IDisposable
     {
-        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessZellijSampleHostTestApp));
+        internal SharedHeadlessTestSession Headless { get; } = new(
+            typeof(HeadlessZellijSampleHostTestApp),
+            AvaloniaTestIsolationLevel.PerAssembly);
 
         public void Dispose()
         {
@@ -3782,7 +3786,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ManagedUbuntuWslWorkspaceDialogsUseLinuxPathLabelsAndDisableWindowsBrowse()
+    public async Task ManagedUbuntuWslWorkspaceDialogsUseCommonPickerAndKeepNativeBrowseLocalOnly()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
@@ -3825,8 +3829,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             AssertWorkspaceTargetChoices(FindControl<ComboBox>(workspaceDialog, "Workspace execution target"));
             Assert.False(FindButton(workspaceDialog, "Browse workspace folder for Managed WSL").IsEnabled);
             Assert.False(FindControl<TextBox>(workspaceDialog, "Workspace path editor for Managed WSL").IsEnabled);
-            Assert.True(FindControl<TextBox>(workspaceDialog, "Ubuntu WSL distro for Managed WSL").IsEnabled);
-            Assert.True(FindControl<TextBox>(workspaceDialog, "Linux workspace path for Managed WSL").IsEnabled);
+            AssertManagedWslPickerVisibleAndEnabled(workspaceDialog, "Managed WSL picker for Managed WSL", "Ubuntu", "/home/operator/repo");
             var copy = workspaceDialog.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
             Assert.Contains(copy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
             Assert.Contains(copy, text => text.Contains("without sudo", StringComparison.Ordinal));
@@ -3841,8 +3844,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             paneDialog.Show();
             await Task.Delay(50);
             Assert.False(FindButton(paneDialog, "Browse workspace for Operator").IsEnabled);
-            Assert.True(FindControl<TextBox>(paneDialog, "Ubuntu WSL distro for Operator").IsEnabled);
-            Assert.True(FindControl<TextBox>(paneDialog, "Linux workspace path for Operator").IsEnabled);
+            AssertManagedWslPickerVisibleAndEnabled(paneDialog, "Managed WSL picker for Operator", "Ubuntu", "/home/operator/repo");
             paneDialog.Close();
 
             var addDialog = window.CreateAddWorkspaceDialogForTesting();
@@ -3851,9 +3853,54 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var targetSelector = FindControl<ComboBox>(addDialog, "Workspace execution target");
             targetSelector.SelectedIndex = 1;
             Assert.False(FindButton(addDialog, "Browse new workspace folder").IsEnabled);
-            Assert.True(FindControl<TextBox>(addDialog, "Ubuntu WSL distro for new workspace").IsEnabled);
-            Assert.True(FindControl<TextBox>(addDialog, "Linux workspace path for new workspace").IsEnabled);
+            AssertManagedWslPickerVisibleAndEnabled(addDialog, "Managed WSL picker for new workspace", "Ubuntu", "/home/user/repo");
             addDialog.Close();
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddWorkspaceManagedWslApplyValidatesManualPickerFieldsBeforeClosing()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var validationAttempts = 0;
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ManagedWslWorkspacePickerServiceFactoryForTesting = () => new FakeManagedWslWorkspacePickerService(
+                    validatePath: (distro, linuxPath) =>
+                    {
+                        validationAttempts++;
+                        Assert.Equal("Ubuntu-24.04", distro);
+                        Assert.Equal("/home/operator/manual", linuxPath);
+                        return ManagedWslWorkspacePickerPathValidationResult.Valid("/home/operator/manual-canonical", "canonicalized by fake WSL check");
+                    }),
+            };
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            var dialog = window.CreateAddWorkspaceDialogForTesting();
+            var resultTask = dialog.ShowDialog<object?>(window);
+            await Task.Delay(50);
+
+            FindControl<ComboBox>(dialog, "Workspace execution target").SelectedIndex = 1;
+            var picker = FindControl<ManagedWslWorkspacePicker>(dialog, "Managed WSL picker for new workspace");
+            picker.Distro = "Ubuntu-24.04";
+            picker.LinuxWorkspacePath = "/home/operator/manual";
+            FindButton(dialog, "Add workspace from dialog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var result = await resultTask.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, validationAttempts);
+            Assert.NotNull(result);
+            var resultType = result!.GetType();
+            var resultWorkspace = Assert.IsType<ZellijSampleWorkspaceReference>(resultType.GetProperty("Workspace")!.GetValue(result));
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, resultWorkspace.TargetKind);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, resultWorkspace.AcquisitionKind);
+            Assert.Equal("Ubuntu-24.04", resultWorkspace.Authority);
+            Assert.Equal("/home/operator/manual-canonical", resultWorkspace.ServerPath);
 
             window.Close();
             return true;
@@ -4895,9 +4942,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.Ordinal);
             Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
             await WaitUntilAsync(() => pane.CurrentWorkspaceButton is not null);
-            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
-            Assert.False(await window.ChangePaneWorkspaceAsync(pane.Id, workspace.Path));
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton.IsEnabled);
+            Assert.True(await window.ChangePaneWorkspaceAsync(pane.Id, workspace.Path));
             Assert.Equal(1, startAttempts);
+            Assert.Contains("still blocked", window.StatusText, StringComparison.OrdinalIgnoreCase);
             var message = Assert.Single(messages);
             Assert.Contains("Failed to start Pane 6", message.Title, StringComparison.Ordinal);
             Assert.DoesNotContain("center start affordance", message.Message, StringComparison.Ordinal);
@@ -6149,7 +6198,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task RuntimeStartupFailureHidesWorkspaceButtonAndBlocksWorkspaceChange()
+    public async Task RuntimeStartupFailureKeepsWorkspaceButtonVisibleAndRetargetsWithoutRestarting()
     {
         using var workspace = TemporaryDirectory.Create();
         using var nextWorkspace = TemporaryDirectory.Create();
@@ -6176,13 +6225,69 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.True(pane.StartupFailed);
             Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
-            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton.IsEnabled);
 
-            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
+            Assert.True(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
 
-            Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Count(), startAttempts);
-            Assert.Contains("Workspace change is available", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("still blocked", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ConfigurationBlockedManagedWslPaneRetargetsWithoutStartingAndClearsStaleSessionFacts()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var pane = window.Tabs[0].Panes[0];
+            var startAttempts = 0;
+            pane.StartControlAsync = (_, _) =>
+            {
+                startAttempts++;
+                return Task.CompletedTask;
+            };
+            pane.StartupFailed = true;
+            pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
+            pane.LastStartupErrorDetails = "stale configuration block";
+            pane.PreferredModel = new OpenCodeModelSelection("provider-a", "model-a");
+            pane.RestoredSessionId = "ses-stale";
+            pane.SessionRunTarget = new ZellijSampleRunTargetState("provider-a", "model-a", null, "agent-a");
+            pane.RestoredSessionBinding = ZellijSampleWorkspaceReference.Local(workspace.Path).ToSessionBinding();
+            pane.ObservedActiveSessionInCurrentRun = true;
+            pane.LastKnownSessionState = OpenCodeSessionState.Running;
+            pane.LastKnownSessionStatusText = "stale running state";
+
+            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-24.04",
+                "/home/operator/new-repo",
+                "/home/operator/new-repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            Assert.True(await window.ChangePaneWorkspaceAsync(pane, managedWslWorkspace));
+
+            Assert.Equal(0, startAttempts);
+            Assert.False(pane.IsStarted);
+            Assert.False(pane.IsOperationInProgress);
+            Assert.False(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.None, pane.StartupFailureKind);
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, pane.WorkspaceOverrideReference?.TargetKind);
+            Assert.Equal("Ubuntu-24.04", pane.Control.RuntimeConfiguration!.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/new-repo", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+            Assert.Null(pane.RestoredSessionId);
+            Assert.Null(pane.SessionRunTarget);
+            Assert.Null(pane.RestoredSessionBinding);
+            Assert.False(pane.ObservedActiveSessionInCurrentRun);
+            Assert.Contains("without starting", window.StatusText, StringComparison.OrdinalIgnoreCase);
 
             window.Close();
             return true;
@@ -6350,10 +6455,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddUserMessage("user-first", "first real prompt");
-            await WaitUntilAsync(() => pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: false });
+            await WaitUntilAsync(() => pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: true });
 
             Assert.True(pane.HasRecordedUserPrompt);
-            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton.IsEnabled);
 
             session.ClearMessages();
             await WaitUntilAsync(() => !pane.HasRecordedUserPrompt && pane.CurrentWorkspaceButton is { IsVisible: true });
@@ -6833,7 +6939,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.SelectLayout("test2");
             await WaitForRenderHydrationAsync(window);
 
-            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton.IsEnabled);
+            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
+            Assert.Contains("recorded or submitted prompt", window.StatusText, StringComparison.OrdinalIgnoreCase);
 
             pane.HasRecordedUserPrompt = false;
             window.SelectLayout("test2");
@@ -7491,6 +7600,27 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         Assert.DoesNotContain(choices, choice => choice.Contains("external", StringComparison.OrdinalIgnoreCase));
     }
 
+    private static void AssertManagedWslPickerVisibleAndEnabled(Window dialog, string automationName, string expectedDistro, string expectedLinuxPath)
+    {
+        var picker = FindControl<ManagedWslWorkspacePicker>(dialog, automationName);
+        Assert.True(picker.IsVisible);
+        Assert.True(picker.ConfigurationEnabled);
+        Assert.Equal(expectedDistro, picker.Distro);
+        Assert.Equal(expectedLinuxPath, picker.LinuxWorkspacePath);
+        Assert.True(FindNamedPickerControl<Button>(picker, "BrowseWslWorkspaceButton").IsEnabled);
+        Assert.True(FindNamedPickerControl<Button>(picker, "CheckWslPathButton").IsEnabled);
+        Assert.True(FindNamedPickerControl<TextBox>(picker, "WslDistroBox").IsEnabled);
+        Assert.True(FindNamedPickerControl<TextBox>(picker, "LinuxWorkspacePathBox").IsEnabled);
+    }
+
+    private static T FindNamedPickerControl<T>(ManagedWslWorkspacePicker picker, string name)
+        where T : Control
+    {
+        return picker.GetLogicalDescendants()
+            .OfType<T>()
+            .Single(control => string.Equals(control.Name, name, StringComparison.Ordinal));
+    }
+
     private static ComboBoxItem FindModelSelectorItem(ComboBox selector, OpenCodeModelSelection selection)
     {
         return Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
@@ -7633,6 +7763,33 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             .OfType<Button>()
             .Where(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal))
             .ToArray();
+    }
+
+    private sealed class FakeManagedWslWorkspacePickerService(
+        Func<IReadOnlyList<string>>? discoverDistros = null,
+        Func<string, ManagedWslWorkspacePickerValidationResult>? validateDistro = null,
+        Func<string, string, ManagedWslWorkspacePickerPathValidationResult>? validatePath = null,
+        Func<ManagedWslWorkspacePickerFolderPickResult>? pickFolder = null) : IManagedWslWorkspacePickerService
+    {
+        public Task<IReadOnlyList<string>> DiscoverUbuntuDistroNamesAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult<IReadOnlyList<string>>(discoverDistros?.Invoke() ?? new[] { "Ubuntu" });
+        }
+
+        public Task<ManagedWslWorkspacePickerValidationResult> ValidateDistroAsync(string distro, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(validateDistro?.Invoke(distro) ?? ManagedWslWorkspacePickerValidationResult.Valid());
+        }
+
+        public Task<ManagedWslWorkspacePickerPathValidationResult> ValidatePathAsync(string distro, string linuxPath, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(validatePath?.Invoke(distro, linuxPath) ?? ManagedWslWorkspacePickerPathValidationResult.Valid(linuxPath));
+        }
+
+        public Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(pickFolder?.Invoke() ?? ManagedWslWorkspacePickerFolderPickResult.Cancelled());
+        }
     }
 
     private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession

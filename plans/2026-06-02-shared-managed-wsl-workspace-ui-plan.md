@@ -4,11 +4,11 @@ Date: 2026-06-02
 
 ## Status
 
-- Phase: max-confidence reviewed / ready for implementation on `ai/wsl-windows-sidecar-investigation` after user correction that the UI itself should be common.
+- Phase: Zellij common-picker wiring and pane chrome retarget implementation slice is implemented and validated locally on `ai/wsl-windows-sidecar-investigation`; manual Windows picker proof and live WSL proof remain blocked/not run.
 - Branch context: this plan lives directly on the WSL branch after `ai/wsl-picker-plan` was merged/pushed into `origin/ai/wsl-windows-sidecar-investigation`, the local WSL worktree was fast-forwarded to `33000ee5c3577a550fe6d8f6d482c0767a8a0b5f`, and the merged child picker worktree/branch was removed.
 - User corrections: the prior DebugHost-first picker implementation is insufficient because Zellij SampleHost also needs the managed WSL distro picker and WSL UNC folder browse UX; the picker UI should be a common component rather than each host having a custom/special copy; and Zellij's pane chrome/session menu must keep a usable workspace-change affordance when a managed WSL pane is not started or has failed before a user prompt.
 - Current recommendation: build one shared sample-host managed WSL workspace picker component backed by shared internal runtime semantics. DebugHost and Zellij should embed/adapt the same picker component, while each host still owns apply/cancel/start/switch lifecycle.
-- Current confidence: high for shared sample-host UI plus internal shared runtime semantics after five read-only max-confidence lanes; manual Windows picker proof remains required before stable native Browse WSL support claims.
+- Current confidence: high for shared sample-host UI plus internal shared runtime semantics after five read-only max-confidence lanes and the final validation lane; manual Windows picker proof remains required before stable native Browse WSL support claims.
 - Human decisions after max-confidence synthesis: none. Conservative defaults are recorded below; if later scope requires a pane action to reset the global built-in sidecar fail-stop latch, that is a separate explicit product/sample-host decision.
 
 ## Human Decisions
@@ -280,12 +280,30 @@ Manual proof before stable claim:
 - Verify cancel/failure preserves fields.
 - Verify managed WSL startup from selected Linux path after picker UX proof.
 
+## Final Validation Evidence
+
+Validation lane `session-id-0522` reported these final local results:
+
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeManagedWslWorkspaceSupportTests" -m:1`: passed, 8 tests.
+- `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj -m:1`: passed on final rerun, 69 tests.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1`: initially failed with Avalonia headless dispatcher ownership errors, then passed after a scoped shared headless test harness fix, 187 tests.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed; Core 16, Runtime 468, Controls 316, DebugHost 69, Zellij SampleHost 187, LspBroker 13.
+- `git diff --check`: passed.
+- Conflict-marker scan for changed tracked source/docs files: passed.
+
+Manual proof remains intentionally open:
+
+- Native Windows picker behavior over WSL UNC in DebugHost and Zellij SampleHost: not run/blocked on operator GUI proof.
+- Live WSL distro/path proof: not run/blocked on an available Windows + WSL2 Ubuntu environment and explicit operator validation.
+- Stable native `Browse WSL...` support must not be claimed until the Windows picker proof passes.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Native Windows picker behavior over WSL UNC in both hosts | Stable Browse WSL support claim | Manual Windows proof on target environment | Agents must not launch GUI/Windows picker by default and Linux CI cannot prove Shell provider behavior | Source/fake tests plus typed fallback until manual proof | Not accepted | Open manual proof | Run manual DebugHost and Zellij picker smoke before claiming stable support. |
-| Live WSL distro/path proof | Live distro accuracy and path validation | Installed WSL2 Ubuntu distro with non-root default user | App must not install WSL/Ubuntu; live proof is environment-specific | Fake command tests plus manual proof later | Existing managed WSL prerequisite accepted | External prerequisite | Validate source behavior first, manual WSL proof later. |
+| Native Windows picker behavior over WSL UNC in both hosts | Stable Browse WSL support claim | Manual Windows proof on target environment | Agents must not launch GUI/Windows picker by default and Linux CI cannot prove Shell provider behavior | Source/fake tests plus typed fallback until manual proof | Not accepted | Open manual proof; not run in final validation lane | Run manual DebugHost and Zellij picker smoke before claiming stable support. |
+| Live WSL distro/path proof | Live distro accuracy and path validation | Installed WSL2 Ubuntu distro with non-root default user | App must not install WSL/Ubuntu; live proof is environment-specific | Fake command tests plus manual proof later | Existing managed WSL prerequisite accepted | External prerequisite; not run in final validation lane | Run live Windows + WSL2 Ubuntu proof only after explicit operator authorization and environment availability. |
 | Shared helper location | Product boundary | None currently | xhigh default is internal runtime helper; public API would be a product decision | Use internal runtime helpers/friend access, not public contracts | Defaulted by investigation | Clear | Implement internal shared logic unless code review finds a blocker. |
 | Shared picker UI location | Product boundary and sample orchestration risk | None currently | User wants common UI, but repo rejects broad sample orchestration | Create a narrow sample-host common picker component/project or shared-source component that owns only picker UI/state/actions, not pane/session orchestration | Accepted by conversation on 2026-06-02 | Clear | Implement common UI component and document it as sample-host picker support, not product API. |
 | Pane workspace retarget after recorded user prompt | Conversation/workspace safety | None currently | Switching a live conversation workspace can violate session identity expectations | Keep action visible but block immediate switch with clear guidance unless pane is cleared/new; allow retarget for not-started/startup-failed panes with no recorded user prompt | Existing safety retained | Clear | Separate edit affordance from immediate switch eligibility in implementation. |
@@ -304,3 +322,20 @@ Manual proof before stable claim:
 - [x] Added plan scope to fix Zellij workspace selector/change-workspace availability for not-started/startup-failed managed WSL panes and keep recorded-prompt safety visible instead of disappearing.
 - [x] Ran five read-only max-confidence review lanes: product boundary/placement (`session-id-0527`), Avalonia UI/testability (`session-id-0526`), managed WSL runtime/security semantics (`session-id-0525`), Zellij pane/workspace state (`session-id-0524`), and validation/docs/handoff (`session-id-0523`).
 - [x] Synthesized max-confidence findings into conservative defaults: shared UI is a narrow sample-common picker, runtime helpers stay internal and Avalonia-free, Zellij retarget does not imply global runtime fail-stop reset, owning-tab and exact-session binding safety are explicit implementation requirements, and manual Windows/WSL proof remains blocked.
+- [x] First behavior-preserving slice extracted DebugHost-local non-visual managed WSL input/UNC/discovery/check/process semantics into internal Avalonia-free runtime helper support, added narrow `samples/OpenCodeAvalonia.SampleHostCommon` managed WSL picker UI support, refactored DebugHost to embed the common picker, and kept Zellij dialog/chrome wiring out of this slice.
+- [x] Wired the common `ManagedWslWorkspacePicker` into Zellij add-workspace, workspace editor, and pane workspace dialogs with manual typed distro/path validation through the picker service before apply.
+- [x] Split Zellij pane workspace edit affordance visibility from running-session switch eligibility and added inactive-pane retargeting that updates target/runtime configuration without starting the pane or resetting the global built-in sidecar fail-stop latch.
+- [x] Updated focused Zellij tests for common picker presence, manual apply validation, visible prompt-block guidance, startup-failed retarget, and configuration-blocked managed WSL retarget/session-fact clearing.
+- [x] Completed the shared-helper/common-picker implementation lane: internal Avalonia-free runtime managed WSL input/UNC/discovery/check helpers, narrow `samples/OpenCodeAvalonia.SampleHostCommon` picker support, and DebugHost refactor are present in the WSL branch working tree.
+- [x] Completed the Zellij implementation lane: add/edit/pane workspace dialogs use the common managed WSL picker, and pane workspace action gating separates visible edit affordance from running-session switch eligibility.
+- [x] Completed docs/architecture reconciliation lane for the implementation scope in the existing branch changes, including the sample-common boundary and current managed WSL picker state.
+- [x] Addressed the environment allowlist review issue and re-review: managed WSL command paths remain constrained to the hardened WSL executable/process-runner shape, picker validation does not use sidecar/provisioning paths, and no stable native picker proof claim was added.
+- [x] Final readiness review `session-id-0521` returned fix-required because this plan still said validation was pending and lacked final validation/headless harness ledger entries; this update records those items without changing product/source/test behavior.
+- [x] Validation lane `session-id-0522` fixed the Avalonia headless dispatcher ownership test-harness issue after the initial Zellij SampleHost test failure, then reran the affected Zellij tests successfully.
+- [x] Final validation lane `session-id-0522`: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeManagedWslWorkspaceSupportTests" -m:1` passed, 8 tests.
+- [x] Final validation lane `session-id-0522`: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj -m:1` passed on final rerun, 69 tests.
+- [x] Final validation lane `session-id-0522`: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` passed after the scoped headless harness fix, 187 tests.
+- [x] Final validation lane `session-id-0522`: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors.
+- [x] Final validation lane `session-id-0522`: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed; Core 16, Runtime 468, Controls 316, DebugHost 69, Zellij SampleHost 187, LspBroker 13.
+- [x] Final validation lane `session-id-0522`: `git diff --check` passed, and the conflict-marker scan for changed tracked source/docs files passed.
+- [x] Manual Windows picker proof and live WSL distro/path proof remain open blockers; no stable native `Browse WSL...` support claim is made by this plan.

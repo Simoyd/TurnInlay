@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj" AdditionalProperties="OpenCodeAvaloniaEnsureDevSidecar=false" />
+    <ProjectReference Include="..\..\samples\OpenCodeAvalonia.SampleHostCommon\OpenCodeAvalonia.SampleHostCommon.csproj" />
+    <ProjectReference Include="..\..\src\OpenCodeAvalonia.Runtime\OpenCodeAvalonia.Runtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.SampleHostCommon;
 using System.Text;
 using System.Text.Json;
 
@@ -274,6 +275,8 @@ public sealed class MainWindow : Window
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+
+    internal Func<IManagedWslWorkspacePickerService>? ManagedWslWorkspacePickerServiceFactoryForTesting { get; set; }
 
     internal Action<RenderPlaceholderCommitContext>? RenderPlaceholderCommitGateForTesting { get; set; }
 
@@ -3599,8 +3602,8 @@ public sealed class MainWindow : Window
 
         if (workspaceButton is not null)
         {
-            workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane);
-            workspaceButton.IsVisible = IsWorkspaceSwitchAvailable(pane);
+            workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
+            workspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane);
         }
     }
 
@@ -3629,8 +3632,8 @@ public sealed class MainWindow : Window
         var workspaceButton = new Button
         {
             Content = "Change workspace...",
-            IsVisible = IsWorkspaceSwitchAvailable(pane),
-            IsEnabled = !removalPending && !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
+            IsVisible = IsWorkspaceEditAffordanceVisible(pane),
+            IsEnabled = !removalPending && !pane.IsOperationInProgress,
         };
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
@@ -3699,7 +3702,7 @@ public sealed class MainWindow : Window
 
     private Window CreatePaneWorkspaceDialog(ZellijSamplePane pane)
     {
-        var currentWorkspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ActiveTab, pane));
+        var currentWorkspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(FindPaneOwner(pane), pane));
         var pathBox = new TextBox
         {
             Text = currentWorkspace.DisplayPath,
@@ -3707,10 +3710,10 @@ public sealed class MainWindow : Window
         };
         AutomationProperties.SetName(pathBox, $"Workspace path entry for {pane.Title}");
         var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
-        var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 440, PlaceholderText = "Ubuntu" };
-        var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 440, PlaceholderText = "/home/user/repo" };
-        AutomationProperties.SetName(authorityBox, $"Ubuntu WSL distro for {pane.Title}");
-        AutomationProperties.SetName(serverPathBox, $"Linux workspace path for {pane.Title}");
+        var managedWslPicker = CreateManagedWslWorkspacePicker(
+            currentWorkspace.Authority,
+            currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty,
+            $"Managed WSL picker for {pane.Title}");
 
         var errorText = new TextBlock
         {
@@ -3733,7 +3736,7 @@ public sealed class MainWindow : Window
 
         var browseButton = new Button { Content = "Browse..." };
         AutomationProperties.SetName(browseButton, $"Browse workspace for {pane.Title}");
-        WireWorkspacePathMode(targetSelector, pathBox, browseButton, authorityBox, serverPathBox);
+        WireWorkspacePathMode(targetSelector, pathBox, browseButton, managedWslPicker);
         browseButton.Click += async (_, _) =>
         {
             errorText.Text = string.Empty;
@@ -3747,11 +3750,11 @@ public sealed class MainWindow : Window
 
         var applyButton = new Button { Content = "Apply" };
         AutomationProperties.SetName(applyButton, $"Apply workspace for {pane.Title}");
-        applyButton.Click += (_, _) =>
+        applyButton.Click += async (_, _) =>
         {
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
+            var workspace = await TryReadWorkspaceDialogReferenceAsync(targetSelector, pathBox.Text, managedWslPicker, errorText).ConfigureAwait(true);
+            if (workspace is null)
             {
-                errorText.Text = errorMessage;
                 return;
             }
 
@@ -3760,6 +3763,7 @@ public sealed class MainWindow : Window
 
         var cancelButton = new Button { Content = "Cancel" };
         cancelButton.Click += (_, _) => dialog.Close(null);
+        dialog.Closed += (_, _) => managedWslPicker.ClosePicker();
 
         dialog.Content = CreateDialogContentShell(
             new StackPanel
@@ -3771,6 +3775,7 @@ public sealed class MainWindow : Window
                     new TextBlock { Text = "On first managed WSL use, the app installs its OpenCode sidecar into an app-owned cache inside the selected distro. It does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration stays separate inside the target environment. To clean it up, remove the app-owned OpenCodeAvalonia cache directory from that distro user's cache/home area.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
                     new TextBlock { Text = "Target" },
                     targetSelector,
+                    new TextBlock { Text = "Workspace path" },
                     new DockPanel
                     {
                         LastChildFill = true,
@@ -3780,10 +3785,7 @@ public sealed class MainWindow : Window
                             pathBox,
                         },
                     },
-                    new TextBlock { Text = "Ubuntu WSL distro" },
-                    authorityBox,
-                    new TextBlock { Text = "Linux workspace path" },
-                    serverPathBox,
+                    managedWslPicker,
                     errorText,
                     new StackPanel
                     {
@@ -3854,9 +3856,9 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        if (!IsWorkspaceSwitchAvailable(pane))
+        if (HasPanePromptWorkspaceSwitchBlock(pane))
         {
-            _statusText = $"Workspace change is available for {pane.Title} only before the first recorded user message or after /new clears the pane.";
+            _statusText = $"Workspace change for {pane.Title} is blocked because the pane has a recorded or submitted prompt in the current session. Use /new or reset/clear the pane before switching workspace.";
             UpdatePaneToolbarDetail(ownerTab, pane);
             return false;
         }
@@ -3866,6 +3868,13 @@ public sealed class MainWindow : Window
             _statusText = pathWarning ?? string.Empty;
             UpdatePaneToolbarDetail(ownerTab, pane);
             return false;
+        }
+
+        if (!pane.IsStarted)
+        {
+            RetargetInactivePaneWorkspace(ownerTab, pane, ownerWorkspace, normalizedWorkspace, pathWarning);
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return true;
         }
 
         var paneId = pane.Id;
@@ -3983,6 +3992,57 @@ public sealed class MainWindow : Window
             EndPaneOperation(pane, operationGeneration);
             UpdatePaneToolbarDetail(ownerTab, pane);
         }
+    }
+
+    private void RetargetInactivePaneWorkspace(
+        ZellijSampleTab ownerTab,
+        ZellijSamplePane pane,
+        ZellijSampleWorkspaceReference ownerWorkspace,
+        ZellijSampleWorkspaceReference normalizedWorkspace,
+        string? pathWarning)
+    {
+        if (WorkspaceReferencesEqual(normalizedWorkspace, ownerWorkspace))
+        {
+            pane.WorkspaceOverride = null;
+            pane.WorkspaceOverrideReference = null;
+        }
+        else
+        {
+            pane.WorkspaceOverride = normalizedWorkspace.DisplayPath;
+            pane.WorkspaceOverrideReference = normalizedWorkspace;
+        }
+
+        ClearPaneSessionTargetState(pane);
+        ApplyPaneRuntimeConfiguration(pane, normalizedWorkspace);
+        if (pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked && !NeedsExplicitFreshModel(pane))
+        {
+            ClearPaneStartupFailure(pane);
+        }
+
+        RequestRender("inactive pane workspace retargeted");
+        var status = HasRuntimeStartupFailed(pane)
+            ? $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'. Built-in sidecar startup is still blocked until app restart or an explicit host-level runtime reset."
+            : HasExternalRuntimeStartupFailed(pane)
+            ? $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'. External runtime startup may still fail until the endpoint/path is fixed."
+            : $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}' without starting the pane.";
+        _statusText = FormatStatusWithWorkspaceWarning(status, pathWarning);
+        MarkShellStateDirty($"inactive pane workspace retargeted {pane.Id}", ShellStateSaveUrgency.Immediate);
+    }
+
+    private static void ClearPaneSessionTargetState(ZellijSamplePane pane)
+    {
+        pane.RestoredSessionId = null;
+        pane.SessionRunTarget = null;
+        pane.RestoredSessionBinding = null;
+        pane.ObservedActiveSessionInCurrentRun = false;
+        pane.HasSubmittedPromptInCurrentRun = false;
+        pane.HasRecordedUserPrompt = false;
+        pane.LastKnownSessionState = OpenCodeSessionState.Uninitialized;
+        pane.LastKnownSessionStatusText = "Not started";
+        pane.HasPendingApprovalRequest = false;
+        pane.HasPendingQuestionRequest = false;
+        pane.HasRaisedError = false;
+        pane.LastRaisedErrorMessage = null;
     }
 
     private void ApplyWorkspaceHeaderPlacement()
@@ -4325,10 +4385,7 @@ public sealed class MainWindow : Window
         };
         AutomationProperties.SetName(pathBox, "New workspace path editor");
         var targetSelector = CreateWorkspaceTargetSelector(ZellijSampleWorkspaceTargetKind.LocalCurrentRid);
-        var authorityBox = new TextBox { MinWidth = 520, PlaceholderText = "Ubuntu" };
-        var serverPathBox = new TextBox { MinWidth = 520, PlaceholderText = "/home/user/repo" };
-        AutomationProperties.SetName(authorityBox, "Ubuntu WSL distro for new workspace");
-        AutomationProperties.SetName(serverPathBox, "Linux workspace path for new workspace");
+        var managedWslPicker = CreateManagedWslWorkspacePicker(string.Empty, string.Empty, "Managed WSL picker for new workspace");
 
         var statusText = new TextBlock
         {
@@ -4339,7 +4396,7 @@ public sealed class MainWindow : Window
 
         var dialog = CreateWorkspaceDialogShell("Add workspace");
         var browseButton = new Button { Content = "Browse" };
-        WireWorkspacePathMode(targetSelector, pathBox, browseButton, authorityBox, serverPathBox);
+        WireWorkspacePathMode(targetSelector, pathBox, browseButton, managedWslPicker);
         browseButton.Click += async (_, _) =>
         {
             statusText.Text = string.Empty;
@@ -4353,7 +4410,7 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(browseButton, "Browse new workspace folder");
 
         var applyButton = new Button { Content = "Add" };
-        applyButton.Click += (_, _) =>
+        applyButton.Click += async (_, _) =>
         {
             if (!TryNormalizeWorkspaceTitle(titleBox.Text, null, out var normalizedTitle, out var titleError))
             {
@@ -4361,9 +4418,9 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var pathError))
+            var workspace = await TryReadWorkspaceDialogReferenceAsync(targetSelector, pathBox.Text, managedWslPicker, statusText).ConfigureAwait(true);
+            if (workspace is null)
             {
-                statusText.Text = pathError;
                 return;
             }
 
@@ -4374,6 +4431,7 @@ public sealed class MainWindow : Window
         var cancelButton = new Button { Content = "Cancel" };
         cancelButton.Click += (_, _) => dialog.Close(null);
         AutomationProperties.SetName(cancelButton, "Cancel add workspace");
+        dialog.Closed += (_, _) => managedWslPicker.ClosePicker();
 
         dialog.Content = CreateWorkspaceDialogContent(
             new TextBlock { Text = "Add a sample workspace. Windows/local requires an existing local directory. Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
@@ -4384,10 +4442,7 @@ public sealed class MainWindow : Window
             targetSelector,
             new TextBlock { Text = "Workspace path" },
             CreatePathEditor(pathBox, browseButton),
-            new TextBlock { Text = "Ubuntu WSL distro" },
-            authorityBox,
-            new TextBlock { Text = "Linux workspace path" },
-            serverPathBox,
+            managedWslPicker,
             statusText,
             CreateDialogButtonRow(cancelButton, applyButton));
         AutomationProperties.SetName(dialog, "Add workspace dialog");
@@ -4707,19 +4762,74 @@ public sealed class MainWindow : Window
         return selector;
     }
 
-    private static void WireWorkspacePathMode(ComboBox targetSelector, TextBox localPathBox, Button browseButton, TextBox authorityBox, TextBox linuxPathBox)
+    private ManagedWslWorkspacePicker CreateManagedWslWorkspacePicker(string? distro, string? linuxPath, string automationName)
+    {
+        var picker = new ManagedWslWorkspacePicker
+        {
+            Distro = string.IsNullOrWhiteSpace(distro) ? "Ubuntu" : distro,
+            LinuxWorkspacePath = string.IsNullOrWhiteSpace(linuxPath) ? "/home/user/repo" : linuxPath,
+        };
+        if (ManagedWslWorkspacePickerServiceFactoryForTesting is { } serviceFactory)
+        {
+            picker.Service = serviceFactory();
+        }
+
+        AutomationProperties.SetName(picker, automationName);
+        return picker;
+    }
+
+    private static void WireWorkspacePathMode(ComboBox targetSelector, TextBox localPathBox, Button browseButton, ManagedWslWorkspacePicker managedWslPicker)
     {
         void ApplyMode()
         {
-            var managedWsl = targetSelector.SelectedItem is ComboBoxItem { Tag: WorkspaceTargetChoice { Kind: ZellijSampleWorkspaceTargetKind.WslDistro } };
+            var managedWsl = IsManagedWslTargetSelected(targetSelector);
             localPathBox.IsEnabled = !managedWsl;
             browseButton.IsEnabled = !managedWsl;
-            authorityBox.IsEnabled = managedWsl;
-            linuxPathBox.IsEnabled = managedWsl;
+            managedWslPicker.IsVisible = managedWsl;
+            managedWslPicker.ConfigurationEnabled = managedWsl;
         }
 
         targetSelector.SelectionChanged += (_, _) => ApplyMode();
         ApplyMode();
+    }
+
+    private static bool IsManagedWslTargetSelected(ComboBox targetSelector)
+    {
+        return targetSelector.SelectedItem is ComboBoxItem { Tag: WorkspaceTargetChoice { Kind: ZellijSampleWorkspaceTargetKind.WslDistro } };
+    }
+
+    private async Task<ZellijSampleWorkspaceReference?> TryReadWorkspaceDialogReferenceAsync(
+        ComboBox targetSelector,
+        string? displayPath,
+        ManagedWslWorkspacePicker managedWslPicker,
+        TextBlock statusText)
+    {
+        if (!IsManagedWslTargetSelected(targetSelector))
+        {
+            if (TryReadWorkspaceDialogReference(targetSelector, displayPath, null, null, out var localWorkspace, out var localError))
+            {
+                return localWorkspace;
+            }
+
+            statusText.Text = localError;
+            return null;
+        }
+
+        var validation = await managedWslPicker.CheckPathAsync().ConfigureAwait(true);
+        if (validation is null)
+        {
+            statusText.Text = "Managed WSL validation failed; fix the distro/path or use Check path before applying.";
+            return null;
+        }
+
+        if (TryCreateManagedWslWorkspaceReference(validation.LinuxPath, validation.Distro, validation.LinuxPath, out var workspace, out var errorMessage))
+        {
+            statusText.Text = validation.StatusMessage;
+            return workspace;
+        }
+
+        statusText.Text = errorMessage;
+        return null;
     }
 
     private static bool TryReadWorkspaceDialogReference(
@@ -4777,10 +4887,10 @@ public sealed class MainWindow : Window
         };
         AutomationProperties.SetName(pathBox, $"Workspace path editor for {tab.Title}");
         var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
-        var authorityBox = new TextBox { Text = currentWorkspace.Authority, MinWidth = 520, PlaceholderText = "Ubuntu" };
-        var serverPathBox = new TextBox { Text = currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty, MinWidth = 520, PlaceholderText = "/home/user/repo" };
-        AutomationProperties.SetName(authorityBox, $"Ubuntu WSL distro for {tab.Title}");
-        AutomationProperties.SetName(serverPathBox, $"Linux workspace path for {tab.Title}");
+        var managedWslPicker = CreateManagedWslWorkspacePicker(
+            currentWorkspace.Authority,
+            currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty,
+            $"Managed WSL picker for {tab.Title}");
 
         var browseStatus = new TextBlock
         {
@@ -4801,7 +4911,7 @@ public sealed class MainWindow : Window
         };
 
         var browseButton = new Button { Content = "Browse" };
-        WireWorkspacePathMode(targetSelector, pathBox, browseButton, authorityBox, serverPathBox);
+        WireWorkspacePathMode(targetSelector, pathBox, browseButton, managedWslPicker);
         browseButton.Click += async (_, _) =>
         {
             browseStatus.Text = string.Empty;
@@ -4815,11 +4925,11 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(browseButton, $"Browse workspace folder for {tab.Title}");
 
         var applyButton = new Button { Content = "Apply" };
-        applyButton.Click += (_, _) =>
+        applyButton.Click += async (_, _) =>
         {
-            if (!TryReadWorkspaceDialogReference(targetSelector, pathBox.Text, authorityBox.Text, serverPathBox.Text, out var workspace, out var errorMessage))
+            var workspace = await TryReadWorkspaceDialogReferenceAsync(targetSelector, pathBox.Text, managedWslPicker, browseStatus).ConfigureAwait(true);
+            if (workspace is null)
             {
-                browseStatus.Text = errorMessage;
                 return;
             }
 
@@ -4830,6 +4940,7 @@ public sealed class MainWindow : Window
         var cancelButton = new Button { Content = "Cancel" };
         cancelButton.Click += (_, _) => dialog.Close(null);
         AutomationProperties.SetName(cancelButton, $"Cancel workspace path edit for {tab.Title}");
+        dialog.Closed += (_, _) => managedWslPicker.ClosePicker();
 
         dialog.Content = CreateDialogContentShell(
             new StackPanel
@@ -4841,11 +4952,9 @@ public sealed class MainWindow : Window
                         new TextBlock { Text = "Target" },
                         targetSelector,
                         new TextBlock { Text = "Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path. First use installs the app-owned OpenCode sidecar cache in that distro without sudo, system/profile/workspace writes, or Windows credential copying; provider configuration stays separate inside the target environment. To clean it up, remove the app-owned OpenCodeAvalonia cache directory from that distro user's cache/home area.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                        new TextBlock { Text = "Workspace path" },
                         CreatePathEditor(pathBox, browseButton),
-                        new TextBlock { Text = "Ubuntu WSL distro" },
-                        authorityBox,
-                        new TextBlock { Text = "Linux workspace path" },
-                        serverPathBox,
+                        managedWslPicker,
                         browseStatus,
                     new StackPanel
                     {
@@ -5146,11 +5255,14 @@ public sealed class MainWindow : Window
             : $"{displayTitle} - {pane.Title}";
     }
 
-    private static bool IsWorkspaceSwitchAvailable(ZellijSamplePane pane)
+    private static bool IsWorkspaceEditAffordanceVisible(ZellijSamplePane pane)
     {
-        return !pane.IsOperationInProgress
-            && !pane.HasRecordedUserPrompt
-            && pane.IsStarted;
+        return true;
+    }
+
+    private static bool HasPanePromptWorkspaceSwitchBlock(ZellijSamplePane pane)
+    {
+        return pane.HasRecordedUserPrompt || pane.HasSubmittedPromptInCurrentRun;
     }
 
     private static bool HasRuntimeStartupFailed(ZellijSamplePane pane)

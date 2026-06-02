@@ -44,6 +44,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
 | `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and supported custom sidecar resolution |
 | Debug host | `samples/OpenCodeAvalonia.DebugHost` | Landed one-control smoke/debug/dev-sidecar proof host |
+| Sample-host common UI support | `samples/OpenCodeAvalonia.SampleHostCommon` | Narrow lifecycle-neutral sample UI components and fakeable sample DTO/seam types only; not orchestration |
 | Zellij-parity sample host | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer replaceable host-shell sample that demonstrates Zellij-style layout composition and conservative sample-owned shell recovery around the reusable control without claiming later parity/provider/live-validation work |
 
 `OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It is permanently rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
@@ -127,6 +128,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 ## Sample Starter Boundary
 - The accepted sample direction is split-role: keep a separate debug host for the one-control smoke/debug/dev-sidecar proof loop, and make the richer public sample host the Zellij-parity host shell.
 - The landed `samples/OpenCodeAvalonia.DebugHost` implements the one-control debug/proof role. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
+- `samples/OpenCodeAvalonia.SampleHostCommon` may hold narrow shared sample UI support such as the managed WSL workspace picker, including sample DTOs/status/results and fakeable picker/validation seams. It must not own pane/session lifecycle, runtime startup policy, shell persistence/recovery, pane switching, or sample orchestration.
 - The early richer Zellij-parity sample host is implemented at `samples/OpenCodeAvalonia.ZellijSampleHost`. It remains host-owned sample behavior, not reusable-control architecture authority; its dynamic pane add/hold-to-close removal is sample shell layout state, not a reusable control lifecycle contract.
 - The Zellij sample host may persist and recover sample shell state by default for its manual-smoke path, with explicit opt-out/reset/custom-state switches. This remains sample-owned shell behavior for exact pane/session rebinding through `ExistingSessionId`; it does not synthesize catalog/orphan panes, own runtime archive/delete/retention policy, or add reusable sample orchestration.
 - The richer sample host includes ordinary host-owned sample tabs for RC. These are not Zellij `tab` nodes and do not move tab, routing, or workspace ownership into `OpenCodeControl`.

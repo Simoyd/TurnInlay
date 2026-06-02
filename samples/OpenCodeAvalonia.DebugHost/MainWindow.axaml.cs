@@ -9,6 +9,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
+using OpenCodeAvalonia.SampleHostCommon;
 
 namespace OpenCodeAvalonia.DebugHost;
 
@@ -22,8 +24,7 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<string> _debugEntries = new();
     private readonly List<DebugHostDebugLogEntry> _structuredDebugEntries = new();
-    private readonly ObservableCollection<string> _wslDistroNames = new();
-    private readonly IDebugHostManagedWslWorkspaceService _managedWslWorkspaceService;
+    private readonly IManagedWslWorkspacePickerService _managedWslWorkspaceService;
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly DebugHostDiagnosticsSettings _diagnosticsSettings;
@@ -31,9 +32,7 @@ public partial class MainWindow : Window
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
     private readonly ComboBox _targetSelector;
-    private readonly TextBox _wslDistroBox;
-    private readonly ComboBox _wslDistroSelector;
-    private readonly TextBox _linuxWorkspacePathBox;
+    private readonly ManagedWslWorkspacePicker _managedWslPicker;
     private readonly TextBox _storageRootBox;
     private readonly TextBox _contextBytesBox;
     private readonly CheckBox _autosaveCheckBox;
@@ -43,9 +42,6 @@ public partial class MainWindow : Window
     private readonly Button _startButton;
     private readonly Button _resetButton;
     private readonly Button _backButton;
-    private readonly Button _refreshWslDistrosButton;
-    private readonly Button _browseWslWorkspaceButton;
-    private readonly Button _checkWslPathButton;
     private readonly Button _appendVisibleContextButton;
     private readonly Button _copyDiagnosticsButton;
     private readonly ListBox _debugLogList;
@@ -55,10 +51,7 @@ public partial class MainWindow : Window
     private DebugControlStartupState _controlStartupState = DebugControlStartupState.Unstarted;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
-    private bool _wslUiClosed;
     private bool _configurationEnabled = true;
-    private int _wslInputRevision;
-    private CancellationTokenSource? _wslOperationCancellation;
 
     public MainWindow()
         : this(DebugHostSettings.CreateDefault())
@@ -66,11 +59,11 @@ public partial class MainWindow : Window
     }
 
     public MainWindow(DebugHostSettings settings)
-        : this(settings, new DebugHostManagedWslWorkspaceService())
+        : this(settings, new DefaultManagedWslWorkspacePickerService())
     {
     }
 
-    internal MainWindow(DebugHostSettings settings, IDebugHostManagedWslWorkspaceService managedWslWorkspaceService)
+    internal MainWindow(DebugHostSettings settings, IManagedWslWorkspacePickerService managedWslWorkspaceService)
     {
         _managedWslWorkspaceService = managedWslWorkspaceService;
         InitializeComponent();
@@ -86,9 +79,7 @@ public partial class MainWindow : Window
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _targetSelector = this.FindControl<ComboBox>("TargetSelector") ?? throw new InvalidOperationException("TargetSelector was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
-        _wslDistroBox = this.FindControl<TextBox>("WslDistroBox") ?? throw new InvalidOperationException("WslDistroBox was not found.");
-        _wslDistroSelector = this.FindControl<ComboBox>("WslDistroSelector") ?? throw new InvalidOperationException("WslDistroSelector was not found.");
-        _linuxWorkspacePathBox = this.FindControl<TextBox>("LinuxWorkspacePathBox") ?? throw new InvalidOperationException("LinuxWorkspacePathBox was not found.");
+        _managedWslPicker = this.FindControl<ManagedWslWorkspacePicker>("ManagedWslWorkspacePicker") ?? throw new InvalidOperationException("ManagedWslWorkspacePicker was not found.");
         _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
         _contextBytesBox = this.FindControl<TextBox>("ContextBytesBox") ?? throw new InvalidOperationException("ContextBytesBox was not found.");
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
@@ -98,9 +89,6 @@ public partial class MainWindow : Window
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
-        _refreshWslDistrosButton = this.FindControl<Button>("RefreshWslDistrosButton") ?? throw new InvalidOperationException("RefreshWslDistrosButton was not found.");
-        _browseWslWorkspaceButton = this.FindControl<Button>("BrowseWslWorkspaceButton") ?? throw new InvalidOperationException("BrowseWslWorkspaceButton was not found.");
-        _checkWslPathButton = this.FindControl<Button>("CheckWslPathButton") ?? throw new InvalidOperationException("CheckWslPathButton was not found.");
         _appendVisibleContextButton = this.FindControl<Button>("AppendVisibleContextButton") ?? throw new InvalidOperationException("AppendVisibleContextButton was not found.");
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
@@ -115,14 +103,14 @@ public partial class MainWindow : Window
 
         _targetSelector.SelectedIndex = 0;
         _workspacePathBox.Text = settings.WorkspacePath;
-        _wslDistroBox.Text = DefaultManagedWslDistro;
-        _linuxWorkspacePathBox.Text = "/home/user/repo";
+        _managedWslPicker.Service = _managedWslWorkspaceService;
+        _managedWslPicker.Distro = DefaultManagedWslDistro;
+        _managedWslPicker.LinuxWorkspacePath = "/home/user/repo";
         _storageRootBox.Text = settings.StorageRoot;
         ContextByteCount = DefaultContextBytes;
         _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
         _hostDialogRoutingCheckBox.IsChecked = false;
         _debugLogList.ItemsSource = _debugEntries;
-        _wslDistroSelector.ItemsSource = _wslDistroNames;
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
 
@@ -162,20 +150,16 @@ public partial class MainWindow : Window
 
     public string WslDistro
     {
-        get => _wslDistroBox.Text ?? string.Empty;
-        set
-        {
-            _wslDistroBox.Text = value;
-            SelectWslDistroOption(value);
-        }
+        get => _managedWslPicker.Distro;
+        set => _managedWslPicker.Distro = value;
     }
 
-    internal IReadOnlyList<string> WslDistroOptions => _wslDistroNames;
+    internal IReadOnlyList<string> WslDistroOptions => _managedWslPicker.DistroOptions;
 
     public string LinuxWorkspacePath
     {
-        get => _linuxWorkspacePathBox.Text ?? string.Empty;
-        set => _linuxWorkspacePathBox.Text = value;
+        get => _managedWslPicker.LinuxWorkspacePath;
+        set => _managedWslPicker.LinuxWorkspacePath = value;
     }
 
     public string StorageRoot
@@ -231,7 +215,7 @@ public partial class MainWindow : Window
                 return false;
             }
 
-            if (!DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(rawDistro))
+            if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(rawDistro))
             {
                 errorMessage = "Managed Ubuntu WSL first-slice support accepts only Ubuntu or Ubuntu-* distro names.";
                 return false;
@@ -239,7 +223,7 @@ public partial class MainWindow : Window
 
             var distro = rawDistro.Trim();
 
-            if (!DebugHostManagedWslInput.TryNormalizeLinuxWorkspacePath(LinuxWorkspacePath, out workspacePath))
+            if (!OpenCodeManagedWslWorkspaceInput.TryNormalizeLinuxWorkspacePath(LinuxWorkspacePath, out workspacePath))
             {
                 errorMessage = "Linux workspace path must be an absolute Linux path such as /home/user/repo and cannot contain control characters.";
                 return false;
@@ -349,8 +333,7 @@ public partial class MainWindow : Window
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        _wslUiClosed = true;
-        _wslOperationCancellation?.Cancel();
+        _managedWslPicker.ClosePicker();
         if (_closeAfterShutdown)
         {
             Closing -= OnClosing;
@@ -599,304 +582,38 @@ public partial class MainWindow : Window
         await CheckManagedWslPathAsync();
     }
 
-    internal async Task RefreshManagedWslDistrosAsync()
+    internal Task RefreshManagedWslDistrosAsync()
     {
-        var snapshot = CaptureWslInputSnapshot();
-        var cancellationToken = StartManagedWslOperation();
-        _refreshWslDistrosButton.IsEnabled = false;
-        SetSampleStatus("Refreshing managed Ubuntu WSL distro list...");
-        try
-        {
-            var distros = await _managedWslWorkspaceService.DiscoverUbuntuDistroNamesAsync(cancellationToken);
-            if (_wslUiClosed || !_configurationEnabled)
-            {
-                return;
-            }
-
-            SetWslDistroOptions(distros);
-            if (snapshot.IsCurrent(this) && string.IsNullOrWhiteSpace(WslDistro) && _wslDistroNames.Count > 0)
-            {
-                WslDistro = _wslDistroNames[0];
-            }
-
-            SetSampleStatus(_wslDistroNames.Count == 0
-                ? "No supported managed Ubuntu WSL distros were discovered. Type Ubuntu or Ubuntu-* manually if you know the target distro."
-                : $"Discovered {_wslDistroNames.Count.ToString(CultureInfo.InvariantCulture)} supported managed Ubuntu WSL distro(s). Manual entry remains available.");
-            AppendDebugEntry($"managed WSL distro refresh completed: count={_wslDistroNames.Count.ToString(CultureInfo.InvariantCulture)}");
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (_configurationEnabled && !_wslUiClosed)
-            {
-                SetSampleStatus($"WSL distro refresh failed: {ex.Message} Type Ubuntu or Ubuntu-* manually if needed.");
-                AppendDebugEntry($"managed WSL distro refresh failed: {ex.Message}");
-            }
-        }
-        finally
-        {
-            if (!_wslUiClosed && _configurationEnabled)
-            {
-                _refreshWslDistrosButton.IsEnabled = true;
-            }
-        }
+        return _managedWslPicker.RefreshDistrosAsync();
     }
 
-    internal async Task BrowseManagedWslWorkspaceAsync()
+    internal Task BrowseManagedWslWorkspaceAsync()
     {
-        var snapshot = CaptureWslInputSnapshot();
-        var cancellationToken = StartManagedWslOperation();
-        var suggestedUnc = DebugHostWslUncPath.TryCreateSuggestedUnc(snapshot.Distro, snapshot.LinuxWorkspacePath);
-        _browseWslWorkspaceButton.IsEnabled = false;
-        SetSampleStatus("Opening WSL folder picker. This may start the selected distro through Windows' WSL filesystem provider...");
-        try
-        {
-            var pickResult = await _managedWslWorkspaceService.PickFolderAsync(this, suggestedUnc, cancellationToken);
-            if (!snapshot.IsCurrent(this))
-            {
-                if (_configurationEnabled && !_wslUiClosed)
-                {
-                    SetSampleStatus("WSL browse result was ignored because the target, distro, or path changed while the picker was open.");
-                }
-
-                return;
-            }
-
-            if (pickResult.Status != DebugHostWslFolderPickStatus.Picked)
-            {
-                SetSampleStatus(pickResult.Message ?? "WSL folder browse did not select a path; manual Linux path entry is unchanged.");
-                return;
-            }
-
-            if (!DebugHostWslUncPath.TryParse(pickResult.LocalPath, out var parsedPath, out var parseError))
-            {
-                SetSampleStatus(parseError ?? "Selected folder is not a supported WSL UNC path; manual Linux path entry is unchanged.");
-                return;
-            }
-
-            if (!DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(parsedPath.Distro))
-            {
-                SetSampleStatus("Selected WSL distro is outside first-slice managed Ubuntu support. Choose Ubuntu or Ubuntu-* and type the Linux path manually.");
-                return;
-            }
-
-            var distroValidation = await _managedWslWorkspaceService.ValidateDistroAsync(parsedPath.Distro, cancellationToken);
-            if (!snapshot.IsCurrent(this))
-            {
-                if (_configurationEnabled && !_wslUiClosed)
-                {
-                    SetSampleStatus("WSL browse result was ignored because the target, distro, or path changed during distro validation.");
-                }
-
-                return;
-            }
-
-            if (!distroValidation.IsValid)
-            {
-                SetSampleStatus(distroValidation.Message ?? "Selected WSL distro is not a valid managed Ubuntu WSL2 distro.");
-                return;
-            }
-
-            var pathValidation = await _managedWslWorkspaceService.ValidatePathAsync(parsedPath.Distro, parsedPath.LinuxPath, cancellationToken);
-            if (!snapshot.IsCurrent(this))
-            {
-                if (_configurationEnabled && !_wslUiClosed)
-                {
-                    SetSampleStatus("WSL browse result was ignored because the target, distro, or path changed during path validation.");
-                }
-
-                return;
-            }
-
-            if (!pathValidation.IsValid || string.IsNullOrWhiteSpace(pathValidation.CanonicalPath))
-            {
-                SetSampleStatus(pathValidation.Message ?? "Selected WSL workspace path could not be validated; manual Linux path entry is unchanged.");
-                return;
-            }
-
-            AddWslDistroOption(parsedPath.Distro);
-            ManagedUbuntuWslEnabled = true;
-            WslDistro = parsedPath.Distro;
-            LinuxWorkspacePath = pathValidation.CanonicalPath;
-            var warning = string.IsNullOrWhiteSpace(pathValidation.Message) ? string.Empty : $" {pathValidation.Message}";
-            SetSampleStatus($"Selected managed WSL workspace {parsedPath.Distro}:{pathValidation.CanonicalPath}.{warning}".TrimEnd());
-            AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
-                $"managed WSL browse selected distro '{parsedPath.Distro}' workspace '{pathValidation.CanonicalPath}'",
-                pathValidation.CanonicalPath));
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (_configurationEnabled && !_wslUiClosed)
-            {
-                SetSampleStatus($"WSL browse failed: {ex.Message} Manual Linux path entry is unchanged.");
-                AppendDebugEntry($"managed WSL browse failed: {ex.Message}");
-            }
-        }
-        finally
-        {
-            if (!_wslUiClosed && _configurationEnabled)
-            {
-                _browseWslWorkspaceButton.IsEnabled = true;
-            }
-        }
+        return _managedWslPicker.BrowseWorkspaceAsync();
     }
 
-    internal async Task CheckManagedWslPathAsync()
+    internal Task CheckManagedWslPathAsync()
     {
-        var snapshot = CaptureWslInputSnapshot();
-        if (!DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(snapshot.Distro))
-        {
-            SetSampleStatus("Managed Ubuntu WSL first-slice support accepts only Ubuntu or Ubuntu-* distro names.");
-            return;
-        }
-
-        if (!DebugHostManagedWslInput.TryNormalizeLinuxWorkspacePath(snapshot.LinuxWorkspacePath, out var normalizedPath))
-        {
-            SetSampleStatus("Linux workspace path must be an absolute Linux path such as /home/user/repo and cannot contain control characters.");
-            return;
-        }
-
-        var cancellationToken = StartManagedWslOperation();
-        _checkWslPathButton.IsEnabled = false;
-        SetSampleStatus("Checking managed Ubuntu WSL distro and Linux workspace path...");
-        try
-        {
-            var distroValidation = await _managedWslWorkspaceService.ValidateDistroAsync(snapshot.Distro.Trim(), cancellationToken);
-            if (!snapshot.IsCurrent(this))
-            {
-                if (_configurationEnabled && !_wslUiClosed)
-                {
-                    SetSampleStatus("WSL path check result was ignored because the target, distro, or path changed during distro validation.");
-                }
-
-                return;
-            }
-
-            if (!distroValidation.IsValid)
-            {
-                SetSampleStatus(distroValidation.Message ?? "Selected WSL distro is not a valid managed Ubuntu WSL2 distro.");
-                return;
-            }
-
-            var pathValidation = await _managedWslWorkspaceService.ValidatePathAsync(snapshot.Distro.Trim(), normalizedPath, cancellationToken);
-            if (!snapshot.IsCurrent(this))
-            {
-                if (_configurationEnabled && !_wslUiClosed)
-                {
-                    SetSampleStatus("WSL path check result was ignored because the target, distro, or path changed during path validation.");
-                }
-
-                return;
-            }
-
-            if (!pathValidation.IsValid || string.IsNullOrWhiteSpace(pathValidation.CanonicalPath))
-            {
-                SetSampleStatus(pathValidation.Message ?? "Linux workspace path could not be validated.");
-                return;
-            }
-
-            LinuxWorkspacePath = pathValidation.CanonicalPath;
-            var warning = string.IsNullOrWhiteSpace(pathValidation.Message) ? string.Empty : $" {pathValidation.Message}";
-            SetSampleStatus($"Managed WSL path validated: {snapshot.Distro.Trim()}:{pathValidation.CanonicalPath}.{warning}".TrimEnd());
-            AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
-                $"managed WSL path validated for distro '{snapshot.Distro.Trim()}' workspace '{pathValidation.CanonicalPath}'",
-                pathValidation.CanonicalPath));
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (_configurationEnabled && !_wslUiClosed)
-            {
-                SetSampleStatus($"WSL path check failed: {ex.Message}");
-                AppendDebugEntry($"managed WSL path check failed: {ex.Message}");
-            }
-        }
-        finally
-        {
-            if (!_wslUiClosed && _configurationEnabled)
-            {
-                _checkWslPathButton.IsEnabled = true;
-            }
-        }
+        return _managedWslPicker.CheckPathAsync();
     }
 
     private void WireManagedWslPickerEvents()
     {
-        _targetSelector.SelectionChanged += (_, _) => _wslInputRevision++;
-        _wslDistroBox.TextChanged += (_, _) =>
+        _targetSelector.SelectionChanged += (_, _) => _managedWslPicker.InvalidatePendingOperations();
+        _managedWslPicker.StatusChanged += (_, message) => SetSampleStatus(message);
+        _managedWslPicker.DistroRefreshCompleted += (_, result) =>
+            AppendDebugEntry($"managed WSL distro refresh completed: count={result.DistroNames.Count.ToString(CultureInfo.InvariantCulture)}");
+        _managedWslPicker.WorkspaceSelected += (_, _) => ManagedUbuntuWslEnabled = true;
+        _managedWslPicker.DiagnosticRequested += (_, args) =>
         {
-            _wslInputRevision++;
-            SelectWslDistroOption(_wslDistroBox.Text);
-        };
-        _linuxWorkspacePathBox.TextChanged += (_, _) => _wslInputRevision++;
-        _wslDistroSelector.SelectionChanged += (_, _) =>
-        {
-            if (_wslDistroSelector.SelectedItem is string distro && !string.IsNullOrWhiteSpace(distro))
+            if (string.IsNullOrWhiteSpace(args.Path))
             {
-                _wslDistroBox.Text = distro;
-                SetSampleStatus($"Selected discovered managed Ubuntu WSL distro '{distro}'. Check the Linux path or use Browse WSL before starting.");
+                AppendDebugEntry(args.Message);
+                return;
             }
+
+            AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(args.Message, args.Path));
         };
-    }
-
-    private CancellationToken StartManagedWslOperation()
-    {
-        _wslOperationCancellation?.Cancel();
-        _wslOperationCancellation?.Dispose();
-        _wslOperationCancellation = new CancellationTokenSource();
-        return _wslOperationCancellation.Token;
-    }
-
-    private DebugHostWslInputSnapshot CaptureWslInputSnapshot()
-    {
-        return new DebugHostWslInputSnapshot(WslDistro, LinuxWorkspacePath, ManagedUbuntuWslEnabled, _wslInputRevision);
-    }
-
-    private void SetWslDistroOptions(IEnumerable<string> distros)
-    {
-        _wslDistroNames.Clear();
-        foreach (var distro in distros.Where(DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName).Distinct(StringComparer.Ordinal))
-        {
-            _wslDistroNames.Add(distro);
-        }
-
-        SelectWslDistroOption(WslDistro);
-    }
-
-    private void AddWslDistroOption(string distro)
-    {
-        if (!DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(distro)
-            || _wslDistroNames.Contains(distro, StringComparer.Ordinal))
-        {
-            return;
-        }
-
-        _wslDistroNames.Add(distro);
-    }
-
-    private void SelectWslDistroOption(string? distro)
-    {
-        var selectedIndex = -1;
-        for (var index = 0; index < _wslDistroNames.Count; index++)
-        {
-            if (string.Equals(_wslDistroNames[index], distro, StringComparison.Ordinal))
-            {
-                selectedIndex = index;
-                break;
-            }
-        }
-
-        if (_wslDistroSelector.SelectedIndex != selectedIndex)
-        {
-            _wslDistroSelector.SelectedIndex = selectedIndex;
-        }
     }
 
     private void WireControlEvents()
@@ -985,15 +702,9 @@ public partial class MainWindow : Window
     private void SetConfigurationEnabled(bool enabled)
     {
         _configurationEnabled = enabled;
-        _wslInputRevision++;
         _targetSelector.IsEnabled = enabled;
         _workspacePathBox.IsEnabled = enabled;
-        _wslDistroBox.IsEnabled = enabled;
-        _wslDistroSelector.IsEnabled = enabled;
-        _refreshWslDistrosButton.IsEnabled = enabled;
-        _linuxWorkspacePathBox.IsEnabled = enabled;
-        _browseWslWorkspaceButton.IsEnabled = enabled;
-        _checkWslPathButton.IsEnabled = enabled;
+        _managedWslPicker.ConfigurationEnabled = enabled;
         _storageRootBox.IsEnabled = enabled;
         _contextBytesBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
@@ -1381,18 +1092,6 @@ public partial class MainWindow : Window
         string? StorageRoot,
         OpenCodePersistenceOptions PersistenceOptions,
         bool RoutePendingRequestsToHostBridge);
-
-    private sealed record DebugHostWslInputSnapshot(string Distro, string LinuxWorkspacePath, bool ManagedWslEnabled, int Revision)
-    {
-        internal bool IsCurrent(MainWindow window)
-        {
-            return !window._wslUiClosed
-                && Revision == window._wslInputRevision
-                && ManagedWslEnabled == window.ManagedUbuntuWslEnabled
-                && string.Equals(Distro, window.WslDistro, StringComparison.Ordinal)
-                && string.Equals(LinuxWorkspacePath, window.LinuxWorkspacePath, StringComparison.Ordinal);
-        }
-    }
 
     private enum DebugControlStartupState
     {

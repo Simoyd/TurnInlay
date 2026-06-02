@@ -1,6 +1,9 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.VisualTree;
+using OpenCodeAvalonia.Runtime;
+using OpenCodeAvalonia.SampleHostCommon;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -21,7 +24,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     [InlineData(@"\\?\UNC\WSL.LocalHost\Ubuntu\Home\User Space\Repo%20Name", "Ubuntu", "/Home/User Space/Repo%20Name")]
     public void WslUncParserAcceptsSupportedShapesWithoutUrlDecoding(string path, string expectedDistro, string expectedLinuxPath)
     {
-        Assert.True(DebugHostWslUncPath.TryParse(path, out var parsed, out var errorMessage), errorMessage);
+        Assert.True(OpenCodeWslUncPath.TryParse(path, out var parsed, out var errorMessage), errorMessage);
 
         Assert.Equal(expectedDistro, parsed.Distro);
         Assert.Equal(expectedLinuxPath, parsed.LinuxPath);
@@ -38,7 +41,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     [InlineData(@"\\wsl.localhost\Ubuntu\home\\repo")]
     public void WslUncParserRejectsUnsafeOrNonWslShapes(string path)
     {
-        Assert.False(DebugHostWslUncPath.TryParse(path, out _, out var errorMessage));
+        Assert.False(OpenCodeWslUncPath.TryParse(path, out _, out var errorMessage));
         Assert.False(string.IsNullOrWhiteSpace(errorMessage));
     }
 
@@ -49,20 +52,20 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         {
             if (arguments is ["--list", "--quiet"])
             {
-                return new DebugHostWslCommandResult(0, "Ubuntu\nDebian\nImported Ubuntu\nUbuntu-24.04\n", string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, "Ubuntu\nDebian\nImported Ubuntu\nUbuntu-24.04\n", string.Empty, TimedOut: false);
             }
 
             if (arguments is ["--list", "--verbose"])
             {
-                return new DebugHostWslCommandResult(0, "  NAME            STATE           VERSION\n* Ubuntu          Running         2\n  Debian          Stopped         2\n  Ubuntu-24.04    Running         2\n", string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, "  NAME            STATE           VERSION\n* Ubuntu          Running         2\n  Debian          Stopped         2\n  Ubuntu-24.04    Running         2\n", string.Empty, TimedOut: false);
             }
 
             if (arguments.Contains("printf '%s\\n' \"$(id -u 2>/dev/null)\"; if [ -r /etc/os-release ]; then . /etc/os-release; printf '%s\\n' \"${ID:-}\"; fi"))
             {
-                return new DebugHostWslCommandResult(0, "1000\nubuntu\n", string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, "1000\nubuntu\n", string.Empty, TimedOut: false);
             }
 
-            return DebugHostWslCommandResult.Failed("unexpected command");
+            return OpenCodeManagedWslWorkspaceCommandResult.Failed("unexpected command");
         });
         var service = CreateRealService(runner);
 
@@ -80,10 +83,10 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         {
             if (arguments is ["--list", "--verbose"])
             {
-                return new DebugHostWslCommandResult(0, "  NAME      STATE           VERSION\n* Ubuntu    Running         1\n", string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, "  NAME      STATE           VERSION\n* Ubuntu    Running         1\n", string.Empty, TimedOut: false);
             }
 
-            return DebugHostWslCommandResult.Failed("unexpected command");
+            return OpenCodeManagedWslWorkspaceCommandResult.Failed("unexpected command");
         });
         var service = CreateRealService(runner);
 
@@ -104,15 +107,15 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         {
             if (arguments is ["--list", "--verbose"])
             {
-                return new DebugHostWslCommandResult(0, "  NAME      STATE           VERSION\n* Ubuntu    Running         2\n", string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, "  NAME      STATE           VERSION\n* Ubuntu    Running         2\n", string.Empty, TimedOut: false);
             }
 
             if (arguments.Contains("printf '%s\\n' \"$(id -u 2>/dev/null)\"; if [ -r /etc/os-release ]; then . /etc/os-release; printf '%s\\n' \"${ID:-}\"; fi"))
             {
-                return new DebugHostWslCommandResult(0, identityOutput, string.Empty, TimedOut: false);
+                return new OpenCodeManagedWslWorkspaceCommandResult(0, identityOutput, string.Empty, TimedOut: false);
             }
 
-            return DebugHostWslCommandResult.Failed("unexpected command");
+            return OpenCodeManagedWslWorkspaceCommandResult.Failed("unexpected command");
         });
         var service = CreateRealService(runner);
 
@@ -134,7 +137,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             Assert.Contains("--distribution", arguments);
             Assert.Contains("Ubuntu", arguments);
             Assert.Contains("/home/user/missing", arguments);
-            return new DebugHostWslCommandResult(exitCode, string.Empty, timedOut ? "timeout" : "missing", timedOut);
+            return new OpenCodeManagedWslWorkspaceCommandResult(exitCode, string.Empty, timedOut ? "timeout" : "missing", timedOut);
         });
         var service = CreateRealService(runner);
 
@@ -152,7 +155,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         var runner = new FakeWslProcessRunner(arguments =>
         {
             Assert.Contains("/mnt/c/repo", arguments);
-            return new DebugHostWslCommandResult(0, "/mnt/c/repo-real\n", string.Empty, TimedOut: false);
+            return new OpenCodeManagedWslWorkspaceCommandResult(0, "/mnt/c/repo-real\n", string.Empty, TimedOut: false);
         });
         var service = CreateRealService(runner);
 
@@ -170,7 +173,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     [InlineData("Ubuntu\t")]
     public void ManagedWslDistroInputRejectsControlCharactersBeforeTrim(string distro)
     {
-        Assert.False(DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(distro));
+        Assert.False(OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro));
     }
 
     [Theory]
@@ -178,7 +181,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     [InlineData("/home/user/repo\n")]
     public void ManagedWslPathInputRejectsControlCharactersBeforeTrim(string linuxPath)
     {
-        Assert.False(DebugHostManagedWslInput.TryNormalizeLinuxWorkspacePath(linuxPath, out _));
+        Assert.False(OpenCodeManagedWslWorkspaceInput.TryNormalizeLinuxWorkspacePath(linuxPath, out _));
     }
 
     [Fact]
@@ -224,9 +227,9 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         {
             var service = new FakeManagedWslWorkspaceService
             {
-                PickResult = DebugHostWslFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"),
+                PickResult = ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"),
             };
-            service.PathResults[("Ubuntu", "/home/user/repo")] = DebugHostWslPathValidationResult.Valid("/home/user/repo");
+            service.PathResults[("Ubuntu", "/home/user/repo")] = ManagedWslWorkspacePickerPathValidationResult.Valid("/home/user/repo");
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.ManagedUbuntuWslEnabled = true;
             window.WslDistro = "Ubuntu";
@@ -256,9 +259,9 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         {
             var service = new FakeManagedWslWorkspaceService
             {
-                PickResult = DebugHostWslFolderPickResult.Picked(@"\\wsl$\Ubuntu-24.04\home\user\repo"),
+                PickResult = ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl$\Ubuntu-24.04\home\user\repo"),
             };
-            service.PathResults[("Ubuntu-24.04", "/home/user/repo")] = DebugHostWslPathValidationResult.Valid("/home/user/repo");
+            service.PathResults[("Ubuntu-24.04", "/home/user/repo")] = ManagedWslWorkspacePickerPathValidationResult.Valid("/home/user/repo");
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.ManagedUbuntuWslEnabled = true;
             window.WslDistro = "Ubuntu";
@@ -291,10 +294,10 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             {
                 PickResult = caseName switch
                 {
-                    "cancel" => DebugHostWslFolderPickResult.Cancelled(),
-                    "no-path" => DebugHostWslFolderPickResult.NoLocalPath(),
-                    "non-wsl" => DebugHostWslFolderPickResult.Picked(@"C:\Users\me\repo"),
-                    _ => DebugHostWslFolderPickResult.Picked(@"\\wsl.localhost\Kali\home\me\repo"),
+                    "cancel" => ManagedWslWorkspacePickerFolderPickResult.Cancelled(),
+                    "no-path" => ManagedWslWorkspacePickerFolderPickResult.NoLocalPath(),
+                    "non-wsl" => ManagedWslWorkspacePickerFolderPickResult.Picked(@"C:\Users\me\repo"),
+                    _ => ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Kali\home\me\repo"),
                 },
             };
             var window = CreateWindow(workspace.Path, storage.Path, service);
@@ -321,7 +324,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         await _session.Dispatch(async () =>
         {
             var service = new FakeManagedWslWorkspaceService();
-            service.PathResults[("Ubuntu", "/home/user/repo")] = DebugHostWslPathValidationResult.Valid("/home/user/repo-real");
+            service.PathResults[("Ubuntu", "/home/user/repo")] = ManagedWslWorkspacePickerPathValidationResult.Valid("/home/user/repo-real");
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.ManagedUbuntuWslEnabled = true;
             window.WslDistro = "Ubuntu";
@@ -369,7 +372,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     [Fact]
     public async Task RealManagedWslServiceRejectsRawControlDistroWithoutRunningWslCommand()
     {
-        var runner = new FakeWslProcessRunner(_ => DebugHostWslCommandResult.Failed("unexpected command"));
+        var runner = new FakeWslProcessRunner(_ => OpenCodeManagedWslWorkspaceCommandResult.Failed("unexpected command"));
         var service = CreateRealService(runner);
 
         var result = await service.ValidateDistroAsync("\nUbuntu", CancellationToken.None);
@@ -402,7 +405,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         try
         {
             using var cancellation = new CancellationTokenSource();
-            var runner = new DebugHostWslProcessRunner();
+            var runner = new OpenCodeManagedWslWorkspaceProcessRunner();
             var runTask = runner.RunAsync([pidPath], TimeSpan.FromSeconds(30), cancellation.Token);
             await WaitUntilAsync(() => File.Exists(pidPath), TimeSpan.FromSeconds(5));
             var pid = int.Parse((await File.ReadAllTextAsync(pidPath)).Trim(), CultureInfo.InvariantCulture);
@@ -438,7 +441,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             var navigationTask = window.NavigateForTestAsync("session-for-disabled-config");
             await window.NavigationResetStarted;
 
-            service.CompletePick(DebugHostWslFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"));
+            service.CompletePick(ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"));
             await browseTask;
 
             Assert.Equal("/home/user/old", window.LinuxWorkspacePath);
@@ -462,7 +465,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         await _session.Dispatch(async () =>
         {
             var service = new FakeManagedWslWorkspaceService { DelayPicker = true };
-            service.PathResults[("Ubuntu", "/home/user/repo")] = DebugHostWslPathValidationResult.Valid("/home/user/repo");
+            service.PathResults[("Ubuntu", "/home/user/repo")] = ManagedWslWorkspacePickerPathValidationResult.Valid("/home/user/repo");
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.ManagedUbuntuWslEnabled = true;
             window.WslDistro = "Ubuntu";
@@ -471,7 +474,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             var browseTask = window.BrowseManagedWslWorkspaceAsync();
             await service.PickStarted.Task;
             window.LinuxWorkspacePath = "/home/user/manual";
-            service.CompletePick(DebugHostWslFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"));
+            service.CompletePick(ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"));
             await browseTask;
 
             Assert.Equal("Ubuntu", window.WslDistro);
@@ -528,9 +531,9 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         return window;
     }
 
-    private static DebugHostManagedWslWorkspaceService CreateRealService(FakeWslProcessRunner runner)
+    private static OpenCodeManagedWslWorkspaceService CreateRealService(FakeWslProcessRunner runner)
     {
-        return new DebugHostManagedWslWorkspaceService(runner, new DebugHostWslFolderPicker());
+        return new OpenCodeManagedWslWorkspaceService(runner);
     }
 
     private static T GetNamed<T>(Window window, string name)
@@ -542,8 +545,10 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
     private static void AssertManagedWslControlsExist(Window window)
     {
         Assert.Contains(window.GetVisualDescendants().OfType<ComboBox>(), comboBox => comboBox.Name == "WslDistroSelector");
-        Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.Name == "BrowseWslWorkspaceButton");
-        Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.Name == "CheckWslPathButton");
+        var browseButton = GetNamed<Button>(window, "BrowseWslWorkspaceButton");
+        var checkButton = GetNamed<Button>(window, "CheckWslPathButton");
+        Assert.Equal("Browse WSL workspace", AutomationProperties.GetName(browseButton));
+        Assert.Equal("Check WSL workspace path", AutomationProperties.GetName(checkButton));
     }
 
     private static void AssertNoSidecarOrProvisioningCommands(FakeWslProcessRunner runner)
@@ -604,16 +609,16 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         }
     }
 
-    private sealed class FakeManagedWslWorkspaceService : IDebugHostManagedWslWorkspaceService
+    private sealed class FakeManagedWslWorkspaceService : IManagedWslWorkspacePickerService
     {
-        private readonly TaskCompletionSource<DebugHostWslFolderPickResult> _pickCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<ManagedWslWorkspacePickerFolderPickResult> _pickCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _discoveryCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal IReadOnlyList<string> DiscoveredDistros { get; init; } = ["Ubuntu"];
 
-        internal DebugHostWslFolderPickResult PickResult { get; init; } = DebugHostWslFolderPickResult.Cancelled();
+        internal ManagedWslWorkspacePickerFolderPickResult PickResult { get; init; } = ManagedWslWorkspacePickerFolderPickResult.Cancelled();
 
-        internal Dictionary<(string Distro, string Path), DebugHostWslPathValidationResult> PathResults { get; } = new();
+        internal Dictionary<(string Distro, string Path), ManagedWslWorkspacePickerPathValidationResult> PathResults { get; } = new();
 
         internal bool DelayPicker { get; init; }
 
@@ -643,24 +648,24 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             return DiscoveredDistros;
         }
 
-        public Task<DebugHostWslValidationResult> ValidateDistroAsync(string distro, CancellationToken cancellationToken)
+        public Task<ManagedWslWorkspacePickerValidationResult> ValidateDistroAsync(string distro, CancellationToken cancellationToken)
         {
             ValidateDistroCallCount++;
-            var result = DebugHostManagedWslInput.IsSupportedManagedUbuntuDistroName(distro)
-                ? DebugHostWslValidationResult.Valid()
-                : DebugHostWslValidationResult.Invalid("invalid distro");
+            var result = OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro)
+                ? ManagedWslWorkspacePickerValidationResult.Valid()
+                : ManagedWslWorkspacePickerValidationResult.Invalid("invalid distro");
             return Task.FromResult(result);
         }
 
-        public Task<DebugHostWslPathValidationResult> ValidatePathAsync(string distro, string linuxPath, CancellationToken cancellationToken)
+        public Task<ManagedWslWorkspacePickerPathValidationResult> ValidatePathAsync(string distro, string linuxPath, CancellationToken cancellationToken)
         {
             ValidatePathCallCount++;
             return Task.FromResult(PathResults.TryGetValue((distro, linuxPath), out var result)
                 ? result
-                : DebugHostWslPathValidationResult.Valid(linuxPath));
+                : ManagedWslWorkspacePickerPathValidationResult.Valid(linuxPath));
         }
 
-        public async Task<DebugHostWslFolderPickResult> PickFolderAsync(Window owner, string? suggestedUncPath, CancellationToken cancellationToken)
+        public async Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
         {
             PickCallCount++;
             if (!DelayPicker)
@@ -672,7 +677,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             return await _pickCompletion.Task.WaitAsync(cancellationToken);
         }
 
-        internal void CompletePick(DebugHostWslFolderPickResult result)
+        internal void CompletePick(ManagedWslWorkspacePickerFolderPickResult result)
         {
             _pickCompletion.SetResult(result);
         }
@@ -683,18 +688,18 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         }
     }
 
-    private sealed class FakeWslProcessRunner : IDebugHostWslProcessRunner
+    private sealed class FakeWslProcessRunner : IOpenCodeManagedWslWorkspaceCommandRunner
     {
-        private readonly Func<IReadOnlyList<string>, DebugHostWslCommandResult> _handler;
+        private readonly Func<IReadOnlyList<string>, OpenCodeManagedWslWorkspaceCommandResult> _handler;
 
-        internal FakeWslProcessRunner(Func<IReadOnlyList<string>, DebugHostWslCommandResult> handler)
+        internal FakeWslProcessRunner(Func<IReadOnlyList<string>, OpenCodeManagedWslWorkspaceCommandResult> handler)
         {
             _handler = handler;
         }
 
         internal List<FakeWslCommandCall> Calls { get; } = new();
 
-        public Task<DebugHostWslCommandResult> RunAsync(IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        public Task<OpenCodeManagedWslWorkspaceCommandResult> RunAsync(IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
         {
             Calls.Add(new FakeWslCommandCall(arguments.ToArray(), timeout));
             return Task.FromResult(_handler(arguments));
@@ -708,7 +713,7 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         private readonly TaskCompletionSource _navigationResetStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _navigationResetCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal DelayedNavigationMainWindow(DebugHostSettings settings, IDebugHostManagedWslWorkspaceService managedWslWorkspaceService)
+        internal DelayedNavigationMainWindow(DebugHostSettings settings, IManagedWslWorkspacePickerService managedWslWorkspaceService)
             : base(settings, managedWslWorkspaceService)
         {
         }

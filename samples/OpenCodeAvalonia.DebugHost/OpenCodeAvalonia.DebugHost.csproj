@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OpenCodeAvalonia.SampleHostCommon\OpenCodeAvalonia.SampleHostCommon.csproj" />
     <ProjectReference Include="..\..\src\OpenCodeAvalonia.Controls\OpenCodeAvalonia.Controls.csproj" />
   </ItemGroup>
 

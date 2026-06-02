@@ -4,6 +4,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:OpenCodeAvalonia.Controls;assembly=OpenCodeAvalonia.Controls"
+    xmlns:common="clr-namespace:OpenCodeAvalonia.SampleHostCommon;assembly=OpenCodeAvalonia.SampleHostCommon"
     Title="OpenCodeAvalonia Debug Host"
     Width="1536"
     Height="832"
@@ -82,57 +83,7 @@
                     AutomationProperties.Name="Workspace path"
                     PlaceholderText="Path to workspace"
                     ToolTip.Tip="Existing workspace directory used by the built-in OpenCode runtime." />
-                <TextBlock Text="Ubuntu WSL distro" />
-                <Grid ColumnDefinitions="*,140,92" ColumnSpacing="8">
-                  <TextBox
-                      x:Name="WslDistroBox"
-                      Grid.Column="0"
-                      Classes="debug-input"
-                      AutomationProperties.Name="Ubuntu WSL distro"
-                      PlaceholderText="Ubuntu"
-                      ToolTip.Tip="Installed Ubuntu WSL2 distro to use for managed Ubuntu WSL startup. First-slice support accepts Ubuntu or Ubuntu-* names." />
-                  <ComboBox
-                      x:Name="WslDistroSelector"
-                      Grid.Column="1"
-                      MinHeight="32"
-                      AutomationProperties.Name="Discovered Ubuntu WSL distro"
-                      ToolTip.Tip="Choose a discovered managed Ubuntu WSL distro. Manual typing remains supported." />
-                  <Button
-                      x:Name="RefreshWslDistrosButton"
-                      Grid.Column="2"
-                      Classes="debug-action"
-                      Click="OnRefreshWslDistrosClick"
-                      Content="Refresh"
-                      AutomationProperties.Name="Refresh WSL distros"
-                      ToolTip.Tip="Discover installed Ubuntu or Ubuntu-* WSL2 distros without starting the OpenCode sidecar." />
-                </Grid>
-                <TextBlock Text="Linux workspace path" />
-                <Grid ColumnDefinitions="*,92,92" ColumnSpacing="8">
-                  <TextBox
-                      x:Name="LinuxWorkspacePathBox"
-                      Grid.Column="0"
-                      Classes="debug-input"
-                      AutomationProperties.Name="Linux workspace path"
-                      PlaceholderText="/home/user/repo"
-                      ToolTip.Tip="Absolute Linux path inside the selected Ubuntu distro. /mnt/&lt;drive&gt; is allowed but runs from WSL against a mounted Windows filesystem." />
-                  <Button
-                      x:Name="BrowseWslWorkspaceButton"
-                      Grid.Column="1"
-                      Classes="debug-action"
-                      Click="OnBrowseWslWorkspaceClick"
-                      Content="Browse WSL..."
-                      AutomationProperties.Name="Browse WSL workspace"
-                      ToolTip.Tip="Open the platform folder picker at a best-effort WSL UNC location, then convert the selected WSL UNC path back to a Linux path." />
-                  <Button
-                      x:Name="CheckWslPathButton"
-                      Grid.Column="2"
-                      Classes="debug-action"
-                      Click="OnCheckWslPathClick"
-                      Content="Check path"
-                      AutomationProperties.Name="Check WSL workspace path"
-                      ToolTip.Tip="Validate the selected Ubuntu distro and Linux workspace path through WSL without starting the OpenCode sidecar." />
-                </Grid>
-                <TextBlock Classes="helper-copy" Text="Browse WSL is optional and may start the selected distro through Windows' WSL filesystem provider. Manual distro and Linux path entry remains the stable fallback until Windows picker proof is recorded." />
+                <common:ManagedWslWorkspacePicker x:Name="ManagedWslWorkspacePicker" />
                 <TextBlock Text="Storage root" />
                 <TextBox
                     x:Name="StorageRootBox"
