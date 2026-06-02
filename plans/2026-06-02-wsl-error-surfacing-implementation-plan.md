@@ -4,12 +4,13 @@ Date: 2026-06-02
 
 ## Status
 
-- Phase: max-confidence planning complete; ready for a separate implementation prompt.
+- Phase: P0 implementation completed and validated in commit `34a92f2`; this plan is no longer awaiting the initial implementation prompt.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-error-surfacing-audit`.
 - Branch: `ai/wsl-error-surfacing-investigation`.
 - Parent branch: `ai/wsl-windows-sidecar-investigation`.
-- Current confidence: high for a narrow SampleHost-first display fix; lower for optional runtime wording polish until implementation reproduces which messages actually reach the UI.
-- Next action: implement P0 only unless the user explicitly promotes optional P1/P2 items during implementation.
+- Current confidence: high for the narrow SampleHost-first P0 display fix; optional P1/P2 runtime/catalog wording work remains lower confidence and unimplemented until separately promoted.
+- Next action: use this as a P0 handoff record; do not implement P1/P2 unless the user explicitly promotes those optional items.
+- Post-implementation review verdict: accept-with-risks for P0. Review evidence accepted the code path and focused tests for one modal and target failure state, but redaction proof is partial because the fake exception did not contain sensitive material, and rendered badge/chrome visibility is not fully proven without live/rendered UI validation.
 
 ## Goal
 
@@ -57,9 +58,9 @@ Read-only `investigate`/xhigh review lanes used on 2026-06-02:
 | 3 | `session-id-0530` | Edge cases, failure modes, state, concurrency, and rollback. |
 | 4 | `session-id-0529` | Validation strategy, diagnostics quality, security/redaction, and acceptance criteria. |
 
-## Current Plan
+## Current Plan State
 
-### P0: Fix the reported workspace-switch startup failure surface
+### P0: Fix the reported workspace-switch startup failure surface - implemented in `34a92f2`
 
 - In `ChangePaneWorkspaceAsync(ZellijSamplePane, ZellijSampleWorkspaceReference)`, after `StartControlAsync(...)` throws and `MarkPaneRuntimeStartupFailed(pane, ex)` records details, show a modal using the existing failure-detail pipeline.
 - Prefer reusing `ShowPaneStartupFailureAsync(pane)` or a narrow helper that accepts a context-specific message while preserving `pane.LastStartupErrorDetails`.
@@ -68,26 +69,26 @@ Read-only `investigate`/xhigh review lanes used on 2026-06-02:
 - Preserve existing switch-start failure semantics: after the new target is applied and startup fails, the pane remains off/failed on the attempted target. Do not silently roll back to the previous workspace unless the user explicitly promotes that behavior.
 - Ensure only one failure modal is shown for a single switch failure and only after operation-generation checks confirm the pane is still current.
 
-### P1: Preserve root-cause details for catalog/bootstrap failure surfaces
+### P1: Preserve root-cause details for catalog/bootstrap failure surfaces - deferred, not implemented
 
 - Optional but recommended if touched tests confirm the bug: when built-in/managed runtime catalog bootstrap fails, include `_modelCatalog.ErrorMessage` in pane-level details/status instead of only generic restart/reset guidance.
 - Fix the delayed/deferred catalog failure edge so runtime/external catalog failures are classified through `MarkPaneCatalogBootstrapBlocked(...)` rather than downgraded to configuration-blocked.
 - Keep pure missing model/default configuration blocks as configuration-blocked and status-only unless a separate user decision promotes broader modal coverage.
 
-### P2: Tighten managed WSL diagnostic wording that reaches the UI
+### P2: Tighten managed WSL diagnostic wording that reaches the UI - deferred, not implemented
 
 - Conditional, not a blocker for P0. Translate raw runtime WSL preflight markers such as non-Ubuntu/root-user into human-readable messages only if implementation/tests prove those raw markers reach the user-facing details surface.
 - Wrap WSL command timeout/cancellation with operation/distro-specific wording only when the failure is timeout-shaped rather than caller cancellation.
 - Do not add new WSL operations solely for diagnostics unless separately accepted.
 
-### P0/P1 Tests
+### P0 implemented tests and deferred P1/P2 tests
 
-- Add a Zellij SampleHost test for started pane workspace switch to Managed Ubuntu WSL where `StartControlAsync` throws; assert modal/details, failure classification, error badge/state, and actionable status.
-- Assert the modal/details include runtime acquisition/target/distro/Linux path context and exception/root-cause text, and do not include runtime-owned generated endpoint/auth/process internals.
-- Assert exactly one modal/details surface for one switch failure.
-- Assert the failed pane is off and marked failed on the attempted target, not silently rolled back.
-- Add a test for deferred catalog runtime failure classification/details.
-- Add targeted runtime/provisioner tests only for diagnostic string shaping if Phase 3 changes runtime wording.
+- P0 implemented: added a Zellij SampleHost test for started pane workspace switch to Managed Ubuntu WSL where `StartControlAsync` throws; asserts modal/details, attempted-target failure state, actionable details, and one modal.
+- P0 implemented with review risk: asserts absence of external endpoint/auth detail fields, but redaction proof remains partial because the fake exception did not itself contain sensitive endpoint/auth/process material.
+- P0 implemented: asserts exactly one modal/details surface for one switch failure.
+- P0 implemented: asserts the failed pane is off and marked failed on the attempted target, not silently rolled back.
+- P1 deferred: catalog runtime failure classification/details test was not added because P1 was not implemented.
+- P2 deferred: targeted runtime/provisioner tests for diagnostic string shaping were not added because P2 was not implemented.
 - Prefer exact focused tests before broad fast-suite validation.
 
 ## Synthesized Review Findings
@@ -124,32 +125,33 @@ Ask the user before any of these scope expansions:
 ## Gaps, Concerns, And Blockers
 
 - Exact root cause of the user's live failed WSL start remains unknown because the current UI did not show details.
-- Live Windows/WSL validation remains manual/operator-owned and not part of planning.
+- Live Windows/WSL validation remains manual/operator-owned and was not run for P0 implementation or this docs reconciliation.
 - Public control-level failed-start state may be useful but is intentionally out of initial scope because it is a broader product/API compatibility question.
 - Pending shell-state saves may persist a failed switch target because the new workspace override is applied before startup and successful switch is the only path that marks shell state dirty. This should be characterized by the focused workspace-switch failure test if persistence semantics matter, but it should not block the display fix.
 
 ## Acceptance Criteria
 
-- A failed workspace switch to Managed Ubuntu WSL no longer leaves the user with only the generic `OpenCode not started` overlay; exactly one modal/details surface appears for the failure.
-- Details include pane/workspace/runtime target/acquisition/path context and the exception/root-cause message, with secrets redacted.
-- Built-in/managed WSL catalog bootstrap failures preserve root-cause text in pane details/status.
-- Deferred catalog runtime failures remain classified as runtime/external startup failures, not generic configuration blocks.
-- Tests cover the reported path and any changed diagnostic-shaping path.
-- New details surfaces do not expose generated endpoint, auth header/password, assigned port, PID, runner metadata, process handles, or other managed sidecar internals.
+- P0 implemented: a failed workspace switch to Managed Ubuntu WSL no longer relies only on the generic `OpenCode not started` overlay; exactly one modal/details surface is produced for the covered failure path.
+- P0 implemented with review risk: details include pane/workspace/runtime target/acquisition/path context and the exception/root-cause message. Secret redaction proof is partial because the focused fake exception did not contain sensitive material.
+- P0 implemented with review risk: source/test evidence covers the failure state and details path, but rendered badge/chrome visibility is not fully proven because live GUI/rendered UI validation was not run.
+- P1 deferred, not implemented: built-in/managed WSL catalog bootstrap failures preserving root-cause text in pane details/status.
+- P1 deferred, not implemented: deferred catalog runtime failures remaining classified as runtime/external startup failures instead of generic configuration blocks.
+- P2 deferred, not implemented: changed managed WSL diagnostic-shaping paths and their focused tests.
+- P0 implemented with review risk: new details surfaces do not expose generated endpoint or auth detail fields in the focused source test; assigned port, PID, runner metadata, process handles, and sensitive material inside exception text were not fully proven by the fake exception fixture.
 
 ## Validation Strategy
 
-Implementation validation, when separately authorized:
+Implementation validation for P0 was run as recorded in the lifecycle ledger. Validation not run for this docs reconciliation, by user constraint, includes build/test/restore/GUI/WSL.
 
 - Focused Zellij SampleHost tests for workspace-switch failure and catalog failure classification.
 - Focused runtime/provisioner tests for any changed managed WSL diagnostic wording.
 - `dotnet build OpenCodeAvalonia.sln -m:1`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
-- Live Windows/GUI/WSL validation remains `not run` unless explicitly authorized.
+- Live Windows/GUI/WSL validation remains `not run` and manual/operator-owned unless explicitly authorized.
 
-## Implementation Handoff
+## Historical Implementation Handoff
 
-Recommended minimal implementation order:
+Recommended minimal implementation order used for the P0 implementation slice:
 
 1. Add/adjust tests for the workspace-switch failure modal/details path, including single-modal behavior, failure state, attempted-target state, and redaction expectations.
 2. Implement the smallest SampleHost change to show details from the existing failure record.
@@ -163,7 +165,7 @@ Recommended minimal implementation order:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Live managed WSL root cause | Knowing the exact failure in the user's run | Reproduce after details surface exists, or provide logs/details | Current UI hid the details; planning does not launch GUI/WSL | Source-level fix for details first | User reported missing modal | Blocked for exact root cause | Implement display fix, then capture details manually. |
 | Public control failed-start contract | Whether to add richer `OpenCodeControl` error APIs/state | User/product compatibility decision if promoted | Public API changes exceed display-only scope | Keep SampleHost-first and internal/display-only | Not requested | Deferred | Ask only if later implementation cannot solve UX without API change. |
-| Live GUI/WSL validation | Proving actual Windows+Ubuntu WSL behavior | Explicit operator authorization and environment | Agents must not launch GUI/WSL by default | Source tests and manual later proof | Not authorized for planning | Not run | Request/perform only after implementation if user authorizes exact run. |
+| Live GUI/WSL validation | Proving actual Windows+Ubuntu WSL behavior | Explicit operator authorization and environment | Agents must not launch GUI/WSL by default | Source tests and manual later proof | Not authorized for P0 implementation or docs reconciliation | Not run | Request/perform only if the user authorizes an exact live GUI/WSL run. |
 | Failed-switch rollback semantics | Whether failed workspace switch should restore prior workspace/session config | User/product decision if rollback is desired | Current source behavior leaves failed target applied; changing it alters user-visible state semantics | Preserve current semantics and only surface the error | Not requested | Deferred | Ask before implementing rollback. |
 
 ## Lifecycle Ledger
