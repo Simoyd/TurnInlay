@@ -6415,6 +6415,90 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task WorkspaceSwitchStartupFailureShowsSingleDetailsModalAndKeepsAttemptedManagedWslTarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
+            window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("test-provider", "test-model")));
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => Task.CompletedTask;
+
+            await window.StartPaneAsync("a-1");
+            Assert.True(pane.IsStarted);
+
+            var attemptedWorkspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/home/operator/repo",
+                "/home/operator/repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            pane.StartControlAsync = (_, _) => throw new InvalidOperationException("managed launch failed before endpoint assignment");
+
+            Assert.False(await window.ChangePaneWorkspaceAsync(pane, attemptedWorkspace));
+
+            var message = Assert.Single(messages);
+            Assert.Equal("Failed to switch Operator workspace", message.Title);
+            Assert.Contains("could not switch to workspace 'Managed Ubuntu WSL: Ubuntu", message.Message, StringComparison.Ordinal);
+            Assert.Contains("The pane is off on that attempted target", message.Message, StringComparison.Ordinal);
+            Assert.Contains("host-level runtime reset", message.Message, StringComparison.Ordinal);
+            Assert.Contains("Failed to switch Operator workspace", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("The pane is off on attempted workspace", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("managed launch failed before endpoint assignment", window.StatusText, StringComparison.Ordinal);
+
+            Assert.False(pane.IsStarted);
+            Assert.True(pane.StartupFailed);
+            Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
+            Assert.Equal("/home/operator/repo", pane.WorkspaceOverride);
+            Assert.NotNull(pane.WorkspaceOverrideReference);
+            Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, pane.WorkspaceOverrideReference.TargetKind);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, pane.WorkspaceOverrideReference.AcquisitionKind);
+            Assert.Equal("Ubuntu", pane.WorkspaceOverrideReference.Authority);
+            Assert.Equal("/home/operator/repo", pane.AppliedWorkspacePath);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, pane.Control.RuntimeConfiguration!.AcquisitionKind);
+            Assert.Null(pane.Control.RuntimeConfiguration.ServerEndpoint);
+            Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, pane.Control.RuntimeConfiguration.ExecutionTarget!.Kind);
+            Assert.Equal("Ubuntu", pane.Control.RuntimeConfiguration.ExecutionTarget.Authority);
+            Assert.Equal("/home/operator/repo", pane.Control.RuntimeConfiguration.ExecutionTarget.WorkspacePath);
+
+            var details = Assert.IsType<string>(message.Details);
+            Assert.Equal(pane.LastStartupErrorDetails, details);
+            Assert.Contains("Pane: Operator (a-1)", details, StringComparison.Ordinal);
+            Assert.Contains("Pane workspace override: /home/operator/repo", details, StringComparison.Ordinal);
+            Assert.Contains("Applied workspace path: /home/operator/repo", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime workspace path: /home/operator/repo", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime acquisition: ManagedWsl", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime target: WslDistro", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime target authority: Ubuntu", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime target server path: /home/operator/repo", details, StringComparison.Ordinal);
+            Assert.Contains("Runtime server endpoint: runtime-owned or built-in sidecar", details, StringComparison.Ordinal);
+            Assert.Contains("managed launch failed before endpoint assignment", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("Runtime external endpoint URL", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("Runtime external server path", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("host-supplied endpoint", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("Authorization", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Bearer", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("password", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("http://127.0.0.1", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("process id", details, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("pid", details, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkspaceSwitchUsesOwningTabWorkspaceWhenActiveTabChangesDuringRestart()
     {
         using var workspace = TemporaryDirectory.Create();

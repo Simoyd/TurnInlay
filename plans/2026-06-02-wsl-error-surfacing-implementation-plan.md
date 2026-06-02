@@ -172,3 +172,9 @@ Recommended minimal implementation order:
 - [x] Ran read-only max-confidence review lanes.
 - [x] Synthesized review findings and updated plan.
 - [x] Froze plan as ready for separate implementation prompt.
+- [x] Implemented P0 SampleHost workspace-switch startup failure modal/details surfacing in the child worktree without changing rollback, runtime, WSL provisioning, or public control contracts.
+- [x] Added a focused managed WSL workspace-switch startup failure test covering exactly one modal, attempted-target failed state, actionable details, and absence of external endpoint/auth detail fields.
+- [x] Validation passed: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~WorkspaceSwitchStartupFailureShowsSingleDetailsModalAndKeepsAttemptedManagedWslTarget"`.
+- [x] Validation passed: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~WorkspaceSwitch"`.
+- [x] Validation passed: `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow"`.
+- [x] GUI/WSL app launch validation not run; it remains manual/operator-owned and out of scope for this implementation prompt.

@@ -3203,6 +3203,19 @@ public sealed class MainWindow : Window
             pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
     }
 
+    private Task ShowPaneWorkspaceSwitchFailureAsync(ZellijSamplePane pane, ZellijSampleWorkspaceReference attemptedWorkspace)
+    {
+        var message = HasRuntimeStartupFailed(pane)
+            ? $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off on that attempted target; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
+            : HasExternalRuntimeStartupFailed(pane)
+            ? $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off on that attempted external endpoint target; check the external OpenCode server endpoint/path, then try startup again."
+            : $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off; resolve the model catalog/default or workspace configuration, then start it again.";
+        return ShowModalMessageAsync(new ZellijSampleModalMessage(
+            $"Failed to switch {pane.Title} workspace",
+            message,
+            pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
+    }
+
     private Task ShowSeededStartupFailuresAsync(IEnumerable<ZellijSamplePane> failedPanes)
     {
         var failures = failedPanes.ToArray();
@@ -3959,7 +3972,10 @@ public sealed class MainWindow : Window
             MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
-            _statusText = $"Failed to switch {pane.Title} workspace: {ex.Message}";
+            _statusText = HasExternalRuntimeStartupFailed(pane)
+                ? $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; check the external OpenCode server endpoint/path, then try startup again. {ex.Message}"
+                : $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; restart the app or use a host-level runtime reset before trying built-in sidecar startup again. {ex.Message}";
+            await ShowPaneWorkspaceSwitchFailureAsync(pane, normalizedWorkspace).ConfigureAwait(true);
             return false;
         }
         finally
