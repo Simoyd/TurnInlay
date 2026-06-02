@@ -173,9 +173,16 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         });
 
         var scripts = fakeRunner.WslRequests.SelectMany(static request => ExtractShellScripts(request.Arguments)).ToArray();
+        var shellInvocations = fakeRunner.WslRequests.SelectMany(static request => ExtractShellInvocations(request.Arguments)).ToArray();
+        Assert.All(
+            shellInvocations.Where(static invocation => invocation.Script.Contains("pipefail", StringComparison.Ordinal)),
+            static invocation => Assert.Equal("/bin/bash", invocation.Shell));
+        Assert.Contains(scripts, script => script.Contains("/etc/os-release", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("$HOME/.cache", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("tar -xf", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("install -m 755", StringComparison.Ordinal));
+        Assert.Contains(scripts, script => script.Contains("check_no_symlink_prefix()", StringComparison.Ordinal) && script.Contains("source.tmp", StringComparison.Ordinal));
+        Assert.Contains(scripts, script => script.Contains("check_no_symlink_prefix()", StringComparison.Ordinal) && script.Contains("dest.tmp", StringComparison.Ordinal));
         Assert.DoesNotContain(scripts, script => script.Contains("sudo", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(scripts, script => script.Contains(".bashrc", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(scripts, script => script.Contains(".profile", StringComparison.OrdinalIgnoreCase));
@@ -263,6 +270,44 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("does not download/bootstrap", message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
+        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRejectsUbuntuNamedNonUbuntuDistro()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo) { OsReleaseId = "debian" };
+        InstallProgramTestHooks(fakeRunner);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    Path.Combine(root, "app"),
+                    "--repo-root",
+                    repo.Root,
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-build-distro",
+                    "Ubuntu",
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        var message = error.ToString();
+        Assert.Contains("/etc/os-release reports ID 'debian'", message, StringComparison.Ordinal);
+        Assert.Equal(0, fakeRunner.InstallCommandCount);
+        Assert.Equal(0, fakeRunner.BuildCommandCount);
+        Assert.Equal(0, fakeRunner.BuildCopyCount);
         Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
     }
 
@@ -366,11 +411,16 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
     private static IEnumerable<string> ExtractShellScripts(IReadOnlyList<string> arguments)
     {
+        return ExtractShellInvocations(arguments).Select(static invocation => invocation.Script);
+    }
+
+    private static IEnumerable<(string Shell, string Script)> ExtractShellInvocations(IReadOnlyList<string> arguments)
+    {
         for (var index = 0; index < arguments.Count - 1; index++)
         {
             if (string.Equals(arguments[index], "-lc", StringComparison.Ordinal))
             {
-                yield return arguments[index + 1];
+                yield return (index > 0 ? arguments[index - 1] : string.Empty, arguments[index + 1]);
             }
         }
     }
@@ -450,6 +500,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         public bool BunAvailable { get; init; } = true;
 
+        public string OsReleaseId { get; init; } = "ubuntu";
+
         public List<ProcessRequest> Requests { get; } = [];
 
         public List<ProcessRequest> WslRequests { get; } = [];
@@ -524,6 +576,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             }
 
             var script = ExtractShellScripts(request.Arguments).FirstOrDefault() ?? string.Empty;
+            if (script.Contains("/etc/os-release", StringComparison.Ordinal))
+            {
+                return Success(OsReleaseId + "\n");
+            }
+
             if (script.Contains("XDG_CACHE_HOME", StringComparison.Ordinal) && script.Contains("printf '%s'", StringComparison.Ordinal))
             {
                 return Success("/home/test/.cache\n");

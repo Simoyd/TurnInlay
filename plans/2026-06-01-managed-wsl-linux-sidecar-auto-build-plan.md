@@ -4,7 +4,7 @@ Date: 2026-06-01
 
 ## Status
 
-- Phase: implementation complete with source/fake validation in progress; live Windows/WSL launcher and runtime proof remains manual/not run.
+- Phase: post-review fixes implemented with source/fake validation; live Windows/WSL launcher and runtime proof remains manual/not run.
 - Branch context: follows `ai/wsl-windows-sidecar-investigation` after the managed Ubuntu WSL source path and post-merge launcher/package fixes landed.
 - Problem: `run-windows.cmd` and `debug-windows.cmd` now request the managed WSL `linux-x64` package asset, but `OpenCodeAvalonia.SidecarEnsure` still fails when the repo-local Linux sidecar executable cache is missing. That leaves a hidden manual prerequisite for the exact Windows smoke the user wants to run.
 - Desired outcome: from a Windows dev/smoke launcher, the tool must build the repo-selected Linux `linux-x64` custom OpenCode sidecar automatically when the packaged WSL asset source is missing, then package it into the app output before the host launches.
@@ -203,6 +203,10 @@ Live/manual validation before claiming the Windows smoke is ready:
 - `git diff --check`: passed.
 - Conflict-marker scan over `*.cs`, `*.csproj`, `*.cmd`, and `*.md`: passed after classifying the only match as an intentional Setext-heading test fixture line in `OpenCodeMarkdownRendererTests.cs`.
 - Live Windows launcher, GUI, WSL sidecar server, and runtime managed WSL session proof: not run by agent; remains manual/operator-owned under current task constraints.
+- Post-review fix validation, 2026-06-01: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~SidecarEnsureManagedWslPackageTests` passed, 9 tests.
+- Post-review fix validation, 2026-06-01: `dotnet build OpenCodeAvalonia.sln -m:1` passed, 0 warnings, 0 errors.
+- Post-review fix validation, 2026-06-01: `git diff --check` passed; `git diff --name-only --diff-filter=U` passed with no unresolved paths; conflict-marker scan over `*.cs`, `*.csproj`, `*.cmd`, and `*.md` found only the intentional Setext-heading test fixture line in `OpenCodeMarkdownRendererTests.cs`.
+- Post-review live Windows launcher, GUI, WSL sidecar server, and runtime managed WSL session proof: not run by agent under the explicit task constraints.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -229,3 +233,7 @@ Live/manual validation before claiming the Windows smoke is ready:
 - [x] Added hardened WSL executable resolution, conservative Ubuntu WSL 2/non-root build distro selection, WSL-local app/tool build cache usage, tracked-source `git archive` export, bounded WSL command timeouts, allowlisted host environment variables, and early Bun/toolchain failure text without bootstrap/download behavior.
 - [x] Wired `run-windows.cmd` and `debug-windows.cmd` prewarm calls to pass `--include-managed-wsl-package` so package-only MSBuild targets can reuse the stamped Linux cache.
 - [x] Added focused source tests for cold-cache auto-build/package output, warm-cache reuse, explicit override behavior, archive rejection, launcher prewarm flag, missing Bun failure, hardened WSL command environment/timeout shape, and no sudo/profile/global/broad cleanup command shape.
+- [x] Fixed post-review shell compatibility by invoking managed WSL scripts that require `pipefail` through `/bin/bash` instead of Ubuntu `/bin/sh`/dash.
+- [x] Fixed post-review distro validation by checking `/etc/os-release` `ID=ubuntu` before accepting an Ubuntu-named WSL 2 non-root distro.
+- [x] Fixed post-review WSL cache/workspace hardening by adding shell-side `check_no_symlink_prefix` guards before destructive or installing operations on managed WSL build workspace, source, output, and cache paths.
+- [x] Updated current-state docs to describe default Linux cache auto-build behavior and prerequisite failures without claiming live proof.

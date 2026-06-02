@@ -636,6 +636,17 @@ internal static class Program
             throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is WSL {distro.Version}; WSL 2 is required.");
         }
 
+        var osReleaseId = await InvokeWslTextAsync(
+            wslPath,
+            distro.Name,
+            ["--exec", "/bin/sh", "-lc", "set -eu; [ -r /etc/os-release ] || { printf '%s\\n' '__OCA_OS_RELEASE_MISSING__'; exit 2; }; . /etc/os-release; printf '%s' \"${ID:-}\""],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Unable to verify Ubuntu identity for managed WSL build distro '{distro.Name}'.").ConfigureAwait(false);
+        if (!string.Equals(osReleaseId.Trim(), "ubuntu", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is named like Ubuntu but /etc/os-release reports ID '{osReleaseId.Trim()}'; Ubuntu is required.");
+        }
+
         var userId = await InvokeWslTextAsync(
             wslPath,
             distro.Name,
@@ -764,6 +775,8 @@ internal static class Program
         {
             "set -euo pipefail",
             "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
+            "set -f",
+            "check_no_symlink_prefix() { local p=$1; local probe=/; local old_ifs=$IFS; IFS=/; set -- $p; IFS=$old_ifs; for part do [ -n \"$part\" ] || continue; probe=${probe%/}/$part; [ ! -L \"$probe\" ] || fail \"Managed WSL sidecar build path component is a symlink: $probe\"; done; }",
             "workspace=$1",
             "source=$2",
             "output=$3",
@@ -772,20 +785,37 @@ internal static class Program
             "case \"$source\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar source path escaped workspace.' ;; esac",
             "case \"$output\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar output path escaped workspace.' ;; esac",
             "[ -f \"$archive\" ] || fail 'Tracked source archive for managed WSL sidecar build is missing.'",
+            "check_no_symlink_prefix \"$workspace\"",
+            "check_no_symlink_prefix \"$source\"",
+            "check_no_symlink_prefix \"$source.tmp\"",
+            "check_no_symlink_prefix \"$source.old\"",
+            "check_no_symlink_prefix \"$output\"",
             "mkdir -p -- \"$workspace\"",
+            "check_no_symlink_prefix \"$workspace\"",
+            "check_no_symlink_prefix \"$source.tmp\"",
+            "check_no_symlink_prefix \"$source.old\"",
             "rm -rf -- \"$source.tmp\" \"$source.old\"",
+            "check_no_symlink_prefix \"$source.tmp\"",
+            "check_no_symlink_prefix \"$output\"",
             "mkdir -p -- \"$source.tmp\" \"$output\"",
+            "check_no_symlink_prefix \"$source.tmp\"",
+            "check_no_symlink_prefix \"$output\"",
             "tar -xf \"$archive\" -C \"$source.tmp\"",
             "if find \"$source.tmp\" -type l -print -quit | grep -q .; then fail 'Tracked source archive contains symlinks; refusing managed WSL sidecar auto-build input.'; fi",
+            "check_no_symlink_prefix \"$source\"",
+            "check_no_symlink_prefix \"$source.old\"",
             "if [ -d \"$source\" ]; then mv -- \"$source\" \"$source.old\"; fi",
+            "check_no_symlink_prefix \"$source.tmp\"",
+            "check_no_symlink_prefix \"$source\"",
             "mv -- \"$source.tmp\" \"$source\"",
+            "check_no_symlink_prefix \"$source.old\"",
             "rm -rf -- \"$source.old\"",
         });
 
         await InvokeWslAsync(
             wslPath,
             distro,
-            ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive],
+            ["--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive],
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
             "Unable to prepare WSL-local managed sidecar build workspace from tracked source.").ConfigureAwait(false);
     }
@@ -795,18 +825,31 @@ internal static class Program
         var script = string.Join("\n", new[]
         {
             "set -euo pipefail",
+            "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
+            "set -f",
+            "check_no_symlink_prefix() { local p=$1; local probe=/; local old_ifs=$IFS; IFS=/; set -- $p; IFS=$old_ifs; for part do [ -n \"$part\" ] || continue; probe=${probe%/}/$part; [ ! -L \"$probe\" ] || fail \"Managed WSL sidecar build cache path component is a symlink: $probe\"; done; }",
             "src=$1",
             "dest=$2",
-            "[ -x \"$src\" ] || { printf '%s\\n' 'Managed WSL build output is missing or not executable.' >&2; exit 1; }",
-            "case \"$dest\" in /*) ;; *) printf '%s\\n' 'Managed WSL cache destination must be absolute.' >&2; exit 1 ;; esac",
-            "mkdir -p -- \"$(dirname -- \"$dest\")\"",
+            "[ -x \"$src\" ] || fail 'Managed WSL build output is missing or not executable.'",
+            "case \"$dest\" in /*) ;; *) fail 'Managed WSL cache destination must be absolute.' ;; esac",
+            "dest_dir=$(dirname -- \"$dest\")",
+            "check_no_symlink_prefix \"$src\"",
+            "check_no_symlink_prefix \"$dest_dir\"",
+            "check_no_symlink_prefix \"$dest\"",
+            "check_no_symlink_prefix \"$dest.tmp\"",
+            "mkdir -p -- \"$dest_dir\"",
+            "check_no_symlink_prefix \"$dest_dir\"",
+            "check_no_symlink_prefix \"$dest.tmp\"",
             "install -m 755 -- \"$src\" \"$dest.tmp\"",
+            "check_no_symlink_prefix \"$dest.tmp\"",
+            "check_no_symlink_prefix \"$dest\"",
             "mv -- \"$dest.tmp\" \"$dest\"",
+            "check_no_symlink_prefix \"$dest\"",
         });
         await InvokeWslAsync(
             wslPath,
             distro,
-            ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-cache", builtExecutable, linuxCacheExecutable],
+            ["--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-cache", builtExecutable, linuxCacheExecutable],
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
             "Unable to copy managed WSL built sidecar into the repo-local default Linux cache.").ConfigureAwait(false);
     }
