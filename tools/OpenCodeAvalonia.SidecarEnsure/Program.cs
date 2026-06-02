@@ -22,6 +22,10 @@ internal static class Program
     private const int CapturedProcessOutputLimit = 64 * 1024;
     private const int EnsureLockTimeoutSeconds = 300;
     private const string WindowsBuildWorkspaceExcludedNamesVersion = "1";
+    private const int ToolProbeTimeoutSeconds = 30;
+    private const int WslSourceExportTimeoutSeconds = 180;
+    private const int WslBuildTimeoutSeconds = 1200;
+    private const int WslValidationTimeoutSeconds = 60;
 
     private static readonly HashSet<string> WindowsBuildWorkspaceExcludedNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -38,6 +42,14 @@ internal static class Program
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = false,
     };
+
+    internal static Func<ProcessRequest, Task<ProcessResult>>? ProcessRunnerForTesting { get; set; }
+
+    internal static Func<bool>? IsWindowsHostForTesting { get; set; }
+
+    internal static Func<string?>? WindowsRootForTesting { get; set; }
+
+    internal static Func<string, bool>? WslExecutableExistsForTesting { get; set; }
 
     public static async Task<int> Main(string[] args)
     {
@@ -286,7 +298,7 @@ internal static class Program
             Fail($"The parent-recorded upstream/opencode gitlink '{parentGitlink}' does not match the repo-selected fork source commit '{ExpectedForkSourceCommit}'. Refusing to package a managed WSL sidecar with mismatched provenance.");
         }
 
-        var packageSource = ResolveManagedWslPackageSource(options.ManagedWslPackageSource, repoRoot, devVersion, layout);
+        var packageSource = await ResolveManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, devVersion, layout, parentGitlink).ConfigureAwait(false);
         var packageDirectory = Path.Combine(targetDirectory, "opencode-runtime", ManagedWslRuntimeIdentifier);
         Directory.CreateDirectory(packageDirectory);
 
@@ -310,15 +322,30 @@ internal static class Program
         Fail($"Managed WSL sidecar package version '{version}' is not one of the repo-selected custom sidecar versions '{CustomReleaseVersion}' or '{DefaultDevVersion}'.");
     }
 
-    private static string ResolveManagedWslPackageSource(string? explicitSource, string repoRoot, string devVersion, SidecarLayout layout)
+    private static async Task<string> ResolveManagedWslPackageSourceAsync(
+        CommandLineOptions options,
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        string devVersion,
+        SidecarLayout layout,
+        string parentGitlink)
     {
-        var source = string.IsNullOrWhiteSpace(explicitSource)
-            ? Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, ManagedWslRuntimeIdentifier, "runtimes", ManagedWslRuntimeIdentifier, "native", layout.ExecutableName)
-            : explicitSource.Trim().Trim('"');
+        if (!string.IsNullOrWhiteSpace(options.ManagedWslPackageSource))
+        {
+            return ResolveExplicitManagedWslPackageSource(options.ManagedWslPackageSource);
+        }
+
+        return await EnsureDefaultManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, devVersion, layout, parentGitlink).ConfigureAwait(false);
+    }
+
+    private static string ResolveExplicitManagedWslPackageSource(string explicitSource)
+    {
+        var source = explicitSource.Trim().Trim('"');
         source = Path.GetFullPath(source);
         if (!File.Exists(source))
         {
-            Fail($"Managed WSL {ManagedWslRuntimeIdentifier} sidecar source was not found at '{source}'. Provide --managed-wsl-package-source pointing at the repo-selected Linux executable, or build the repo-selected Linux sidecar before Windows packaging.");
+            Fail($"Managed WSL {ManagedWslRuntimeIdentifier} sidecar source was not found at '{source}'. Provide --managed-wsl-package-source pointing at the repo-selected Linux executable, or omit the option so the Windows launcher can auto-build the repo-selected Linux sidecar from WSL build tools.");
         }
 
         if (IsTarGzipPath(source))
@@ -327,6 +354,461 @@ internal static class Program
         }
 
         return source;
+    }
+
+    private static async Task<string> EnsureDefaultManagedWslPackageSourceAsync(
+        CommandLineOptions options,
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        string devVersion,
+        SidecarLayout layout,
+        string parentGitlink)
+    {
+        WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink for managed WSL package source validation.");
+        await EnsureUpstreamCheckoutMatchesParentGitlinkAsync(git, repoRoot, upstreamRoot, parentGitlink).ConfigureAwait(false);
+
+        var identity = CreateSidecarIdentity(
+            repoRoot,
+            upstreamRoot,
+            ManagedWslRuntimeIdentifier,
+            layout,
+            devVersion,
+            options.Configuration,
+            parentGitlink,
+            parentGitlink);
+        var cacheRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, ManagedWslRuntimeIdentifier);
+        var cacheNativeDirectory = Path.Combine(cacheRoot, "runtimes", ManagedWslRuntimeIdentifier, "native");
+        var cacheExecutable = Path.Combine(cacheNativeDirectory, layout.ExecutableName);
+        var stampPath = Path.Combine(cacheRoot, StampFileName);
+
+        if (!options.Force && IsCacheStampCurrent(stampPath, cacheExecutable, identity))
+        {
+            WriteStep($"Stamped managed WSL sidecar cache is current for {ManagedWslRuntimeIdentifier}: {cacheExecutable}");
+            return cacheExecutable;
+        }
+
+        if (!IsWindowsHost())
+        {
+            Fail($"Managed WSL {ManagedWslRuntimeIdentifier} default sidecar cache is missing or stale at '{cacheExecutable}', and automatic WSL Linux sidecar builds are available only from the Windows launcher host. Run run-windows.cmd/debug-windows.cmd on Windows with WSL build tools installed, or provide --managed-wsl-package-source for source tests.");
+        }
+
+        await BuildDefaultManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, layout, identity, cacheRoot, cacheNativeDirectory, cacheExecutable, stampPath).ConfigureAwait(false);
+        if (!IsCacheStampCurrent(stampPath, cacheExecutable, identity))
+        {
+            Fail($"The managed WSL {ManagedWslRuntimeIdentifier} auto-build completed, but the default cache stamp or executable hash is not current at '{cacheExecutable}'.");
+        }
+
+        return cacheExecutable;
+    }
+
+    private static async Task EnsureUpstreamCheckoutMatchesParentGitlinkAsync(GitTool git, string repoRoot, string upstreamRoot, string parentGitlink)
+    {
+        await InvokeGitAsync(
+            git,
+            ["submodule", "update", "--init", "--", "upstream/opencode"],
+            repoRoot,
+            failureMessage: "Unable to initialize or update upstream/opencode for managed WSL sidecar auto-build.").ConfigureAwait(false);
+
+        if (!File.Exists(Path.Combine(upstreamRoot, "package.json"))
+            || !File.Exists(Path.Combine(upstreamRoot, "bun.lock")))
+        {
+            Fail("The upstream/opencode checkout is missing package.json or bun.lock after submodule initialization.");
+        }
+
+        var trackedChanges = await InvokeGitTextAsync(
+            git,
+            ["status", "--porcelain", "--untracked-files=no"],
+            upstreamRoot,
+            "Unable to inspect upstream/opencode status for managed WSL sidecar auto-build.").ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(trackedChanges))
+        {
+            Fail("upstream/opencode has tracked local changes. Commit/revert them before auto-building the repo-recorded managed WSL sidecar; unrecorded source is not packaged.");
+        }
+
+        var upstreamCommit = await InvokeGitTextAsync(
+            git,
+            ["rev-parse", "HEAD"],
+            upstreamRoot,
+            "Unable to read upstream/opencode HEAD for managed WSL sidecar auto-build.").ConfigureAwait(false);
+        if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
+        {
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
+        }
+    }
+
+    private static async Task BuildDefaultManagedWslPackageSourceAsync(
+        CommandLineOptions options,
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        SidecarLayout layout,
+        SidecarIdentityState identity,
+        string cacheRoot,
+        string cacheNativeDirectory,
+        string cacheExecutable,
+        string stampPath)
+    {
+        var wslPath = ResolveWslExecutablePath();
+        var distros = await ListWslDistrosAsync(wslPath).ConfigureAwait(false);
+        var selectedDistro = await SelectManagedWslBuildDistroAsync(wslPath, distros, options.ManagedWslBuildDistro, git.WslDistroName).ConfigureAwait(false);
+        var cacheHome = await ResolveWslCacheHomeAsync(wslPath, selectedDistro).ConfigureAwait(false);
+        var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencode-avalonia"), $"dev-builds/{identity.IdentityHash[..Math.Min(16, identity.IdentityHash.Length)]}");
+        var sourceRoot = CombineLinuxPath(workspaceRoot, "source");
+        var packageRoot = CombineLinuxPath(sourceRoot, "packages/opencode");
+        var outputRoot = CombineLinuxPath(workspaceRoot, "output");
+        var builtExecutable = CombineLinuxPath(CombineLinuxPath(packageRoot, "dist"), $"{layout.DistName}/bin/{layout.ExecutableName}");
+
+        await EnsureWslBuildToolsAsync(wslPath, selectedDistro, upstreamRoot).ConfigureAwait(false);
+        var sourceArchive = await ExportTrackedUpstreamSourceArchiveAsync(repoRoot, git, upstreamRoot, identity.IdentityHash).ConfigureAwait(false);
+        var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive).ConfigureAwait(false);
+        await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive).ConfigureAwait(false);
+
+        WriteStep($"Building managed WSL {ManagedWslRuntimeIdentifier} sidecar in distro '{selectedDistro}' under WSL-local cache '{workspaceRoot}'.");
+        await InvokeWslAsync(
+            wslPath,
+            selectedDistro,
+            ["--cd", sourceRoot, "--exec", "bun", "install", "--frozen-lockfile", "--ignore-scripts"],
+            TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
+            "Bun dependency install failed inside the managed WSL build workspace.").ConfigureAwait(false);
+        await InvokeWslAsync(
+            wslPath,
+            selectedDistro,
+            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "OPENCODE_VERSION=\"$1\" bun run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion],
+            TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
+            "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
+
+        var builtVersion = await InvokeWslTextAsync(
+            wslPath,
+            selectedDistro,
+            ["--exec", builtExecutable, "--version"],
+            TimeSpan.FromSeconds(WslValidationTimeoutSeconds),
+            "Unable to run the built managed WSL sidecar for version validation.").ConfigureAwait(false);
+        if (!string.Equals(builtVersion, identity.Identity.DevVersion, StringComparison.Ordinal))
+        {
+            Fail($"The managed WSL sidecar build reported version '{builtVersion}', but the custom sidecar workflow requires '{identity.Identity.DevVersion}'.");
+        }
+
+        Directory.CreateDirectory(cacheNativeDirectory);
+        var linuxCacheExecutable = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, cacheExecutable).ConfigureAwait(false);
+        await CopyWslBuiltExecutableToDefaultCacheAsync(wslPath, selectedDistro, builtExecutable, linuxCacheExecutable).ConfigureAwait(false);
+        if (!File.Exists(cacheExecutable))
+        {
+            Fail($"The managed WSL sidecar build completed but did not write the expected default cache executable '{cacheExecutable}'.");
+        }
+
+        EnsureExecutablePermission(cacheExecutable);
+        var cacheHash = GetFileSha256(cacheExecutable);
+        var cacheStamp = new CacheSidecarStamp(
+            SchemaVersion: StampSchemaVersion,
+            GeneratedAtUtc: DateTimeOffset.UtcNow.ToString("O"),
+            IdentityHash: identity.IdentityHash,
+            Identity: identity.Identity,
+            Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: "bun", BunVersion: await ReadWslBunVersionAsync(wslPath, selectedDistro).ConfigureAwait(false), WslExecutablePath: wslPath, WslDistro: selectedDistro),
+            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
+
+        Directory.CreateDirectory(cacheRoot);
+        File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
+        WriteStep($"Wrote managed WSL dev sidecar stamp: {stampPath}");
+    }
+
+    private static async Task<IReadOnlyList<WslDistroInfo>> ListWslDistrosAsync(string wslPath)
+    {
+        var output = await InvokeWslHostTextAsync(
+            wslPath,
+            ["--list", "--verbose"],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            "Unable to list WSL distros for managed WSL sidecar auto-build.").ConfigureAwait(false);
+        var distros = ParseWslDistroList(output);
+        if (distros.Count == 0)
+        {
+            Fail("No installed WSL distros were reported by wsl.exe. Managed WSL sidecar auto-build requires an existing Ubuntu WSL 2 distro with a non-root default user.");
+        }
+
+        return distros;
+    }
+
+    internal static IReadOnlyList<WslDistroInfo> ParseWslDistroList(string output)
+    {
+        var distros = new List<WslDistroInfo>();
+        foreach (var rawLine in output.Replace("\0", string.Empty, StringComparison.Ordinal).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith("NAME", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var isDefault = false;
+            if (line[0] == '*')
+            {
+                isDefault = true;
+                line = line[1..].TrimStart();
+            }
+
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !int.TryParse(parts[^1], out var version))
+            {
+                continue;
+            }
+
+            distros.Add(new WslDistroInfo(parts[0], isDefault, version));
+        }
+
+        return distros;
+    }
+
+    private static async Task<string> SelectManagedWslBuildDistroAsync(string wslPath, IReadOnlyList<WslDistroInfo> distros, string? explicitDistro, string? checkoutDistro)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDistro))
+        {
+            var normalized = await ValidateManagedWslBuildDistroAsync(wslPath, explicitDistro.Trim(), distros, requireInstalled: true).ConfigureAwait(false);
+            WriteStep($"Using explicit managed WSL build distro: {normalized}");
+            return normalized;
+        }
+
+        if (!string.IsNullOrWhiteSpace(checkoutDistro)
+            && await TryValidateManagedWslBuildDistroAsync(wslPath, checkoutDistro.Trim(), distros).ConfigureAwait(false) is { } validCheckoutDistro)
+        {
+            WriteStep($"Using WSL checkout distro for managed WSL build: {validCheckoutDistro}");
+            return validCheckoutDistro;
+        }
+
+        var defaultDistro = distros.SingleOrDefault(static distro => distro.IsDefault);
+        if (defaultDistro is not null
+            && await TryValidateManagedWslBuildDistroAsync(wslPath, defaultDistro.Name, distros).ConfigureAwait(false) is { } validDefaultDistro)
+        {
+            WriteStep($"Using default Ubuntu WSL distro for managed WSL build: {validDefaultDistro}");
+            return validDefaultDistro;
+        }
+
+        var installedUbuntu = new List<string>();
+        foreach (var distro in distros.Where(static distro => IsUbuntuDistroName(distro.Name) && distro.Version == 2))
+        {
+            if (await TryValidateManagedWslBuildDistroAsync(wslPath, distro.Name, distros).ConfigureAwait(false) is { } validDistro)
+            {
+                installedUbuntu.Add(validDistro);
+            }
+        }
+
+        if (installedUbuntu.Count == 1)
+        {
+            WriteStep($"Using sole installed Ubuntu WSL 2 distro for managed WSL build: {installedUbuntu[0]}");
+            return installedUbuntu[0];
+        }
+
+        Fail("Unable to select a managed WSL build distro. Provide --managed-wsl-build-distro <UbuntuName>, or configure one existing Ubuntu WSL 2 distro with a non-root default user. Debian/non-Ubuntu, WSL 1, root-default, and ambiguous multiple-Ubuntu selections are rejected.");
+        return string.Empty;
+    }
+
+    private static async Task<string?> TryValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros)
+    {
+        try
+        {
+            return await ValidateManagedWslBuildDistroAsync(wslPath, distroName, distros, requireInstalled: false).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string> ValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros, bool requireInstalled)
+    {
+        var distro = distros.FirstOrDefault(candidate => string.Equals(candidate.Name, distroName, StringComparison.Ordinal));
+        if (distro is null)
+        {
+            if (requireInstalled)
+            {
+                Fail($"Managed WSL build distro '{distroName}' is not installed. Install/configure an Ubuntu WSL 2 distro or choose another --managed-wsl-build-distro value.");
+            }
+
+            throw new ToolFailureException($"Managed WSL build distro '{distroName}' is not installed.");
+        }
+
+        if (!IsUbuntuDistroName(distro.Name))
+        {
+            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is not an Ubuntu distro.");
+        }
+
+        if (distro.Version != 2)
+        {
+            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is WSL {distro.Version}; WSL 2 is required.");
+        }
+
+        var userId = await InvokeWslTextAsync(
+            wslPath,
+            distro.Name,
+            ["--exec", "id", "-u"],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Unable to verify default user for managed WSL build distro '{distro.Name}'.").ConfigureAwait(false);
+        if (string.Equals(userId.Trim(), "0", StringComparison.Ordinal))
+        {
+            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' has root as the default user. Configure a non-root default user before auto-building the Linux sidecar.");
+        }
+
+        return distro.Name;
+    }
+
+    private static bool IsUbuntuDistroName(string distroName)
+    {
+        return distroName.StartsWith("Ubuntu", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string> ResolveWslCacheHomeAsync(string wslPath, string distro)
+    {
+        var cacheHome = await InvokeWslTextAsync(
+            wslPath,
+            distro,
+            ["--exec", "/bin/sh", "-lc", "printf '%s' \"${XDG_CACHE_HOME:-$HOME/.cache}\""],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Unable to resolve WSL-local cache home in distro '{distro}'.").ConfigureAwait(false);
+        cacheHome = cacheHome.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(cacheHome)
+            || !cacheHome.StartsWith("/", StringComparison.Ordinal)
+            || cacheHome.StartsWith("/mnt/", StringComparison.Ordinal)
+            || string.Equals(cacheHome, "/mnt", StringComparison.Ordinal))
+        {
+            Fail($"Managed WSL sidecar auto-build requires a WSL-local cache directory, but distro '{distro}' reported XDG cache home '{cacheHome}'. Do not build in /mnt/<drive>, source checkouts, system locations, or shell profiles.");
+        }
+
+        return cacheHome;
+    }
+
+    private static async Task EnsureWslBuildToolsAsync(string wslPath, string distro, string upstreamRoot)
+    {
+        var expectedBunVersion = TryReadExpectedBunVersion(upstreamRoot);
+        var script = "command -v bun >/dev/null 2>&1 || { printf '%s\\n' 'missing required WSL-side build tool: bun'; exit 127; }; bun --version";
+        var actualBunVersion = await InvokeWslTextAsync(
+            wslPath,
+            distro,
+            ["--exec", "/bin/sh", "-lc", script],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download/bootstrap Bun.").ConfigureAwait(false);
+        actualBunVersion = actualBunVersion.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? actualBunVersion.Trim();
+        if (!string.IsNullOrWhiteSpace(expectedBunVersion)
+            && !string.Equals(actualBunVersion, expectedBunVersion, StringComparison.Ordinal))
+        {
+            Fail($"Managed WSL sidecar auto-build found Bun {actualBunVersion} in distro '{distro}', but upstream packageManager requests Bun {expectedBunVersion}. Install the matching WSL-side build toolchain; this tool does not bootstrap/download tools.");
+        }
+    }
+
+    private static async Task<string> ReadWslBunVersionAsync(string wslPath, string distro)
+    {
+        return await InvokeWslTextAsync(
+            wslPath,
+            distro,
+            ["--exec", "bun", "--version"],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Unable to read Bun version in managed WSL build distro '{distro}'.").ConfigureAwait(false);
+    }
+
+    private static string? TryReadExpectedBunVersion(string upstreamRoot)
+    {
+        var packageJsonPath = Path.Combine(upstreamRoot, "package.json");
+        if (!File.Exists(packageJsonPath))
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
+        if (!document.RootElement.TryGetProperty("packageManager", out var packageManager)
+            || packageManager.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var value = packageManager.GetString() ?? string.Empty;
+        const string prefix = "bun@";
+        return value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? value[prefix.Length..].Trim() : null;
+    }
+
+    private static async Task<string> ExportTrackedUpstreamSourceArchiveAsync(string repoRoot, GitTool git, string upstreamRoot, string identityHash)
+    {
+        var archiveDirectory = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", "source-archives");
+        Directory.CreateDirectory(archiveDirectory);
+        var archivePath = Path.Combine(archiveDirectory, $"upstream-opencode-{identityHash}.tar");
+        var gitArchivePath = git.WslDistroName is null ? archivePath : GetGitWorkingDirectory(git, archivePath);
+
+        await InvokeGitAsync(
+            git,
+            ["archive", "--format=tar", "--output", gitArchivePath, "HEAD"],
+            upstreamRoot,
+            "Unable to export tracked upstream/opencode source for managed WSL sidecar auto-build.").ConfigureAwait(false);
+        if (!File.Exists(archivePath))
+        {
+            Fail($"Git archive did not produce the expected tracked-source export '{archivePath}'.");
+        }
+
+        return archivePath;
+    }
+
+    private static async Task<string> MapWindowsPathForWslAsync(string wslPath, string distro, GitTool git, string path)
+    {
+        if (git.WslDistroName is not null && string.Equals(git.WslDistroName, distro, StringComparison.Ordinal))
+        {
+            return GetGitWorkingDirectory(git, path);
+        }
+
+        return await InvokeWslTextAsync(
+            wslPath,
+            distro,
+            ["--exec", "wslpath", "-u", path],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            $"Unable to map Windows path '{path}' into managed WSL build distro '{distro}'.").ConfigureAwait(false);
+    }
+
+    private static async Task PrepareWslBuildWorkspaceAsync(string wslPath, string distro, string workspaceRoot, string sourceRoot, string outputRoot, string linuxSourceArchive)
+    {
+        var script = string.Join("\n", new[]
+        {
+            "set -euo pipefail",
+            "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
+            "workspace=$1",
+            "source=$2",
+            "output=$3",
+            "archive=$4",
+            "case \"$workspace\" in /mnt|/mnt/*|'') fail 'Managed WSL sidecar build workspace must be WSL-local, not /mnt/<drive>.' ;; esac",
+            "case \"$source\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar source path escaped workspace.' ;; esac",
+            "case \"$output\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar output path escaped workspace.' ;; esac",
+            "[ -f \"$archive\" ] || fail 'Tracked source archive for managed WSL sidecar build is missing.'",
+            "mkdir -p -- \"$workspace\"",
+            "rm -rf -- \"$source.tmp\" \"$source.old\"",
+            "mkdir -p -- \"$source.tmp\" \"$output\"",
+            "tar -xf \"$archive\" -C \"$source.tmp\"",
+            "if find \"$source.tmp\" -type l -print -quit | grep -q .; then fail 'Tracked source archive contains symlinks; refusing managed WSL sidecar auto-build input.'; fi",
+            "if [ -d \"$source\" ]; then mv -- \"$source\" \"$source.old\"; fi",
+            "mv -- \"$source.tmp\" \"$source\"",
+            "rm -rf -- \"$source.old\"",
+        });
+
+        await InvokeWslAsync(
+            wslPath,
+            distro,
+            ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive],
+            TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
+            "Unable to prepare WSL-local managed sidecar build workspace from tracked source.").ConfigureAwait(false);
+    }
+
+    private static async Task CopyWslBuiltExecutableToDefaultCacheAsync(string wslPath, string distro, string builtExecutable, string linuxCacheExecutable)
+    {
+        var script = string.Join("\n", new[]
+        {
+            "set -euo pipefail",
+            "src=$1",
+            "dest=$2",
+            "[ -x \"$src\" ] || { printf '%s\\n' 'Managed WSL build output is missing or not executable.' >&2; exit 1; }",
+            "case \"$dest\" in /*) ;; *) printf '%s\\n' 'Managed WSL cache destination must be absolute.' >&2; exit 1 ;; esac",
+            "mkdir -p -- \"$(dirname -- \"$dest\")\"",
+            "install -m 755 -- \"$src\" \"$dest.tmp\"",
+            "mv -- \"$dest.tmp\" \"$dest\"",
+        });
+        await InvokeWslAsync(
+            wslPath,
+            distro,
+            ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-cache", builtExecutable, linuxCacheExecutable],
+            TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
+            "Unable to copy managed WSL built sidecar into the repo-local default Linux cache.").ConfigureAwait(false);
     }
 
     private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
@@ -518,6 +1000,11 @@ internal static class Program
         }
 
         return $"{os}-{architecture}";
+    }
+
+    private static bool IsWindowsHost()
+    {
+        return IsWindowsHostForTesting?.Invoke() ?? OperatingSystem.IsWindows();
     }
 
     private static SidecarLayout GetSidecarLayout(string rid)
@@ -1057,12 +1544,47 @@ internal static class Program
         return name;
     }
 
+    internal static string ResolveWslExecutablePath()
+    {
+        return ResolveWslExecutablePath(
+            WindowsRootForTesting?.Invoke() ?? Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            WslExecutableExistsForTesting ?? File.Exists,
+            Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess);
+    }
+
+    internal static string ResolveWslExecutablePath(string? windowsRoot, Func<string, bool> fileExists, bool preferSysnative = false)
+    {
+        ArgumentNullException.ThrowIfNull(fileExists);
+
+        if (string.IsNullOrWhiteSpace(windowsRoot))
+        {
+            Fail("Could not resolve WSL host executable because the Windows directory is unavailable. Managed WSL sidecar auto-build requires %SystemRoot%\\System32\\wsl.exe or %SystemRoot%\\Sysnative\\wsl.exe; ambient PATH lookup is not used.");
+        }
+
+        var root = windowsRoot!.Trim();
+        var system32 = Path.Combine(root, "System32", "wsl.exe");
+        var sysnative = Path.Combine(root, "Sysnative", "wsl.exe");
+        var candidates = preferSysnative
+            ? new[] { sysnative, system32 }
+            : new[] { system32, sysnative };
+        foreach (var candidate in candidates)
+        {
+            if (fileExists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        Fail($"Could not resolve WSL host executable. Expected '{system32}' or '{sysnative}'; ambient PATH lookup is not used.");
+        return string.Empty;
+    }
+
     private static GitTool ResolveGitTool(string repoRoot)
     {
         if (OperatingSystem.IsWindows()
             && TryResolveWslCheckout(repoRoot, out var distroName, out var linuxRepoRoot))
         {
-            var wslPath = ResolveCommandPath("wsl");
+            var wslPath = ResolveWslExecutablePath();
             var displayPath = $"{wslPath} --distribution {distroName} --exec git";
             WriteStep($"Using WSL git for WSL checkout checks: {distroName}:{linuxRepoRoot}");
             return new GitTool(wslPath, displayPath, distroName, Path.GetFullPath(repoRoot), linuxRepoRoot);
@@ -1125,9 +1647,11 @@ internal static class Program
         IReadOnlyList<string> arguments,
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment = null,
-        string failureMessage = "Command failed.")
+        string failureMessage = "Command failed.",
+        TimeSpan? timeout = null,
+        bool clearEnvironment = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true, timeout, clearEnvironment).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             FailTool(failureMessage, filePath, arguments, workingDirectory, result);
@@ -1138,9 +1662,11 @@ internal static class Program
         string filePath,
         IReadOnlyList<string> arguments,
         string workingDirectory,
-        string failureMessage)
+        string failureMessage,
+        TimeSpan? timeout = null,
+        bool clearEnvironment = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false, timeout, clearEnvironment).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             FailTool(failureMessage, filePath, arguments, workingDirectory, result);
@@ -1154,8 +1680,66 @@ internal static class Program
         IReadOnlyList<string> arguments,
         string workingDirectory)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false, timeout: null, clearEnvironment: false).ConfigureAwait(false);
         return result.ExitCode == 0 ? result.CombinedOutput.Trim() : null;
+    }
+
+    private static Task InvokeWslAsync(
+        string wslPath,
+        string distro,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        string failureMessage)
+    {
+        var invocation = CreateWslInvocation(wslPath, distro, arguments);
+        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true);
+    }
+
+    private static Task<string> InvokeWslTextAsync(
+        string wslPath,
+        string distro,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        string failureMessage)
+    {
+        var invocation = CreateWslInvocation(wslPath, distro, arguments);
+        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, timeout, clearEnvironment: true);
+    }
+
+    private static Task<string> InvokeWslHostTextAsync(
+        string wslPath,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        string failureMessage)
+    {
+        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, timeout, clearEnvironment: true);
+    }
+
+    private static ToolInvocation CreateWslInvocation(string wslPath, string distro, IReadOnlyList<string> arguments)
+    {
+        var wslArguments = new List<string> { "--distribution", distro };
+        wslArguments.AddRange(arguments);
+        return new ToolInvocation(wslPath, wslArguments, GetWindowsToolWorkingDirectory());
+    }
+
+    private static Dictionary<string, string> CreateWslHostEnvironment()
+    {
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        AddAllowedHostEnvironment(environment, "SystemRoot");
+        AddAllowedHostEnvironment(environment, "WINDIR");
+        AddAllowedHostEnvironment(environment, "ComSpec");
+        AddAllowedHostEnvironment(environment, "TEMP");
+        AddAllowedHostEnvironment(environment, "TMP");
+        return environment;
+    }
+
+    private static void AddAllowedHostEnvironment(Dictionary<string, string> environment, string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            environment[name] = value;
+        }
     }
 
     private static Task InvokeGitAsync(
@@ -1265,8 +1849,16 @@ internal static class Program
         IReadOnlyList<string> arguments,
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
-        bool streamOutput)
+        bool streamOutput,
+        TimeSpan? timeout,
+        bool clearEnvironment)
     {
+        var request = new ProcessRequest(filePath, arguments.ToArray(), workingDirectory, environment is null ? null : new Dictionary<string, string>(environment), streamOutput, timeout, clearEnvironment);
+        if (ProcessRunnerForTesting is not null)
+        {
+            return await ProcessRunnerForTesting(request).ConfigureAwait(false);
+        }
+
         var startInfo = new ProcessStartInfo
         {
             FileName = filePath,
@@ -1280,6 +1872,11 @@ internal static class Program
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
+        }
+
+        if (clearEnvironment)
+        {
+            startInfo.Environment.Clear();
         }
 
         if (environment is not null)
@@ -1302,7 +1899,16 @@ internal static class Program
 
         var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, streamOutput ? Console.Out : null);
         var stderrTask = CaptureProcessOutputAsync(process.StandardError, streamOutput ? Console.Error : null);
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        using var cancellation = timeout is null ? null : new CancellationTokenSource(timeout.Value);
+        try
+        {
+            await process.WaitForExitAsync(cancellation?.Token ?? CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            TryKillProcess(process);
+            throw new ToolFailureException($"Timed out after {timeout} waiting for command: {FormatCommand(filePath, arguments)}");
+        }
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
         return new ProcessResult(process.ExitCode, stdout, stderr);
@@ -1323,6 +1929,20 @@ internal static class Program
         }
 
         return builder.ToString();
+    }
+
+    private static void TryKillProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static void AppendLimited(StringBuilder builder, string value)
@@ -1462,7 +2082,7 @@ Ensures the repo-recorded current-RID OpenCode dev sidecar is built, cached, pro
 
 Usage:
   dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <sample-output-dir> [--configuration Debug] [--repo-root <path>] [--dev-version <version>] [--force]
-  dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <app-output-dir> --managed-wsl-package-only --managed-wsl-package-source <linux-opencode-executable> [--repo-root <path>] [--dev-version <version>]
+  dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <app-output-dir> --managed-wsl-package-only [--managed-wsl-package-source <linux-opencode-executable>] [--managed-wsl-build-distro <UbuntuName>] [--repo-root <path>] [--dev-version <version>]
 
 Options:
   --target-dir                   Required app output directory.
@@ -1472,7 +2092,8 @@ Options:
   --force                        Rebuild even when cache stamp and executable hash are current.
   --include-managed-wsl-package  Also emit opencode-runtime/linux-x64 archive/manifest for packaged Ubuntu WSL use.
   --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.
-  --managed-wsl-package-source   Raw Linux-x64 opencode executable source to package. Archive sources are rejected for this slice. If omitted, the repo-local linux-x64 dev cache is used.
+  --managed-wsl-package-source   Trusted raw Linux-x64 opencode executable source to package. Archive sources are rejected. If omitted, the stamped repo-local linux-x64 dev cache is reused or auto-built from WSL build tools.
+  --managed-wsl-build-distro     Ubuntu WSL 2 distro to use for auto-building the default linux-x64 package source. If omitted, the WSL checkout distro, default Ubuntu, or sole Ubuntu distro is selected conservatively.
 """);
     }
 
@@ -1487,6 +2108,7 @@ internal sealed record CommandLineOptions(
     bool IncludeManagedWslPackage,
     bool ManagedWslPackageOnly,
     string? ManagedWslPackageSource,
+    string? ManagedWslBuildDistro,
     string? RepoRoot,
     string? DevVersion,
     bool ShowHelp)
@@ -1499,6 +2121,7 @@ internal sealed record CommandLineOptions(
         var includeManagedWslPackage = false;
         var managedWslPackageOnly = false;
         string? managedWslPackageSource = null;
+        string? managedWslBuildDistro = null;
         string? repoRoot = null;
         string? devVersion = null;
 
@@ -1509,7 +2132,7 @@ internal sealed record CommandLineOptions(
             {
                 case "--help":
                 case "-h":
-                    return new CommandLineOptions(string.Empty, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, repoRoot, devVersion, ShowHelp: true);
+                    return new CommandLineOptions(string.Empty, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, managedWslBuildDistro, repoRoot, devVersion, ShowHelp: true);
                 case "--target-dir":
                     targetDir = ReadRequiredValue(args, ref index, arg);
                     break;
@@ -1534,6 +2157,9 @@ internal sealed record CommandLineOptions(
                 case "--managed-wsl-package-source":
                     managedWslPackageSource = ReadRequiredValue(args, ref index, arg);
                     break;
+                case "--managed-wsl-build-distro":
+                    managedWslBuildDistro = ReadRequiredValue(args, ref index, arg);
+                    break;
                 default:
                     throw new ToolFailureException($"Unknown argument '{arg}'. Use --help for usage.");
             }
@@ -1554,7 +2180,7 @@ internal sealed record CommandLineOptions(
             includeManagedWslPackage = true;
         }
 
-        return new CommandLineOptions(targetDir, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, repoRoot, devVersion, ShowHelp: false);
+        return new CommandLineOptions(targetDir, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, managedWslBuildDistro, repoRoot, devVersion, ShowHelp: false);
     }
 
     private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
@@ -1595,7 +2221,7 @@ internal sealed record SidecarIdentityInputs(
     string EnsureScriptSha256,
     string EnsureToolProjectSha256);
 
-internal sealed record ToolStamp(string GitPath, string BunPath, string BunVersion);
+internal sealed record ToolStamp(string GitPath, string BunPath, string BunVersion, string? WslExecutablePath = null, string? WslDistro = null);
 
 internal sealed record CacheStamp(string Root, string ExecutablePath, string ExecutableSha256, string Version);
 
@@ -1617,6 +2243,8 @@ internal sealed record WindowsBuildWorkspaceStamp(
     string ExcludedNamesVersion,
     string[] ExcludedNames);
 
+internal sealed record WslDistroInfo(string Name, bool IsDefault, int Version);
+
 internal sealed record GitTool(
     string FilePath,
     string DisplayPath,
@@ -1625,6 +2253,15 @@ internal sealed record GitTool(
     string? LinuxRepoRoot);
 
 internal sealed record ToolInvocation(string FilePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
+
+internal sealed record ProcessRequest(
+    string FilePath,
+    IReadOnlyList<string> Arguments,
+    string WorkingDirectory,
+    IReadOnlyDictionary<string, string>? Environment,
+    bool StreamOutput,
+    TimeSpan? Timeout,
+    bool ClearEnvironment);
 
 internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
 {

@@ -34,7 +34,7 @@ if errorlevel 1 (
 )
 
 echo Ensuring OpenCode dev sidecar and managed WSL package asset...
-dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%"
+dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%" --include-managed-wsl-package
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
     echo OpenCode dev sidecar setup failed with exit code !EXIT_CODE!. 1>&2

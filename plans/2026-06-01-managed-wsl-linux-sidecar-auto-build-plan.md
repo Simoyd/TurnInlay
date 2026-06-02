@@ -4,7 +4,7 @@ Date: 2026-06-01
 
 ## Status
 
-- Phase: planning only.
+- Phase: implementation complete with source/fake validation in progress; live Windows/WSL launcher and runtime proof remains manual/not run.
 - Branch context: follows `ai/wsl-windows-sidecar-investigation` after the managed Ubuntu WSL source path and post-merge launcher/package fixes landed.
 - Problem: `run-windows.cmd` and `debug-windows.cmd` now request the managed WSL `linux-x64` package asset, but `OpenCodeAvalonia.SidecarEnsure` still fails when the repo-local Linux sidecar executable cache is missing. That leaves a hidden manual prerequisite for the exact Windows smoke the user wants to run.
 - Desired outcome: from a Windows dev/smoke launcher, the tool must build the repo-selected Linux `linux-x64` custom OpenCode sidecar automatically when the packaged WSL asset source is missing, then package it into the app output before the host launches.
@@ -195,6 +195,15 @@ Live/manual validation before claiming the Windows smoke is ready:
 - Select Windows/local and managed Ubuntu WSL targets and verify both startup paths.
 - Keep `Risk=RuntimeSidecar` blocked until `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is supplied, unless the validation lane also provisions that artifact.
 
+## Implementation Validation Record
+
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter FullyQualifiedName~SidecarEnsureManagedWslPackageTests`: passed, 8 tests.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed across Core, Runtime, Controls, DebugHost, ZellijSampleHost, and LspBroker test projects.
+- `git diff --check`: passed.
+- Conflict-marker scan over `*.cs`, `*.csproj`, `*.cmd`, and `*.md`: passed after classifying the only match as an intentional Setext-heading test fixture line in `OpenCodeMarkdownRendererTests.cs`.
+- Live Windows launcher, GUI, WSL sidecar server, and runtime managed WSL session proof: not run by agent; remains manual/operator-owned under current task constraints.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -215,3 +224,8 @@ Live/manual validation before claiming the Windows smoke is ready:
 - [x] Ran five max-confidence read-only review lanes covering product scope, tooling feasibility, security/safety, validation proof, and Windows/WSL operations.
 - [x] Tightened the plan after review: prewarm must be auto-build-capable, package-only must also trigger auto-build, default Linux cache reuse needs stamp/hash/version validation, WSL calls need hardened `wsl.exe` resolution and environment allowlisting, source export must avoid untracked/unsafe inputs, command timeouts and fake process seams are required, cold/warm validation is required, and the manual blocker ledger now uses the repo-required shape.
 - [x] Recorded user decision resolving the toolchain question: WSL-side build tools may be required environment setup; the run/debug command must still build the Linux sidecar executable because it is part of the product.
+- [x] Implemented SidecarEnsure default managed WSL `linux-x64` cache auto-build for both `--include-managed-wsl-package` and `--managed-wsl-package-only` when the stamped cache is missing or stale.
+- [x] Preserved explicit `--managed-wsl-package-source` as a trusted raw-executable override and kept archive source rejection.
+- [x] Added hardened WSL executable resolution, conservative Ubuntu WSL 2/non-root build distro selection, WSL-local app/tool build cache usage, tracked-source `git archive` export, bounded WSL command timeouts, allowlisted host environment variables, and early Bun/toolchain failure text without bootstrap/download behavior.
+- [x] Wired `run-windows.cmd` and `debug-windows.cmd` prewarm calls to pass `--include-managed-wsl-package` so package-only MSBuild targets can reuse the stamped Linux cache.
+- [x] Added focused source tests for cold-cache auto-build/package output, warm-cache reuse, explicit override behavior, archive rejection, launcher prewarm flag, missing Bun failure, hardened WSL command environment/timeout shape, and no sudo/profile/global/broad cleanup command shape.

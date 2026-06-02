@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.SidecarEnsure;
 using Xunit;
@@ -134,6 +135,138 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslPackageOnlyAutoBuildsColdDefaultCacheAndEmitsPackage()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var output = Path.Combine(root, "app output");
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        try
+        {
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    output,
+                    "--repo-root",
+                    repo.Root,
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-build-distro",
+                    "Ubuntu",
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(1, fakeRunner.BuildCopyCount);
+        Assert.Contains(fakeRunner.Requests, request => IsGitArchiveCommand(request));
+        Assert.All(fakeRunner.WslRequests, request =>
+        {
+            Assert.Equal(repo.WslPath, request.FilePath);
+            Assert.True(request.ClearEnvironment);
+            Assert.NotNull(request.Timeout);
+            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => pair.Key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => string.Equals(pair.Key, "WSLENV", StringComparison.OrdinalIgnoreCase));
+        });
+
+        var scripts = fakeRunner.WslRequests.SelectMany(static request => ExtractShellScripts(request.Arguments)).ToArray();
+        Assert.Contains(scripts, script => script.Contains("$HOME/.cache", StringComparison.Ordinal));
+        Assert.Contains(scripts, script => script.Contains("tar -xf", StringComparison.Ordinal));
+        Assert.Contains(scripts, script => script.Contains("install -m 755", StringComparison.Ordinal));
+        Assert.DoesNotContain(scripts, script => script.Contains("sudo", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains(".bashrc", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains(".profile", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains("wsl --shutdown", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains("wsl --terminate", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains("pkill", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(scripts, script => script.Contains("rm -rf -- /", StringComparison.Ordinal));
+
+        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
+        var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
+        Assert.True(File.Exists(archivePath), archivePath);
+        Assert.True(File.Exists(manifestPath), manifestPath);
+        OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            manifestPath,
+            archivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+
+        var cacheStamp = Path.Combine(repo.Root, "artifacts", "opencode-sidecars", "dev", OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "linux-x64", "opencode-dev-sidecar.stamp.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(cacheStamp));
+        Assert.Equal("linux-x64", document.RootElement.GetProperty("identity").GetProperty("runtimeIdentifier").GetString());
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, document.RootElement.GetProperty("identity").GetProperty("parentGitlink").GetString());
+        Assert.Equal("Ubuntu", document.RootElement.GetProperty("tools").GetProperty("wslDistro").GetString());
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyReusesWarmStampedDefaultCacheWithoutWslBuild()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var coldRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(coldRunner);
+        try
+        {
+            var coldExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "cold"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(0, coldExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        var warmRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(warmRunner);
+        try
+        {
+            var warmExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "warm"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(0, warmExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(1, coldRunner.BuildCopyCount);
+        Assert.Empty(warmRunner.WslRequests);
+        Assert.Equal(0, warmRunner.BuildCopyCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyFailsClearlyWhenWslBunToolIsMissing()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo) { BunAvailable = false };
+        InstallProgramTestHooks(fakeRunner);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                ["--target-dir", Path.Combine(root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        var message = error.ToString();
+        Assert.Contains("requires Bun", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("does not download/bootstrap", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, fakeRunner.InstallCommandCount);
+        Assert.Equal(0, fakeRunner.BuildCommandCount);
+        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+    }
+
+    [Fact]
     public void SampleHostProjectsWireManagedWslPackagingForBuildAndPublish()
     {
         foreach (var relativePath in new[]
@@ -160,6 +293,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         {
             var script = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
             Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", script, StringComparison.Ordinal);
+            Assert.Contains("--include-managed-wsl-package", script, StringComparison.Ordinal);
             Assert.Contains("managed WSL package asset", script, StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -208,6 +342,39 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         });
     }
 
+    private static void InstallProgramTestHooks(RecordingSidecarEnsureProcessRunner fakeRunner)
+    {
+        Program.ProcessRunnerForTesting = fakeRunner.RunAsync;
+        Program.IsWindowsHostForTesting = () => true;
+        Program.WindowsRootForTesting = () => fakeRunner.Repo.WindowsRoot;
+        Program.WslExecutableExistsForTesting = path => string.Equals(path, fakeRunner.Repo.WslPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void ResetProgramTestHooks()
+    {
+        Program.ProcessRunnerForTesting = null;
+        Program.IsWindowsHostForTesting = null;
+        Program.WindowsRootForTesting = null;
+        Program.WslExecutableExistsForTesting = null;
+    }
+
+    private static bool IsGitArchiveCommand(ProcessRequest request)
+    {
+        return Path.GetFileNameWithoutExtension(request.FilePath).Equals("git", StringComparison.OrdinalIgnoreCase)
+            && request.Arguments.Contains("archive", StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<string> ExtractShellScripts(IReadOnlyList<string> arguments)
+    {
+        for (var index = 0; index < arguments.Count - 1; index++)
+        {
+            if (string.Equals(arguments[index], "-lc", StringComparison.Ordinal))
+            {
+                yield return arguments[index + 1];
+            }
+        }
+    }
+
     private static string ResolveRepoRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -222,5 +389,208 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         throw new InvalidOperationException("Unable to resolve repository root for sidecar ensure tests.");
+    }
+
+    private sealed class FakeSidecarEnsureRepo : IDisposable
+    {
+        private FakeSidecarEnsureRepo(string root)
+        {
+            Root = root;
+            WindowsRoot = Path.Combine(root, "Windows");
+            WslPath = Path.Combine(WindowsRoot, "System32", "wsl.exe");
+        }
+
+        public string Root { get; }
+
+        public string WindowsRoot { get; }
+
+        public string WslPath { get; }
+
+        public string UpstreamRoot => Path.Combine(Root, "upstream", "opencode");
+
+        public string CacheExecutable => Path.Combine(Root, "artifacts", "opencode-sidecars", "dev", OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "linux-x64", "runtimes", "linux-x64", "native", "opencode");
+
+        public byte[] BuiltExecutableBytes { get; } = "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n"u8.ToArray();
+
+        public static FakeSidecarEnsureRepo Create(string parent)
+        {
+            var repo = new FakeSidecarEnsureRepo(Path.Combine(parent, "repo"));
+            Directory.CreateDirectory(repo.Root);
+            Directory.CreateDirectory(Path.GetDirectoryName(repo.WslPath)!);
+            File.WriteAllText(repo.WslPath, string.Empty);
+            File.WriteAllText(Path.Combine(repo.Root, "OpenCodeAvalonia.sln"), string.Empty);
+            WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"), "sidecar ensure source");
+            WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
+            WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"packageManager\":\"bun@1.2.3\"}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), "lock");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"version\":\"1.15.10\"}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "build");
+            return repo;
+        }
+
+        public void Dispose()
+        {
+        }
+
+        private static void WriteText(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text, Encoding.UTF8);
+        }
+    }
+
+    private sealed class RecordingSidecarEnsureProcessRunner
+    {
+        public RecordingSidecarEnsureProcessRunner(FakeSidecarEnsureRepo repo)
+        {
+            Repo = repo;
+        }
+
+        public FakeSidecarEnsureRepo Repo { get; }
+
+        public bool BunAvailable { get; init; } = true;
+
+        public List<ProcessRequest> Requests { get; } = [];
+
+        public List<ProcessRequest> WslRequests { get; } = [];
+
+        public int InstallCommandCount { get; private set; }
+
+        public int BuildCommandCount { get; private set; }
+
+        public int BuildCopyCount { get; private set; }
+
+        public Task<ProcessResult> RunAsync(ProcessRequest request)
+        {
+            Requests.Add(request);
+            if (string.Equals(request.FilePath, Repo.WslPath, StringComparison.OrdinalIgnoreCase))
+            {
+                WslRequests.Add(request);
+                return Task.FromResult(HandleWsl(request));
+            }
+
+            if (Path.GetFileNameWithoutExtension(request.FilePath).Equals("git", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(HandleGit(request));
+            }
+
+            return Task.FromResult(new ProcessResult(0, string.Empty, string.Empty));
+        }
+
+        private ProcessResult HandleGit(ProcessRequest request)
+        {
+            if (request.Arguments.SequenceEqual(["rev-parse", "--show-toplevel"], StringComparer.Ordinal))
+            {
+                return Success(Repo.Root);
+            }
+
+            if (request.Arguments.SequenceEqual(["rev-parse", "HEAD:upstream/opencode"], StringComparer.Ordinal)
+                || request.Arguments.SequenceEqual(["rev-parse", "HEAD"], StringComparer.Ordinal))
+            {
+                return Success(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+            }
+
+            if (request.Arguments.SequenceEqual(["status", "--porcelain", "--untracked-files=no"], StringComparer.Ordinal)
+                || request.Arguments.Contains("submodule", StringComparer.Ordinal))
+            {
+                return Success(string.Empty);
+            }
+
+            if (request.Arguments.Contains("archive", StringComparer.Ordinal))
+            {
+                var outputIndex = Array.IndexOf(request.Arguments.ToArray(), "--output");
+                var archivePath = request.Arguments[outputIndex + 1];
+                WriteTrackedSourceArchive(archivePath);
+                return Success(string.Empty);
+            }
+
+            return Success(string.Empty);
+        }
+
+        private ProcessResult HandleWsl(ProcessRequest request)
+        {
+            Assert.True(request.ClearEnvironment);
+            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => string.Equals(pair.Key, "WSLENV", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => pair.Key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase));
+
+            if (request.Arguments.SequenceEqual(["--list", "--verbose"], StringComparer.Ordinal))
+            {
+                return Success("  NAME STATE VERSION\n* Ubuntu Running 2\n");
+            }
+
+            if (request.Arguments.Contains("id", StringComparer.Ordinal) && request.Arguments.Contains("-u", StringComparer.Ordinal))
+            {
+                return Success("1000\n");
+            }
+
+            var script = ExtractShellScripts(request.Arguments).FirstOrDefault() ?? string.Empty;
+            if (script.Contains("XDG_CACHE_HOME", StringComparison.Ordinal) && script.Contains("printf '%s'", StringComparison.Ordinal))
+            {
+                return Success("/home/test/.cache\n");
+            }
+
+            if (script.Contains("command -v bun", StringComparison.Ordinal))
+            {
+                return BunAvailable ? Success("1.2.3\n") : new ProcessResult(127, string.Empty, "missing required WSL-side build tool: bun\n");
+            }
+
+            if (request.Arguments.Contains("wslpath", StringComparer.Ordinal))
+            {
+                return Success("/mnt/c/OpenCodeAvalonia/fake-path\n");
+            }
+
+            if (request.Arguments.Contains("bun", StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal))
+            {
+                InstallCommandCount++;
+                return Success(string.Empty);
+            }
+
+            if (script.Contains("bun run build", StringComparison.Ordinal))
+            {
+                BuildCommandCount++;
+                return Success(string.Empty);
+            }
+
+            if (request.Arguments.Contains("--version", StringComparer.Ordinal))
+            {
+                return Success(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion + "\n");
+            }
+
+            if (script.Contains("install -m 755", StringComparison.Ordinal))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Repo.CacheExecutable)!);
+                File.WriteAllBytes(Repo.CacheExecutable, Repo.BuiltExecutableBytes);
+                BuildCopyCount++;
+                return Success(string.Empty);
+            }
+
+            return Success(string.Empty);
+        }
+
+        private static ProcessResult Success(string output)
+        {
+            return new ProcessResult(0, output, string.Empty);
+        }
+
+        private void WriteTrackedSourceArchive(string archivePath)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(archivePath)!);
+            using var output = File.Create(archivePath);
+            using var writer = new TarWriter(output, leaveOpen: false);
+            WriteTarEntry(writer, "package.json", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "package.json")));
+            WriteTarEntry(writer, "bun.lock", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "bun.lock")));
+            WriteTarEntry(writer, "packages/opencode/package.json", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "opencode", "package.json")));
+            WriteTarEntry(writer, "packages/opencode/script/build.ts", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "opencode", "script", "build.ts")));
+        }
+
+        private static void WriteTarEntry(TarWriter writer, string name, byte[] bytes)
+        {
+            using var input = new MemoryStream(bytes);
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+            {
+                DataStream = input,
+                Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead,
+            });
+        }
     }
 }
