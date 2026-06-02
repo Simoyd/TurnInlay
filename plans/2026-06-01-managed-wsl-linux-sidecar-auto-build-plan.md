@@ -9,7 +9,7 @@ Date: 2026-06-01
 - Problem: `run-windows.cmd` and `debug-windows.cmd` now request the managed WSL `linux-x64` package asset, but `OpenCodeAvalonia.SidecarEnsure` still fails when the repo-local Linux sidecar executable cache is missing. That leaves a hidden manual prerequisite for the exact Windows smoke the user wants to run.
 - Desired outcome: from a Windows dev/smoke launcher, the tool must build the repo-selected Linux `linux-x64` custom OpenCode sidecar automatically when the packaged WSL asset source is missing, then package it into the app output before the host launches.
 - Support posture: this plan removes the hidden dev-smoke packaging prerequisite. It does not by itself prove live managed WSL runtime startup, GUI behavior, or cleanup.
-- Max-confidence review: complete on 2026-06-01 with five read-only `investigate`/xhigh lanes. Current confidence is high for the source/tooling direction, with one human decision remaining around whether the tool may download/bootstrap Bun into a WSL-local tool cache.
+- Max-confidence review: complete on 2026-06-01 with five read-only `investigate`/xhigh lanes. Current confidence is high for the source/tooling direction. The user resolved the toolchain decision: WSL-side build tools may be an environment prerequisite, but the Linux sidecar executable itself must be built by the run/debug command when absent.
 
 ## Human Decisions
 
@@ -17,6 +17,7 @@ Locked by current user clarification:
 
 - The Windows dev/smoke launcher route must not require the operator to manually prebuild or manually point at the Linux sidecar executable.
 - The script/tooling should do the build work automatically when possible and fail with a clear actionable error only for real external prerequisites.
+- User clarification, 2026-06-01: assuming the Linux-side build tools are installed is acceptable environment setup. The required behavior is that `run-windows.cmd`/`debug-windows.cmd` build the Linux sidecar executable because the sidecar is part of the product.
 
 Default assumptions unless explicitly changed:
 
@@ -24,7 +25,7 @@ Default assumptions unless explicitly changed:
 - The auto-build path is development/smoke tooling only. Packaged runtime execution must still consume packaged immutable assets and must not depend on a repo checkout, Git, Bun, submodules, or wrapper scripts.
 - Official/ambient OpenCode sidecars remain rejected. The auto-build must produce the repo-selected custom sidecar from the parent-recorded `upstream/opencode` gitlink.
 - The tool may initialize/update `upstream/opencode` in the source checkout and write ignored repo/tool artifacts as the existing dev sidecar workflow already does. It must not mutate the operator-selected workspace, WSL system locations, shell profiles, global `PATH`, or arbitrary WSL user files outside app/tool-owned cache roots.
-- If WSL-side build tooling such as Bun is unavailable, the preferred implementation should either use a repo/tool-owned WSL-local dev-tool cache or fail with one clear message. It must not silently rely on undocumented operator setup.
+- If WSL-side build tooling such as Bun is unavailable, fail with one clear message naming the missing tool/prerequisite. Do not silently rely on it, but do not bootstrap/download build tools in this plan.
 
 ## Max-Confidence Review Synthesis
 
@@ -55,9 +56,9 @@ Synthesized defaults and refinements:
 - Existing dev-tooling source-checkout mutations remain allowed only for the current source checkout workflow: `upstream/opencode` submodule init/update and ignored repo/tool artifacts. The “do not mutate workspace” rule means do not mutate the operator-selected workspace or WSL system/profile/global locations.
 - Validation must prove cold and warm behavior separately: cold missing Linux cache triggers build/package; warm rerun reuses the stamped cache without duplicate expensive build.
 
-Human decision from review:
+Human decision from review, resolved by user clarification:
 
-- WSL-side Bun/toolchain bootstrap remains open. If the requirement is truly no Bun prerequisite, approve pinned Bun bootstrap/download into a tool-owned WSL-local cache with recorded version/source/hash/network-failure policy. If not approved, the implementation must fail clearly with the exact missing WSL-side Bun/toolchain prerequisite; that removes the Linux sidecar prebuild prerequisite but still leaves a build-tool prerequisite.
+- Do not bootstrap/download Bun or other Linux build tools in this plan. WSL-side build tools are acceptable environment prerequisites. The implementation must fail clearly when they are missing, but the operator must never have to manually prebuild or provide the Linux sidecar executable.
 
 ## Goal
 
@@ -131,14 +132,17 @@ Running either top-level Windows launcher should have one coherent path:
 - Write a Linux raw-executable cache stamp next to the default cache source, including parent gitlink, upstream commit, selected dev/release version, RID, executable hash, build distro, build workspace identity, and tool versions. Package the default source only when this stamp matches.
 - Then run the existing package step to create the runtime-compatible `tar.gz` and manifest in app output.
 
-### Phase 5: Toolchain Handling Without Hidden Setup
+### Phase 5: Toolchain Handling Without Hidden Sidecar Setup
 
-The implementation must make the WSL-side Bun/toolchain behavior explicit. This is the only open human decision from max-confidence review. Acceptable paths, in preference order:
+The implementation must make the WSL-side Bun/toolchain behavior explicit. The user has accepted Linux-side build tools as environment setup, while rejecting the Linux sidecar executable as a manual prerequisite.
 
-1. If the user approves no-hidden-step tool bootstrap, use a repo/tool-owned WSL-local Bun/tool cache. Pin the Bun version to the repo/upstream-selected `packageManager` version, record download source and SHA-256 policy, and never write system locations or shell profiles.
-2. If tool bootstrap is not accepted or not implemented, fail with one exact message naming the missing WSL-side Bun/toolchain and the command/environment needed. This is worse for “magic” but still better than a hidden Linux sidecar source prerequisite.
+Required behavior:
 
-Current user direction strongly favors route 1, but network/download bootstrap needs explicit approval before implementation.
+- Detect required WSL-side build tools before the expensive build stage, including Bun at the repo/upstream-selected `packageManager` version when practical.
+- Do not install, download, or bootstrap Bun/toolchain pieces in this plan.
+- Fail with one exact message naming the missing WSL-side tool and the command/environment needed.
+- Treat missing tools as environment setup, not as a sidecar prebuild gap.
+- Continue to build the Linux sidecar executable automatically once required build tools are present.
 
 ### Phase 6: Wire Top-Level Launchers And MSBuild Targets
 
@@ -196,8 +200,8 @@ Live/manual validation before claiming the Windows smoke is ready:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Existing WSL 2 Ubuntu distro | Windows launcher auto-build and managed WSL runtime proof | Existing installed WSL 2 Ubuntu distro with non-root default user | App/tool must not install WSL or Ubuntu under current scope | Fail clearly when missing/invalid | Default requirement recorded; live proof not yet accepted | Open external prerequisite | Validate during implementation tests with fakes; live proof requires operator environment. |
-| WSL-side Bun/toolchain bootstrap | No hidden setup for launcher-side Linux sidecar build | Human approval for pinned Bun download/bootstrap into tool-owned WSL cache, or acceptance that missing Bun fails clearly | Network download/tool bootstrap changes external mutation and supply-chain posture | Conservative fallback is clear missing-tool failure | Not yet confirmed | Open human decision | Ask user whether pinned tool-owned Bun bootstrap is allowed before implementation. |
-| Network access for tool bootstrap | Fully automatic no-hidden-step build if Bun is absent | Network availability and approved pinned source/hash policy if bootstrap is chosen | Agent cannot guarantee operator network or approve supply-chain policy alone | Fail clearly if network unavailable or bootstrap not approved | Not yet confirmed | Conditional blocker | Record chosen policy and error path in implementation plan/update. |
+| WSL-side Bun/toolchain availability | Linux sidecar executable auto-build from the launcher | WSL-side build tools installed in the selected Ubuntu distro | App/tool must not install/download/bootstrap build tools under the resolved user decision | Fail clearly with exact missing-tool setup message | User accepted build tools as environment setup on 2026-06-01 | External prerequisite, not product blocker | Detect early and fail clearly; continue building the sidecar automatically when tools are present. |
+| Network access for tool bootstrap | Not applicable after user decision | None for this plan | Tool bootstrap/download is out of scope | No bootstrap fallback; missing tools fail clearly | User accepted environment setup on 2026-06-01 | Closed for this plan | Do not implement tool download/bootstrap unless a later user decision reopens it. |
 | Live Windows launcher proof | Claim that `run-windows.cmd` works from cold cache | Operator-authorized Windows execution with Linux cache absent | Agents must not launch GUI/Windows app by default | Source/fake tests only until manual proof | Not accepted | Blocked/not run | Run manually after implementation, capture package tree and startup result. |
 | RuntimeSidecar risk proof | Broader runtime sidecar support validation | Valid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` current-RID artifact root/executable | Missing artifact root in prior validation | Keep classified separately from WSL auto-build proof | Not accepted | Blocked by artifact root unless separately supplied | Provide artifact root and rerun risk suite when required. |
 
@@ -210,3 +214,4 @@ Live/manual validation before claiming the Windows smoke is ready:
 - [x] Recorded the open toolchain decision and validation gates before claiming the Windows smoke route is ready.
 - [x] Ran five max-confidence read-only review lanes covering product scope, tooling feasibility, security/safety, validation proof, and Windows/WSL operations.
 - [x] Tightened the plan after review: prewarm must be auto-build-capable, package-only must also trigger auto-build, default Linux cache reuse needs stamp/hash/version validation, WSL calls need hardened `wsl.exe` resolution and environment allowlisting, source export must avoid untracked/unsafe inputs, command timeouts and fake process seams are required, cold/warm validation is required, and the manual blocker ledger now uses the repo-required shape.
+- [x] Recorded user decision resolving the toolchain question: WSL-side build tools may be required environment setup; the run/debug command must still build the Linux sidecar executable because it is part of the product.
