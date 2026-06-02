@@ -4,24 +4,25 @@ Date: 2026-06-02
 
 ## Status
 
-- Phase: planning / ready for implementation on `ai/wsl-windows-sidecar-investigation`.
+- Phase: planning / ready for implementation on `ai/wsl-windows-sidecar-investigation` after user correction that the UI itself should be common.
 - Branch context: this plan lives directly on the WSL branch after `ai/wsl-picker-plan` was merged/pushed into `origin/ai/wsl-windows-sidecar-investigation`, the local WSL worktree was fast-forwarded to `33000ee5c3577a550fe6d8f6d482c0767a8a0b5f`, and the merged child picker worktree/branch was removed.
-- User correction: the prior DebugHost-first picker implementation is insufficient because Zellij SampleHost also needs the managed WSL distro picker and WSL UNC folder browse UX.
-- Current recommendation: share fragile managed WSL workspace logic internally, keep visual layout host-owned, and implement the UX in Zellij SampleHost's workspace dialogs instead of creating a common visual control.
-- Current confidence: high for internal shared logic plus host-owned UI; manual Windows picker proof remains required before stable native Browse WSL support claims.
+- User corrections: the prior DebugHost-first picker implementation is insufficient because Zellij SampleHost also needs the managed WSL distro picker and WSL UNC folder browse UX; the picker UI should be a common component rather than each host having a custom/special copy; and Zellij's pane chrome/session menu must keep a usable workspace-change affordance when a managed WSL pane is not started or has failed before a user prompt.
+- Current recommendation: build one shared sample-host managed WSL workspace picker component backed by shared internal runtime semantics. DebugHost and Zellij should embed/adapt the same picker component, while each host still owns apply/cancel/start/switch lifecycle.
+- Current confidence: high for shared sample-host UI plus internal shared runtime semantics; manual Windows picker proof remains required before stable native Browse WSL support claims.
 
 ## Human Decisions
 
 Resolved by conversation:
 
 - Both DebugHost and Zellij SampleHost should expose the managed WSL distro picker and WSL UNC browse UX.
+- The distro/path/browse/check UI should be common rather than custom-special per host.
+- Zellij's individual-pane chrome/menu workspace action must not strand a not-started/startup-failed managed WSL pane with no way to change distro/path again.
 - Work should continue directly on `ai/wsl-windows-sidecar-investigation`.
 - The merged picker child worktree/branch should be removed when safe; this was completed before this plan was written.
 
-Defaulted by xhigh investigation:
+Defaults retained from xhigh investigation unless superseded by the user correction:
 
-- Do not create a common visual Avalonia control for this slice. DebugHost has a persistent startup panel; Zellij has add/edit/pane-override workspace dialogs with different lifecycles.
-- Share non-visual WSL workspace semantics, not shell layout.
+- Share non-visual WSL workspace semantics and make the picker UI common, but do not let the common component own host-specific apply/start/switch/cancel policy.
 - Keep first-slice distro support aligned with current runtime: `Ubuntu` and `Ubuntu-*` only, plus WSL2/non-root/Ubuntu identity validation.
 - Do not expose a public `OpenCodeControl` or public runtime API for WSL picker UX.
 
@@ -31,12 +32,15 @@ Make the managed Ubuntu WSL workspace picker/browse UX work consistently in both
 
 1. Preserve the already-implemented DebugHost behavior.
 2. Add equivalent Zellij SampleHost behavior in all relevant workspace dialogs.
-3. Avoid duplicating fragile WSL command/path parsing logic between sample hosts.
-4. Preserve host-owned layout/workflow and the reusable control/runtime product boundary.
+3. Replace custom-special picker UI with one shared sample-host picker component that both hosts use.
+4. Avoid duplicating fragile WSL command/path parsing logic between sample hosts.
+5. Fix Zellij pane chrome/session-menu workspace change availability so not-started/startup-failed managed WSL panes can be retargeted.
+6. Preserve host-owned apply/start/switch workflow and the reusable control/runtime product boundary.
 
 ## Non-Goals
 
 - Do not create `samples/OpenCodeAvalonia.SampleOrchestration` or any equivalent sample orchestration layer.
+- Do not let the shared picker component become a sample orchestration engine. It may own picker state, browse/check actions, status text, and validated output; it must not own pane/session lifecycle, runtime startup, workspace persistence, shell recovery, or pane switching policy.
 - Do not expose sidecar endpoint/auth/process/cache internals.
 - Do not add public `OpenCodeControl` APIs, public DTOs, or public runtime contracts for picker UX.
 - Do not build a full custom Linux file picker/tree browser.
@@ -49,14 +53,16 @@ Read-only xhigh investigation used before this plan:
 
 | Lens | Session | Finding |
 | --- | --- | --- |
-| Shared WSL workspace UI architecture | `session-id-0528` | Put shared non-visual managed WSL workspace semantics in internal runtime support, keep Avalonia folder picker and visual layout host-owned, do not create a shared visual `UserControl` yet, and implement Zellij's add/edit/pane-override dialog flows explicitly. |
+| Shared WSL workspace UI architecture | `session-id-0528` | Put shared non-visual managed WSL workspace semantics in internal runtime support, keep Avalonia folder picker and visual layout host-owned, do not create a shared visual `UserControl` yet, and implement Zellij's add/edit/pane-override dialog flows explicitly. User later clarified that the picker UI should also be common, so the plan now supersedes the no-common-visual default with a shared sample-host picker component that still leaves apply/start/switch lifecycle host-owned. |
+| Zellij pane chrome workspace action investigation | local source inspection | The pane chrome/session menu builds `Change workspace...` from `UpdatePaneToolbarDetail`; both visibility and enablement depend on `IsWorkspaceSwitchAvailable`, which currently requires `pane.IsStarted` and no recorded user prompt. `ChangePaneWorkspaceAsync` blocks on the same predicate. This hides or disables the only pane-level retargeting affordance for not-started/startup-failed managed WSL panes, exactly matching the screenshot. |
 
 Key synthesis:
 
 - The original DebugHost-only work was not wrong for the prior DebugHost-first default, but it does not satisfy the corrected user outcome.
-- A common visual UI would overfit two different sample-host layouts and lifecycles.
+- A common visual UI is now the desired user outcome, but it must stay as a bounded sample-host picker component. It should not own Zellij pane/session semantics or DebugHost startup semantics.
 - Shared internal logic is justified because WSL distro/path/UNC parsing and process validation are fragile and should not drift between DebugHost and Zellij.
 - This shared logic should remain internal/non-public and must not become downstream host API by accident.
+- Zellij's current pane workspace action conflates two separate concepts: whether the pane chrome should offer workspace editing, and whether a started pane can be immediately switched without losing a recorded user conversation. The fix must separate those concerns.
 
 ## Architecture Defaults
 
@@ -73,15 +79,34 @@ Move or extract the current DebugHost-local non-visual logic into internal runti
 
 This should stay internal to the repo. If samples need access, use narrow `InternalsVisibleTo` for sample/test assemblies rather than public contracts.
 
-### Host-Owned Visual UI
+### Shared Sample-Host Picker UI
 
-Keep each sample host responsible for its own layout and lifecycle:
+Create one common managed WSL workspace picker UI component for the two sample hosts.
 
-- DebugHost keeps its startup panel fields/buttons and should be refactored to call the shared logic.
-- Zellij SampleHost adds picker/browse/check behavior in its code-built workspace dialogs.
-- Avalonia `StorageProvider`/folder picker calls remain host UI concerns, while WSL path parsing/validation is shared.
+Recommended shape:
 
-Do not build a shared `UserControl` in the first shared slice. Revisit only if both hosts converge on the same durable UI component after implementation.
+- a sample-host shared Avalonia component such as `ManagedWslWorkspacePicker` with code-built UI or AXAML, whichever fits project conventions with the least ceremony,
+- a thin state/result model for target kind, distro/authority, Linux path, browse/check status, warnings, and validation result,
+- an injected/fakeable folder-picker boundary so tests do not require native UI,
+- shared internal runtime helper calls for distro/path/UNC validation,
+- no ownership of host apply/cancel/start/switch behavior.
+
+Location default:
+
+- Prefer a small sample-host shared UI support project/folder, for example `samples/OpenCodeAvalonia.SampleHostCommon`, if implementation can keep it strictly UI-only.
+- This is not `SampleOrchestration`: it must not contain session orchestration, runtime startup policy, shell persistence, workspace recovery, pane switching, or business workflow.
+- If a new project proves too heavy for the slice, use shared source-included files under a clearly named sample-host common folder and document the compromise. Avoid duplicating the component separately in DebugHost and Zellij.
+
+### Host-Owned Lifecycle
+
+Keep each sample host responsible for when and how a validated picker result is applied:
+
+- DebugHost embeds the common picker in its startup panel and maps the picker result into its existing pending runtime configuration.
+- Zellij embeds the common picker in add workspace, edit workspace, and pane override/start dialogs.
+- Zellij decides whether a picker result changes a workspace default, adds a workspace, retargets a not-started pane, or switches/resets a started pane.
+- Avalonia `StorageProvider`/folder picker calls may live in the shared picker component if kept fakeable and UI-only; WSL command/path semantics should use shared runtime helpers.
+
+Do not put this picker component on `OpenCodeControl`, and do not expose it as a host-facing product API.
 
 ### Zellij SampleHost Surfaces
 
@@ -93,28 +118,61 @@ Implement all relevant managed WSL workspace dialog flows, not just the screensh
 
 The old behavior disables Windows/local browse for managed WSL. The new behavior should keep Windows/local browse disabled for Windows paths but enable a managed WSL browse/check path beside the Linux workspace field.
 
+### Zellij Pane Chrome / Workspace Selector Fix
+
+The current pane chrome/session menu has a separate workspace detail surface with a `Change workspace...` button. This button is the only visible way to retarget an individual pane from the chrome/menu, but it is currently tied to `IsWorkspaceSwitchAvailable`:
+
+- `UpdatePaneToolbarDetail` sets the button `IsVisible` and `IsEnabled` from `IsWorkspaceSwitchAvailable`.
+- `IsWorkspaceSwitchAvailable` currently requires `!pane.IsOperationInProgress`, `!pane.HasRecordedUserPrompt`, and `pane.IsStarted`.
+- `ChangePaneWorkspaceAsync` blocks on the same predicate.
+
+This strands panes in common recovery/configuration states:
+
+- not started,
+- startup failed,
+- configuration blocked,
+- managed WSL target/path wrong before any user prompt,
+- host-provided session state showing workspace details but no usable retarget button.
+
+Fix direction:
+
+- Separate **workspace edit affordance availability** from **immediate running-session switch eligibility**.
+- Keep `Change workspace...` visible in the pane chrome/menu whenever the pane exists and workspace actions are not globally blocked by shutdown/removal; disable only during in-progress pane operations/removal, with clear status/help if necessary.
+- Allow retargeting not-started/startup-failed/configuration-blocked panes before any recorded user prompt. This should update pane workspace override/reference/runtime configuration and clear relevant startup failure state without requiring a reset of a nonexistent running session.
+- Preserve the safety rule for panes with recorded user prompts: do not silently switch a live conversation to a different workspace. The button should not disappear; it should either open a dialog that explains the restriction or show status directing the operator to `/new`/clear the pane before immediate switch.
+- Started panes without recorded user prompts can keep the existing reset/start switch path.
+- Existing tests that assert the button disappears after recorded user prompt or startup failure should be replaced with tests for visible-but-blocked or visible-and-retargetable behavior as appropriate.
+
 ## Implementation Plan
 
 1. Extract shared non-visual helpers.
    - Add internal runtime helper files for managed WSL workspace input, UNC path parsing/suggestion, discovery, and path validation.
    - Keep helpers non-public and documented as internal in-repo sample/runtime integration support.
    - Add or update `InternalsVisibleTo` only as needed for DebugHost, Zellij SampleHost, and tests.
-2. Refactor DebugHost.
-   - Replace DebugHost-local helper usage with shared internal helpers.
-   - Preserve current DebugHost UI and behavior.
-   - Keep existing DebugHost tests passing, moving pure helper tests to runtime tests if ownership moves.
-3. Implement Zellij SampleHost UX.
-   - Add discovered distro selector/refresh affordance while preserving manual authority entry.
-   - Add `Browse WSL...` and `Check path` for managed WSL Linux workspace fields.
-   - Use `StorageProvider.CanPickFolder` and best-effort WSL UNC start locations.
-   - Convert picker results to Linux paths, validate through shared helper, and apply atomically only after validation.
-   - If the selected UNC distro differs and is valid, update the authority/distro field.
+2. Add the shared sample-host picker component.
+   - Create one common managed WSL workspace picker UI component that exposes current target/distro/path state and a validated result.
+   - Include distro selector/manual entry, refresh, Linux path entry, `Browse WSL...`, `Check path`, warnings, and recoverable status text.
+   - Keep the component fakeable for folder picking and command/validation seams.
+   - Keep the component lifecycle-neutral: it does not apply to a pane, start a runtime, save shell state, or decide whether a running pane may switch.
+3. Refactor DebugHost.
+   - Replace the DebugHost-specific picker widgets and helper usage with the shared picker component and shared internal helpers.
+   - Preserve current DebugHost behavior and startup configuration mapping.
+   - Keep existing DebugHost tests passing, moving pure helper tests to runtime/common picker tests if ownership moves.
+4. Implement Zellij SampleHost UX.
+   - Embed the common picker component in add workspace, edit workspace, and pane workspace override/start dialogs.
+   - Convert picker results to Zellij workspace references and apply atomically only after validation.
+   - If the selected UNC distro differs and is valid, update the authority/distro value.
    - Preserve unchanged fields on cancel, null local path, picker failure, invalid UNC, invalid distro, missing path, timeout, or stale async completion.
-4. Update docs and plans.
+5. Fix Zellij pane chrome workspace action availability.
+   - Replace the single `IsWorkspaceSwitchAvailable` gate with narrower predicates, such as edit-affordance visibility, started-pane immediate-switch eligibility, and not-started-pane retarget eligibility.
+   - Keep `Change workspace...` visible from the pane chrome/session menu for not-started and startup-failed panes.
+   - Let not-started/startup-failed panes retarget without reset and without requiring `pane.IsStarted`.
+   - Keep recorded-user-prompt safety explicit and visible rather than hiding the button.
+6. Update docs and plans.
    - Update `docs/architecture/current-state.md` to say both sample hosts expose the managed WSL picker/browse convenience once implemented.
    - Update `docs/architecture/repo-map.md` if new runtime helper files need wayfinding.
    - Update the prior picker plan's done/blocker ledger if implementation changes its status.
-5. Validate and commit.
+7. Validate and commit.
    - Run focused runtime/helper, DebugHost, and Zellij tests.
    - Run full fast suite.
    - Keep manual Windows picker/live WSL proof as open blockers unless explicitly performed by an operator.
@@ -125,16 +183,22 @@ Likely:
 
 - `src/OpenCodeAvalonia.Runtime/*ManagedWsl*` new internal helper files or existing internal runtime WSL helper files.
 - `src/OpenCodeAvalonia.Runtime/AssemblyInfo.cs` if friend access is needed.
+- `samples/OpenCodeAvalonia.SampleHostCommon/*` or equivalent shared sample-host UI component files if a new sample-host common support project/folder is used.
+- `samples/OpenCodeAvalonia.SampleHostCommon/OpenCodeAvalonia.SampleHostCommon.csproj` and solution/project references if a new project is used.
 - `samples/OpenCodeAvalonia.DebugHost/DebugHostManagedWslInput.cs`.
 - `samples/OpenCodeAvalonia.DebugHost/DebugHostManagedWslWorkspaceService.cs`.
 - `samples/OpenCodeAvalonia.DebugHost/DebugHostWslUncPath.cs`.
 - `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml.cs`.
+- `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml` if embedding the shared component changes the startup panel markup.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`.
+- `samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj` and `samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj` if they reference a shared sample-host UI project or linked files.
+- `tests/OpenCodeAvalonia.SampleHostCommon.Tests/*` if a common picker test project is added.
 - `tests/OpenCodeAvalonia.Runtime.Tests/*ManagedWsl*` or equivalent focused helper tests.
 - `tests/OpenCodeAvalonia.DebugHost.Tests/DebugHostManagedWslTests.cs`.
 - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`.
 - `docs/architecture/current-state.md`.
 - `docs/architecture/repo-map.md` if new helper paths are added.
+- `OpenCodeAvalonia.sln` if a shared sample-host common project/test project is added.
 - `plans/2026-06-02-managed-wsl-distro-picker-unc-browse-plan.md` and this plan.
 
 Avoid unless a real blocker appears:
@@ -143,13 +207,18 @@ Avoid unless a real blocker appears:
 - `src/OpenCodeAvalonia.Core` public DTOs/contracts.
 - `docs/reference/control-contract.md`.
 - `samples/OpenCodeAvalonia.SampleOrchestration` or equivalent shared sample orchestration layer.
+- Any common component that owns pane/session lifecycle, runtime startup, shell-state persistence/recovery, model/provider behavior, or broader workspace management beyond the picker fields/actions.
 - Any official/ambient sidecar fallback or manual WSL external-server route.
 
 ## Acceptance Criteria
 
 - DebugHost keeps the current managed WSL picker/browse/check behavior after refactor.
+- DebugHost and Zellij render/use the same managed WSL picker UI component or shared source component for distro/manual entry, refresh, Linux path, `Browse WSL...`, and `Check path`.
 - Zellij SampleHost exposes managed WSL distro picker/manual authority fallback, `Browse WSL...`, and `Check path` in all three relevant workspace dialog flows.
 - Zellij no longer treats managed WSL browse as disabled; existing tests asserting disabled browse are replaced with positive managed WSL browse behavior.
+- Zellij pane chrome/session menu keeps `Change workspace...` visible for not-started and startup-failed panes and allows retargeting when there is no recorded user prompt.
+- Zellij pane chrome/session menu does not silently switch a pane after a recorded user prompt; it keeps a visible affordance with clear blocked guidance or requires the existing `/new`/clear path before immediate switch.
+- A startup-failed or configuration-blocked managed WSL pane with the wrong distro/path can be corrected from the pane chrome/menu without app restart.
 - Non-WSL UNC paths, drive paths, malformed paths, invalid distro names, WSL1, root default user, non-Ubuntu identity, missing directories, timeouts, cancel/null picker results, and picker exceptions preserve existing fields and show recoverable status.
 - Valid `\\wsl.localhost\Ubuntu\home\user\repo`, `\\wsl$\Ubuntu-24.04\home\user\repo`, and accepted extended UNC inputs apply distro plus Linux path.
 - Different valid distro selected through UNC updates the Zellij authority/distro field.
@@ -162,9 +231,12 @@ Avoid unless a real blocker appears:
 Source validation:
 
 - Shared helper tests for distro/input validation, UNC parser/suggestion, Linux path conversion, cancellation, command timeouts, WSL1/root/non-Ubuntu rejection, missing directory, canonicalization, and no sidecar/provisioning command use.
+- Shared picker component tests for manual entry, distro selection/refresh, browse/check status, cancel/null/exception unchanged behavior, and fake validation result application.
 - DebugHost regression tests for existing picker/dropdown/browse/check/config mapping behavior.
 - Zellij tests for add workspace, edit workspace, and pane override/start managed WSL dialogs.
+- Zellij pane chrome/session menu tests for not-started retarget, startup-failed retarget, recorded-user-prompt visible blocked guidance, and started/no-prompt switch behavior.
 - Stale async tests for Zellij browse/check/refresh flows.
+- `dotnet test tests/OpenCodeAvalonia.SampleHostCommon.Tests/OpenCodeAvalonia.SampleHostCommon.Tests.csproj -m:1` if a common picker test project is added.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj -m:1` or narrower helper filter when added.
 - `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj -m:1`.
 - `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1`.
@@ -187,6 +259,8 @@ Manual proof before stable claim:
 | Native Windows picker behavior over WSL UNC in both hosts | Stable Browse WSL support claim | Manual Windows proof on target environment | Agents must not launch GUI/Windows picker by default and Linux CI cannot prove Shell provider behavior | Source/fake tests plus typed fallback until manual proof | Not accepted | Open manual proof | Run manual DebugHost and Zellij picker smoke before claiming stable support. |
 | Live WSL distro/path proof | Live distro accuracy and path validation | Installed WSL2 Ubuntu distro with non-root default user | App must not install WSL/Ubuntu; live proof is environment-specific | Fake command tests plus manual proof later | Existing managed WSL prerequisite accepted | External prerequisite | Validate source behavior first, manual WSL proof later. |
 | Shared helper location | Product boundary | None currently | xhigh default is internal runtime helper; public API would be a product decision | Use internal runtime helpers/friend access, not public contracts | Defaulted by investigation | Clear | Implement internal shared logic unless code review finds a blocker. |
+| Shared picker UI location | Product boundary and sample orchestration risk | None currently | User wants common UI, but repo rejects broad sample orchestration | Create a narrow sample-host common picker component/project or shared-source component that owns only picker UI/state/actions, not pane/session orchestration | Accepted by conversation on 2026-06-02 | Clear | Implement common UI component and document it as sample-host picker support, not product API. |
+| Pane workspace retarget after recorded user prompt | Conversation/workspace safety | None currently | Switching a live conversation workspace can violate session identity expectations | Keep action visible but block immediate switch with clear guidance unless pane is cleared/new; allow retarget for not-started/startup-failed panes with no recorded user prompt | Existing safety retained | Clear | Separate edit affordance from immediate switch eligibility in implementation. |
 
 ## Done Ledger
 
@@ -196,3 +270,6 @@ Manual proof before stable claim:
 - [x] Removed the merged child picker worktree and deleted local branch `ai/wsl-picker-plan` after deinitializing its clean submodule checkout and using the documented force fallback for a submodule-containing worktree.
 - [x] Ran xhigh read-only investigation `session-id-0528` for the proper shared/common implementation strategy.
 - [x] Recorded the recommended shared-logic/host-owned-UI plan for the follow-up implementation.
+- [x] Recorded user correction that the picker UI itself should be common, superseding the earlier no-common-visual default.
+- [x] Investigated Zellij pane chrome/session menu workspace action gating: `UpdatePaneToolbarDetail` and `ChangePaneWorkspaceAsync` currently depend on `IsWorkspaceSwitchAvailable`, which requires `pane.IsStarted` and no recorded user prompt.
+- [x] Added plan scope to fix Zellij workspace selector/change-workspace availability for not-started/startup-failed managed WSL panes and keep recorded-prompt safety visible instead of disappearing.
