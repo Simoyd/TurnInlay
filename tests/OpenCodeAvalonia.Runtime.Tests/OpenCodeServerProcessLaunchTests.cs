@@ -205,7 +205,12 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("cleanup_status=cleanup-success", script, StringComparison.Ordinal);
         Assert.Contains("cleanup_status=uncertain", script, StringComparison.Ordinal);
         Assert.Contains("mark_cleanup_uncertain()", script, StringComparison.Ordinal);
-        Assert.Contains("cleanup() { status=$?; set +e; trap - EXIT INT TERM HUP; if stop_owned_group; then rm -f -- \"$metadata\" \"$stdout_log\" \"$stderr_log\"; else mark_cleanup_uncertain; fi", script, StringComparison.Ordinal);
+        Assert.Contains("stdout_pipe=$runtime_root/$launch_id.stdout.pipe", script, StringComparison.Ordinal);
+        Assert.Contains("stderr_pipe=$runtime_root/$launch_id.stderr.pipe", script, StringComparison.Ordinal);
+        Assert.Contains("mkfifo \"$stdout_pipe\" \"$stderr_pipe\"", script, StringComparison.Ordinal);
+        Assert.Contains("stop_log_readers()", script, StringComparison.Ordinal);
+        Assert.Contains("cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers;", script, StringComparison.Ordinal);
+        Assert.Contains("cleanup() { status=$?; set +e; trap - EXIT INT TERM HUP; cleanup_resources;", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_command_matches()", script, StringComparison.Ordinal);
         Assert.DoesNotContain("grep -qx \"sidecar_pgid=$sidecar_pgid\" \"$metadata\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("stop_verified_group", script, StringComparison.Ordinal);
@@ -220,7 +225,12 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("while IFS= read -r _", script, StringComparison.Ordinal);
         Assert.Contains("exec 3<&0", script, StringComparison.Ordinal);
         Assert.Contains("3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\"", script, StringComparison.Ordinal);
+        Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
+        Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
+        Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
+        Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
+        Assert.Contains("done; cleanup_resources; kill -TERM $$", script, StringComparison.Ordinal);
         Assert.Contains(") <&3 & liveness_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("kill -TERM $$", script, StringComparison.Ordinal);
         Assert.DoesNotContain("wsl --terminate", script, StringComparison.OrdinalIgnoreCase);
@@ -242,8 +252,10 @@ public sealed class OpenCodeServerProcessLaunchTests
         var root = CreateTemporaryDirectory();
         Process? runner = null;
         Process? unrelated = null;
+        int? runnerProcessGroupId = null;
         int? sidecarPid = null;
         int? unrelatedPid = null;
+        const string launchId = "oca-livenesscleanup";
         try
         {
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
@@ -266,19 +278,27 @@ public sealed class OpenCodeServerProcessLaunchTests
             unrelatedPid = await WaitForPidFileAsync(unrelatedPidPath, TimeSpan.FromSeconds(5));
             Assert.True(HasLiveProcessInGroup(unrelatedPid.Value));
 
-            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId: "oca-livenesscleanup");
+            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId);
+            runnerProcessGroupId = runner.Id;
             sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
+            Assert.True(HasLiveProcessInGroup(runnerProcessGroupId.Value));
             Assert.True(HasLiveProcessInGroup(sidecarPid.Value));
 
             runner.StandardInput.Close();
 
             await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
             await WaitUntilAsync(() => !HasLiveProcessInGroup(sidecarPid.Value), TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => !HasLiveProcessInGroup(runnerProcessGroupId.Value), TimeSpan.FromSeconds(5));
             Assert.True(HasLiveProcessInGroup(unrelatedPid.Value));
-            Assert.False(File.Exists(Path.Combine(root, "opencode-avalonia", "managed-wsl-runner", "oca-livenesscleanup.metadata")));
+            var runtimeRoot = Path.Combine(root, "opencode-avalonia", "managed-wsl-runner");
+            Assert.False(HasLiveProcessCommandLineContaining(runtimeRoot));
+            var metadataPath = Path.Combine(runtimeRoot, launchId + ".metadata");
+            Assert.False(File.Exists(metadataPath), File.Exists(metadataPath) ? await File.ReadAllTextAsync(metadataPath) : string.Empty);
         }
         finally
         {
+            await DisposeGeneratedRunnerBestEffortAsync(runner, runnerProcessGroupId);
+
             if (sidecarPid is { } trackedSidecarPid)
             {
                 KillLinuxProcessGroup(trackedSidecarPid, SigTerm);
@@ -293,7 +313,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 KillLinuxProcessGroup(trackedUnrelatedPid, SigKill);
             }
 
-            await DisposeProcessBestEffortAsync(runner);
             await DisposeProcessBestEffortAsync(unrelated);
             DeleteDirectoryBestEffort(root);
         }
@@ -709,9 +728,10 @@ public sealed class OpenCodeServerProcessLaunchTests
 
     private static Process StartGeneratedRunner(string runtimeRoot, string sidecarPath, string sidecarPidPath, string launchId)
     {
+        var setsidPath = ResolveSetsidPath() ?? throw new InvalidOperationException("setsid is required for this Linux shell test.");
         var startInfo = new ProcessStartInfo
         {
-            FileName = "/bin/sh",
+            FileName = setsidPath,
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -721,6 +741,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.Environment["XDG_RUNTIME_DIR"] = runtimeRoot;
         startInfo.Environment["OCA_FAKE_PID_FILE"] = sidecarPidPath;
         startInfo.Environment["PATH"] = "/usr/bin:/bin";
+        startInfo.ArgumentList.Add("/bin/sh");
         startInfo.ArgumentList.Add("-lc");
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.CreateRunnerScript());
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
@@ -794,6 +815,38 @@ public sealed class OpenCodeServerProcessLaunchTests
         catch
         {
         }
+    }
+
+    private static bool HasLiveProcessCommandLineContaining(string needle)
+    {
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            var name = Path.GetFileName(directory);
+            if (string.IsNullOrWhiteSpace(name) || !name.All(char.IsDigit))
+            {
+                continue;
+            }
+
+            var statPath = Path.Combine(directory, "stat");
+            if (!TryReadProcessState(statPath, out var state) || state == "Z")
+            {
+                continue;
+            }
+
+            try
+            {
+                var commandLine = File.ReadAllText(Path.Combine(directory, "cmdline")).Replace('\0', ' ');
+                if (commandLine.Contains(needle, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return false;
     }
 
     private static bool HasLiveProcessInGroup(int processGroupId)
@@ -884,6 +937,51 @@ public sealed class OpenCodeServerProcessLaunchTests
         }
 
         _ = kill(-processGroupId, signal);
+    }
+
+    private static async Task DisposeGeneratedRunnerBestEffortAsync(Process? process, int? processGroupId)
+    {
+        if (process is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!process.HasExited)
+            {
+                try
+                {
+                    process.StandardInput.Close();
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(7));
+                }
+                catch
+                {
+                }
+            }
+
+            if (processGroupId is { } trackedProcessGroupId && HasLiveProcessInGroup(trackedProcessGroupId))
+            {
+                KillLinuxProcessGroup(trackedProcessGroupId, SigTerm);
+                await WaitUntilBestEffortAsync(() => !HasLiveProcessInGroup(trackedProcessGroupId), TimeSpan.FromSeconds(2));
+                if (HasLiveProcessInGroup(trackedProcessGroupId))
+                {
+                    KillLinuxProcessGroup(trackedProcessGroupId, SigKill);
+                    await WaitUntilBestEffortAsync(() => !HasLiveProcessInGroup(trackedProcessGroupId), TimeSpan.FromSeconds(2));
+                }
+            }
+        }
+        finally
+        {
+            process.Dispose();
+        }
     }
 
     private static async Task DisposeProcessBestEffortAsync(Process? process)
