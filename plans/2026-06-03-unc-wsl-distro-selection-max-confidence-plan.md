@@ -2,12 +2,12 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: review-blockers-fixed-uncommitted; coordinator handoff commit still pending
 - Last updated: 2026-06-03
 - Current confidence: high source confidence for the narrow fix; live Windows/WSL proof remains manual/not run.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-unc-wsl-distro-selection-plan`
 - Branch: `ai/unc-wsl-distro-selection-plan`
-- Next action: implement the narrow SidecarEnsure/launcher pass-through fix in a write-capable task worktree, then validate.
+- Next action: coordinator review/handoff lane should inspect, decide whether to rerun the full fast suite after the transient-looking runtime failures, and commit the task branch if accepted.
 
 ## Goal
 
@@ -69,14 +69,14 @@ Observed operator output:
 - For a WSL UNC checkout, the checkout distro is the obvious intended build distro. If it is invalid, fail fast with the exact validation reason rather than silently falling back.
 - Explicit operator override should be available through SidecarEnsure's existing `--managed-wsl-build-distro` path and should propagate through the top-level launchers and MSBuild package-only targets.
 - Do not expose build-distro as a Zellij/DebugHost app argument. Use an environment variable and/or MSBuild property consumed by launcher/build tooling.
-- SidecarEnsure's `IsUbuntuDistroName` currently accepts any case-insensitive `StartsWith("Ubuntu")`; runtime policy is narrower. Align the predicate.
+- SidecarEnsure's `IsUbuntuDistroName` previously accepted any case-insensitive `StartsWith("Ubuntu")`; runtime policy is narrower. Align the predicate and reject unsafe pass-through characters.
 - `dotnet run` launcher conversion is not necessary for the observed failure and should be deferred unless implementation discovers a concrete arg-boundary issue.
 
 ## Defaults And Decisions Made
 
 - First implementation should patch SidecarEnsure selection and diagnostics first.
 - Add launcher/MSBuild pass-through in the same slice because otherwise prewarm and build/package targets can select different distros.
-- Prefer an operator-facing environment variable such as `OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO`, mapped by launchers/MSBuild to SidecarEnsure's existing `--managed-wsl-build-distro` option.
+- Prefer an operator-facing environment variable such as `OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO`, mapped by launchers/MSBuild to SidecarEnsure's managed build-distro selection without adding app-level arguments.
 - Validate/restrict any value before splicing it into `.cmd` or MSBuild `Exec`; keep accepted names consistent with `Ubuntu` or `Ubuntu-*`.
 - Source/fake tests are enough for selection and pass-through behavior; live Windows UNC launcher proof remains manual.
 
@@ -97,6 +97,7 @@ None.
 - Launchers and sample MSBuild package targets can pass an explicit managed WSL build distro to SidecarEnsure.
 - Without an inferred checkout distro or explicit override, existing default/sole-valid Ubuntu fallback remains conservative.
 - SidecarEnsure only accepts `Ubuntu` or `Ubuntu-*` distro names for this first slice.
+- Supplied launcher/MSBuild/SidecarEnsure distro names reject unsafe suffix characters before command/environment pass-through, including when `--managed-wsl-package-source` bypasses WSL auto-build selection.
 - No public runtime/control API changes.
 - No stronger live managed WSL support claims.
 
@@ -127,6 +128,21 @@ Manual proof still needed:
 - Explicit build distro override from launcher environment/property.
 - Managed WSL startup/stream/cancel/cleanup proof before any support-ready claim.
 
+## Implementation-Lane Validation
+
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests" -m:1` passed: 15 passed, 0 failed.
+- `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false` passed.
+- `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -p:OpenCodeAvaloniaManagedWslBuildDistro=Ubuntu-24.04 -p:OpenCodeAvaloniaManagedWslPackageSource=/bin/sh` passed as a non-GUI MSBuild package-target smoke using an explicit raw source; it did not exercise WSL auto-build.
+- Review-blocker focused rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests" -m:1` passed: 33 passed, 0 failed.
+- Review-blocker MSBuild positive smoke: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -p:OpenCodeAvaloniaManagedWslBuildDistro=Ubuntu-24.04 -p:OpenCodeAvaloniaManagedWslPackageSource=/bin/sh` passed.
+- Review-blocker MSBuild negative smoke: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -p:OpenCodeAvaloniaManagedWslBuildDistro=Ubuntu-24.04%PATH% -p:OpenCodeAvaloniaManagedWslPackageSource=/bin/sh` failed as expected with `OpenCodeAvaloniaManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen.`
+- Review-blocker solution build: `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false` passed.
+- Review-blocker fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed in `OpenCodeAvalonia.Runtime.Tests` with two failures: `OpenCodeRuntimeSessionSharedSidecarTests.SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot` missing an autosave snapshot file, and `OpenCodeRuntimeSessionTests.ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions` expected one route call but saw two. Exact rerun of those two tests passed: 2 passed, 0 failed.
+- `git diff --check` passed.
+- Conflict-marker scan over `*.{cs,csproj,cmd,md}` reported only the existing Setext-heading fixture line `==============` in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeMarkdownRendererTests.cs`; no merge marker was found in touched files.
+- Full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` was run in the review-blocker fix lane and failed as described above; exact failed-test rerun passed.
+- Live Windows UNC launcher and GUI/manual managed WSL proof not run; still manual/operator-owned.
+
 ## Implementation Handoff
 
 Recommended sequence:
@@ -151,11 +167,13 @@ Recommended sequence:
 - [x] Captured screenshot failure and context.
 - [x] Ran four read-only max-confidence review lanes.
 - [x] Synthesized implementation direction.
-- [ ] Implement SidecarEnsure/launcher/MSBuild pass-through fix.
-- [ ] Add tests.
-- [ ] Run validation.
+- [x] Implement SidecarEnsure/launcher/MSBuild pass-through fix.
+- [x] Add tests.
+- [x] Run focused/source validation.
 - [ ] Commit task branch handoff.
 
 ## Lifecycle Ledger
 
 - 2026-06-03: Created max-confidence plan and stopped before implementation.
+- 2026-06-03: Implementation lane added SidecarEnsure selector diagnostics/predicate alignment, launcher/MSBuild build-distro pass-through, focused tests, current-state/playbook docs, and focused validation; no commit/push/merge/cleanup performed.
+- 2026-06-03: Review-blocker fix lane tightened distro-name validation to safe ASCII suffixes, validated CLI/env values before package-source bypass, removed MSBuild command-fragment distro pass-through in favor of a gated environment variable, added unsafe value tests, and reran focused/build/fast validation; no commit/push/merge/cleanup performed.

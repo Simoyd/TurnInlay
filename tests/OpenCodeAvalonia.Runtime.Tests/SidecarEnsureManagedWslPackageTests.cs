@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.SidecarEnsure;
 using Xunit;
+using SidecarWslDistroInfo = OpenCodeAvalonia.SidecarEnsure.WslDistroInfo;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
@@ -312,6 +313,253 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslBuildSelectionPrefersInferredCheckoutDistro()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        string selected;
+        try
+        {
+            selected = await Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("Ubuntu", IsDefault: true, Version: 2), new SidecarWslDistroInfo("Ubuntu-24.04", IsDefault: false, Version: 2)],
+                explicitDistro: null,
+                checkoutDistro: "Ubuntu-24.04").ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal("Ubuntu-24.04", selected);
+        Assert.NotEmpty(fakeRunner.WslRequests);
+        Assert.All(fakeRunner.WslRequests, request => Assert.Equal("Ubuntu-24.04", request.Arguments[1]));
+    }
+
+    [Fact]
+    public async Task ManagedWslBuildSelectionFailsClearlyForRejectedInferredCheckoutDistro()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        ToolFailureException failure;
+        try
+        {
+            failure = await Assert.ThrowsAsync<ToolFailureException>(() => Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("Ubuntu", IsDefault: true, Version: 2), new SidecarWslDistroInfo("Ubuntu-24.04", IsDefault: false, Version: 1)],
+                explicitDistro: null,
+                checkoutDistro: "Ubuntu-24.04")).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains("WSL checkout distro 'Ubuntu-24.04'", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("WSL 1; WSL 2 is required", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(fakeRunner.WslRequests);
+    }
+
+    [Fact]
+    public async Task ManagedWslBuildSelectionLetsExplicitDistroOverrideCheckoutDistro()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        string selected;
+        try
+        {
+            selected = await Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("Ubuntu", IsDefault: true, Version: 2), new SidecarWslDistroInfo("Ubuntu-24.04", IsDefault: false, Version: 2)],
+                explicitDistro: "Ubuntu",
+                checkoutDistro: "Ubuntu-24.04").ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal("Ubuntu", selected);
+        Assert.NotEmpty(fakeRunner.WslRequests);
+        Assert.All(fakeRunner.WslRequests, request => Assert.Equal("Ubuntu", request.Arguments[1]));
+    }
+
+    [Fact]
+    public async Task ManagedWslBuildSelectionKeepsAmbiguousFallbackRejected()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        ToolFailureException failure;
+        try
+        {
+            failure = await Assert.ThrowsAsync<ToolFailureException>(() => Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("Ubuntu", IsDefault: false, Version: 2), new SidecarWslDistroInfo("Ubuntu-24.04", IsDefault: false, Version: 2)],
+                explicitDistro: null,
+                checkoutDistro: null)).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains("Unable to select a managed WSL build distro", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("ambiguous multiple-Ubuntu selections are rejected", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManagedWslBuildSelectionRejectsUbuntuPrefixDrift()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(fakeRunner);
+        ToolFailureException failure;
+        try
+        {
+            failure = await Assert.ThrowsAsync<ToolFailureException>(() => Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("UbuntuPreview", IsDefault: true, Version: 2)],
+                explicitDistro: "UbuntuPreview",
+                checkoutDistro: null)).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.True(Program.IsUbuntuDistroName("Ubuntu"));
+        Assert.True(Program.IsUbuntuDistroName("Ubuntu-24.04"));
+        Assert.False(Program.IsUbuntuDistroName("UbuntuPreview"));
+        Assert.False(Program.IsUbuntuDistroName("ubuntu-24.04"));
+        Assert.Contains("only Ubuntu or Ubuntu-* distro names", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(fakeRunner.WslRequests);
+    }
+
+    [Theory]
+    [InlineData("Ubuntu-")]
+    [InlineData("Ubuntu-24.04\"")]
+    [InlineData("Ubuntu-24.04&whoami")]
+    [InlineData("Ubuntu-24.04|whoami")]
+    [InlineData("Ubuntu-24.04>out")]
+    [InlineData("Ubuntu-24 04")]
+    [InlineData("Ubuntu-24/04")]
+    [InlineData("Ubuntu-24\\04")]
+    [InlineData("Ubuntu-24.04%PATH%")]
+    [InlineData("Ubuntu-24.04\u0001")]
+    public void ManagedWslBuildDistroPredicateRejectsUnsafeNames(string distroName)
+    {
+        Assert.False(Program.IsUbuntuDistroName(distroName));
+    }
+
+    [Theory]
+    [InlineData("Ubuntu")]
+    [InlineData("Ubuntu-24.04")]
+    [InlineData("Ubuntu-Preview_1")]
+    public void ManagedWslBuildDistroPredicateAcceptsSafeFirstSliceNames(string distroName)
+    {
+        Assert.True(Program.IsUbuntuDistroName(distroName));
+    }
+
+    [Theory]
+    [InlineData("Ubuntu-24.04\"")]
+    [InlineData("Ubuntu-24.04&whoami")]
+    [InlineData("Ubuntu-24 04")]
+    [InlineData("Ubuntu-24/04")]
+    public async Task ManagedWslPackageOnlyRejectsUnsafeExplicitBuildDistroEvenWithPackageSource(string distroName)
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, "#!/bin/sh\n", Encoding.UTF8);
+
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    Path.Combine(root, "app"),
+                    "--repo-root",
+                    ResolveRepoRoot(),
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-package-source",
+                    source,
+                    "--managed-wsl-build-distro",
+                    distroName,
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+
+        Assert.Contains("--managed-wsl-build-distro must be Ubuntu or Ubuntu-*", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRejectsUnsafeEnvironmentBuildDistroEvenWithPackageSource()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, "#!/bin/sh\n", Encoding.UTF8);
+
+        var originalDistro = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO");
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", "Ubuntu-24.04&whoami");
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    Path.Combine(root, "app"),
+                    "--repo-root",
+                    ResolveRepoRoot(),
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-package-source",
+                    source,
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", originalDistro);
+        }
+
+        Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO must be Ubuntu or Ubuntu-*", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManagedWslBuildDistroOptionFallsBackToEnvironmentUnlessExplicit()
+    {
+        var original = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO");
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", "Ubuntu-24.04");
+
+            var fromEnvironment = CommandLineOptions.Parse(["--target-dir", Path.Combine(root, "app"), "--managed-wsl-package-only"]);
+            var explicitOverride = CommandLineOptions.Parse(["--target-dir", Path.Combine(root, "app"), "--managed-wsl-package-only", "--managed-wsl-build-distro", "Ubuntu"]);
+
+            Assert.Equal("Ubuntu-24.04", fromEnvironment.ManagedWslBuildDistro);
+            Assert.Equal("Ubuntu", explicitOverride.ManagedWslBuildDistro);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", original);
+        }
+    }
+
+    [Fact]
     public void SampleHostProjectsWireManagedWslPackagingForBuildAndPublish()
     {
         foreach (var relativePath in new[]
@@ -326,6 +574,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("PackageOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
             Assert.Contains("PackagePublishedOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
             Assert.Contains("--managed-wsl-package-only", project, StringComparison.Ordinal);
+            Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", project, StringComparison.Ordinal);
+            Assert.Contains("OpenCodeAvaloniaManagedWslBuildDistroEnvironment", project, StringComparison.Ordinal);
+            Assert.Contains("EnvironmentVariables", project, StringComparison.Ordinal);
+            Assert.Contains("^Ubuntu-[A-Za-z0-9._-]+$", project, StringComparison.Ordinal);
+            Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistroArg", project, StringComparison.Ordinal);
+            Assert.DoesNotContain("--managed-wsl-build-distro", project, StringComparison.Ordinal);
+            Assert.DoesNotContain("StartsWith('Ubuntu-')", project, StringComparison.Ordinal);
             Assert.Contains("$(PublishDir).", project, StringComparison.Ordinal);
             Assert.Contains("$(TargetDir).", project, StringComparison.Ordinal);
         }
@@ -339,6 +594,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             var script = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
             Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", script, StringComparison.Ordinal);
             Assert.Contains("--include-managed-wsl-package", script, StringComparison.Ordinal);
+            Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", script, StringComparison.Ordinal);
+            Assert.Contains("must be Ubuntu or Ubuntu-*", script, StringComparison.Ordinal);
+            Assert.Contains("^Ubuntu-[A-Za-z0-9._-]+$", script, StringComparison.Ordinal);
+            Assert.Contains("powershell -NoProfile", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("--managed-wsl-build-distro", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistro", script, StringComparison.Ordinal);
+            Assert.DoesNotContain(":~0,7", script, StringComparison.Ordinal);
             Assert.Contains("managed WSL package asset", script, StringComparison.OrdinalIgnoreCase);
         }
     }

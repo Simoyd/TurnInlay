@@ -33,6 +33,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if defined OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$name=$env:OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO; if ($name -ceq 'Ubuntu' -or $name -cmatch '^Ubuntu-[A-Za-z0-9._-]+$') { exit 0 }; [Console]::Error.WriteLine('OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen.'); exit 1"
+    if errorlevel 1 (
+        popd >nul
+        exit /b 1
+    )
+)
+
 echo Ensuring OpenCode dev sidecar and managed WSL package asset...
 dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%" --include-managed-wsl-package
 if errorlevel 1 (

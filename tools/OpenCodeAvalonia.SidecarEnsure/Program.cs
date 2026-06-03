@@ -558,7 +558,7 @@ internal static class Program
         return distros;
     }
 
-    private static async Task<string> SelectManagedWslBuildDistroAsync(string wslPath, IReadOnlyList<WslDistroInfo> distros, string? explicitDistro, string? checkoutDistro)
+    internal static async Task<string> SelectManagedWslBuildDistroAsync(string wslPath, IReadOnlyList<WslDistroInfo> distros, string? explicitDistro, string? checkoutDistro)
     {
         if (!string.IsNullOrWhiteSpace(explicitDistro))
         {
@@ -567,11 +567,19 @@ internal static class Program
             return normalized;
         }
 
-        if (!string.IsNullOrWhiteSpace(checkoutDistro)
-            && await TryValidateManagedWslBuildDistroAsync(wslPath, checkoutDistro.Trim(), distros).ConfigureAwait(false) is { } validCheckoutDistro)
+        if (!string.IsNullOrWhiteSpace(checkoutDistro))
         {
-            WriteStep($"Using WSL checkout distro for managed WSL build: {validCheckoutDistro}");
-            return validCheckoutDistro;
+            var normalizedCheckoutDistro = checkoutDistro.Trim();
+            try
+            {
+                var validCheckoutDistro = await ValidateManagedWslBuildDistroAsync(wslPath, normalizedCheckoutDistro, distros, requireInstalled: false).ConfigureAwait(false);
+                WriteStep($"Using WSL checkout distro for managed WSL build: {validCheckoutDistro}");
+                return validCheckoutDistro;
+            }
+            catch (ToolFailureException exception)
+            {
+                Fail($"WSL checkout distro '{normalizedCheckoutDistro}' cannot be used for managed WSL sidecar auto-build. {exception.Message}");
+            }
         }
 
         var defaultDistro = distros.SingleOrDefault(static distro => distro.IsDefault);
@@ -628,7 +636,7 @@ internal static class Program
 
         if (!IsUbuntuDistroName(distro.Name))
         {
-            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is not an Ubuntu distro.");
+            throw new ToolFailureException($"Managed WSL build distro '{distro.Name}' is not supported. This slice accepts only Ubuntu or Ubuntu-* distro names.");
         }
 
         if (distro.Version != 2)
@@ -661,9 +669,33 @@ internal static class Program
         return distro.Name;
     }
 
-    private static bool IsUbuntuDistroName(string distroName)
+    internal static bool IsUbuntuDistroName(string distroName)
     {
-        return distroName.StartsWith("Ubuntu", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(distroName, "Ubuntu", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!distroName.StartsWith("Ubuntu-", StringComparison.Ordinal) || distroName.Length == "Ubuntu-".Length)
+        {
+            return false;
+        }
+
+        for (var index = "Ubuntu-".Length; index < distroName.Length; index++)
+        {
+            var character = distroName[index];
+            if (!((character >= 'A' && character <= 'Z')
+                  || (character >= 'a' && character <= 'z')
+                  || (character >= '0' && character <= '9')
+                  || character == '.'
+                  || character == '_'
+                  || character == '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static async Task<string> ResolveWslCacheHomeAsync(string wslPath, string distro)
@@ -2165,6 +2197,7 @@ internal sealed record CommandLineOptions(
         var managedWslPackageOnly = false;
         string? managedWslPackageSource = null;
         string? managedWslBuildDistro = null;
+        var managedWslBuildDistroSource = "--managed-wsl-build-distro";
         string? repoRoot = null;
         string? devVersion = null;
 
@@ -2202,6 +2235,7 @@ internal sealed record CommandLineOptions(
                     break;
                 case "--managed-wsl-build-distro":
                     managedWslBuildDistro = ReadRequiredValue(args, ref index, arg);
+                    managedWslBuildDistroSource = arg;
                     break;
                 default:
                     throw new ToolFailureException($"Unknown argument '{arg}'. Use --help for usage.");
@@ -2223,7 +2257,35 @@ internal sealed record CommandLineOptions(
             includeManagedWslPackage = true;
         }
 
+        if (string.IsNullOrWhiteSpace(managedWslBuildDistro) && includeManagedWslPackage)
+        {
+            var environmentDistro = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO");
+            if (!string.IsNullOrWhiteSpace(environmentDistro))
+            {
+                managedWslBuildDistro = environmentDistro;
+                managedWslBuildDistroSource = "OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO";
+            }
+        }
+
+        managedWslBuildDistro = NormalizeManagedWslBuildDistroName(managedWslBuildDistro, managedWslBuildDistroSource);
+
         return new CommandLineOptions(targetDir, configuration, force, includeManagedWslPackage, managedWslPackageOnly, managedWslPackageSource, managedWslBuildDistro, repoRoot, devVersion, ShowHelp: false);
+    }
+
+    private static string? NormalizeManagedWslBuildDistroName(string? distroName, string sourceName)
+    {
+        if (string.IsNullOrWhiteSpace(distroName))
+        {
+            return null;
+        }
+
+        var normalized = distroName.Trim();
+        if (!Program.IsUbuntuDistroName(normalized))
+        {
+            throw new ToolFailureException($"{sourceName} must be Ubuntu or Ubuntu-* with an optional suffix containing only ASCII letters, digits, dot, underscore, or hyphen.");
+        }
+
+        return normalized;
     }
 
     private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
