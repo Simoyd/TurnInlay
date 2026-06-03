@@ -4,7 +4,7 @@
 
 - Phase: planning / ready for future implementation prompt
 - Last updated: 2026-06-03
-- Current confidence: high for philosophy and plan shape; live Windows/Ubuntu WSL crash behavior remains unproven
+- Current confidence: high for conservative WSL-only plan shape after ten read-only review lanes; implementation and live Windows/Ubuntu WSL crash behavior remain unproven
 - Next action: separate implementation prompt only; do not implement from this planning record alone
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-bun-bootstrap`
 - Branch: `ai/wsl-bun-bootstrap`
@@ -54,6 +54,17 @@ Read-only xhigh review lanes used on 2026-06-03:
 | Validation/proof quality | `session-id-0491` | Use proof tiers: source, shell, opt-in live WSL non-GUI, manual GUI/operator; strong claims blocked on live Windows/Ubuntu WSL proof. |
 | Architecture/product boundary | `session-id-0490` | Freeze generated shell as narrow internal adapter; plan native helper later behind same protocol; do not add feature policy to runner. |
 
+Additional max-confidence read-only lanes used on 2026-06-03:
+
+| Lens | Task/session | Main outcome |
+| --- | --- | --- |
+| Runner contract minimality/auditability | `session-id-0489` | Add shell dependency and reentrancy/idempotency review points; enforce concrete port at runner boundary, not only parent path. |
+| Lifecycle/containment failures | `session-id-0488` | Treat raw marker spoofing, active-lease runner loss, cleanup idempotency, and live WSL fd/Job ordering as material risks. |
+| Readiness/auth/port/lease gates | `session-id-0487` | Make marker readiness parent-authoritative, fail closed on post-readiness runner exit, and treat raw runner logs as sensitive diagnostics. |
+| Validation/proof strategy | `session-id-0486` | Split fake-sidecar lifecycle proof from repo-selected custom-sidecar product proof; add negative readiness and ownership tests. |
+| Security/privacy/destructive cleanup | `session-id-0485` | Preserve same-user desktop threat model; do not call preserved stdout/stderr non-secret unless redacted before persistence. |
+| Product boundary/handoff | `session-id-0484` | Keep implementation under runtime/tests/internal docs; live WSL tests must be opt-in and not default fast-path or GUI routes. |
+
 ## Runner-Owned Responsibilities
 
 The runner may own only these responsibilities:
@@ -66,7 +77,7 @@ The runner may own only these responsibilities:
 6. Forward stdout/stderr enough for parent startup diagnostics.
 7. On liveness loss, signal, or runner exit, terminate only the owned Linux process group with TERM, bounded wait, then KILL.
 8. Stop runner-owned log readers/watchers.
-9. Preserve non-secret metadata/logs when cleanup is uncertain; delete them only when cleanup is proven clean or no live target remains.
+9. Preserve private diagnostics/metadata/logs when cleanup is uncertain; delete them only when cleanup is proven clean or no live target remains and do not describe preserved raw logs as non-secret unless future code proves redaction.
 
 ## Cross-Platform Doctrine Background
 
@@ -106,8 +117,11 @@ These must stay outside the runner:
 - Metadata is evidence, not live cleanup authority.
 - Credentials must not appear in command-line arguments or runner script text.
 - The parent must pass a concrete port for managed WSL; upstream default `4096` must not be part of the runner contract.
+- The runner boundary must reject `port 0`; parent path resolution is required but not sufficient as a contract guard.
 - Runner readiness should be machine-readable and authoritative for managed WSL launches; raw upstream log lines should not be accepted as successful managed-runner readiness.
+- Raw child output must not be able to spoof or rescue an invalid/missing runner readiness marker.
 - Post-readiness runner exit should be treated by the parent as containment/liveness failure, not ignored while sessions continue using an unsupervised endpoint.
+- Preserved runner stdout/stderr/metadata are private diagnostics and may contain credentials or workspace-private output unless future code proves redaction before persistence.
 
 ## Anti-Goals
 
@@ -130,6 +144,10 @@ The biggest design risks are:
 - source/shell tests do not prove Windows host crash semantics;
 - parent-side raw readiness fallback can weaken runner readiness authority;
 - post-readiness runner exit is not yet surfaced as a containment failure to active sessions.
+- raw child output forwarded through the runner can spoof marker-shaped text unless the protocol separates runner-owned control output from child output;
+- runner-boundary validation still needs a hard `port 0` rejection even though the normal parent path now resolves a concrete port;
+- preserved raw runner diagnostics should be treated as sensitive, not as non-secret logs;
+- shell dependencies and cleanup reentrancy/idempotency need explicit review because the generated runner depends on common POSIX tools and can enter cleanup from traps and the liveness watcher.
 
 ## Recommended Future Implementation Sequence
 
@@ -137,19 +155,24 @@ The biggest design risks are:
 
 - Document the parent-runner protocol: argv contract, fd-3 liveness, readiness marker, stdout/stderr forwarding, metadata shape, exit behavior, and cleanup budget.
 - Add source assertions that managed WSL launches accept only runner readiness, not raw upstream readiness lines.
-- Treat `port 0` at runner boundary as invalid or unreachable; parent must resolve concrete port first.
-- Add line-review checklist for the generated shell.
+- Ensure child stdout/stderr cannot spoof the runner-owned readiness marker, either by separating control output from child output or by otherwise making marker origin unambiguous.
+- Treat `port 0` at runner boundary as invalid or unreachable; parent must resolve concrete port first and the runner must still fail closed if `0` reaches it.
+- Add line-review checklist for the generated shell, including dependency surface (`/bin/sh`, `setsid`, `mkfifo`, `tail`, `awk`, `grep`, `tr`, `readlink`, `/proc`), cleanup idempotency, trap/liveness-reader reentrancy, raw-log sensitivity, and failure behavior when dependencies are absent.
 
 ### Phase 2: Prove Lifecycle Behavior Without GUI
 
 - Add opt-in live WSL non-GUI tests with unique launch ids and strict ownership scans.
 - Prove normal dispose, host liveness loss, helper-process crash, startup auth failure, endpoint validation failure, TERM-resistant sidecar cleanup, and unrelated-process preservation.
+- Split proof categories: fake launch-scoped sidecars may prove lifecycle mechanics, but repo-selected packaged/dev custom sidecar proof is required before making product runtime support claims.
+- Include negative readiness proof: raw-only upstream readiness does not complete managed-runner startup, invalid/missing runner markers fail closed and dispose, wrong-port/non-loopback markers fail closed, and raw forwarded output cannot rescue an invalid marker.
+- Include uncertainty proof: metadata/start/executable mismatches preserve private diagnostics and do not delete evidence or kill broadly.
+- Include an intentional escaped descendant as an explicitly out-of-guarantee case rather than a failure of ordinary lifecycle containment.
 - Keep GUI DebugHost/Zellij proof manual/operator-owned.
 
 ### Phase 3: Fail Closed On Runner Loss
 
 - Parent observes post-readiness runner exit.
-- Active/future leases fail closed rather than talking to an unsupervised endpoint.
+- Active/future leases fail closed rather than talking to an unsupervised endpoint; endpoint reuse/reattach to the still-running sidecar remains rejected.
 - Preserve diagnostics and avoid broad cleanup when ownership is uncertain.
 
 ### Phase 4: Consider A Native Linux Supervisor
@@ -164,10 +187,11 @@ The remaining WSL-sidecar work discussed in this planning pass is:
 
 1. Freeze and document the parent-runner protocol so the generated runner can be audited line by line.
 2. Make managed WSL readiness marker-authoritative; raw upstream log lines should not independently satisfy managed-runner startup.
-3. Keep parent-selected concrete port behavior locked in; `port 0` should not reach the runner contract.
-4. Treat post-readiness runner exit as a fail-closed containment/liveness failure in the parent.
-5. Add opt-in non-GUI live Windows/Ubuntu WSL proof for host liveness loss/crash cleanup before making strong cleanup claims.
-6. Keep the runner minimal and lifecycle-only; do not add distro/build/cache/session/UI policy to it.
+3. Prevent raw child output from spoofing the runner-owned readiness marker.
+4. Keep parent-selected concrete port behavior locked in; `port 0` should not reach the runner contract and must be rejected if it does.
+5. Treat post-readiness runner exit as a fail-closed containment/liveness failure in the parent.
+6. Add opt-in non-GUI live Windows/Ubuntu WSL proof for host liveness loss/crash cleanup before making strong cleanup claims.
+7. Keep the runner minimal and lifecycle-only; do not add distro/build/cache/session/UI policy to it.
 
 Nothing in this summary requests Linux/macOS native-host implementation. Those platforms follow the same doctrine in the broader containment plan but are out of current WSL scope.
 
@@ -187,7 +211,10 @@ If the expected crash guarantee includes Windows reboot, shutdown, BSOD, power l
 | Windows Job Object parity for Linux PIDs | Rejected as claim | Job controls `wsl.exe`, not WSL Linux descendants. |
 | Generated shell auditability | Material concern | Freeze scope now; consider native helper later behind same protocol. |
 | Post-readiness runner exit handling | Gap | Parent should fail closed if runner dies after readiness. |
-| Raw readiness fallback for managed runner launches | Gap | Managed runner readiness should be marker-authoritative. |
+| Raw readiness fallback for managed runner launches | Gap | Managed runner readiness should be marker-authoritative and raw child output must not rescue invalid/missing markers. |
+| Runner-boundary `port 0` handling | Gap | Normal parent path resolves a concrete port, but the runner contract should reject `0` directly. |
+| Raw runner diagnostics sensitivity | Gap | Treat preserved stdout/stderr/metadata as private diagnostics unless implementation redacts before persistence. |
+| Fake-sidecar vs product proof | Gap | Fake sidecars can prove lifecycle mechanics only; repo-selected custom sidecar proof is required for product support claims. |
 | Broad stale cleanup | Rejected | Use exact live ownership proof or fail closed. |
 
 ## Acceptance Criteria For Future Implementation
@@ -197,9 +224,12 @@ If the expected crash guarantee includes Windows reboot, shutdown, BSOD, power l
 - Runner tests assert no broad cleanup commands are present.
 - Managed WSL launch uses a concrete non-default port chosen by the parent.
 - Managed WSL readiness is marker-authoritative.
+- Raw child output cannot spoof or replace runner-owned readiness.
+- Runner boundary rejects `port 0`.
 - Host liveness loss cleans the owned sidecar group and preserves unrelated WSL processes.
 - Post-readiness runner exit is surfaced as liveness/containment failure.
-- Live opt-in Windows/Ubuntu WSL non-GUI tests pass before support wording claims crash cleanup.
+- Fake-sidecar lifecycle proof and repo-selected custom-sidecar product proof are clearly separated.
+- Live opt-in Windows/Ubuntu WSL non-GUI tests pass against the required proof target before support wording claims crash cleanup.
 
 ## Validation Strategy
 
@@ -207,8 +237,9 @@ Validation tiers:
 
 1. **Source tests**: launch shape, no command-line secrets, LF shell, argument positions, no broad cleanup, concrete port, marker readiness, parent fail-closed behavior.
 2. **Shell tests**: fake sidecar normal close, runner TERM/HUP, TERM-resistant sidecar requiring KILL, log-reader cleanup, metadata preservation on uncertainty, unrelated PGID survival.
-3. **Live WSL non-GUI opt-in tests**: real `wsl.exe`, real Ubuntu WSL 2, real packaged sidecar or fake launch-scoped sidecar, helper-process crash, process scans by launch id/runtime root/PID start/PGID.
-4. **Manual/operator proof**: DebugHost/Zellij GUI launchers, Task Manager GUI host kill, desktop smoke, provider/account flows.
+3. **Live WSL non-GUI opt-in lifecycle tests**: real `wsl.exe`, real Ubuntu WSL 2, fake launch-scoped sidecar where useful for TERM/KILL/liveness/unrelated-process preservation, helper-process crash, process scans by launch id/runtime root/PID start/PGID.
+4. **Live WSL non-GUI opt-in product tests**: real `wsl.exe`, real Ubuntu WSL 2, repo-selected packaged/dev custom sidecar path, authenticated health, startup, route/event smoke, and cleanup proof before product support claims.
+5. **Manual/operator proof**: DebugHost/Zellij GUI launchers, Task Manager GUI host kill, desktop smoke. Provider/account flows are separate sample/host UX proof unless a runner-specific claim explicitly depends on them.
 
 Cleanup safety policy for tests:
 
@@ -222,6 +253,7 @@ Cleanup safety policy for tests:
 | --- | --- | --- |
 | Live Windows/Ubuntu WSL crash proof | Manual / not run | Required before claiming host-crash cleanup beyond source/shell confidence. |
 | GUI smoke proof | Manual / not run | Agents must not launch GUI sample hosts without explicit authorization. |
+| Live WSL product sidecar proof | Manual / not run | Required before treating fake-sidecar lifecycle proof as product runtime support proof. |
 | Native Linux supervisor decision | Deferred | Future slice after shell runner protocol is frozen and proof gates are clearer. |
 | Strong hostile same-user secrecy model | Out of current scope | Would require different credential transport assumptions. |
 
@@ -234,3 +266,4 @@ Do not start implementation from this plan without a separate user prompt. A fut
 - 2026-06-03: Created from user request to lock runner philosophy and research into a plan without implementation.
 - 2026-06-03: Incorporated four read-only xhigh review lanes covering minimality, lifecycle, validation, and architecture/product boundary.
 - 2026-06-03: Added cross-platform containment doctrine as background and narrowed the current remainder summary to WSL-only runner stabilization work.
+- 2026-06-03: Incorporated six additional max-confidence read-only lanes; no human decisions were needed for conservative WSL-only planning, but marker spoofing/fallback, runner-boundary `port 0`, active-lease runner loss, raw-log sensitivity, proof-target split, shell dependency, and cleanup idempotency/reentrancy risks were promoted into the handoff.
