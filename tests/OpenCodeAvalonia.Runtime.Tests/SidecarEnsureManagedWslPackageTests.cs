@@ -366,7 +366,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         Assert.Contains(fakeRunner.WslRequests, request => request.Arguments.Contains(fakeRunner.BunPath, StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal));
-        Assert.Contains(fakeRunner.WslRequests, request => request.Arguments.Contains(fakeRunner.BunPath, StringComparer.Ordinal) && ExtractShellScripts(request.Arguments).Any(static script => script.Contains("\"$2\" run build", StringComparison.Ordinal)));
+        var buildScript = Assert.Single(fakeRunner.WslRequests
+            .Where(request => request.Arguments.Contains(fakeRunner.BunPath, StringComparer.Ordinal))
+            .SelectMany(static request => ExtractShellScripts(request.Arguments))
+            .Where(static script => script.Contains("\"$2\" run build", StringComparison.Ordinal)));
+        AssertBuildScriptPrependsResolvedBunDirectoryToPath(buildScript);
         Assert.DoesNotContain(fakeRunner.WslRequests, request => request.Arguments.Contains("bun", StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal));
     }
 
@@ -804,6 +808,19 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
     }
 
+    private static void AssertBuildScriptPrependsResolvedBunDirectoryToPath(string script)
+    {
+        var bunDirIndex = script.IndexOf("bun_dir=${2%/*}", StringComparison.Ordinal);
+        var pathIndex = script.IndexOf("PATH=\"$bun_dir${PATH:+:$PATH}\"", StringComparison.Ordinal);
+        var exportIndex = script.IndexOf("export PATH", StringComparison.Ordinal);
+        var buildIndex = script.IndexOf("\"$2\" run build", StringComparison.Ordinal);
+
+        Assert.True(bunDirIndex >= 0, script);
+        Assert.True(pathIndex > bunDirIndex, script);
+        Assert.True(exportIndex > pathIndex, script);
+        Assert.True(buildIndex > exportIndex, script);
+    }
+
     private static string ResolveRepoRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -852,8 +869,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), "lock");
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"version\":\"1.15.10\"}");
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "build");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"version\":\"1.15.10\",\"scripts\":{\"build\":\"bun run script/build.ts\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             return repo;
         }
 
@@ -985,6 +1002,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             if (script.Contains("run build", StringComparison.Ordinal))
             {
                 BuildCommandCount++;
+                if (!BuildScriptPrependsResolvedBunDirectoryToPath(script))
+                {
+                    return new ProcessResult(127, string.Empty, "/usr/bin/bash: line 1: bun: command not found\n");
+                }
+
                 return Success(string.Empty);
             }
 
@@ -1007,6 +1029,16 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         private static ProcessResult Success(string output)
         {
             return new ProcessResult(0, output, string.Empty);
+        }
+
+        private static bool BuildScriptPrependsResolvedBunDirectoryToPath(string script)
+        {
+            var bunDirIndex = script.IndexOf("bun_dir=${2%/*}", StringComparison.Ordinal);
+            var pathIndex = script.IndexOf("PATH=\"$bun_dir${PATH:+:$PATH}\"", StringComparison.Ordinal);
+            var exportIndex = script.IndexOf("export PATH", StringComparison.Ordinal);
+            var buildIndex = script.IndexOf("\"$2\" run build", StringComparison.Ordinal);
+
+            return bunDirIndex >= 0 && pathIndex > bunDirIndex && exportIndex > pathIndex && buildIndex > exportIndex;
         }
 
         private void WriteTrackedSourceArchive(string archivePath)

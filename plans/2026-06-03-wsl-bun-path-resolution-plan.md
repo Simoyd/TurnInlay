@@ -19,6 +19,7 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - Follow-up operator screenshot showed the WSL build reached source preparation and failed with `Tracked source archive contains symlinks; refusing managed WSL sidecar auto-build input.`
 - The selected upstream tree has tracked Git symlinks, including shared app/web public assets and VS Code extension images, so rejecting every archive symlink blocks valid tracked source.
 - Follow-up operator screenshot showed a safe in-tree directory symlink target (`packages/console/app/public/email -> ../../mail/emails/templates/static`) failed because the first materializer only accepted regular files.
+- Follow-up operator screenshot showed the managed WSL build invoked the resolved absolute Bun path for `run build`, but the package build script then failed on nested bare `bun` because the resolved Bun directory was not on `PATH`.
 
 ## Scope
 
@@ -28,6 +29,7 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - Do not download, bootstrap, or install Bun.
 - Materialize tracked source-archive symlinks only when their targets resolve to regular files or directories inside the extracted source tree.
 - Continue rejecting absolute, escaping, missing-target, unsupported-target, and unmaterialized symlinks.
+- Before invoking the package build, prepend the resolved Bun path directory from `$2` to `PATH` and export it so package scripts and build subprocesses can resolve nested bare `bun` without shell profiles or host `PATH`.
 
 ## Done Ledger
 
@@ -39,9 +41,14 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - [x] Patched SidecarEnsure source preparation to materialize safe in-tree archive symlinks as regular files before the final no-symlink check.
 - [x] Added prepare-script assertions for safe symlink materialization and ordering.
 - [x] Patched SidecarEnsure source preparation to also materialize safe in-tree directory symlinks and avoid the process-substitution loop that emitted noisy Bash context errors on failure.
+- [x] Reopened for the nested package-script bare `bun` failure after the outer build used the resolved absolute Bun path.
+- [x] Patched the managed WSL build shell to derive the Bun directory from `$2`, prepend/export `PATH`, and only then invoke `"$2" run build`.
+- [x] Added focused fake-runner regression coverage that fails the build with `bun: command not found` unless the PATH setup appears before `"$2" run build`.
 - [x] Run focused SidecarEnsure tests.
-- [x] Run build/fast-suite validation.
-- [x] Commit local task-branch handoff.
+- [x] Run build/fast-suite validation for the nested bare-Bun follow-up and record the final passing fast-suite lane.
+- [x] Record that the local Bun temp repro did not reproduce the operator screenshot failure because Bun `1.3.14` injected a temporary Bun path for package scripts, so it is not proof against the operator environment.
+- [x] Commit local task-branch handoff for earlier fixes.
+- [x] Commit local task-branch handoff for the nested bare-Bun follow-up.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -67,3 +74,5 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - 2026-06-03: Symlink follow-up validation passed: focused SidecarEnsure tests `35/35`; WSL-local shell materialization smoke; solution build with `0` warnings/errors; full fast suite `1096/1096`; `git diff --check`; conflict-marker scans.
 - 2026-06-03: Reopened again for the next Windows UNC launcher failure: a safe in-tree directory symlink was rejected as not a regular file.
 - 2026-06-03: Directory-symlink follow-up validation passed: exact shell smoke for file and directory symlinks; focused SidecarEnsure tests `35/35`; solution build with `0` warnings/errors; full fast suite `1096/1096`; `git diff --check`; conflict-marker scans.
+- 2026-06-03: Reopened again for the next Windows UNC launcher failure: nested package-script bare `bun` was not visible even though the outer build used `/home/operator/.bun/bin/bun`.
+- 2026-06-03: Nested bare-Bun follow-up validation passed: focused SidecarEnsure tests `35/35`; solution build with `0` warnings/errors; full fast suite `1096/1096`; `git diff --check`; conflict-marker scan over touched files. A real local Bun temp repro under `/tmp/opencode` did not reproduce the operator screenshot failure because Bun `1.3.14` injected `/tmp/bun-node-.../bun` into package-script `PATH`; treat that as not proof against the operator environment. Windows UNC launcher proof was not run because agents do not run GUI launchers without explicit authorization.

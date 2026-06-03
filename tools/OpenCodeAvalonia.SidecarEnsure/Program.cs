@@ -474,7 +474,7 @@ internal static class Program
         await InvokeWslAsync(
             wslPath,
             selectedDistro,
-            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
+            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
 
