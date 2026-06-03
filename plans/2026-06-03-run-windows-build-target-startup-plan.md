@@ -28,6 +28,35 @@ The target outcome is a Windows launcher path that still verifies current source
   - `session-id-0482`: .NET/MSBuild startup technology and incremental-build options.
   - `session-id-0481`: Windows launcher technology, measurement strategy, and operational risks.
 
+## Max-Confidence Review Synthesis
+
+Review lanes on 2026-06-03:
+
+- `session-id-0480`: launcher/MSBuild authority and incremental build correctness.
+- `session-id-0479`: SidecarEnsure provenance, managed WSL fast-path safety, and fail-closed behavior.
+- `session-id-0478`: validation strategy, tests, acceptance criteria, and proof quality.
+- `session-id-0477`: Windows `.cmd` launcher operations, argument handling, UNC/mapped-drive behavior, and startup reliability.
+
+Human decisions needed before implementation: none.
+
+Conservative defaults resolved by review:
+
+- `run-windows.cmd` should keep the build target authoritative by removing explicit prewarm, running `dotnet build`, and launching the built exe only after successful build and exe existence proof.
+- Use an explicit `start` title with `/wait`, preserve `pushd`/`popd`, preserve no-argument home default and explicit argument pass-through, and do not forward a literal `--` to the built exe.
+- Remove the obsolete `OpenCodeAvaloniaEnsureDevSidecar=false` launcher state from the new `run-windows.cmd` route; it conflicts with build-target authority after explicit prewarm is removed.
+- Keep `debug-windows.cmd` as follow-up scope by default unless implementation evidence proves a same-slice edit is trivial and safe.
+- Resolve stale app-output package behavior to: repackage when source/provenance is available; fail clearly only when source/provenance cannot be proven or regeneration is unsafe.
+- All managed WSL package warm shortcuts must respect `--force` by bypassing the shortcut.
+- Treat package-current proof as runtime-equivalent validation: manifest identity, archive file name/hash, archive entry safety, executable entry hash, and resolved source executable hash must all agree before skipping repackaging.
+- Phase 4 must not silently remove current submodule clean/HEAD validation. If an early Linux-cache return cannot be proven safe from identity/hash evidence, defer that phase rather than weakening safety.
+- Existing launcher tests and docs encode the old duplication and must be updated during implementation.
+
+Material evidence added by review:
+
+- Runtime package validation already checks manifest identity, archive hash, safe archive contents, executable path, and executable hash; SidecarEnsure's package-current shortcut should match that safety level rather than only trusting manifest/archive hashes (`src/OpenCodeAvalonia.Runtime/OpenCodeManagedWslSidecarProvisioner.cs`).
+- Existing launcher tests currently expect both launchers to contain `--include-managed-wsl-package`; implementation must update that expected behavior for `run-windows.cmd`.
+- Current docs still describe both Windows launchers as pre-running SidecarEnsure; implementation must update those docs when behavior changes.
+
 ## Recommended Implementation Plan
 
 ### Phase 1: Make `run-windows.cmd` build-target authoritative
@@ -39,6 +68,8 @@ The target outcome is a Windows launcher path that still verifies current source
 3. After build succeeds, verify the expected app executable exists under the artifact output and launch that executable directly with `start /wait`, mirroring the `debug-windows.cmd` shape.
 4. Preserve existing default workspace behavior and argument forwarding behavior unless a separate explicit argument-fidelity task is promoted.
 5. Preserve managed WSL build distro validation/pass-through behavior. The validation can remain in the launcher so invalid env input fails before MSBuild/SidecarEnsure, but the build target remains the only runtime-asset staging authority.
+6. Remove the now-obsolete `OpenCodeAvaloniaEnsureDevSidecar=false` environment state from `run-windows.cmd` because the build target, not a prewarm pass, owns sidecar staging.
+7. Launch with an explicit `start` title and `/wait`; do not add a literal `--` separator when launching the built exe directly because `--` only belonged to `dotnet run` command-line separation.
 
 Expected result: warm launches still run MSBuild's incremental build checks and build-target sidecar/package checks, but avoid the current duplicate SidecarEnsure/package pass and avoid `dotnet run` app-launch overhead.
 
@@ -52,7 +83,7 @@ Expected result: IDE/developer builds remain authoritative and safe; speed comes
 
 ### Phase 3: Add managed WSL package app-output current check
 
-Add a `SidecarEnsure` fast path before repackaging that returns early only when all of these are true:
+Add a `SidecarEnsure` fast path before repackaging that returns early only when `--force` is not set and all of these are true:
 
 - expected package directory exists under target output
 - `opencode-runtime/linux-x64/opencode-linux-x64-baseline.tar.gz` exists
@@ -61,14 +92,17 @@ Add a `SidecarEnsure` fast path before repackaging that returns early only when 
 - manifest executable hash matches the resolved package source executable hash
 - manifest archive hash matches the existing archive file hash
 - archive file name/path matches the runtime provisioner's expected asset contract
+- archive contents pass runtime-equivalent validation, including safe single executable entry shape and executable entry hash matching the manifest/source expectation
 
 This is not a timestamp shortcut; it is a manifest/hash/provenance shortcut.
+
+If the app-output package exists but fails this current check, the default behavior is to repackage when the package source/provenance is available. Fail clearly only when source/provenance cannot be proven or safe regeneration is impossible.
 
 Expected result: warm builds stop rewriting the tar.gz and manifest when the app-output package is already current.
 
 ### Phase 4: Move managed WSL default cache fast path earlier where safe
 
-Investigate and implement a cheap managed WSL identity/cache check before `EnsureUpstreamCheckoutMatchesParentGitlinkAsync` when all required identity input files are already present.
+Investigate and implement a cheap managed WSL identity/cache check before `EnsureUpstreamCheckoutMatchesParentGitlinkAsync` when all required identity input files are already present and `--force` is not set.
 
 Safe shape:
 
@@ -77,6 +111,7 @@ Safe shape:
 3. Create expected Linux sidecar identity from repo-selected inputs.
 4. If repo-local Linux cache stamp/executable are current by identity/hash, return the cached executable without submodule update/status probes.
 5. If any input is missing, stale, mismatched, or unreadable, fall back to today's strict submodule/update/status path.
+6. If implementation cannot prove this early return preserves the intended safety level, defer Phase 4 instead of weakening the current submodule update/status/HEAD-vs-gitlink validation.
 
 Expected result: warm managed WSL package staging avoids WSL git/submodule probes when the repo-local Linux sidecar cache is already stamp/hash-current.
 
@@ -99,20 +134,25 @@ After the Zellij launcher plan lands and is proven, review whether `debug-window
 Minimum source-level validation after implementation:
 
 1. Focused unit tests for `SidecarEnsure` managed WSL fast paths, including:
-   - warm app-output package skips archive rewrite when manifest/archive/source hashes are current
+   - warm app-output package skips archive rewrite only when runtime-equivalent package validation passes and manifest/archive/source hashes are current
    - stale source executable hash repackages
-   - stale archive hash repackages or fails according to chosen implementation shape
+   - stale archive hash repackages when source/provenance is available
    - stale/wrong identity repackages or fails clearly
-   - warm default Linux cache avoids WSL process requests when identity inputs and stamp are current
+   - `--force` bypasses warm app-output and default-cache shortcuts
+   - warm default Linux cache avoids WSL process requests and submodule/status probes only when identity inputs and stamp are current
    - missing identity inputs fall back to strict path
 2. Focused launcher/source review for `run-windows.cmd`:
    - no explicit duplicate prewarm remains
    - build target properties keep sidecar/package staging enabled
    - executable existence is checked only after successful build
    - launch preserves no-argument home workspace behavior and explicit argument forwarding
-3. Run targeted tests covering modified `SidecarEnsure` behavior.
-4. Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for code changes unless a precise blocker is recorded.
-5. Run docs/script hygiene checks appropriate to touched files.
+   - launch uses an explicit `start` title and does not forward a `dotnet run`-only `--` separator
+3. Update existing launcher static tests that currently require `--include-managed-wsl-package` in both launchers; after implementation, `run-windows.cmd` should prove package staging through the build target instead.
+4. Update launcher docs that currently say both Windows launchers pre-run `SidecarEnsure`.
+5. Run targeted tests covering modified `SidecarEnsure` behavior.
+6. Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for code changes unless a precise blocker is recorded.
+7. Run docs/script hygiene checks appropriate to touched files.
+8. Slow risk groups are not required by default if implementation is limited to `run-windows.cmd`, `SidecarEnsure`, static tests, and docs. Run matching `Risk=<area>` groups only if runtime managed WSL launch/provisioning or current-RID runtime sidecar resolver/provenance behavior changes.
 
 Manual/operator validation after implementation:
 
@@ -138,6 +178,7 @@ None. Current user decisions are sufficient to implement the recommended plan.
 - [x] Captured read-only investigation evidence and subagent lane identifiers.
 - [x] Drafted implementation phases, non-goals, validation plan, risks, and open-question status.
 - [x] Prepared this plan-only handoff for local task-branch commit.
+- [x] Ran max-confidence review with four read-only investigate lanes and recorded the synthesized conservative defaults.
 
 ## Manual Blocker And Bypass Ledger
 
