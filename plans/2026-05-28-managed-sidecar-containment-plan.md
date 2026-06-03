@@ -17,6 +17,22 @@ The intended product rule is fail-closed:
 - do not add startup PID scanning or stale-process cleanup as the first-line mechanism;
 - advanced `ServerEndpoint` mode remains host-owned and exempt.
 
+## Cross-Platform Containment Doctrine
+
+The managed sidecar lifecycle rule is platform-neutral:
+
+1. If the OS provides a reliable containment primitive for host-owned child processes, establish it before the sidecar is allowed to run and fail closed if setup fails.
+2. If the OS does not automatically terminate child process trees on host death, use a tiny repo-owned supervisor/runner as infrastructure, not feature code.
+3. The supervisor/runner owns lifecycle only: start one sidecar containment unit, watch host liveness, and terminate only that owned containment unit on liveness loss.
+4. Policy stays in the .NET runtime parent: sidecar identity, distro/platform selection, auth, ports, leases, health, workspaces, UI, build/staging, and cache/retention decisions.
+5. Broad cleanup remains rejected. Do not make `pkill`, process-name cleanup, `wsl --terminate`, `wsl --shutdown`, service/scheduler sweeping, or startup stale-process scavenging the primary containment mechanism.
+
+Current platform interpretation:
+
+- Windows native sidecars use Job Object containment because the OS can kill the contained Windows process tree on host death.
+- Managed WSL sidecars need the WSL-side runner because Windows Job Objects contain `wsl.exe`, not Linux PIDs inside WSL; the WSL runner is the Linux process-group lifecycle authority for that path.
+- Linux/macOS native-host sidecars remain future supervisor/trampoline work; they should follow the same thin-runner doctrine when implemented, but no Linux/macOS implementation is active in the current WSL stabilization slice.
+
 ## Current Behavior Summary
 
 - `OpenCodeRuntimeSession` acquires a managed sidecar lease when `OpenCodeRuntimeConfiguration.ServerEndpoint` is `null` (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`).

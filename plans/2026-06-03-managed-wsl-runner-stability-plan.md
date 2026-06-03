@@ -23,6 +23,7 @@ The desired philosophy is:
 - Treat the current generated shell runner as an internal adapter that should be frozen to correctness/safety changes only.
 - Plan future simplification/hardening without changing code in this slice.
 - Capture read-only xhigh review synthesis and remaining proof gaps.
+- Record the cross-platform containment doctrine only as background: when the OS cannot directly guarantee sidecar termination on host death, use a tiny repo-owned supervisor/runner; do not implement Linux/macOS work in this WSL slice.
 
 ## Out Of Scope
 
@@ -66,6 +67,17 @@ The runner may own only these responsibilities:
 7. On liveness loss, signal, or runner exit, terminate only the owned Linux process group with TERM, bounded wait, then KILL.
 8. Stop runner-owned log readers/watchers.
 9. Preserve non-secret metadata/logs when cleanup is uncertain; delete them only when cleanup is proven clean or no live target remains.
+
+## Cross-Platform Doctrine Background
+
+This WSL plan follows the same managed-sidecar containment doctrine recorded in `plans/2026-05-28-managed-sidecar-containment-plan.md`:
+
+- If the platform has a reliable OS containment primitive for host-owned child processes, establish it before the sidecar is allowed to run and fail closed if setup fails.
+- If the platform does not provide direct parent-death child containment, the runtime needs a tiny repo-owned supervisor/runner that can be reviewed as infrastructure rather than feature code.
+- That supervisor/runner must be boring and lifecycle-only: start one sidecar containment unit, watch host liveness, and terminate only that containment unit when liveness is lost.
+- Linux/macOS native-host supervisor work remains separate future scope. This plan uses the doctrine only to justify the WSL runner and to prevent runner feature creep.
+
+For WSL specifically, Windows Job Objects contain `wsl.exe`, not WSL Linux PIDs. Therefore the WSL-side runner is the containment authority for the Linux sidecar process group. The current WSL work should not drift into broader Linux/macOS implementation.
 
 ## Parent-Owned Responsibilities
 
@@ -146,6 +158,19 @@ The biggest design risks are:
 - Native helper remains internal, package-owned, protocol-compatible, and not a public sidecar manager.
 - Native helper can use stronger Linux primitives such as `prctl(PR_SET_PDEATHSIG)` where useful, but fd-liveness and owned PGID cleanup remain the core model.
 
+## Current WSL Remainder Summary
+
+The remaining WSL-sidecar work discussed in this planning pass is:
+
+1. Freeze and document the parent-runner protocol so the generated runner can be audited line by line.
+2. Make managed WSL readiness marker-authoritative; raw upstream log lines should not independently satisfy managed-runner startup.
+3. Keep parent-selected concrete port behavior locked in; `port 0` should not reach the runner contract.
+4. Treat post-readiness runner exit as a fail-closed containment/liveness failure in the parent.
+5. Add opt-in non-GUI live Windows/Ubuntu WSL proof for host liveness loss/crash cleanup before making strong cleanup claims.
+6. Keep the runner minimal and lifecycle-only; do not add distro/build/cache/session/UI policy to it.
+
+Nothing in this summary requests Linux/macOS native-host implementation. Those platforms follow the same doctrine in the broader containment plan but are out of current WSL scope.
+
 ## Human Decisions
 
 None for the conservative plan shape.
@@ -208,3 +233,4 @@ Do not start implementation from this plan without a separate user prompt. A fut
 
 - 2026-06-03: Created from user request to lock runner philosophy and research into a plan without implementation.
 - 2026-06-03: Incorporated four read-only xhigh review lanes covering minimality, lifecycle, validation, and architecture/product boundary.
+- 2026-06-03: Added cross-platform containment doctrine as background and narrowed the current remainder summary to WSL-only runner stabilization work.
