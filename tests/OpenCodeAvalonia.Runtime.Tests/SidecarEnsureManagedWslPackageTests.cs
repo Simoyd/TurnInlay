@@ -183,7 +183,10 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("materialize_archive_symlinks()", prepareScript, StringComparison.Ordinal);
         Assert.Contains("readlink -- \"$link\"", prepareScript, StringComparison.Ordinal);
         Assert.Contains("realpath -m", prepareScript, StringComparison.Ordinal);
-        Assert.Contains("cp -- \"$resolved\" \"$tmp\"", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("[ -f \"$resolved\" ] || [ -d \"$resolved\" ]", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("cp -a -- \"$resolved\" \"$tmp\"", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("done < \"$list\"", prepareScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("< <(", prepareScript, StringComparison.Ordinal);
         Assert.True(
             prepareScript.IndexOf("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal),
             prepareScript);
