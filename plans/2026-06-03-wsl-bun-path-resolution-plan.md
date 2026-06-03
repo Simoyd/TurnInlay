@@ -9,7 +9,7 @@
 
 ## Goal
 
-Fix managed WSL sidecar auto-build failures found during Windows UNC launcher proof, including `missing required WSL-side build tool: bun` when Bun is installed under a user path and tracked source archive symlink rejection for safe upstream in-tree symlinks.
+Fix managed WSL sidecar auto-build failures found during Windows UNC launcher proof, including `missing required WSL-side build tool: bun` when Bun is installed under a user path and tracked source archive symlink rejection for safe upstream in-tree symlinks. Follow-up runtime startup work also fixes the live managed WSL `401` caused by accepting a stale/default-port sidecar endpoint before proving generated-auth health.
 
 ## Evidence
 
@@ -20,6 +20,8 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - The selected upstream tree has tracked Git symlinks, including shared app/web public assets and VS Code extension images, so rejecting every archive symlink blocks valid tracked source.
 - Follow-up operator screenshot showed a safe in-tree directory symlink target (`packages/console/app/public/email -> ../../mail/emails/templates/static`) failed because the first materializer only accepted regular files.
 - Follow-up operator screenshot showed the managed WSL build invoked the resolved absolute Bun path for `run build`, but the package build script then failed on nested bare `bun` because the resolved Bun directory was not on `PATH`.
+- Follow-up live runtime report showed ManagedWsl launch against `Ubuntu-24.04` reached build success but failed during `OpenCodeRuntimeSession.EnsureHealthyAsync` with `OpenCode request failed with status 401` for existing session `session-id-0502`.
+- Read-only auth analysis found generated per-launch credentials were applied by transport, but managed WSL startup accepted endpoint shape only; upstream port `0` can default to `4096`, allowing a stale forwarded/Windows sidecar with different Basic auth to satisfy readiness shape and fail later at session health.
 
 ## Scope
 
@@ -30,6 +32,9 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - Materialize tracked source-archive symlinks only when their targets resolve to regular files or directories inside the extracted source tree.
 - Continue rejecting absolute, escaping, missing-target, unsupported-target, and unmaterialized symlinks.
 - Before invoking the package build, prepend the resolved Bun path directory from `$2` to `PATH` and export it so package scripts and build subprocesses can resolve nested bare `bun` without shell profiles or host `PATH`.
+- For runtime-owned managed WSL launch with requested port `0`, resolve a concrete non-`4096` host-loopback port before building the runner command while preserving requested-port lease identity for shared sidecar reuse.
+- Add an authenticated startup `/global/health` probe before `OpenCodeServerProcess.StartAsync(...)` returns; non-success responses fail closed with redacted error text.
+- Dispose the owned process/runner immediately on startup-health failure so failed startup does not strand owned resources.
 
 ## Done Ledger
 
@@ -49,12 +54,20 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - [x] Record that the local Bun temp repro did not reproduce the operator screenshot failure because Bun `1.3.14` injected a temporary Bun path for package scripts, so it is not proof against the operator environment.
 - [x] Commit local task-branch handoff for earlier fixes.
 - [x] Commit local task-branch handoff for the nested bare-Bun follow-up.
+- [x] Reopened for live managed WSL runtime `401` after build success.
+- [x] Patched managed WSL runtime launch resolution to convert requested port `0` to a concrete non-`4096` loopback port before runner launch while preserving requested-port lease identity for shared sidecar reuse.
+- [x] Patched `OpenCodeServerProcess.StartAsync(...)` to probe `/global/health` with generated Basic credentials before returning the owned process.
+- [x] Ensured startup-health failure disposes the partial process through the existing startup `try`/`catch` disposal path.
+- [x] Added focused tests for managed WSL concrete port selection, runner argument propagation, authenticated startup-health success, and `401` rejection/redaction/process cleanup.
+- [x] Ran focused server-process launch tests for the 401/port follow-up.
+- [x] Ran full fast-suite validation and diff hygiene checks for the 401/port follow-up.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
 | Live Windows UNC launcher proof | Blocked / manual | Required to prove the operator's `run-windows.cmd` path now sees `/home/operator/.bun/bin/bun`; agents do not run GUI launchers without explicit authorization. |
+| Live Windows managed WSL runtime proof | Blocked / manual | Required to prove the operator's exact Windows/Ubuntu managed WSL session no longer hits stale/default-port `401`; agents do not run GUI launchers or app smoke paths without explicit authorization. |
 | Installing/upgrading Bun | Out of scope | This fix only resolves existing WSL-side Bun installations; it does not bootstrap/download tools. |
 | Unsafe upstream symlinks | Fail closed | Absolute, escaping, missing-target, unsupported-target, or unmaterialized source symlinks remain rejected rather than copied through the managed WSL auto-build input. |
 
@@ -63,6 +76,7 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests" -m:1`
 - `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false`
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeServerProcessLaunchTests"`
 - `git diff --check`
 - Conflict-marker scan over touched files.
 
@@ -76,3 +90,4 @@ Fix managed WSL sidecar auto-build failures found during Windows UNC launcher pr
 - 2026-06-03: Directory-symlink follow-up validation passed: exact shell smoke for file and directory symlinks; focused SidecarEnsure tests `35/35`; solution build with `0` warnings/errors; full fast suite `1096/1096`; `git diff --check`; conflict-marker scans.
 - 2026-06-03: Reopened again for the next Windows UNC launcher failure: nested package-script bare `bun` was not visible even though the outer build used `/home/operator/.bun/bin/bun`.
 - 2026-06-03: Nested bare-Bun follow-up validation passed: focused SidecarEnsure tests `35/35`; solution build with `0` warnings/errors; full fast suite `1096/1096`; `git diff --check`; conflict-marker scan over touched files. A real local Bun temp repro under `/tmp/opencode` did not reproduce the operator screenshot failure because Bun `1.3.14` injected `/tmp/bun-node-.../bun` into package-script `PATH`; treat that as not proof against the operator environment. Windows UNC launcher proof was not run because agents do not run GUI launchers without explicit authorization.
+- 2026-06-03: Reopened for live managed WSL runtime `401` after build success. Implemented concrete non-`4096` managed WSL port selection before runner launch, preserved requested-port lease identity for shared sidecar reuse, and added an authenticated startup `/global/health` probe that disposes the owned process on `401`/non-success. Validation passed: focused launch tests `23/23`; full fast suite `1096/1096`; `git diff --check`; conflict-marker scans for touched source/docs/plan file types.

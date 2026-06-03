@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +19,7 @@ internal interface IOpenCodeServerProcess : IAsyncDisposable
 internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 {
     private readonly IOpenCodeManagedSidecarProcessHandle _process;
+    private const int StartupHealthProbeTimeoutSeconds = 10;
 
     internal OpenCodeServerProcess(IOpenCodeManagedSidecarProcessHandle process, Uri endpoint)
     {
@@ -159,7 +163,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                 process.Endpoint,
                 launch.LeaseKey.Hostname,
-                launch.LeaseKey.Port);
+                launch.StartupPort ?? launch.LeaseKey.Port);
+            await ProbeStartupHealthAsync(process.Endpoint, launch.Credentials, cancellationToken).ConfigureAwait(false);
             return process;
         }
         catch
@@ -222,6 +227,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarLeaseRequest request,
         CancellationToken cancellationToken)
     {
+        var launchRequest = ResolveManagedWslPortIfNeeded(request);
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
             request.TargetAuthority,
@@ -230,11 +236,11 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             resolved.Distro,
             resolved.LinuxExecutablePath,
             resolved.Description,
-            request.Hostname,
-            request.Port,
-            request.PureMode,
+            launchRequest.Hostname,
+            launchRequest.Port,
+            launchRequest.PureMode,
             credentials,
-            request.StreamDiagnosticsEnabled);
+            launchRequest.StreamDiagnosticsEnabled);
 
         return new OpenCodeSidecarLaunch(
             launch.StartInfo,
@@ -256,7 +262,33 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 SourceLaunchDisabled: true,
                 resolved.Version,
                 CreateLaunchLabel()),
-            credentials);
+            credentials,
+            launchRequest.Port);
+    }
+
+    internal static OpenCodeSidecarLeaseRequest ResolveManagedWslPortIfNeeded(OpenCodeSidecarLeaseRequest request)
+    {
+        if (request.AcquisitionKind != OpenCodeRuntimeAcquisitionKind.ManagedWsl || request.Port != 0)
+        {
+            return request;
+        }
+
+        return request with { Port = SelectFreeLoopbackPort() };
+    }
+
+    internal static int SelectFreeLoopbackPort()
+    {
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            if (listener.LocalEndpoint is IPEndPoint endpoint && endpoint.Port != 4096)
+            {
+                return endpoint.Port;
+            }
+        }
+
+        throw new InvalidOperationException("Failed to reserve a non-default concrete loopback port for managed WSL sidecar startup.");
     }
 
     internal static string ResolveNeutralSidecarStartupDirectory()
@@ -442,6 +474,48 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         {
             ready.TrySetException(new InvalidOperationException(
                 $"OpenCode server exited before startup completed using {description}. Exit code: {process.ExitCode?.ToString() ?? "unknown"}. Redacted startup output:{Environment.NewLine}{GetDiagnosticOutput(output)}"));
+        }
+    }
+
+    private static async Task ProbeStartupHealthAsync(
+        Uri endpoint,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(StartupHealthProbeTimeoutSeconds));
+        using var client = new HttpClient
+        {
+            BaseAddress = endpoint,
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+        OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.GetAsync("/global/health", timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Timed out probing authenticated OpenCode sidecar startup health.");
+        }
+
+        using (response)
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            var rawBody = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            var body = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(rawBody, credentials) ?? rawBody ?? string.Empty;
+            throw new InvalidOperationException(
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Authenticated OpenCode sidecar startup health probe failed with status {0}: {1}",
+                    (int)response.StatusCode,
+                    body));
         }
     }
 

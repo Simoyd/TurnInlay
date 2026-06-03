@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
@@ -105,6 +109,62 @@ public sealed class OpenCodeServerProcessLaunchTests
             Environment.SetEnvironmentVariable("WSLENV", originalWslEnv);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", originalConfigDir);
         }
+    }
+
+    [Fact]
+    public void ManagedWslRuntimePortZeroResolvesToConcreteNonDefaultPortBeforeLaunch()
+    {
+        var request = new OpenCodeSidecarLeaseRequest(
+            "/home/operator/source/repos/OpenCodeAvalonia",
+            "127.0.0.1",
+            0,
+            PureMode: false,
+            OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            OpenCodeRuntimeTargetKind.WslDistro,
+            "Ubuntu-24.04");
+
+        var resolved = OpenCodeServerProcess.ResolveManagedWslPortIfNeeded(request);
+
+        Assert.NotEqual(0, resolved.Port);
+        Assert.NotEqual(4096, resolved.Port);
+        Assert.Equal(request.AcquisitionKind, resolved.AcquisitionKind);
+        Assert.Equal(request.TargetKind, resolved.TargetKind);
+        Assert.Equal(request.TargetAuthority, resolved.TargetAuthority);
+
+        var fixedPort = OpenCodeServerProcess.ResolveManagedWslPortIfNeeded(request with { Port = 18080 });
+        var builtInPortZero = OpenCodeServerProcess.ResolveManagedWslPortIfNeeded(request with { AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid });
+        Assert.Equal(18080, fixedPort.Port);
+        Assert.Equal(0, builtInPortZero.Port);
+    }
+
+    [Fact]
+    public void ManagedWslRunnerLaunchReceivesConcreteResolvedPort()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var request = OpenCodeServerProcess.ResolveManagedWslPortIfNeeded(new OpenCodeSidecarLeaseRequest(
+            "/home/operator/source/repos/OpenCodeAvalonia",
+            "127.0.0.1",
+            0,
+            PureMode: false,
+            OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            OpenCodeRuntimeTargetKind.WslDistro,
+            "Ubuntu-24.04"));
+
+        var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+            "Ubuntu-24.04",
+            "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+            "managed WSL test sidecar",
+            request.Hostname,
+            request.Port,
+            pureMode: false,
+            credentials,
+            streamDiagnosticsEnabled: false,
+            wslExecutablePath: "wsl.exe");
+
+        var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-lc") + 1;
+        Assert.Equal(request.Port.ToString(), launch.StartInfo.ArgumentList[scriptIndex + 4]);
+        Assert.NotEqual("0", launch.StartInfo.ArgumentList[scriptIndex + 4]);
+        Assert.NotEqual("4096", launch.StartInfo.ArgumentList[scriptIndex + 4]);
     }
 
     [Fact]
@@ -419,15 +479,57 @@ public sealed class OpenCodeServerProcessLaunchTests
     [Fact]
     public async Task StartAsyncReadsEndpointAndDisposeStopsFakeSidecarProcess()
     {
-        var launch = CreateFakeServerLaunch(new Uri("http://127.0.0.1:18080/"), expectedPort: 18080);
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        await using var server = await StartupHealthServer.StartAsync(HttpStatusCode.OK, credentials.Authorization.ToString());
+        var launch = CreateFakeServerLaunch(CreateFakeServerStartInfo(server.Endpoint), credentials, server.Endpoint.Port);
 
         var process = await OpenCodeServerProcess.StartAsync(launch, CancellationToken.None);
 
         Assert.True(process.IsRunning);
+        Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
 
         await process.DisposeAsync();
 
         Assert.False(process.IsRunning);
+    }
+
+    [Fact]
+    public async Task StartAsyncRejectsUnauthorizedStartupHealthAndDisposesPartialProcess()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString()));
+        var formAuthorization = "Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!));
+        await using var server = await StartupHealthServer.StartAsync(
+            HttpStatusCode.Unauthorized,
+            expectedAuthorization: credentials.Authorization.ToString(),
+            body: $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter} {encodedAuthorization} {formAuthorization}");
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var pidPath = Path.Combine(root, "fake-server.pid");
+            var launch = CreateFakeServerLaunch(CreateFakeServerStartInfo(server.Endpoint, pidPath), credentials, server.Endpoint.Port);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
+
+            Assert.Contains("startup health probe failed with status 401", exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(credentials.Authorization.ToString(), exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(credentials.Authorization.Parameter!, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(encodedAuthorization, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(formAuthorization, exception.Message, StringComparison.Ordinal);
+            Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
+            var pid = await WaitForPidFileAsync(pidPath, TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => !HasLiveProcess(pid), TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            DeleteDirectoryBestEffort(root);
+        }
     }
 
     [Fact]
@@ -520,7 +622,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         return shellStartInfo;
     }
 
-    private static ProcessStartInfo CreateFakeServerStartInfo(Uri reportedEndpoint)
+    private static ProcessStartInfo CreateFakeServerStartInfo(Uri reportedEndpoint, string? pidPath = null)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -532,8 +634,31 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         var shellStartInfo = CreateCommonStartInfo("/bin/sh");
         shellStartInfo.ArgumentList.Add("-c");
-        shellStartInfo.ArgumentList.Add($"printf '%s\n' 'opencode server listening on {reportedEndpoint}'; sleep 30");
+        var pidCommand = string.IsNullOrWhiteSpace(pidPath)
+            ? string.Empty
+            : $"printf '%s\\n' $$ > '{pidPath}'; ";
+        shellStartInfo.ArgumentList.Add($"{pidCommand}printf '%s\n' 'opencode server listening on {reportedEndpoint}'; sleep 30");
         return shellStartInfo;
+    }
+
+    private static string LowercasePercentHex(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '%' && i + 2 < value.Length)
+            {
+                builder.Append('%');
+                builder.Append(char.ToLowerInvariant(value[i + 1]));
+                builder.Append(char.ToLowerInvariant(value[i + 2]));
+                i += 2;
+                continue;
+            }
+
+            builder.Append(value[i]);
+        }
+
+        return builder.ToString();
     }
 
     private static ProcessStartInfo CreateCommonStartInfo(string fileName)
@@ -699,7 +824,29 @@ public sealed class OpenCodeServerProcessLaunchTests
     private static bool TryReadProcessGroupStat(string path, out int processGroupId, out string state)
     {
         processGroupId = 0;
+        if (!TryReadProcessStateAndFields(path, out state, out var fields) || fields.Length < 3)
+        {
+            return false;
+        }
+
+        return int.TryParse(fields[2], out processGroupId);
+    }
+
+    private static bool HasLiveProcess(int processId)
+    {
+        var path = Path.Combine("/proc", processId.ToString(), "stat");
+        return TryReadProcessState(path, out var state) && state != "Z";
+    }
+
+    private static bool TryReadProcessState(string path, out string state)
+    {
+        return TryReadProcessStateAndFields(path, out state, out _);
+    }
+
+    private static bool TryReadProcessStateAndFields(string path, out string state, out string[] fields)
+    {
         state = string.Empty;
+        fields = [];
         try
         {
             var text = File.ReadAllText(path);
@@ -709,14 +856,14 @@ public sealed class OpenCodeServerProcessLaunchTests
                 return false;
             }
 
-            var fields = text[(closeParen + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 3)
+            fields = text[(closeParen + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length == 0)
             {
                 return false;
             }
 
             state = fields[0];
-            return int.TryParse(fields[2], out processGroupId);
+            return true;
         }
         catch
         {
@@ -776,6 +923,131 @@ public sealed class OpenCodeServerProcessLaunchTests
 
     [DllImport("libc", SetLastError = true)]
     private static extern int kill(int pid, int sig);
+
+    private sealed class StartupHealthServer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly CancellationTokenSource _cancellation = new();
+        private readonly Task _acceptTask;
+        private readonly object _sync = new();
+        private readonly List<string?> _authorizationHeaders = [];
+        private readonly string? _expectedAuthorization;
+        private readonly HttpStatusCode _statusCode;
+        private readonly string _body;
+
+        private StartupHealthServer(
+            TcpListener listener,
+            Uri endpoint,
+            HttpStatusCode statusCode,
+            string? expectedAuthorization,
+            string body)
+        {
+            _listener = listener;
+            Endpoint = endpoint;
+            _statusCode = statusCode;
+            _expectedAuthorization = expectedAuthorization;
+            _body = body;
+            _acceptTask = AcceptAsync();
+        }
+
+        public Uri Endpoint { get; }
+
+        public IReadOnlyList<string?> AuthorizationHeaders
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _authorizationHeaders.ToArray();
+                }
+            }
+        }
+
+        public static Task<StartupHealthServer> StartAsync(
+            HttpStatusCode statusCode,
+            string? expectedAuthorization,
+            string body = "OK")
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var endpoint = listener.LocalEndpoint is IPEndPoint address
+                ? new Uri($"http://127.0.0.1:{address.Port}/")
+                : throw new InvalidOperationException("Failed to start startup health test server.");
+            return Task.FromResult(new StartupHealthServer(listener, endpoint, statusCode, expectedAuthorization, body));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cancellation.Cancel();
+            _listener.Stop();
+            try
+            {
+                await _acceptTask.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch
+            {
+            }
+
+            _cancellation.Dispose();
+        }
+
+        private async Task AcceptAsync()
+        {
+            while (!_cancellation.IsCancellationRequested)
+            {
+                TcpClient client;
+                try
+                {
+                    client = await _listener.AcceptTcpClientAsync(_cancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+                catch (SocketException) when (_cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _ = Task.Run(() => HandleAsync(client));
+            }
+        }
+
+        private async Task HandleAsync(TcpClient client)
+        {
+            using var _ = client;
+            var stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            string? authorization = null;
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line && line.Length > 0)
+            {
+                const string authorizationPrefix = "Authorization:";
+                if (line.StartsWith(authorizationPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    authorization = line[authorizationPrefix.Length..].Trim();
+                }
+            }
+
+            lock (_sync)
+            {
+                _authorizationHeaders.Add(authorization);
+            }
+
+            var statusCode = string.IsNullOrWhiteSpace(_expectedAuthorization)
+                             || string.Equals(authorization, _expectedAuthorization, StringComparison.Ordinal)
+                ? _statusCode
+                : HttpStatusCode.Unauthorized;
+            var responseBody = Encoding.UTF8.GetBytes(_body);
+            var response = Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {(int)statusCode} {statusCode}\r\nContent-Length: {responseBody.Length}\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(response).ConfigureAwait(false);
+            await stream.WriteAsync(responseBody).ConfigureAwait(false);
+        }
+    }
 
     private sealed class RecordingManagedSidecarProcessHandle : IOpenCodeManagedSidecarProcessHandle
     {

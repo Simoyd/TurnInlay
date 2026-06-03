@@ -62,7 +62,8 @@ internal sealed record OpenCodeSidecarLaunch(
     string Description,
     OpenCodeSidecarLeaseKey LeaseKey,
     OpenCodeRuntimeDiagnosticSidecarProvenance Provenance,
-    OpenCodeSidecarConnectionCredentials? Credentials);
+    OpenCodeSidecarConnectionCredentials? Credentials,
+    int? StartupPort = null);
 
 internal sealed class OpenCodeSidecarLease : IAsyncDisposable
 {
@@ -343,7 +344,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                 process.Endpoint,
                 launch.LeaseKey.Hostname,
-                launch.LeaseKey.Port);
+                launch.StartupPort ?? launch.LeaseKey.Port);
             Interlocked.Increment(ref _startedProcessCount);
             return process;
         }
