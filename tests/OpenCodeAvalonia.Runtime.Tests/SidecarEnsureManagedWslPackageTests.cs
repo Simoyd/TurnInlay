@@ -179,6 +179,17 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains(scripts, script => script.Contains("/etc/os-release", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("$HOME/.cache", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("tar -xf", StringComparison.Ordinal));
+        var prepareScript = Assert.Single(scripts.Where(static script => script.Contains("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal)));
+        Assert.Contains("materialize_archive_symlinks()", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("readlink -- \"$link\"", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("realpath -m", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("cp -- \"$resolved\" \"$tmp\"", prepareScript, StringComparison.Ordinal);
+        Assert.True(
+            prepareScript.IndexOf("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal),
+            prepareScript);
+        Assert.True(
+            prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("Tracked source archive contains symlinks", StringComparison.Ordinal),
+            prepareScript);
         Assert.Contains(scripts, script => script.Contains("install -m 755", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("check_no_symlink_prefix()", StringComparison.Ordinal) && script.Contains("source.tmp", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("check_no_symlink_prefix()", StringComparison.Ordinal) && script.Contains("dest.tmp", StringComparison.Ordinal));
