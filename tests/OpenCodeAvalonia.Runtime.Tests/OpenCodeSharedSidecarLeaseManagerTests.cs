@@ -687,6 +687,34 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await secondLease.DisposeAsync();
     }
 
+    [Fact]
+    public async Task ManagedWslPostReadinessRunnerExitLatchesFailClosedInsteadOfRelaunching()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var request = CreateManagedWslRequest("/home/operator/repo", "Ubuntu");
+
+        var firstLease = await manager.AcquireAsync(request, CancellationToken.None);
+        var firstProcess = Assert.Single(factory.Processes);
+        Assert.True(firstLease.IsRunning());
+
+        firstProcess.Exit();
+        factory.FailManagedWslCreate = true;
+
+        var failure = await Assert.ThrowsAsync<OpenCodeBuiltInSidecarStartupException>(() => manager.AcquireAsync(request, CancellationToken.None));
+        var latchedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(request, CancellationToken.None));
+
+        Assert.False(firstLease.IsRunning());
+        Assert.Contains("post-readiness runner liveness", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("no longer supervised", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Further built-in sidecar startup attempts are disabled", latchedFailure.Message, StringComparison.Ordinal);
+        Assert.Same(failure, latchedFailure.InnerException);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(1, factory.StartCount);
+
+        await firstLease.DisposeAsync();
+    }
+
     private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1", bool streamDiagnosticsEnabled = false)
     {
         return new OpenCodeSidecarLeaseRequest(
@@ -760,7 +788,7 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
         public bool FailNextCreate { get; set; }
 
-        public bool FailManagedWslCreate { get; init; }
+        public bool FailManagedWslCreate { get; set; }
 
         public HashSet<int> FailStartPorts { get; } = [];
 

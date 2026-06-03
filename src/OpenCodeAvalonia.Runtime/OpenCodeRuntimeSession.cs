@@ -2836,6 +2836,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         try
         {
+            EnsureServerLeaseRunning();
             var response = await _httpClient!
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
@@ -7775,6 +7776,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/session/{Uri.EscapeDataString(sessionId)}/todo");
+        EnsureServerLeaseRunning();
         using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -8613,6 +8615,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         if (_serverLease?.BootstrapCache is { } cache)
         {
+            EnsureServerLeaseRunning();
             var endpoint = _serverLease.Endpoint;
             var credentials = _serverLease.Credentials;
             return cache.GetOrLoadAsync(

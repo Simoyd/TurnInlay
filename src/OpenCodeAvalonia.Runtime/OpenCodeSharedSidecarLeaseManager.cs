@@ -77,7 +77,8 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         OpenCodeRuntimeBootstrapCache? bootstrapCache = null,
         OpenCodeSlowLaneLimiter? slowLaneLimiter = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
-        OpenCodeRuntimeDiagnosticSidecarProvenance? provenance = null)
+        OpenCodeRuntimeDiagnosticSidecarProvenance? provenance = null,
+        Func<bool>? isRunning = null)
     {
         Endpoint = endpoint;
         _release = release;
@@ -86,6 +87,7 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         SlowLaneLimiter = slowLaneLimiter ?? new OpenCodeSlowLaneLimiter();
         Credentials = credentials;
         Provenance = provenance;
+        IsRunning = isRunning ?? (() => true);
     }
 
     public Uri Endpoint { get; }
@@ -99,6 +101,8 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     internal OpenCodeSidecarConnectionCredentials? Credentials { get; }
 
     internal OpenCodeRuntimeDiagnosticSidecarProvenance? Provenance { get; }
+
+    internal Func<bool> IsRunning { get; }
 
     public async ValueTask DisposeAsync()
     {
@@ -149,25 +153,59 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         var failureBucket = CreateTargetBucket(normalizedRequest);
         ThrowIfStartupFailureLatched(failureBucket);
         var normalizedWorkspacePath = NormalizeWorkspacePath(normalizedRequest.NormalizedWorkspacePath);
+        ThrowIfDeadManagedWslEntryLatchedBeforeLaunchResolution(failureBucket);
         var launch = await AcquireLaunchAsync(normalizedRequest, normalizedWorkspacePath, cancellationToken).ConfigureAwait(false);
-        LeaseEntry entry;
-        WorkspaceLeaseState workspaceState;
+        LeaseEntry? entry = null;
+        WorkspaceLeaseState? workspaceState = null;
+        InvalidOperationException? postReadinessRunnerFailure = null;
         lock (_sync)
         {
             ThrowIfStartupFailureLatchedLocked(failureBucket);
-            if (_entries.TryGetValue(launch.LeaseKey, out var existing) && existing.CanAcquire)
+            if (_entries.TryGetValue(launch.LeaseKey, out var existing))
             {
-                entry = existing;
+                if (existing.CanAcquire)
+                {
+                    entry = existing;
+                }
+                else if (launch.LeaseKey.TargetBucket.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+                {
+                    if (_entries.TryGetValue(launch.LeaseKey, out var current) && ReferenceEquals(current, existing))
+                    {
+                        _entries.Remove(launch.LeaseKey);
+                    }
+
+                    postReadinessRunnerFailure = new InvalidOperationException(
+                        "The managed WSL sidecar runner exited after readiness; the endpoint is no longer supervised and will not be reused or relaunched automatically.");
+                }
             }
-            else
+
+            if (entry is null && postReadinessRunnerFailure is null)
             {
                 entry = new LeaseEntry(launch.LeaseKey, launch.Credentials, launch.Provenance);
                 entry.StartupTask = StartAndTrackAsync(launch, entry.Cancellation.Token);
                 _entries[launch.LeaseKey] = entry;
             }
 
-            entry.RefCount++;
-            workspaceState = entry.AcquireWorkspace(normalizedWorkspacePath);
+            if (postReadinessRunnerFailure is not null)
+            {
+                workspaceState = null!;
+            }
+            else
+            {
+                entry!.RefCount++;
+                workspaceState = entry.AcquireWorkspace(normalizedWorkspacePath);
+            }
+        }
+
+        if (postReadinessRunnerFailure is not null)
+        {
+            var latchedStartupFailure = TryLatchStartupFailure(failureBucket, "post-readiness runner liveness", postReadinessRunnerFailure);
+            throw latchedStartupFailure ?? postReadinessRunnerFailure;
+        }
+
+        if (entry is null || workspaceState is null)
+        {
+            throw new InvalidOperationException("Failed to acquire an OpenCode sidecar lease entry.");
         }
 
         IOpenCodeServerProcess process;
@@ -207,7 +245,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         OpenCodeGlobalEventHub globalEventHub;
         lock (_sync)
         {
-            globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint);
+            globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint, () => process.IsRunning);
         }
 
         return new OpenCodeSidecarLease(
@@ -217,7 +255,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             workspaceState.BootstrapCache,
             entry.SlowLaneLimiter,
             entry.Credentials,
-            entry.Provenance);
+            entry.Provenance,
+            () => process.IsRunning);
     }
 
     private async Task<OpenCodeSidecarLaunch> AcquireLaunchAsync(
@@ -247,6 +286,39 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         finally
         {
             ReleaseLaunchResolutionWaiter(entry);
+        }
+    }
+
+    private void ThrowIfDeadManagedWslEntryLatchedBeforeLaunchResolution(OpenCodeSidecarTargetLeaseBucket failureBucket)
+    {
+        Exception? latchedStartupFailure = null;
+        lock (_sync)
+        {
+            ThrowIfStartupFailureLatchedLocked(failureBucket);
+            if (failureBucket.AcquisitionKind != OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+            {
+                return;
+            }
+
+            var deadEntry = _entries.FirstOrDefault(entry => entry.Key.TargetBucket == failureBucket && !entry.Value.CanAcquire);
+            if (deadEntry.Value is null)
+            {
+                return;
+            }
+
+            if (_entries.TryGetValue(deadEntry.Key, out var current) && ReferenceEquals(current, deadEntry.Value))
+            {
+                _entries.Remove(deadEntry.Key);
+            }
+
+            var postReadinessRunnerFailure = new InvalidOperationException(
+                "The managed WSL sidecar runner exited after readiness; the endpoint is no longer supervised and will not be reused or relaunched automatically.");
+            latchedStartupFailure = TryLatchStartupFailureLocked(failureBucket, "post-readiness runner liveness", postReadinessRunnerFailure);
+        }
+
+        if (latchedStartupFailure is not null)
+        {
+            throw latchedStartupFailure;
         }
     }
 
@@ -393,17 +465,25 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         Exception exception,
         CancellationToken managerOwnedCancellationToken = default)
     {
+        lock (_sync)
+        {
+            return TryLatchStartupFailureLocked(bucket, stage, exception, managerOwnedCancellationToken);
+        }
+    }
+
+    private Exception? TryLatchStartupFailureLocked(
+        OpenCodeSidecarTargetLeaseBucket bucket,
+        string stage,
+        Exception exception,
+        CancellationToken managerOwnedCancellationToken = default)
+    {
         var startupFailure = CreateStartupFailureException(stage, exception, managerOwnedCancellationToken);
         if (startupFailure is null)
         {
             return null;
         }
 
-        lock (_sync)
-        {
-            _startupFailureLatches.TryAdd(bucket, new StartupFailureLatch(DateTimeOffset.UtcNow, stage, startupFailure));
-        }
-
+        _startupFailureLatches.TryAdd(bucket, new StartupFailureLatch(DateTimeOffset.UtcNow, stage, startupFailure));
         return startupFailure;
     }
 
@@ -640,9 +720,13 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         public OpenCodeSlowLaneLimiter SlowLaneLimiter { get; } = new();
 
-        public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint)
+        public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint, Func<bool> processIsRunning)
         {
-            return GlobalEventHub ??= new OpenCodeGlobalEventHub(endpoint, credentials: Credentials);
+            var isManagedWsl = Key.TargetBucket.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl;
+            return GlobalEventHub ??= new OpenCodeGlobalEventHub(
+                endpoint,
+                credentials: Credentials,
+                isEndpointRunning: isManagedWsl ? processIsRunning : null);
         }
 
         public WorkspaceLeaseState AcquireWorkspace(string normalizedWorkspacePath)

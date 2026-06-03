@@ -14,6 +14,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
     private readonly OpenCodeSidecarConnectionCredentials? _credentials;
     private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer;
+    private readonly Func<bool>? _isEndpointRunning;
     private readonly Dictionary<string, List<Subscriber>> _subscribersBySessionId = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
     private Task? _streamTask;
@@ -24,12 +25,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         Uri endpoint,
         Func<Uri, HttpClient>? httpClientFactory = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        Func<bool>? isEndpointRunning = null)
     {
         _endpoint = endpoint;
         _httpClientFactory = httpClientFactory;
         _credentials = credentials;
         _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
+        _isEndpointRunning = isEndpointRunning;
     }
 
     public OpenCodeGlobalEventHub(
@@ -37,8 +40,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         string requestDirectory,
         Func<Uri, HttpClient>? httpClientFactory = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
-        : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        Func<bool>? isEndpointRunning = null)
+        : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer, isEndpointRunning)
     {
         _requestDirectory = NormalizeRequestDirectory(requestDirectory);
     }
@@ -60,11 +64,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         var subscriberDirectory = NormalizeRequestDirectory(normalizedDirectory);
         Subscriber subscriber;
+        OpenCodeGlobalEventSubscription subscription;
         Task startupTask;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             subscriber = new Subscriber(subscriberDirectory, sessionId, handler);
+            subscription = new OpenCodeGlobalEventSubscription(() => UnsubscribeAsync(subscriber));
+            subscriber.Subscription = subscription;
             if (!_subscribersBySessionId.TryGetValue(sessionId, out var subscribers))
             {
                 subscribers = [];
@@ -85,7 +92,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             throw;
         }
 
-        return new OpenCodeGlobalEventSubscription(() => UnsubscribeAsync(subscriber));
+        return subscription;
     }
 
     public async ValueTask DisposeAsync()
@@ -158,6 +165,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         {
             try
             {
+                EnsureEndpointRunning();
                 await RunStreamOnceAsync(startup, () => startupCompleted = true, cancellationToken).ConfigureAwait(false);
                 if (!cancellationToken.IsCancellationRequested)
                 {
@@ -180,6 +188,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 if (IsAuthorizationFailure(ex))
                 {
                     EmitDiagnostic("fail-closed", null, "authorization-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
+                    FailActiveSubscriptions(ex);
+                    return;
+                }
+
+                if (IsEndpointLivenessFailure(ex) || !EndpointIsRunning())
+                {
+                    var livenessFailure = IsEndpointLivenessFailure(ex) ? ex : CreateEndpointLivenessFailure();
+                    EmitDiagnostic("fail-closed", null, "endpoint-liveness-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
+                    FailActiveSubscriptions(livenessFailure);
                     return;
                 }
 
@@ -205,11 +222,50 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         };
     }
 
+    private bool EndpointIsRunning()
+    {
+        return _isEndpointRunning?.Invoke() ?? true;
+    }
+
+    private void EnsureEndpointRunning()
+    {
+        if (!EndpointIsRunning())
+        {
+            throw CreateEndpointLivenessFailure();
+        }
+    }
+
+    private static InvalidOperationException CreateEndpointLivenessFailure()
+    {
+        return new InvalidOperationException("The managed OpenCode sidecar process exited after readiness; the global event stream endpoint is no longer supervised.");
+    }
+
+    private static bool IsEndpointLivenessFailure(Exception exception)
+    {
+        return exception is InvalidOperationException invalidOperation
+               && invalidOperation.Message.Contains("global event stream endpoint is no longer supervised", StringComparison.Ordinal);
+    }
+
+    private void FailActiveSubscriptions(Exception exception)
+    {
+        Subscriber[] subscribers;
+        lock (_sync)
+        {
+            subscribers = _subscribersBySessionId.Values.SelectMany(static group => group).ToArray();
+        }
+
+        foreach (var subscriber in subscribers)
+        {
+            subscriber.Fail(exception);
+        }
+    }
+
     private async Task RunStreamOnceAsync(
         TaskCompletionSource startup,
         Action markStartupCompleted,
         CancellationToken cancellationToken)
     {
+        EnsureEndpointRunning();
         using var client = CreateHttpClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/global/event");
         var connectStarted = Stopwatch.GetTimestamp();
@@ -234,7 +290,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            EnsureEndpointRunning();
             var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            EnsureEndpointRunning();
             if (line is null)
             {
                 if (!receivedFirstEvent)
@@ -685,7 +743,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         public Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> Handler { get; } = handler;
 
+        public OpenCodeGlobalEventSubscription? Subscription { get; set; }
+
         public bool IsDisposed { get; set; }
+
+        public void Fail(Exception exception)
+        {
+            Subscription?.Fail(exception);
+        }
     }
 }
 
@@ -701,6 +766,11 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
     }
 
     public Task Completion => _completion.Task;
+
+    internal void Fail(Exception exception)
+    {
+        _completion.TrySetException(exception);
+    }
 
     public async ValueTask DisposeAsync()
     {

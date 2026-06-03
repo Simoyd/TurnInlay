@@ -14,6 +14,7 @@ The currently measured slow tests are tagged with:
 - `Risk=TranscriptScroll`: transcript scroll anchoring, bottom-locking, resize, and huge mixed transcript visual stress.
 - `Risk=TranscriptRendering`: long transcript realization and stable StackPanel rendering.
 - `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke, current-RID custom sidecar provenance checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
+- `Risk=RuntimeWslLifecycle`: opt-in non-GUI managed WSL runner lifecycle proof using real `wsl.exe` plus launch-scoped fake sidecars; this is lifecycle proof only, not product sidecar artifact proof.
 - `Risk=RuntimePolling`: event-stream disconnect, fallback polling, and active-run settling.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
@@ -64,6 +65,7 @@ Run only the slow risk group that matches the changed code.
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` |
 | Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` |
 | Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
+| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` plus `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle"` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input |
 | Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` |
 | Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` |
 

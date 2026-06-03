@@ -2,12 +2,12 @@
 
 ## Status
 
-- Phase: planning / ready for future implementation prompt
+- Phase: implementation lane in progress / review-gap fixes applied pending broader validation and handoff
 - Last updated: 2026-06-03
-- Current confidence: high for conservative WSL-only plan shape after ten read-only review lanes; implementation and live Windows/Ubuntu WSL crash behavior remain unproven
-- Next action: separate implementation prompt only; do not implement from this planning record alone
-- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-bun-bootstrap`
-- Branch: `ai/wsl-bun-bootstrap`
+- Current confidence: high for source-level runner contract hardening; live Windows/Ubuntu WSL crash behavior remains unproven until the opt-in lifecycle test or manual proof is run
+- Next action: coordinator should run broader validation/handoff review; do not treat this plan as merged/coordinator-complete until a separate handoff lane commits/validates it
+- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-wsl-runner-stability`
+- Branch: `ai/wsl-runner-stability`
 
 ## Goal
 
@@ -207,12 +207,12 @@ If the expected crash guarantee includes Windows reboot, shutdown, BSOD, power l
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Live Windows/Ubuntu WSL host-crash proof | Blocked / not run | Required before strong managed WSL crash-cleanup support claims. |
+| Live Windows/Ubuntu WSL host-crash proof | Blocked / not run | Required before strong managed WSL crash-cleanup support claims; an opt-in non-GUI lifecycle test route now exists but has not been run in this lane. |
 | Windows Job Object parity for Linux PIDs | Rejected as claim | Job controls `wsl.exe`, not WSL Linux descendants. |
 | Generated shell auditability | Material concern | Freeze scope now; consider native helper later behind same protocol. |
-| Post-readiness runner exit handling | Gap | Parent should fail closed if runner dies after readiness. |
-| Raw readiness fallback for managed runner launches | Gap | Managed runner readiness should be marker-authoritative and raw child output must not rescue invalid/missing markers. |
-| Runner-boundary `port 0` handling | Gap | Normal parent path resolves a concrete port, but the runner contract should reject `0` directly. |
+| Post-readiness runner exit handling | Source implemented / focused validation passed | Managed WSL active/future lease paths and manager-owned global event streams fail closed instead of relaunching, reconnecting, or reusing an unsupervised endpoint; future acquire detects dead entries before side-effecting launch resolution. |
+| Raw readiness fallback for managed runner launches | Source implemented / pending validation | Managed runner startup accepts only runner-owned markers; forwarded child output is prefixed so raw marker-shaped child output cannot rescue startup. |
+| Runner-boundary `port 0` handling | Source implemented / pending validation | Direct runner launch and generated shell reject `0`; normal parent path still resolves concrete non-default ports before launch. |
 | Raw runner diagnostics sensitivity | Gap | Treat preserved stdout/stderr/metadata as private diagnostics unless implementation redacts before persistence. |
 | Fake-sidecar vs product proof | Gap | Fake sidecars can prove lifecycle mechanics only; repo-selected custom sidecar proof is required for product support claims. |
 | Broad stale cleanup | Rejected | Use exact live ownership proof or fail closed. |
@@ -253,6 +253,7 @@ Cleanup safety policy for tests:
 | --- | --- | --- |
 | Live Windows/Ubuntu WSL crash proof | Manual / not run | Required before claiming host-crash cleanup beyond source/shell confidence. |
 | GUI smoke proof | Manual / not run | Agents must not launch GUI sample hosts without explicit authorization. |
+| Live WSL fake-sidecar lifecycle proof | Opt-in / not run | Route added behind `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` and `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`; must run from a Windows host process, starts through the production managed launcher, triggers fd-3 liveness loss through handle disposal rather than redirected stdin, and is not product sidecar proof. |
 | Live WSL product sidecar proof | Manual / not run | Required before treating fake-sidecar lifecycle proof as product runtime support proof. |
 | Native Linux supervisor decision | Deferred | Future slice after shell runner protocol is frozen and proof gates are clearer. |
 | Strong hostile same-user secrecy model | Out of current scope | Would require different credential transport assumptions. |
@@ -267,3 +268,8 @@ Do not start implementation from this plan without a separate user prompt. A fut
 - 2026-06-03: Incorporated four read-only xhigh review lanes covering minimality, lifecycle, validation, and architecture/product boundary.
 - 2026-06-03: Added cross-platform containment doctrine as background and narrowed the current remainder summary to WSL-only runner stabilization work.
 - 2026-06-03: Incorporated six additional max-confidence read-only lanes; no human decisions were needed for conservative WSL-only planning, but marker spoofing/fallback, runner-boundary `port 0`, active-lease runner loss, raw-log sensitivity, proof-target split, shell dependency, and cleanup idempotency/reentrancy risks were promoted into the handoff.
+- 2026-06-03: Implementation lane `ai/wsl-runner-stability` applied source changes for concrete runner port enforcement, marker-authoritative managed WSL readiness, child-output prefixing, post-readiness managed WSL fail-closed lease/session behavior, and an opt-in non-GUI live WSL fake-sidecar lifecycle test route; validation and final handoff commit remain separate.
+- 2026-06-03: Validation in implementation lane passed focused runtime launch/lease tests, passed the gated `Risk=RuntimeWslLifecycle` filter with opt-in environment disabled, passed `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and passed `git diff --check`; strict live product `Risk=RuntimeSidecar` proof is blocked because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is not configured in this lane.
+- 2026-06-03: Review-gap fix lane added managed WSL liveness guarding for manager-owned `/global/event` streams and moved dead managed WSL lease-entry detection ahead of launch resolution; focused validation passed `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ManagedWslPostReadinessRunnerExitLatchesFailClosedInsteadOfRelaunching|FullyQualifiedName~ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback|FullyQualifiedName~GlobalReconnectUsesReconciliationWithoutReplayHeaders"` with 3/3 tests passing. Broader validation and final task commit remain coordinator-owned.
+- 2026-06-03: Review-gap fix lane corrected the opt-in live WSL lifecycle test route to use `OpenCodeManagedSidecarProcessLauncher.Start(...)` and dispose the production process handle to close the internal fd-3 liveness pipe. This avoids unsupported `RedirectStandardInput`/`Process.StandardInput` behavior while still proving launch-scoped fake-sidecar cleanup when the Windows/Ubuntu WSL opt-in environment is configured. Live opt-in proof was not run in this lane.
+- 2026-06-03: Focused validation after the live-route correction passed `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeServerProcessLaunchTests"` with 26/26 tests passing, passed `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle"` with the opt-in environment disabled and 1/1 matching test passing as a gated no-live run, and passed `git diff --check`. Live Windows/Ubuntu WSL proof remains not run/blocked by missing opt-in Windows host process configuration in this WSL lane.

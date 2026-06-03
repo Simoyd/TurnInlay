@@ -2218,6 +2218,43 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(server.EventRequestPaths);
     }
 
+    [Fact]
+    public async Task ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var runnerRunning = 1;
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
+        {
+            IsRunning = () => Volatile.Read(ref runnerRunning) == 1,
+        };
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        Volatile.Write(ref runnerRunning, 0);
+        server.CloseGlobalEventStreams();
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.Action == "endpoint-liveness-failed"
+                && entry.ReceiveState == "fail-closed"),
+            TimeSpan.FromSeconds(3));
+        await Task.Delay(TimeSpan.FromMilliseconds(2200));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("runner loss should fail closed"));
+
+        Assert.Contains("managed OpenCode sidecar process exited after readiness", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(1, server.GlobalEventRequestPaths.Count);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
@@ -2412,6 +2449,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public OpenCodeSidecarConnectionCredentials? Credentials { get; init; }
 
+        public Func<bool>? IsRunning { get; init; }
+
         public List<OpenCodeSidecarLeaseRequest> Requests { get; } = [];
 
         public OpenCodeGlobalEventHub? GetGlobalEventHub(string workspace)
@@ -2437,7 +2476,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             OpenCodeRuntimeBootstrapCache bootstrapCache;
             lock (_sync)
             {
-                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials, _workspaceIdentityComparer);
+                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials, _workspaceIdentityComparer, IsRunning);
 
                 if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
                 {
@@ -2459,7 +2498,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                     await hub.DisposeAsync().ConfigureAwait(false);
                 }
-            }, hub, bootstrapCache, _slowLaneLimiter, Credentials));
+            }, hub, bootstrapCache, _slowLaneLimiter, Credentials, isRunning: IsRunning));
         }
     }
 

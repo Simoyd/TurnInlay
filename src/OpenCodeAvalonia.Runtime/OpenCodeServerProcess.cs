@@ -325,6 +325,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarConnectionCredentials? credentials,
         CancellationToken cancellationToken)
     {
+        var managedWslRunnerLaunch = OpenCodeManagedWslRunnerSupervisor.IsRunnerLaunch(startInfo);
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new StringBuilder();
 
@@ -341,21 +342,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 output.AppendLine(redactedLine);
             }
 
-            if (OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(line, out var runnerEndpoint))
-            {
-                ready.TrySetResult(runnerEndpoint);
-                return;
-            }
-
-            const string marker = "opencode server listening on ";
-            var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (index < 0)
-            {
-                return;
-            }
-
-            var uriText = line[(index + marker.Length)..].Trim();
-            if (Uri.TryCreate(uriText, UriKind.Absolute, out var endpoint))
+            if (TryReadEndpointFromStartupLine(line, managedWslRunnerLaunch, out var endpoint))
             {
                 ready.TrySetResult(endpoint);
             }
@@ -414,6 +401,36 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         return new OpenCodeServerProcess(process, endpoint);
+    }
+
+    internal static bool TryReadEndpointFromStartupLine(string? line, bool managedWslRunnerLaunch, out Uri endpoint)
+    {
+        endpoint = null!;
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return false;
+        }
+
+        if (managedWslRunnerLaunch)
+        {
+            return OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(line, out endpoint);
+        }
+
+        const string marker = "opencode server listening on ";
+        var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var uriText = line[(index + marker.Length)..].Trim();
+        if (!Uri.TryCreate(uriText, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        endpoint = parsed;
+        return true;
     }
 
     private static async Task DrainOutputAsync(

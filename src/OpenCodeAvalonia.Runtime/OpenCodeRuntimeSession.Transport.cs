@@ -24,8 +24,17 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task EnsureHealthyAsync(CancellationToken cancellationToken)
     {
+        EnsureServerLeaseRunning();
         using var response = await _httpClient!.GetAsync("/global/health", cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void EnsureServerLeaseRunning()
+    {
+        if (_serverLease is not null && !_serverLease.IsRunning())
+        {
+            throw new InvalidOperationException("The managed OpenCode sidecar process exited after readiness; the endpoint is no longer supervised.");
+        }
     }
 
     private async Task RecoverFromCommandFailureAsync(
@@ -62,6 +71,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
+        EnsureServerLeaseRunning();
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),
@@ -73,6 +83,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task<HttpStatusCode> SendAndReturnStatusAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
+        EnsureServerLeaseRunning();
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),
@@ -198,6 +209,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task<bool> SendOptionalAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
+        EnsureServerLeaseRunning();
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),
@@ -218,6 +230,7 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
+        EnsureServerLeaseRunning();
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),
@@ -246,6 +259,11 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSidecarConnectionCredentials? credentials,
         CancellationToken cancellationToken)
     {
+        if (ReferenceEquals(httpClient, _httpClient))
+        {
+            EnsureServerLeaseRunning();
+        }
+
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),

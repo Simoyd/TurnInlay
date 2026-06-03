@@ -68,7 +68,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "/home/operator/.opencode/bin/opencode",
                 "managed WSL test sidecar",
                 "127.0.0.1",
-                0,
+                18080,
                 pureMode: true,
                 credentials,
                 streamDiagnosticsEnabled: true,
@@ -80,6 +80,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Contains("/bin/sh", launch.StartInfo.ArgumentList);
             Assert.Contains("-lc", launch.StartInfo.ArgumentList);
             Assert.Contains("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList);
+            Assert.False(launch.StartInfo.RedirectStandardInput);
             Assert.DoesNotContain("serve", launch.StartInfo.ArgumentList);
             var execIndex = launch.StartInfo.ArgumentList.IndexOf("--exec");
             var lcIndex = launch.StartInfo.ArgumentList.IndexOf("-lc");
@@ -92,7 +93,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Equal("oca-managed-wsl-runner", launch.StartInfo.ArgumentList[scriptIndex + 1]);
             Assert.Equal("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList[scriptIndex + 2]);
             Assert.Equal("127.0.0.1", launch.StartInfo.ArgumentList[scriptIndex + 3]);
-            Assert.Equal("0", launch.StartInfo.ArgumentList[scriptIndex + 4]);
+            Assert.Equal("18080", launch.StartInfo.ArgumentList[scriptIndex + 4]);
             Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 5]);
             Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 6]);
             Assert.Matches("^oca-[0-9a-f]{32}$", launchId);
@@ -168,6 +169,26 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void ManagedWslRunnerLaunchRejectsPortZeroAtBoundary()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+                "Ubuntu-24.04",
+                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "managed WSL test sidecar",
+                "127.0.0.1",
+                0,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false,
+                wslExecutablePath: "wsl.exe"));
+
+        Assert.Contains("concrete non-zero port", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ManagedWslRunnerScriptContainsTargetedReadinessAndCleanupShape()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
@@ -190,11 +211,15 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs", script, StringComparison.Ordinal);
         Assert.Contains("--pure", script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, script, StringComparison.Ordinal);
+        Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix, script, StringComparison.Ordinal);
         Assert.Contains("validate_endpoint()", script, StringComparison.Ordinal);
         Assert.Contains("http://127.0.0.1:*", script, StringComparison.Ordinal);
         Assert.Contains("http://localhost:*", script, StringComparison.Ordinal);
         Assert.Contains("http://\\[::1\\]:*", script, StringComparison.Ordinal);
         Assert.DoesNotContain("http://[::1]:*", script, StringComparison.Ordinal);
+        Assert.Contains("Managed WSL runner requires a concrete non-zero port.", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[ \"$port\" -ge 0 ]", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[ \"$port\" != \"0\" ]", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_path=%s", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_pid=%s", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_pgid=%s", script, StringComparison.Ordinal);
@@ -227,6 +252,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\"", script, StringComparison.Ordinal);
         Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
+        Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
         Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
@@ -319,6 +345,64 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeWslLifecycle")]
+    public async Task LiveManagedWslRunnerLivenessCleanupStopsLaunchScopedFakeSidecarWhenExplicitlyEnabled()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS"), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new InvalidOperationException("Live managed WSL runner lifecycle tests require a Windows host process with wsl.exe.");
+        }
+
+        var distro = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_LIVE_WSL_DISTRO");
+        if (string.IsNullOrWhiteSpace(distro))
+        {
+            throw new InvalidOperationException("Set OPENCODE_AVALONIA_LIVE_WSL_DISTRO to an explicit Ubuntu WSL distro before enabling live runner tests.");
+        }
+
+        var wslExecutablePath = OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath();
+        var liveRoot = await CreateLiveWslFakeSidecarAsync(wslExecutablePath, distro).ConfigureAwait(false);
+        IOpenCodeManagedSidecarProcessHandle? runner = null;
+        try
+        {
+            var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+            var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+                distro,
+                liveRoot.SidecarPath,
+                "live managed WSL fake sidecar lifecycle test",
+                "127.0.0.1",
+                18080,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false,
+                wslExecutablePath);
+
+            runner = OpenCodeManagedSidecarProcessLauncher.Start(launch.StartInfo, launch.Description);
+            var ready = await WaitForRunnerReadyLineAsync(runner.StandardOutput, TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+            Assert.True(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(ready, out var endpoint));
+            Assert.Equal(new Uri("http://127.0.0.1:18080/"), endpoint);
+
+            await runner.DisposeAsync().ConfigureAwait(false);
+            runner = null;
+            await AssertLiveWslSidecarGroupStoppedAsync(wslExecutablePath, distro, liveRoot.PidPath).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (runner is not null)
+            {
+                await DisposeManagedSidecarHandleBestEffortAsync(runner).ConfigureAwait(false);
+            }
+
+            await DeleteLiveWslDirectoryBestEffortAsync(wslExecutablePath, distro, liveRoot.RootPath).ConfigureAwait(false);
+        }
+    }
+
+    [Fact]
     public void ManagedWslRunnerLaunchRequestsParentGraceBudgetLongerThanRunnerKillBudget()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
@@ -398,6 +482,22 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.True(parsed);
         Assert.Equal(new Uri("http://127.0.0.1:18080/"), endpoint);
         Assert.False(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness("opencode server listening on http://127.0.0.1:18080/", out _));
+    }
+
+    [Fact]
+    public void StartupReadinessParsingIsRunnerMarkerAuthoritativeForManagedWsl()
+    {
+        var readyLine = OpenCodeManagedWslRunnerSupervisor.ReadyMarker + " {\"endpoint\":\"http://127.0.0.1:18080/\"}";
+        var rawReadyLine = "opencode server listening on http://127.0.0.1:18080/";
+        var spoofedChildLine = OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + " " + readyLine;
+
+        Assert.True(OpenCodeServerProcess.TryReadEndpointFromStartupLine(readyLine, managedWslRunnerLaunch: true, out var runnerEndpoint));
+        Assert.Equal(new Uri("http://127.0.0.1:18080/"), runnerEndpoint);
+        Assert.False(OpenCodeServerProcess.TryReadEndpointFromStartupLine(rawReadyLine, managedWslRunnerLaunch: true, out _));
+        Assert.False(OpenCodeServerProcess.TryReadEndpointFromStartupLine(spoofedChildLine, managedWslRunnerLaunch: true, out _));
+        Assert.True(OpenCodeServerProcess.TryReadEndpointFromStartupLine(rawReadyLine, managedWslRunnerLaunch: false, out var rawEndpoint));
+        Assert.Equal(new Uri("http://127.0.0.1:18080/"), rawEndpoint);
+        Assert.False(OpenCodeServerProcess.TryReadEndpointFromStartupLine(readyLine, managedWslRunnerLaunch: false, out _));
     }
 
     [Fact]
@@ -726,6 +826,150 @@ public sealed class OpenCodeServerProcessLaunchTests
             UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
     }
 
+    private static async Task<LiveWslFakeSidecarRoot> CreateLiveWslFakeSidecarAsync(string wslExecutablePath, string distro)
+    {
+        const string command =
+            "set -eu; " +
+            "root=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/oca-live-runner.XXXXXX\"); " +
+            "sidecar=\"$root/fake-opencode\"; pid=\"$root/sidecar.pid\"; " +
+            "cat > \"$sidecar\" <<'OCAEOF'\n" +
+            "#!/bin/sh\n" +
+            "printf '%s\\n' \"$$\" > \"__OCA_PID_PATH__\"\n" +
+            "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+            "trap 'exit 0' TERM\n" +
+            "while :; do sleep 1; done\n" +
+            "OCAEOF\n" +
+            "sed -i \"s#__OCA_PID_PATH__#$pid#g\" \"$sidecar\"; " +
+            "chmod 700 \"$sidecar\"; " +
+            "printf '%s\\n%s\\n%s\\n' \"$root\" \"$sidecar\" \"$pid\"";
+        var result = await RunWslShellCommandAsync(wslExecutablePath, distro, command, TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        var lines = result.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        Assert.True(lines.Length >= 3, result.StandardOutput + result.StandardError);
+        return new LiveWslFakeSidecarRoot(lines[0], lines[1], lines[2]);
+    }
+
+    private static async Task<string> WaitForRunnerReadyLineAsync(StreamReader standardOutput, TimeSpan timeout)
+    {
+        using var cancellation = new CancellationTokenSource(timeout);
+        while (!cancellation.IsCancellationRequested)
+        {
+            var lineTask = standardOutput.ReadLineAsync(cancellation.Token).AsTask();
+            string? line;
+            try
+            {
+                line = await lineTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            if (line is null)
+            {
+                break;
+            }
+
+            if (line.StartsWith(OpenCodeManagedWslRunnerSupervisor.ReadyMarker + " ", StringComparison.Ordinal))
+            {
+                return line;
+            }
+        }
+
+        throw new InvalidOperationException("Timed out waiting for live managed WSL runner readiness.");
+    }
+
+    private static async Task AssertLiveWslSidecarGroupStoppedAsync(string wslExecutablePath, string distro, string pidPath)
+    {
+        var command =
+            "set -eu; " +
+            "pid=$(cat " + QuoteShell(pidPath) + "); " +
+            "awk -v pgid=\"$pid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\([^)]*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid) found=1 } END { exit found ? 3 : 0 }' /proc/[0-9]*/stat 2>/dev/null";
+        await RunWslShellCommandAsync(wslExecutablePath, distro, command, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+    }
+
+    private static async Task DeleteLiveWslDirectoryBestEffortAsync(string wslExecutablePath, string distro, string rootPath)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath))
+        {
+            return;
+        }
+
+        try
+        {
+            await RunWslShellCommandAsync(wslExecutablePath, distro, "rm -rf -- " + QuoteShell(rootPath), TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+    }
+
+    private static async Task<(string StandardOutput, string StandardError)> RunWslShellCommandAsync(
+        string wslExecutablePath,
+        string distro,
+        string command,
+        TimeSpan timeout)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = wslExecutablePath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add("--distribution");
+        startInfo.ArgumentList.Add(distro);
+        startInfo.ArgumentList.Add("--exec");
+        startInfo.ArgumentList.Add("/bin/sh");
+        startInfo.ArgumentList.Add("-lc");
+        startInfo.ArgumentList.Add(command);
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start wsl.exe for live runner test setup.");
+        var standardOutput = process.StandardOutput.ReadToEndAsync();
+        var standardError = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch
+        {
+            await DisposeProcessBestEffortAsync(process).ConfigureAwait(false);
+            throw;
+        }
+
+        var output = await standardOutput.ConfigureAwait(false);
+        var error = await standardError.ConfigureAwait(false);
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"wsl.exe live runner test command failed with exit code {process.ExitCode}. stdout: {output} stderr: {error}");
+        }
+
+        return (output, error);
+    }
+
+    private static async Task DisposeManagedSidecarHandleBestEffortAsync(IOpenCodeManagedSidecarProcessHandle? process)
+    {
+        if (process is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await process.DisposeAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+    }
+
+    private static string QuoteShell(string value)
+    {
+        return "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+    }
+
+    private sealed record LiveWslFakeSidecarRoot(string RootPath, string SidecarPath, string PidPath);
+
     private static Process StartGeneratedRunner(string runtimeRoot, string sidecarPath, string sidecarPidPath, string launchId)
     {
         var setsidPath = ResolveSetsidPath() ?? throw new InvalidOperationException("setsid is required for this Linux shell test.");
@@ -747,7 +991,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
         startInfo.ArgumentList.Add(sidecarPath);
         startInfo.ArgumentList.Add("127.0.0.1");
-        startInfo.ArgumentList.Add("0");
+        startInfo.ArgumentList.Add("18080");
         startInfo.ArgumentList.Add("0");
         startInfo.ArgumentList.Add("0");
         startInfo.ArgumentList.Add(launchId);

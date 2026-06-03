@@ -7,6 +7,7 @@ namespace OpenCodeAvalonia.Runtime;
 internal static class OpenCodeManagedWslRunnerSupervisor
 {
     internal const string ReadyMarker = "__OCA_MANAGED_WSL_READY__";
+    internal const string ChildOutputPrefix = "__OCA_MANAGED_WSL_CHILD__";
     internal const string ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS";
     internal const int RunnerTerminateThenKillBudgetMilliseconds = 5000;
     internal const int RunnerTerminatePollIntervalMilliseconds = 100;
@@ -26,6 +27,11 @@ internal static class OpenCodeManagedWslRunnerSupervisor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(distro);
         ArgumentException.ThrowIfNullOrWhiteSpace(linuxExecutablePath);
+
+        if (port <= 0 || port > 65535)
+        {
+            throw new InvalidOperationException("Managed WSL runner launch requires a concrete non-zero port selected by the parent.");
+        }
 
         if (!linuxExecutablePath.StartsWith("/", StringComparison.Ordinal))
         {
@@ -138,7 +144,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "case \"$sidecar\" in /*) ;; *) fail 'Managed WSL runner requires an absolute sidecar path.' ;; esac",
             "case \"$hostname\" in 127.0.0.1|localhost|::1) ;; *) fail 'Managed WSL runner requires loopback hostname.' ;; esac",
             "case \"$port\" in ''|*[!0-9]*) fail 'Managed WSL runner requires a numeric port.' ;; esac",
-            "[ \"$port\" -ge 0 ] && [ \"$port\" -le 65535 ] || fail 'Managed WSL runner port is outside the valid range.'",
+            "[ \"$port\" -ge 1 ] && [ \"$port\" -le 65535 ] || fail 'Managed WSL runner requires a concrete non-zero port.'",
             "case \"$pure\" in 0|1) ;; *) fail 'Managed WSL runner pure flag is invalid.' ;; esac",
             "case \"$diagnostics\" in 0|1) ;; *) fail 'Managed WSL runner diagnostics flag is invalid.' ;; esac",
             "case \"$launch_id\" in oca-[A-Za-z0-9]*) ;; *) fail 'Managed WSL runner launch id is invalid.' ;; esac",
@@ -158,10 +164,10 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             ": > \"$metadata\"",
             "ready_sent=0",
             "sidecar_resolved=$(readlink -f \"$sidecar\" 2>/dev/null || true)",
-            "validate_endpoint() { endpoint=$1; case \"$endpoint\" in http://127.0.0.1:*|http://localhost:*|http://\\[::1\\]:*) ;; *) return 1 ;; esac; if [ \"$port\" != \"0\" ]; then case \"$endpoint\" in *:\"$port\"|*:\"$port\"/) ;; *) return 1 ;; esac; fi; return 0; }",
+            "validate_endpoint() { endpoint=$1; case \"$endpoint\" in http://127.0.0.1:*|http://localhost:*|http://\\[::1\\]:*) ;; *) return 1 ;; esac; case \"$endpoint\" in *:\"$port\"|*:\"$port\"/) ;; *) return 1 ;; esac; return 0; }",
             "json_escape() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }",
             "emit_ready() { endpoint=$1; [ \"$ready_sent\" = \"0\" ] || return 0; validate_endpoint \"$endpoint\" || return 0; escaped=$(json_escape \"$endpoint\"); printf '%s {\"endpoint\":\"%s\"}\\n' '" + ReadyMarker + "' \"$escaped\"; ready_sent=1; }",
-            "handle_line() { line=$1; case \"$line\" in *'opencode server listening on '*) endpoint=${line##*opencode server listening on }; emit_ready \"$endpoint\" ;; esac; printf '%s\\n' \"$line\"; }",
+            "handle_line() { line=$1; case \"$line\" in *'opencode server listening on '*) endpoint=${line##*opencode server listening on }; emit_ready \"$endpoint\" ;; esac; printf '%s %s\\n' '" + ChildOutputPrefix + "' \"$line\"; }",
             "group_has_live_members() { [ -n \"${sidecar_pgid:-}\" ] || return 1; awk -v pgid=\"$sidecar_pgid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\([^)]*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid) found=1 } END { exit found ? 0 : 1 }' /proc/[0-9]*/stat 2>/dev/null; }",
             "sidecar_command_matches() { current_cmdline=$(tr '\\0' '\\n' < \"/proc/$sidecar_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$current_cmdline\" | grep -Fx -- \"$sidecar\" >/dev/null 2>&1 && return 0; [ -n \"$sidecar_resolved\" ] && printf '%s\\n' \"$current_cmdline\" | grep -Fx -- \"$sidecar_resolved\" >/dev/null 2>&1; }",
             "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null && ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { if ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; current_exe=$(readlink -f \"/proc/$sidecar_pid/exe\" 2>/dev/null || true); cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-verified; if [ -n \"$current_exe\" ] && [ -n \"${sidecar_exe:-}\" ] && [ \"$current_exe\" != \"$sidecar_exe\" ]; then if sidecar_command_matches; then cleanup_evidence=pid-start-pgid-and-script-cmdline-verified; else cleanup_evidence=pid-start-pgid-verified-exe-different; fi; fi; return 0; }",
