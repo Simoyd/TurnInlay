@@ -459,7 +459,7 @@ internal static class Program
         var outputRoot = CombineLinuxPath(workspaceRoot, "output");
         var builtExecutable = CombineLinuxPath(CombineLinuxPath(packageRoot, "dist"), $"{layout.DistName}/bin/{layout.ExecutableName}");
 
-        await EnsureWslBuildToolsAsync(wslPath, selectedDistro, upstreamRoot).ConfigureAwait(false);
+        var bunTool = await ResolveWslBunToolAsync(wslPath, selectedDistro, upstreamRoot).ConfigureAwait(false);
         var sourceArchive = await ExportTrackedUpstreamSourceArchiveAsync(repoRoot, git, upstreamRoot, identity.IdentityHash).ConfigureAwait(false);
         var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive).ConfigureAwait(false);
         await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive).ConfigureAwait(false);
@@ -468,13 +468,13 @@ internal static class Program
         await InvokeWslAsync(
             wslPath,
             selectedDistro,
-            ["--cd", sourceRoot, "--exec", "bun", "install", "--frozen-lockfile", "--ignore-scripts"],
+            ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--frozen-lockfile", "--ignore-scripts"],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "Bun dependency install failed inside the managed WSL build workspace.").ConfigureAwait(false);
         await InvokeWslAsync(
             wslPath,
             selectedDistro,
-            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "OPENCODE_VERSION=\"$1\" bun run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion],
+            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
 
@@ -504,7 +504,7 @@ internal static class Program
             GeneratedAtUtc: DateTimeOffset.UtcNow.ToString("O"),
             IdentityHash: identity.IdentityHash,
             Identity: identity.Identity,
-            Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: "bun", BunVersion: await ReadWslBunVersionAsync(wslPath, selectedDistro).ConfigureAwait(false), WslExecutablePath: wslPath, WslDistro: selectedDistro),
+            Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: bunTool.Path, BunVersion: bunTool.Version, WslExecutablePath: wslPath, WslDistro: selectedDistro),
             Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
 
         Directory.CreateDirectory(cacheRoot);
@@ -718,32 +718,31 @@ internal static class Program
         return cacheHome;
     }
 
-    private static async Task EnsureWslBuildToolsAsync(string wslPath, string distro, string upstreamRoot)
+    private static async Task<WslBunTool> ResolveWslBunToolAsync(string wslPath, string distro, string upstreamRoot)
     {
         var expectedBunVersion = TryReadExpectedBunVersion(upstreamRoot);
-        var script = "command -v bun >/dev/null 2>&1 || { printf '%s\\n' 'missing required WSL-side build tool: bun'; exit 127; }; bun --version";
-        var actualBunVersion = await InvokeWslTextAsync(
+        var script = "set -eu; resolve_bun() { if command -v bun >/dev/null 2>&1; then command -v bun; return 0; fi; if [ -n \"${BUN_INSTALL:-}\" ] && [ -x \"${BUN_INSTALL}/bin/bun\" ]; then printf '%s\\n' \"${BUN_INSTALL}/bin/bun\"; return 0; fi; if [ -x \"${HOME}/.bun/bin/bun\" ]; then printf '%s\\n' \"${HOME}/.bun/bin/bun\"; return 0; fi; for candidate in /usr/local/bin/bun /usr/bin/bun; do if [ -x \"$candidate\" ]; then printf '%s\\n' \"$candidate\"; return 0; fi; done; printf '%s\\n' 'missing required WSL-side build tool: bun'; return 127; }; bun_path=$(resolve_bun); printf '%s\\n' \"$bun_path\"; \"$bun_path\" --version";
+        var output = await InvokeWslTextAsync(
             wslPath,
             distro,
             ["--exec", "/bin/sh", "-lc", script],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
             $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download/bootstrap Bun.").ConfigureAwait(false);
-        actualBunVersion = actualBunVersion.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? actualBunVersion.Trim();
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var bunPath = lines.FirstOrDefault() ?? string.Empty;
+        var actualBunVersion = lines.LastOrDefault() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(bunPath) || !bunPath.StartsWith("/", StringComparison.Ordinal))
+        {
+            Fail($"Managed WSL sidecar auto-build resolved an invalid Bun path '{bunPath}' in distro '{distro}'. Install Bun in PATH, $BUN_INSTALL/bin/bun, ~/.bun/bin/bun, /usr/local/bin/bun, or /usr/bin/bun.");
+        }
+
         if (!string.IsNullOrWhiteSpace(expectedBunVersion)
             && !string.Equals(actualBunVersion, expectedBunVersion, StringComparison.Ordinal))
         {
             Fail($"Managed WSL sidecar auto-build found Bun {actualBunVersion} in distro '{distro}', but upstream packageManager requests Bun {expectedBunVersion}. Install the matching WSL-side build toolchain; this tool does not bootstrap/download tools.");
         }
-    }
 
-    private static async Task<string> ReadWslBunVersionAsync(string wslPath, string distro)
-    {
-        return await InvokeWslTextAsync(
-            wslPath,
-            distro,
-            ["--exec", "bun", "--version"],
-            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
-            $"Unable to read Bun version in managed WSL build distro '{distro}'.").ConfigureAwait(false);
+        return new WslBunTool(bunPath, actualBunVersion);
     }
 
     private static string? TryReadExpectedBunVersion(string upstreamRoot)
@@ -2417,6 +2416,8 @@ internal sealed record GitTool(
     string? LinuxRepoRoot);
 
 internal sealed record ToolInvocation(string FilePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
+
+internal sealed record WslBunTool(string Path, string Version);
 
 internal sealed record ProcessRequest(
     string FilePath,

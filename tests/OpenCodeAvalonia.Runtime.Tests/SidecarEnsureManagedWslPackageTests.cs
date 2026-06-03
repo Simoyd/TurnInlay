@@ -334,6 +334,29 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslPackageOnlyUsesResolvedHomeBunPathWhenBareBunIsNotVisible()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo) { BunPath = "/home/test/.bun/bin/bun" };
+        InstallProgramTestHooks(fakeRunner);
+        try
+        {
+            var exitCode = await Program.Main(
+                ["--target-dir", Path.Combine(root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+
+            Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains(fakeRunner.WslRequests, request => request.Arguments.Contains(fakeRunner.BunPath, StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal));
+        Assert.Contains(fakeRunner.WslRequests, request => request.Arguments.Contains(fakeRunner.BunPath, StringComparer.Ordinal) && ExtractShellScripts(request.Arguments).Any(static script => script.Contains("\"$2\" run build", StringComparison.Ordinal)));
+        Assert.DoesNotContain(fakeRunner.WslRequests, request => request.Arguments.Contains("bun", StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlyRejectsUbuntuNamedNonUbuntuDistro()
     {
         using var repo = FakeSidecarEnsureRepo.Create(root);
@@ -842,6 +865,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         public bool BunAvailable { get; init; } = true;
 
+        public string BunPath { get; init; } = "/usr/local/bin/bun";
+
         public string OsReleaseId { get; init; } = "ubuntu";
 
         public List<ProcessRequest> Requests { get; } = [];
@@ -928,7 +953,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
             if (script.Contains("command -v bun", StringComparison.Ordinal))
             {
-                return BunAvailable ? Success("1.2.3\n") : new ProcessResult(127, string.Empty, "missing required WSL-side build tool: bun\n");
+                return BunAvailable ? Success(BunPath + "\n1.2.3\n") : new ProcessResult(127, string.Empty, "missing required WSL-side build tool: bun\n");
             }
 
             if (request.Arguments.Contains("wslpath", StringComparer.Ordinal))
@@ -936,13 +961,14 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
                 return Success("/mnt/c/OpenCodeAvalonia/fake-path\n");
             }
 
-            if (request.Arguments.Contains("bun", StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal))
+            if (request.Arguments.Any(static argument => string.Equals(argument, "bun", StringComparison.Ordinal) || argument.EndsWith("/bun", StringComparison.Ordinal))
+                && request.Arguments.Contains("install", StringComparer.Ordinal))
             {
                 InstallCommandCount++;
                 return Success(string.Empty);
             }
 
-            if (script.Contains("bun run build", StringComparison.Ordinal))
+            if (script.Contains("run build", StringComparison.Ordinal))
             {
                 BuildCommandCount++;
                 return Success(string.Empty);
