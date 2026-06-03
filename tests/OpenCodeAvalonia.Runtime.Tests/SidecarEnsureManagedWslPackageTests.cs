@@ -167,10 +167,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.All(fakeRunner.WslRequests, request =>
         {
             Assert.Equal(repo.WslPath, request.FilePath);
-            Assert.True(request.ClearEnvironment);
             Assert.NotNull(request.Timeout);
-            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => pair.Key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase));
-            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => string.Equals(pair.Key, "WSLENV", StringComparison.OrdinalIgnoreCase));
+            AssertWslHostEnvironment(request);
         });
 
         var scripts = fakeRunner.WslRequests.SelectMany(static request => ExtractShellScripts(request.Arguments)).ToArray();
@@ -207,6 +205,67 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Equal("linux-x64", document.RootElement.GetProperty("identity").GetProperty("runtimeIdentifier").GetString());
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, document.RootElement.GetProperty("identity").GetProperty("parentGitlink").GetString());
         Assert.Equal("Ubuntu", document.RootElement.GetProperty("tools").GetProperty("wslDistro").GetString());
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRunsWslTextProbesWithAllowedHostEnvironment()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var output = Path.Combine(root, "app output");
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        var environment = new Dictionary<string, string?>
+        {
+            ["SystemRoot"] = @"C:\Windows",
+            ["WINDIR"] = @"C:\Windows",
+            ["ComSpec"] = @"C:\Windows\System32\cmd.exe",
+            ["TEMP"] = @"C:\Users\test\AppData\Local\Temp",
+            ["TMP"] = @"C:\Users\test\AppData\Local\Temp",
+            ["WSLENV"] = "SHOULD_NOT_FLOW",
+            ["OPENCODE_AVALONIA_TEST_SECRET"] = "SHOULD_NOT_FLOW",
+        };
+        var originalEnvironment = environment.Keys.ToDictionary(static name => name, Environment.GetEnvironmentVariable, StringComparer.OrdinalIgnoreCase);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        InstallProgramTestHooks(fakeRunner);
+        try
+        {
+            Console.SetError(error);
+            foreach (var pair in environment)
+            {
+                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+            }
+
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    output,
+                    "--repo-root",
+                    repo.Root,
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-build-distro",
+                    "Ubuntu",
+                ]).ConfigureAwait(false);
+
+            Assert.True(exitCode == 0, error.ToString());
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+            foreach (var pair in originalEnvironment)
+            {
+                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+            }
+        }
+
+        var expectedWorkingDirectory = Path.Combine(repo.WindowsRoot, "System32");
+        var listRequest = Assert.Single(fakeRunner.WslRequests.Where(static request => request.Arguments.SequenceEqual(["--list", "--verbose"], StringComparer.Ordinal)));
+        var osReleaseRequest = Assert.Single(fakeRunner.WslRequests.Where(static request => ExtractShellScripts(request.Arguments).Any(static script => script.Contains("/etc/os-release", StringComparison.Ordinal))));
+        var userProbeRequest = Assert.Single(fakeRunner.WslRequests.Where(static request => request.Arguments.Contains("id", StringComparer.Ordinal) && request.Arguments.Contains("-u", StringComparer.Ordinal)));
+
+        AssertAllowedHostEnvironment(listRequest, expectedWorkingDirectory, environment);
+        AssertAllowedHostEnvironment(osReleaseRequest, expectedWorkingDirectory, environment);
+        AssertAllowedHostEnvironment(userProbeRequest, expectedWorkingDirectory, environment);
     }
 
     [Fact]
@@ -665,6 +724,27 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Program.WslExecutableExistsForTesting = null;
     }
 
+    private static void AssertWslHostEnvironment(ProcessRequest request)
+    {
+        Assert.True(request.ClearEnvironment);
+        Assert.True(request.RedirectStandardInput);
+        var environment = Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(request.Environment);
+        Assert.DoesNotContain(environment, pair => pair.Key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(environment, pair => string.Equals(pair.Key, "WSLENV", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void AssertAllowedHostEnvironment(ProcessRequest request, string expectedWorkingDirectory, IReadOnlyDictionary<string, string?> expectedEnvironment)
+    {
+        AssertWslHostEnvironment(request);
+        Assert.Equal(expectedWorkingDirectory, request.WorkingDirectory);
+        var environment = request.Environment!;
+        foreach (var name in new[] { "SystemRoot", "WINDIR", "ComSpec", "TEMP", "TMP" })
+        {
+            Assert.True(environment.TryGetValue(name, out var value), $"Missing WSL host environment variable '{name}'.");
+            Assert.Equal(expectedEnvironment[name], value);
+        }
+    }
+
     private static bool IsGitArchiveCommand(ProcessRequest request)
     {
         return Path.GetFileNameWithoutExtension(request.FilePath).Equals("git", StringComparison.OrdinalIgnoreCase)
@@ -823,9 +903,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         private ProcessResult HandleWsl(ProcessRequest request)
         {
-            Assert.True(request.ClearEnvironment);
-            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => string.Equals(pair.Key, "WSLENV", StringComparison.OrdinalIgnoreCase));
-            Assert.DoesNotContain(request.Environment ?? new Dictionary<string, string>(), pair => pair.Key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase));
+            AssertWslHostEnvironment(request);
 
             if (request.Arguments.SequenceEqual(["--list", "--verbose"], StringComparer.Ordinal))
             {

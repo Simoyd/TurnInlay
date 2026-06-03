@@ -1472,7 +1472,10 @@ internal static class Program
             git.FilePath,
             ["--distribution", git.WslDistroName!, "--exec", "wslpath", "-u", buildRoot],
             GetWindowsToolWorkingDirectory(),
-            "Unable to map the Windows-local Bun build workspace into WSL.").ConfigureAwait(false);
+            "Unable to map the Windows-local Bun build workspace into WSL.",
+            CreateWslHostEnvironment(),
+            clearEnvironment: true,
+            redirectStandardInput: true).ConfigureAwait(false);
         var excludeArguments = string.Join(
             " ",
             WindowsBuildWorkspaceExcludedNames.Select(static name => $"--exclude='./{name}' --exclude='*/{name}'"));
@@ -1482,7 +1485,10 @@ internal static class Program
             git.FilePath,
             ["--distribution", git.WslDistroName!, "--cd", linuxSourceRoot, "--exec", "bash", "-lc", script, "bash", linuxBuildRoot],
             GetWindowsToolWorkingDirectory(),
-            failureMessage: "Unable to copy WSL upstream/opencode into the Windows-local Bun build workspace.").ConfigureAwait(false);
+            CreateWslHostEnvironment(),
+            failureMessage: "Unable to copy WSL upstream/opencode into the Windows-local Bun build workspace.",
+            clearEnvironment: true,
+            redirectStandardInput: true).ConfigureAwait(false);
     }
 
     private static bool IsWindowsBuildWorkspaceCurrent(
@@ -1724,9 +1730,10 @@ internal static class Program
         IReadOnlyDictionary<string, string>? environment = null,
         string failureMessage = "Command failed.",
         TimeSpan? timeout = null,
-        bool clearEnvironment = false)
+        bool clearEnvironment = false,
+        bool redirectStandardInput = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true, timeout, clearEnvironment).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true, timeout, clearEnvironment, redirectStandardInput).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             FailTool(failureMessage, filePath, arguments, workingDirectory, result);
@@ -1738,10 +1745,12 @@ internal static class Program
         IReadOnlyList<string> arguments,
         string workingDirectory,
         string failureMessage,
+        IReadOnlyDictionary<string, string>? environment = null,
         TimeSpan? timeout = null,
-        bool clearEnvironment = false)
+        bool clearEnvironment = false,
+        bool redirectStandardInput = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false, timeout, clearEnvironment).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             FailTool(failureMessage, filePath, arguments, workingDirectory, result);
@@ -1753,9 +1762,12 @@ internal static class Program
     private static async Task<string?> TryInvokeToolTextAsync(
         string filePath,
         IReadOnlyList<string> arguments,
-        string workingDirectory)
+        string workingDirectory,
+        IReadOnlyDictionary<string, string>? environment = null,
+        bool clearEnvironment = false,
+        bool redirectStandardInput = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false, timeout: null, clearEnvironment: false).ConfigureAwait(false);
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout: null, clearEnvironment: clearEnvironment, redirectStandardInput: redirectStandardInput).ConfigureAwait(false);
         return result.ExitCode == 0 ? result.CombinedOutput.Trim() : null;
     }
 
@@ -1767,7 +1779,7 @@ internal static class Program
         string failureMessage)
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true);
+        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true, redirectStandardInput: true);
     }
 
     private static Task<string> InvokeWslTextAsync(
@@ -1778,7 +1790,7 @@ internal static class Program
         string failureMessage)
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, timeout, clearEnvironment: true);
+        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true);
     }
 
     private static Task<string> InvokeWslHostTextAsync(
@@ -1787,7 +1799,7 @@ internal static class Program
         TimeSpan timeout,
         string failureMessage)
     {
-        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, timeout, clearEnvironment: true);
+        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true);
     }
 
     private static ToolInvocation CreateWslInvocation(string wslPath, string distro, IReadOnlyList<string> arguments)
@@ -1824,7 +1836,15 @@ internal static class Program
         string failureMessage = "Git command failed.")
     {
         var invocation = CreateGitInvocation(git, arguments, workingDirectory);
-        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage: failureMessage);
+        return InvokeToolAsync(
+            invocation.FilePath,
+            invocation.Arguments,
+            invocation.WorkingDirectory,
+            GetWslGitHostEnvironment(git),
+            failureMessage,
+            timeout: null,
+            clearEnvironment: git.WslDistroName is not null,
+            redirectStandardInput: git.WslDistroName is not null);
     }
 
     private static Task<string> InvokeGitTextAsync(
@@ -1834,7 +1854,14 @@ internal static class Program
         string failureMessage)
     {
         var invocation = CreateGitInvocation(git, arguments, workingDirectory);
-        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage);
+        return InvokeToolTextAsync(
+            invocation.FilePath,
+            invocation.Arguments,
+            invocation.WorkingDirectory,
+            failureMessage,
+            GetWslGitHostEnvironment(git),
+            clearEnvironment: git.WslDistroName is not null,
+            redirectStandardInput: git.WslDistroName is not null);
     }
 
     private static async Task<string?> TryInvokeGitTextAsync(
@@ -1843,7 +1870,18 @@ internal static class Program
         string workingDirectory)
     {
         var invocation = CreateGitInvocation(git, arguments, workingDirectory);
-        return await TryInvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory).ConfigureAwait(false);
+        return await TryInvokeToolTextAsync(
+            invocation.FilePath,
+            invocation.Arguments,
+            invocation.WorkingDirectory,
+            GetWslGitHostEnvironment(git),
+            clearEnvironment: git.WslDistroName is not null,
+            redirectStandardInput: git.WslDistroName is not null).ConfigureAwait(false);
+    }
+
+    private static IReadOnlyDictionary<string, string>? GetWslGitHostEnvironment(GitTool git)
+    {
+        return git.WslDistroName is null ? null : CreateWslHostEnvironment();
     }
 
     private static ToolInvocation CreateGitInvocation(GitTool git, IReadOnlyList<string> arguments, string workingDirectory)
@@ -1916,7 +1954,22 @@ internal static class Program
             return systemDirectory;
         }
 
-        return Environment.CurrentDirectory;
+        var windowsDirectory = WindowsRootForTesting?.Invoke() ?? Environment.GetEnvironmentVariable("WINDIR") ?? Environment.GetEnvironmentVariable("SystemRoot");
+        if (!string.IsNullOrWhiteSpace(windowsDirectory))
+        {
+            var fallbackSystemDirectory = Path.Combine(windowsDirectory, "System32");
+            if (Directory.Exists(fallbackSystemDirectory))
+            {
+                return fallbackSystemDirectory;
+            }
+
+            if (Directory.Exists(windowsDirectory))
+            {
+                return windowsDirectory;
+            }
+        }
+
+        return Path.GetTempPath();
     }
 
     private static async Task<ProcessResult> RunProcessAsync(
@@ -1926,9 +1979,10 @@ internal static class Program
         IReadOnlyDictionary<string, string>? environment,
         bool streamOutput,
         TimeSpan? timeout,
-        bool clearEnvironment)
+        bool clearEnvironment,
+        bool redirectStandardInput)
     {
-        var request = new ProcessRequest(filePath, arguments.ToArray(), workingDirectory, environment is null ? null : new Dictionary<string, string>(environment), streamOutput, timeout, clearEnvironment);
+        var request = new ProcessRequest(filePath, arguments.ToArray(), workingDirectory, environment is null ? null : new Dictionary<string, string>(environment), streamOutput, timeout, clearEnvironment, redirectStandardInput);
         if (ProcessRunnerForTesting is not null)
         {
             return await ProcessRunnerForTesting(request).ConfigureAwait(false);
@@ -1941,6 +1995,7 @@ internal static class Program
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = redirectStandardInput,
             CreateNoWindow = true,
         };
 
@@ -1966,6 +2021,10 @@ internal static class Program
         try
         {
             process.Start();
+            if (redirectStandardInput)
+            {
+                process.StandardInput.Close();
+            }
         }
         catch (Exception exception)
         {
@@ -2366,7 +2425,8 @@ internal sealed record ProcessRequest(
     IReadOnlyDictionary<string, string>? Environment,
     bool StreamOutput,
     TimeSpan? Timeout,
-    bool ClearEnvironment);
+    bool ClearEnvironment,
+    bool RedirectStandardInput);
 
 internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
 {
