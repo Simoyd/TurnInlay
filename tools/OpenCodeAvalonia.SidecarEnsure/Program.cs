@@ -21,6 +21,8 @@ internal static class Program
     private const int StampSchemaVersion = 1;
     private const int CapturedProcessOutputLimit = 64 * 1024;
     private const int EnsureLockTimeoutSeconds = 300;
+    private const int MaxManagedWslArchiveEntryCount = 32;
+    private const long MaxManagedWslArchiveUncompressedBytes = 512L * 1024L * 1024L;
     private const string WindowsBuildWorkspaceExcludedNamesVersion = "1";
     private const int ToolProbeTimeoutSeconds = 30;
     private const int WslSourceExportTimeoutSeconds = 180;
@@ -300,12 +302,19 @@ internal static class Program
 
         var packageSource = await ResolveManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, devVersion, layout, parentGitlink).ConfigureAwait(false);
         var packageDirectory = Path.Combine(targetDirectory, "opencode-runtime", ManagedWslRuntimeIdentifier);
+        var archivePath = Path.Combine(packageDirectory, layout.AssetName);
+        var manifestPath = Path.Combine(packageDirectory, ManagedWslPackageManifestFileName);
+
+        if (!options.Force && IsManagedWslAppOutputPackageCurrent(manifestPath, archivePath, packageSource, layout, devVersion, parentGitlink))
+        {
+            WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
+            return;
+        }
+
         Directory.CreateDirectory(packageDirectory);
 
-        var archivePath = Path.Combine(packageDirectory, layout.AssetName);
         var executableSha256 = PackageManagedWslArchive(packageSource, archivePath, layout);
         var archiveSha256 = GetFileSha256(archivePath);
-        var manifestPath = Path.Combine(packageDirectory, ManagedWslPackageManifestFileName);
         WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256);
         WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
         WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
@@ -365,6 +374,36 @@ internal static class Program
         SidecarLayout layout,
         string parentGitlink)
     {
+        var cacheRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, ManagedWslRuntimeIdentifier);
+        var cacheNativeDirectory = Path.Combine(cacheRoot, "runtimes", ManagedWslRuntimeIdentifier, "native");
+        var cacheExecutable = Path.Combine(cacheNativeDirectory, layout.ExecutableName);
+        var stampPath = Path.Combine(cacheRoot, StampFileName);
+
+        if (!options.Force)
+        {
+            var cheapIdentity = TryCreateManagedWslDefaultCacheFastPathIdentity(
+                repoRoot,
+                upstreamRoot,
+                layout,
+                devVersion,
+                options.Configuration,
+                parentGitlink);
+            if (cheapIdentity is not null && IsCacheStampCurrent(stampPath, cacheExecutable, cheapIdentity))
+            {
+                WriteStep($"Stamped managed WSL sidecar cache is current for {ManagedWslRuntimeIdentifier}: {cacheExecutable}");
+                return cacheExecutable;
+            }
+
+            if (cheapIdentity is null)
+            {
+                WriteStep("Fast managed WSL package source identity check could not produce current identity proof; falling back to strict source validation.");
+            }
+        }
+        else if (options.Force)
+        {
+            WriteStep("--force specified; skipping managed WSL default cache fast path.");
+        }
+
         WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink for managed WSL package source validation.");
         await EnsureUpstreamCheckoutMatchesParentGitlinkAsync(git, repoRoot, upstreamRoot, parentGitlink).ConfigureAwait(false);
 
@@ -377,10 +416,6 @@ internal static class Program
             options.Configuration,
             parentGitlink,
             parentGitlink);
-        var cacheRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, ManagedWslRuntimeIdentifier);
-        var cacheNativeDirectory = Path.Combine(cacheRoot, "runtimes", ManagedWslRuntimeIdentifier, "native");
-        var cacheExecutable = Path.Combine(cacheNativeDirectory, layout.ExecutableName);
-        var stampPath = Path.Combine(cacheRoot, StampFileName);
 
         if (!options.Force && IsCacheStampCurrent(stampPath, cacheExecutable, identity))
         {
@@ -434,6 +469,37 @@ internal static class Program
         if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
         {
             Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
+        }
+    }
+
+    private static SidecarIdentityState? TryCreateManagedWslDefaultCacheFastPathIdentity(
+        string repoRoot,
+        string upstreamRoot,
+        SidecarLayout layout,
+        string devVersion,
+        string configuration,
+        string parentGitlink)
+    {
+        if (!HasRequiredIdentityInputs(repoRoot, upstreamRoot))
+        {
+            return null;
+        }
+
+        try
+        {
+            return CreateSidecarIdentity(
+                repoRoot,
+                upstreamRoot,
+                ManagedWslRuntimeIdentifier,
+                layout,
+                devVersion,
+                configuration,
+                parentGitlink,
+                parentGitlink);
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -926,6 +992,158 @@ internal static class Program
         }
 
         return GetFileSha256(sourcePath);
+    }
+
+    private static bool IsManagedWslAppOutputPackageCurrent(
+        string manifestPath,
+        string archivePath,
+        string sourcePath,
+        SidecarLayout layout,
+        string version,
+        string expectedForkSourceCommit)
+    {
+        if (!File.Exists(manifestPath) || !File.Exists(archivePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!string.Equals(Path.GetFileName(archivePath), layout.AssetName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var sourceExecutableSha256 = GetFileSha256(sourcePath);
+            using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var root = document.RootElement;
+            if (!HasIntProperty(root, "schemaVersion", 1)
+                || !root.TryGetProperty("identity", out var identity)
+                || !HasStringProperty(identity, "version", version)
+                || !HasStringProperty(identity, "runtimeIdentifier", ManagedWslRuntimeIdentifier)
+                || !HasStringProperty(identity, "releaseRepository", CustomReleaseRepository)
+                || !HasStringProperty(identity, "expectedForkSourceCommit", expectedForkSourceCommit)
+                || !root.TryGetProperty("archive", out var archive)
+                || !HasStringProperty(archive, "fileName", layout.AssetName)
+                || !TryGetStringProperty(archive, "sha256", out var expectedArchiveSha256)
+                || !root.TryGetProperty("executable", out var executable)
+                || !TryGetStringProperty(executable, "path", out var executablePath)
+                || !TryGetStringProperty(executable, "sha256", out var expectedExecutableSha256))
+            {
+                return false;
+            }
+
+            var executableRelativePath = NormalizeManagedWslArchivePath(executablePath);
+            if (!string.Equals(executableRelativePath, layout.ExecutableName, StringComparison.Ordinal)
+                || !string.Equals(expectedExecutableSha256, sourceExecutableSha256, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(expectedArchiveSha256, GetFileSha256(archivePath), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return IsManagedWslArchiveCurrent(archivePath, executableRelativePath, expectedExecutableSha256);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsManagedWslArchiveCurrent(string archivePath, string executableRelativePath, string expectedExecutableSha256)
+    {
+        var seenTargets = new HashSet<string>(StringComparer.Ordinal);
+        var fileTargets = new HashSet<string>(StringComparer.Ordinal);
+        var entryCount = 0;
+        long totalBytes = 0;
+        using var file = File.OpenRead(archivePath);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var reader = new TarReader(gzip, leaveOpen: false);
+        TarEntry? entry;
+        while ((entry = reader.GetNextEntry(copyData: false)) is not null)
+        {
+            entryCount++;
+            if (entryCount > MaxManagedWslArchiveEntryCount)
+            {
+                return false;
+            }
+
+            var normalizedName = NormalizeManagedWslArchivePath(entry.Name);
+            if (!seenTargets.Add(normalizedName))
+            {
+                return false;
+            }
+
+            if ((Convert.ToInt32(entry.Mode) & Convert.ToInt32("6000", 8)) != 0)
+            {
+                return false;
+            }
+
+            switch (entry.EntryType)
+            {
+                case TarEntryType.Directory:
+                    break;
+                case TarEntryType.RegularFile:
+                case TarEntryType.V7RegularFile:
+                case TarEntryType.ContiguousFile:
+                    if (!string.Equals(normalizedName, executableRelativePath, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+
+                    fileTargets.Add(normalizedName);
+                    var executableHash = HashManagedWslArchiveEntryData(entry, ref totalBytes);
+                    if (!string.Equals(executableHash, expectedExecutableSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return fileTargets.Contains(executableRelativePath);
+    }
+
+    private static string NormalizeManagedWslArchivePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\\') || path.StartsWith("/", StringComparison.Ordinal) || path.Contains(':'))
+        {
+            throw new ToolFailureException($"Managed WSL sidecar archive path '{path}' is not a safe relative Linux path.");
+        }
+
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0 || segments.Any(static segment => segment is "." or ".."))
+        {
+            throw new ToolFailureException($"Managed WSL sidecar archive path '{path}' is not a safe relative Linux path.");
+        }
+
+        return string.Join('/', segments);
+    }
+
+    private static string HashManagedWslArchiveEntryData(TarEntry entry, ref long totalBytes)
+    {
+        if (entry.DataStream is null)
+        {
+            throw new ToolFailureException("Managed WSL sidecar archive executable entry has no data stream.");
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        int read;
+        while ((read = entry.DataStream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            totalBytes += read;
+            if (totalBytes > MaxManagedWslArchiveUncompressedBytes)
+            {
+                throw new ToolFailureException("Managed WSL sidecar archive exceeds the maximum uncompressed size.");
+            }
+
+            hash.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static bool IsTarGzipPath(string path)

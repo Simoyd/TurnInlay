@@ -68,6 +68,179 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslPackageOnlySkipsCurrentAppOutputPackage()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        var sourceBytes = "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n"u8.ToArray();
+        File.WriteAllBytes(source, sourceBytes);
+
+        var output = Path.Combine(root, "app");
+        var arguments = new[]
+        {
+            "--target-dir",
+            output,
+            "--repo-root",
+            ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source",
+            source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
+        var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
+
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        Assert.Equal(oldArchiveWriteTime, File.GetLastWriteTimeUtc(archivePath));
+        AssertArchiveContainsOnlyExecutable(archivePath, sourceBytes);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRepackagesWhenSourceExecutableHashChanges()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n", Encoding.UTF8);
+
+        var output = Path.Combine(root, "app");
+        var arguments = new[]
+        {
+            "--target-dir",
+            output,
+            "--repo-root",
+            ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source",
+            source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
+        var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
+        var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
+        var changedBytes = "#!/bin/sh\nprintf '1.15.10-avalonia.dev changed\\n'\n"u8.ToArray();
+        File.WriteAllBytes(source, changedBytes);
+
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        Assert.NotEqual(oldArchiveWriteTime, File.GetLastWriteTimeUtc(archivePath));
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(changedBytes)), ReadManifestExecutableSha256(manifestPath));
+        AssertArchiveContainsOnlyExecutable(archivePath, changedBytes);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRepackagesWhenArchiveHashIsStale()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        var sourceBytes = "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n"u8.ToArray();
+        File.WriteAllBytes(source, sourceBytes);
+
+        var output = Path.Combine(root, "app");
+        var arguments = new[]
+        {
+            "--target-dir",
+            output,
+            "--repo-root",
+            ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source",
+            source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
+        File.WriteAllText(archivePath, "not a valid archive", Encoding.UTF8);
+
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json"),
+            archivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+        AssertArchiveContainsOnlyExecutable(archivePath, sourceBytes);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyRepackagesWhenManifestIdentityIsWrong()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        var sourceBytes = "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n"u8.ToArray();
+        File.WriteAllBytes(source, sourceBytes);
+
+        var output = Path.Combine(root, "app");
+        var arguments = new[]
+        {
+            "--target-dir",
+            output,
+            "--repo-root",
+            ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source",
+            source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
+        var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
+        var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
+        File.WriteAllText(
+            manifestPath,
+            File.ReadAllText(manifestPath).Replace(
+                OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                "wrong-fork-source-commit",
+                StringComparison.Ordinal),
+            Encoding.UTF8);
+
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        Assert.NotEqual(oldArchiveWriteTime, File.GetLastWriteTimeUtc(archivePath));
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, ReadManifestIdentityProperty(manifestPath, "expectedForkSourceCommit"));
+        AssertArchiveContainsOnlyExecutable(archivePath, sourceBytes);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyForceBypassesCurrentAppOutputPackage()
+    {
+        var source = Path.Combine(root, "source", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        var sourceBytes = "#!/bin/sh\nprintf '1.15.10-avalonia.dev\\n'\n"u8.ToArray();
+        File.WriteAllBytes(source, sourceBytes);
+
+        var output = Path.Combine(root, "app");
+        var arguments = new[]
+        {
+            "--target-dir",
+            output,
+            "--repo-root",
+            ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source",
+            source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var archivePath = Path.Combine(output, "opencode-runtime", "linux-x64", "opencode-linux-x64-baseline.tar.gz");
+        var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
+
+        Assert.Equal(0, await Program.Main(arguments.Concat(["--force"]).ToArray()).ConfigureAwait(false));
+
+        Assert.NotEqual(oldArchiveWriteTime, File.GetLastWriteTimeUtc(archivePath));
+        AssertArchiveContainsOnlyExecutable(archivePath, sourceBytes);
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlyFailsClearlyWhenSourceIsMissing()
     {
         var error = new StringWriter();
@@ -314,7 +487,126 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         Assert.Equal(1, coldRunner.BuildCopyCount);
         Assert.Empty(warmRunner.WslRequests);
+        Assert.DoesNotContain(warmRunner.Requests, IsGitSubmoduleOrStatusCommand);
         Assert.Equal(0, warmRunner.BuildCopyCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyForceBypassesWarmStampedDefaultCache()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var coldRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(coldRunner);
+        try
+        {
+            var coldExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "cold"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(0, coldExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        var forceRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(forceRunner);
+        try
+        {
+            var forceExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "force"), "--repo-root", repo.Root, "--managed-wsl-package-only", "--force"]).ConfigureAwait(false);
+            Assert.Equal(0, forceExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(1, coldRunner.BuildCopyCount);
+        Assert.Contains(forceRunner.Requests, IsGitSubmoduleOrStatusCommand);
+        Assert.NotEmpty(forceRunner.WslRequests);
+        Assert.Equal(1, forceRunner.BuildCopyCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyFallsBackToStrictValidationWhenCheapIdentityInputIsMissing()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var coldRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(coldRunner);
+        try
+        {
+            var coldExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "cold"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(0, coldExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        File.Delete(Path.Combine(repo.UpstreamRoot, "package.json"));
+
+        var strictRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        InstallProgramTestHooks(strictRunner);
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                ["--target-dir", Path.Combine(root, "strict"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains(strictRunner.Requests, IsGitSubmoduleOrStatusCommand);
+        Assert.Contains("upstream/opencode checkout is missing package.json or bun.lock after submodule initialization", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(0, strictRunner.BuildCopyCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyFallsBackToStrictValidationWhenCheapIdentityInputIsMalformed()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var coldRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(coldRunner);
+        try
+        {
+            var coldExit = await Program.Main(
+                ["--target-dir", Path.Combine(root, "cold"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(0, coldExit);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        File.WriteAllText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{ not-json", Encoding.UTF8);
+
+        var strictRunner = new RecordingSidecarEnsureProcessRunner(repo);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        InstallProgramTestHooks(strictRunner);
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                ["--target-dir", Path.Combine(root, "strict"), "--repo-root", repo.Root, "--managed-wsl-package-only"]).ConfigureAwait(false);
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains(strictRunner.Requests, IsGitSubmoduleOrStatusCommand);
+        Assert.Contains("invalid start of a property name", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(0, strictRunner.BuildCopyCount);
     }
 
     [Fact]
@@ -689,20 +981,56 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     [Fact]
     public void WindowsLaunchersExplicitlyRequestManagedWslPackageAsset()
     {
-        foreach (var relativePath in new[] { "run-windows.cmd", "debug-windows.cmd" })
+        var runScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "run-windows.cmd"));
+        Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvaloniaEnsureDevSidecar=true", runScript, StringComparison.Ordinal);
+        Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
+        Assert.Contains("ZELLIJ_EXE", runScript, StringComparison.Ordinal);
+        Assert.Contains("start \"OpenCodeAvalonia.ZellijSampleHost\" /wait", runScript, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", runScript, StringComparison.Ordinal);
+        Assert.Contains("must be Ubuntu or Ubuntu-*", runScript, StringComparison.Ordinal);
+        Assert.Contains("^Ubuntu-[A-Za-z0-9._-]+$", runScript, StringComparison.Ordinal);
+        Assert.Contains("powershell -NoProfile", runScript, StringComparison.Ordinal);
+        Assert.Contains("managed WSL package asset", runScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("--include-managed-wsl-package", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvaloniaEnsureDevSidecar=false", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet run --project \"samples\\OpenCodeAvalonia.ZellijSampleHost", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain(" -- %*", runScript, StringComparison.Ordinal);
+
+        var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd"));
+        Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", debugScript, StringComparison.Ordinal);
+        Assert.Contains("--include-managed-wsl-package", debugScript, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", debugScript, StringComparison.Ordinal);
+        Assert.Contains("must be Ubuntu or Ubuntu-*", debugScript, StringComparison.Ordinal);
+        Assert.Contains("^Ubuntu-[A-Za-z0-9._-]+$", debugScript, StringComparison.Ordinal);
+        Assert.Contains("powershell -NoProfile", debugScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("--managed-wsl-build-distro", debugScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistro", debugScript, StringComparison.Ordinal);
+        Assert.DoesNotContain(":~0,7", debugScript, StringComparison.Ordinal);
+        Assert.Contains("managed WSL package asset", debugScript, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ReadManifestExecutableSha256(string manifestPath)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        return document.RootElement.GetProperty("executable").GetProperty("sha256").GetString() ?? string.Empty;
+    }
+
+    private static string ReadManifestIdentityProperty(string manifestPath, string propertyName)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        return document.RootElement.GetProperty("identity").GetProperty(propertyName).GetString() ?? string.Empty;
+    }
+
+    private static bool IsGitSubmoduleOrStatusCommand(ProcessRequest request)
+    {
+        if (!Path.GetFileNameWithoutExtension(request.FilePath).Equals("git", StringComparison.OrdinalIgnoreCase))
         {
-            var script = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
-            Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", script, StringComparison.Ordinal);
-            Assert.Contains("--include-managed-wsl-package", script, StringComparison.Ordinal);
-            Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", script, StringComparison.Ordinal);
-            Assert.Contains("must be Ubuntu or Ubuntu-*", script, StringComparison.Ordinal);
-            Assert.Contains("^Ubuntu-[A-Za-z0-9._-]+$", script, StringComparison.Ordinal);
-            Assert.Contains("powershell -NoProfile", script, StringComparison.Ordinal);
-            Assert.DoesNotContain("--managed-wsl-build-distro", script, StringComparison.Ordinal);
-            Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistro", script, StringComparison.Ordinal);
-            Assert.DoesNotContain(":~0,7", script, StringComparison.Ordinal);
-            Assert.Contains("managed WSL package asset", script, StringComparison.OrdinalIgnoreCase);
+            return false;
         }
+
+        return request.Arguments.Contains("submodule", StringComparer.Ordinal)
+            || request.Arguments.Contains("status", StringComparer.Ordinal);
     }
 
     public void Dispose()

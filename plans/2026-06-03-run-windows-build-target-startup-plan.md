@@ -2,7 +2,7 @@
 
 ## Scope
 
-Plan the `run-windows.cmd` warm-start optimization without implementing it in this task.
+Implement the max-confidence-reviewed `run-windows.cmd` warm-start optimization after the plan-only and review handoff.
 
 The target outcome is a Windows launcher path that still verifies current source/build/sidecar outputs, but avoids redundant work so a warm already-built Zellij SampleHost starts in seconds instead of spending nearly a minute in duplicate SDK/MSBuild/sidecar/package work.
 
@@ -179,8 +179,15 @@ None. Current user decisions are sufficient to implement the recommended plan.
 - [x] Drafted implementation phases, non-goals, validation plan, risks, and open-question status.
 - [x] Prepared this plan-only handoff for local task-branch commit.
 - [x] Ran max-confidence review with four read-only investigate lanes and recorded the synthesized conservative defaults.
+- [x] Updated `run-windows.cmd` to remove the explicit SidecarEnsure pre-run, run `dotnet build` with sidecar/package build targets enabled, verify the expected Zellij exe, and launch the built exe directly with `start /wait`.
+- [x] Added SidecarEnsure app-output managed WSL package current validation gated by `!Force`, requiring manifest identity, archive filename/hash, safe archive contents, executable entry hash, and resolved source executable hash before skipping repackaging.
+- [x] Kept stale app-output behavior safe: stale source hash, stale/corrupt archive, wrong identity, unreadable package proof, or `--force` repackages when source/provenance is available.
+- [x] Implemented the Phase 4 early default Linux cache shortcut only for the stamped, hash-current identity-input case before submodule/status probes; stale or missing identity evidence still falls back to strict submodule clean/HEAD validation.
+- [x] Updated launcher/package tests for the new `run-windows.cmd` behavior, app-output package fast path, stale source/archive repackaging, `--force` bypasses, and default-cache shortcut semantics.
+- [x] Updated launcher/runtime docs in `docs/playbooks/agent-workflow-scripts.md`, `docs/architecture/current-state.md`, and `README.md`.
+- [x] Fixed independent review findings: Phase 4 cheap identity creation now falls back to strict source validation when identity inputs are missing, malformed, unreadable, or otherwise cannot produce cheap identity; added focused tests for missing/malformed identity fallback and wrong manifest identity repackaging.
 
 ## Manual Blocker And Bypass Ledger
 
-- Windows UI launch/manual smoke is not run for this plan-only task. It remains a manual/operator validation route for any later implementation.
-- No implementation is performed in this task by explicit user request.
+- Windows UI launch/manual smoke is not run for this implementation task by repo/user policy. It remains a manual/operator validation route for `run-windows.cmd` cold/stale and warm/current cases.
+- No unsafe exe-exists/no-build/no-restore shortcut, timing instrumentation, `debug-windows.cmd` behavior change, push, merge, cleanup, amend, rebase, or extra worktree/branch was added.

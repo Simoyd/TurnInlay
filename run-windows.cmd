@@ -6,6 +6,7 @@ if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
 if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\run-windows"
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.ZellijSampleHost\debug"
+set "ZELLIJ_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.ZellijSampleHost.exe"
 set "DEFAULT_WORKSPACE=%USERPROFILE%"
 if not defined DEFAULT_WORKSPACE if defined HOMEDRIVE if defined HOMEPATH set "DEFAULT_WORKSPACE=%HOMEDRIVE%%HOMEPATH%"
 if not defined DEFAULT_WORKSPACE (
@@ -40,23 +41,27 @@ if defined OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO (
     )
 )
 
-echo Ensuring OpenCode dev sidecar and managed WSL package asset...
-dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%" --include-managed-wsl-package
+echo Building Zellij SampleHost with OpenCode dev sidecar and managed WSL package asset...
+dotnet build "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=true -p:OpenCodeAvaloniaPackageManagedWslSidecar=true
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
-    echo OpenCode dev sidecar setup failed with exit code !EXIT_CODE!. 1>&2
+    echo Zellij SampleHost build failed with exit code !EXIT_CODE!. 1>&2
     popd >nul
     exit /b !EXIT_CODE!
 )
 
-set "OpenCodeAvaloniaEnsureDevSidecar=false"
+if not exist "%ZELLIJ_EXE%" (
+    echo Zellij SampleHost executable was not found: %ZELLIJ_EXE% 1>&2
+    popd >nul
+    exit /b 1
+)
 
 if "%~1"=="" (
-    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -- --workspace "%DEFAULT_WORKSPACE%"
+    start "OpenCodeAvalonia.ZellijSampleHost" /wait "%ZELLIJ_EXE%" --workspace "%DEFAULT_WORKSPACE%"
 ) else (
-    dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -p:OpenCodeAvaloniaPackageManagedWslSidecar=true -- %*
+    start "OpenCodeAvalonia.ZellijSampleHost" /wait "%ZELLIJ_EXE%" %*
 )
-set "EXIT_CODE=%ERRORLEVEL%"
+set "EXIT_CODE=!ERRORLEVEL!"
 
 popd >nul
-exit /b %EXIT_CODE%
+exit /b !EXIT_CODE!
