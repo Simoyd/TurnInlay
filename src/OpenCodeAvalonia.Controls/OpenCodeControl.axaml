@@ -96,6 +96,30 @@
                             </ItemsControl>
                           </StackPanel>
 
+                          <StackPanel x:Name="RecentDecisionsMenuSection"
+                                      Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}"
+                                      IsVisible="{Binding HasDecisionReviewItems}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DecisionReviewMenuHeaderText}" />
+                            <ItemsControl x:Name="DecisionReviewItems"
+                                          ItemsSource="{Binding DecisionReviewItems}"
+                                          automation:AutomationProperties.Name="Recent approval and question decisions">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="controls:OpenCodeDecisionReviewItem">
+                                  <Border Margin="{DynamicResource OpenCodeControlDecisionItemMargin}" Padding="{DynamicResource OpenCodeControlDecisionItemPadding}" Background="#1C2632" BorderBrush="#334256" BorderThickness="1" CornerRadius="10" automation:AutomationProperties.Name="{Binding AutomationName}">
+                                    <Grid ColumnDefinitions="86,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlDecisionItemGap}">
+                                      <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Status}" />
+                                      <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlDecisionItemTextGap}">
+                                        <TextBlock Classes="ocaChrome" FontSize="12" FontWeight="SemiBold" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                                      </StackPanel>
+                                      <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Kind}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+
                           <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowChildSessions}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Child sessions" />
                             <ItemsControl x:Name="ChildSessionItems"
@@ -732,33 +756,15 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="DecisionReviewCard"
-                       IsVisible="{Binding HasDecisionReviewItems}"
-                       Padding="{DynamicResource OpenCodeControlComposerCardPadding}"
+              <Border x:Name="DecisionReviewHintCard"
+                      IsVisible="{Binding ShowDecisionReviewHint}"
+                      Padding="{DynamicResource OpenCodeControlDecisionItemPadding}"
                       Background="#171F2A"
                       BorderBrush="#2C394A"
                       BorderThickness="1"
-                      CornerRadius="14"
-                      automation:AutomationProperties.Name="Decision review">
-                 <StackPanel Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
-                  <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Decision review" />
-                  <ItemsControl x:Name="DecisionReviewItems" ItemsSource="{Binding DecisionReviewItems}">
-                    <ItemsControl.ItemTemplate>
-                       <DataTemplate x:DataType="controls:OpenCodeDecisionReviewItem">
-                        <Border Margin="{DynamicResource OpenCodeControlDecisionItemMargin}" Padding="{DynamicResource OpenCodeControlDecisionItemPadding}" Background="#1C2632" BorderBrush="#334256" BorderThickness="1" CornerRadius="10" automation:AutomationProperties.Name="{Binding AutomationName}">
-                          <Grid ColumnDefinitions="86,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlDecisionItemGap}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Status}" />
-                            <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlDecisionItemTextGap}">
-                              <TextBlock Classes="ocaChrome" FontSize="12" FontWeight="SemiBold" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
-                              <TextBlock FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Kind}" />
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
+                      CornerRadius="10"
+                      automation:AutomationProperties.Name="Decision review hint">
+                <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DecisionReviewHintText}" TextTrimming="CharacterEllipsis" />
               </Border>
 
               <Border x:Name="ShareConfirmationCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">

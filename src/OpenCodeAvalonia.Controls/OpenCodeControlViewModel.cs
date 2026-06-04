@@ -258,6 +258,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasNoPendingApproval));
                 OnPropertyChanged(nameof(ApprovalPatternsText));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
+                OnPropertyChanged(nameof(HasPendingInteraction));
+                RaiseDecisionReviewSummaryPropertyChanges();
             }
         }
     }
@@ -280,6 +282,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasPendingQuestion));
                 OnPropertyChanged(nameof(HasNoPendingQuestion));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
+                OnPropertyChanged(nameof(HasPendingInteraction));
+                RaiseDecisionReviewSummaryPropertyChanges();
             }
         }
     }
@@ -290,7 +294,33 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public bool HasNoPendingInteraction => PendingApproval is null && PendingQuestion is null;
 
+    public bool HasPendingInteraction => PendingApproval is not null || PendingQuestion is not null;
+
     public bool HasDecisionReviewItems => DecisionReviewItems.Count > 0;
+
+    public bool ShowDecisionReviewHint => HasPendingInteraction && HasDecisionReviewItems;
+
+    public string DecisionReviewHintText
+    {
+        get
+        {
+            var count = DecisionReviewItems.Count;
+            return count == 1
+                ? "1 previous decision available in the session menu"
+                : $"{count.ToString(CultureInfo.InvariantCulture)} previous decisions available in the session menu";
+        }
+    }
+
+    public string DecisionReviewMenuHeaderText
+    {
+        get
+        {
+            var count = DecisionReviewItems.Count;
+            return count == 1
+                ? "Recent decisions (1)"
+                : $"Recent decisions ({count.ToString(CultureInfo.InvariantCulture)})";
+        }
+    }
 
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {
@@ -544,13 +574,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
             PendingApproval = session.PendingApproval;
-            SyncDecisionReviewPendingItems();
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
             PendingQuestion = BuildQuestionViewItem(session.PendingQuestion, PendingQuestion);
-            SyncDecisionReviewPendingItems();
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))
@@ -611,15 +639,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void AddDecisionReviewRecord(OpenCodeDecisionReviewItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        for (var index = DecisionReviewItems.Count - 1; index >= 0; index--)
-        {
-            if (DecisionReviewItems[index].IsPending
-                && string.Equals(DecisionReviewItems[index].RequestId, item.RequestId, StringComparison.Ordinal))
-            {
-                DecisionReviewItems.RemoveAt(index);
-            }
-        }
-
         DecisionReviewItems.Insert(0, item);
         while (DecisionReviewItems.Count > 8)
         {
@@ -627,35 +646,21 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         OnPropertyChanged(nameof(HasDecisionReviewItems));
+        RaiseDecisionReviewSummaryPropertyChanges();
     }
 
     public void ClearDecisionReviewRecords()
     {
         DecisionReviewItems.Clear();
         OnPropertyChanged(nameof(HasDecisionReviewItems));
+        RaiseDecisionReviewSummaryPropertyChanges();
     }
 
-    private void SyncDecisionReviewPendingItems()
+    private void RaiseDecisionReviewSummaryPropertyChanges()
     {
-        for (var index = DecisionReviewItems.Count - 1; index >= 0; index--)
-        {
-            if (DecisionReviewItems[index].IsPending)
-            {
-                DecisionReviewItems.RemoveAt(index);
-            }
-        }
-
-        if (PendingQuestion is not null)
-        {
-            DecisionReviewItems.Insert(0, OpenCodeDecisionReviewItem.ForPendingQuestion(PendingQuestion.RequestId, PendingQuestion.DisplayTitle));
-        }
-
-        if (PendingApproval is not null)
-        {
-            DecisionReviewItems.Insert(0, OpenCodeDecisionReviewItem.ForPendingApproval(PendingApproval.RequestId, PendingApproval.Permission, ApprovalPatternsText));
-        }
-
-        OnPropertyChanged(nameof(HasDecisionReviewItems));
+        OnPropertyChanged(nameof(ShowDecisionReviewHint));
+        OnPropertyChanged(nameof(DecisionReviewHintText));
+        OnPropertyChanged(nameof(DecisionReviewMenuHeaderText));
     }
 
     public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()

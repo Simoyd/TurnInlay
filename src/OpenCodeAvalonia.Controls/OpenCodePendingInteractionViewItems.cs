@@ -65,7 +65,7 @@ internal sealed class OpenCodeDecisionReviewItem
 
 {
 
-    private OpenCodeDecisionReviewItem(string requestId, string kind, string summary, string detail, string status, bool isPending)
+    private OpenCodeDecisionReviewItem(string requestId, string kind, string summary, string detail, string status)
 
     {
 
@@ -78,8 +78,6 @@ internal sealed class OpenCodeDecisionReviewItem
         Detail = detail;
 
         Status = status;
-
-        IsPending = isPending;
 
     }
 
@@ -105,31 +103,7 @@ internal sealed class OpenCodeDecisionReviewItem
 
 
 
-    public bool IsPending { get; }
-
-
-
     public string AutomationName => $"{Status} {Kind} decision";
-
-
-
-    public static OpenCodeDecisionReviewItem ForPendingApproval(string requestId, string permission, string patterns)
-
-    {
-
-        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, patterns, "Pending", true);
-
-    }
-
-
-
-    public static OpenCodeDecisionReviewItem ForPendingQuestion(string requestId, string title)
-
-    {
-
-        return new OpenCodeDecisionReviewItem(requestId, "Question", title, "Waiting for operator input", "Pending", true);
-
-    }
 
 
 
@@ -151,7 +125,7 @@ internal sealed class OpenCodeDecisionReviewItem
 
         };
 
-        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, "Current session only", status, false);
+        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, "Current session only", status);
 
     }
 
@@ -161,7 +135,7 @@ internal sealed class OpenCodeDecisionReviewItem
 
     {
 
-        return new OpenCodeDecisionReviewItem(requestId, "Question", summary, "Current session only", dismissed ? "Dismissed" : "Answered", false);
+        return new OpenCodeDecisionReviewItem(requestId, "Question", summary, "Current session only", dismissed ? "Dismissed" : "Answered");
 
     }
 
