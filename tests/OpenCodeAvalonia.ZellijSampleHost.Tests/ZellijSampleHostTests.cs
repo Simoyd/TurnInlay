@@ -6676,6 +6676,90 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task PaneTabDefaultResetButtonRetargetsStartedPaneAfterTabDefaultChanges()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+
+            var tab = window.Tabs[0];
+            var pane = tab.Panes[0];
+            Assert.True(pane.IsStarted);
+            Assert.Null(pane.WorkspaceOverride);
+            Assert.NotNull(pane.CurrentResetWorkspaceButton);
+            Assert.False(pane.CurrentResetWorkspaceButton!.IsVisible);
+
+            Assert.True(window.ChangeWorkspace(tab.Id, ZellijSampleWorkspaceReference.Local(nextWorkspace.Path)));
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Null(pane.WorkspaceOverride);
+            Assert.Equal(Path.GetFullPath(workspace.Path), pane.AppliedWorkspacePath);
+            Assert.True(pane.CurrentResetWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentResetWorkspaceButton.IsEnabled);
+            Assert.Contains("Started panes keep their current workspace", window.StatusText, StringComparison.Ordinal);
+
+            pane.CurrentResetWorkspaceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => string.Equals(Path.GetFullPath(nextWorkspace.Path), pane.AppliedWorkspacePath, StringComparison.Ordinal));
+
+            Assert.Null(pane.WorkspaceOverride);
+            Assert.Null(pane.WorkspaceOverrideReference);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.False(pane.CurrentResetWorkspaceButton!.IsVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var overrideWorkspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "reset-tab-default-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+
+            var pane = window.Tabs[0].Panes[0];
+            Assert.True(await window.ChangePaneWorkspaceAsync("a-1", overrideWorkspace.Path));
+            Assert.Equal(Path.GetFullPath(overrideWorkspace.Path), pane.WorkspaceOverride);
+            Assert.NotNull(pane.WorkspaceOverrideReference);
+            Assert.True(pane.CurrentResetWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentResetWorkspaceButton.IsEnabled);
+
+            pane.CurrentResetWorkspaceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => pane.WorkspaceOverride is null && pane.WorkspaceOverrideReference is null);
+
+            Assert.Equal(Path.GetFullPath(workspace.Path), pane.AppliedWorkspacePath);
+            Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.False(pane.CurrentResetWorkspaceButton!.IsVisible);
+
+            window.SaveShellStateForTesting(statePath);
+            var exported = JsonSerializer.Deserialize<ZellijSampleShellState>(await File.ReadAllTextAsync(statePath), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var exportedPane = Assert.Single(exported!.Tabs[0].Panes, candidate => candidate.Id == pane.Id);
+            Assert.Null(exportedPane.WorkspaceOverride);
+            Assert.Null(exportedPane.WorkspaceOverrideTarget);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AddPaneAppendsAutoStartedPaneWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -6971,6 +7055,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var pane = window.Tabs[0].Panes[0];
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
+            var resetWorkspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Reset workspace to tab default for Operator"));
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
             var contextSize = pane.Control.FindControl<TextBlock>("ContextSizeTextBlock");
@@ -6982,7 +7067,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal("--", contextSize!.Text);
             Assert.Equal(1, Grid.GetColumn(contextSize));
             Assert.Equal(2, Grid.GetColumn(toolbarPresenter));
-            Assert.Equal(2, detailGrid.ColumnDefinitions.Count);
+            Assert.Equal(3, detailGrid.ColumnDefinitions.Count);
             Assert.Equal(4, detailGrid.ColumnSpacing);
             Assert.True(detailGrid.ClipToBounds);
             Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
@@ -6992,7 +7077,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(HorizontalAlignment.Stretch, detailGrid.HorizontalAlignment);
             Assert.Equal(pathText.Text, ToolTip.GetTip(pathText));
             Assert.Equal(pathText.Text, AutomationProperties.GetHelpText(pathText));
-            Assert.Equal(1, Grid.GetColumn(workspaceButton));
+            Assert.Equal(1, Grid.GetColumn(resetWorkspaceButton));
+            Assert.False(resetWorkspaceButton.IsVisible);
+            Assert.False(resetWorkspaceButton.IsEnabled);
+            Assert.Contains("ghost", resetWorkspaceButton.Classes);
+            Assert.Contains("headerAction", resetWorkspaceButton.Classes);
+            Assert.Equal("Tab default", resetWorkspaceButton.Content);
+            Assert.Contains(Path.GetFullPath(workspace.Path), AutomationProperties.GetHelpText(resetWorkspaceButton), StringComparison.Ordinal);
+            Assert.Equal(2, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
             Assert.Equal("Change workspace...", workspaceButton.Content);

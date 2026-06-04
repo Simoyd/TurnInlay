@@ -156,6 +156,106 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task LongMessageCopyActionSticksToTranscriptViewportUntilMessageBottomScrollsOff()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string longMessageId = "msg-sticky-copy-long";
+            var longText = CreateMultilineText("sticky copy line", 180);
+            var start = DateTimeOffset.UtcNow.AddMinutes(-10);
+            var tailMessages = Enumerable.Range(0, 24)
+                .Select(index => CreateCopyableMessage(
+                    $"msg-sticky-copy-tail-{index:D2}",
+                    OpenCodeMessageRole.User,
+                    $"tail message {index:D2}",
+                    start.AddSeconds(index + 1)))
+                .ToArray();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                CreateCopyableMessage(longMessageId, OpenCodeMessageRole.Assistant, longText, start),
+                .. tailMessages,
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsMessageActions = true,
+            };
+
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 720,
+                Height = 360,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            var longBubble = FindTranscriptTextBubble(window, longText);
+            var copyButton = FindMessageCopyButton(window, longMessageId);
+            var initialBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var contentTop = initialBubbleBounds.Top + scrollViewer.Offset.Y;
+            var contentBottom = initialBubbleBounds.Bottom + scrollViewer.Offset.Y;
+            var maxOffset = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+            var viewportBottom = scrollViewer.Viewport.Height;
+            Assert.True(initialBubbleBounds.Height > scrollViewer.Viewport.Height * 2, $"Expected the fixture bubble to span multiple viewports. BubbleHeight={initialBubbleBounds.Height}, Viewport={scrollViewer.Viewport.Height}.");
+            Assert.True(maxOffset > contentBottom + 16, $"Expected tail content to allow scrolling past the long bubble. MaxOffset={maxOffset}, LongBubbleBottom={contentBottom}.");
+
+            var naturalBottomOffset = Math.Clamp(contentBottom - viewportBottom + 20, 0, maxOffset);
+            await UserScrollToAsync(control, scrollViewer, naturalBottomOffset, settle: true);
+            var naturalBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var naturalActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.InRange(naturalBubbleBounds.Bottom, 1, viewportBottom + 1);
+            Assert.InRange(Math.Abs(naturalActionBounds.Bottom - naturalBubbleBounds.Bottom), 0, 2.5);
+
+            var stickyOffset = Math.Clamp(contentTop + Math.Min(160, Math.Max(80, initialBubbleBounds.Height / 3)), 0, contentBottom - viewportBottom - 20);
+            await UserScrollToAsync(control, scrollViewer, stickyOffset, settle: true);
+            var stickyBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var stickyActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.True(stickyBubbleBounds.Top < 0, $"Expected long bubble top above viewport while sticky. Top={stickyBubbleBounds.Top}.");
+            Assert.True(stickyBubbleBounds.Bottom > viewportBottom + 20, $"Expected long bubble bottom below viewport while sticky. Bottom={stickyBubbleBounds.Bottom}, ViewportBottom={viewportBottom}.");
+            Assert.InRange(Math.Abs(stickyActionBounds.Bottom - viewportBottom), 0, 2.5);
+            Assert.InRange(stickyActionBounds.Left - stickyBubbleBounds.Right, 0, 8);
+
+            await UserScrollToAsync(control, scrollViewer, contentBottom + 20, settle: true);
+            var pastBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var pastActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.True(pastBubbleBounds.Bottom < 0, $"Expected long bubble bottom above viewport after scrolling past it. Bottom={pastBubbleBounds.Bottom}.");
+            Assert.True(pastActionBounds.Bottom < 0, $"Expected copy action to scroll off with its message. Bottom={pastActionBounds.Bottom}.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+
+        static OpenCodeMessage CreateCopyableMessage(string id, OpenCodeMessageRole role, string text, DateTimeOffset createdAt)
+        {
+            return new OpenCodeMessage(
+                id,
+                role,
+                createdAt,
+                [new OpenCodeTextMessagePart(text)],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy | (role == OpenCodeMessageRole.User ? OpenCodeMessageActionAvailability.Retry : OpenCodeMessageActionAvailability.None));
+        }
+
+        static Button FindMessageCopyButton(Window window, string messageId)
+        {
+            return Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => AutomationProperties.GetName(button) == "Copy message"
+                    && string.Equals(button.CommandParameter?.ToString(), messageId, StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public async Task LongTranscriptStreamingUpdatesReuseStableItemsWithoutCollectionReset()
     {
         await _session.Dispatch(async () =>

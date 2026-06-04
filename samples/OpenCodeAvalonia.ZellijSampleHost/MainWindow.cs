@@ -3593,7 +3593,10 @@ public sealed class MainWindow : Window
     {
         var closeButton = pane.CurrentCloseButton;
         var workspaceButton = pane.CurrentWorkspaceButton;
-        var removalPending = TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab);
+        var resetWorkspaceButton = pane.CurrentResetWorkspaceButton;
+        var hasOwner = TryFindPaneOwner(pane, out var ownerTab);
+        var removalPending = hasOwner && IsWorkspaceRemovalPending(ownerTab);
+        var canResetToTabDefault = hasOwner && CanResetPaneWorkspaceToTabDefault(ownerTab, pane);
 
         if (closeButton is not null)
         {
@@ -3604,6 +3607,12 @@ public sealed class MainWindow : Window
         {
             workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
             workspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane);
+        }
+
+        if (resetWorkspaceButton is not null)
+        {
+            resetWorkspaceButton.IsEnabled = canResetToTabDefault && !removalPending && !pane.IsOperationInProgress;
+            resetWorkspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane) && canResetToTabDefault;
         }
     }
 
@@ -3647,21 +3656,58 @@ public sealed class MainWindow : Window
         };
         pane.CurrentWorkspaceButton = workspaceButton;
 
+        var canResetToTabDefault = CanResetPaneWorkspaceToTabDefault(tab, pane);
+        var resetWorkspaceButton = new Button
+        {
+            Content = "Tab default",
+            IsVisible = IsWorkspaceEditAffordanceVisible(pane) && canResetToTabDefault,
+            IsEnabled = canResetToTabDefault && !removalPending && !pane.IsOperationInProgress,
+        };
+        resetWorkspaceButton.Classes.Add("ghost");
+        resetWorkspaceButton.Classes.Add("headerAction");
+        AutomationProperties.SetName(resetWorkspaceButton, $"Reset workspace to tab default for {pane.Title}");
+        AutomationProperties.SetHelpText(resetWorkspaceButton, $"Reset {pane.Title} to tab default workspace: {NormalizeWorkspaceReference(tab.Workspace).DisplayLabel}");
+        ToolTip.SetTip(resetWorkspaceButton, $"Reset workspace to tab default for {pane.Title}: {NormalizeWorkspaceReference(tab.Workspace).DisplayLabel}");
+        resetWorkspaceButton.Click += async (_, _) =>
+        {
+            DismissPaneSessionMenu(pane);
+            if (!TryFindPaneOwner(pane, out var ownerTab))
+            {
+                _statusText = $"Workspace reset for {pane.Title} blocked because the pane is no longer open.";
+                return;
+            }
+
+            await ChangePaneWorkspaceAsync(pane, ownerTab.Workspace).ConfigureAwait(true);
+        };
+        pane.CurrentResetWorkspaceButton = resetWorkspaceButton;
+
         var toolbarDetail = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = 4,
             ClipToBounds = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
                 pathText,
+                resetWorkspaceButton,
                 workspaceButton,
             },
         };
-        Grid.SetColumn(workspaceButton, 1);
+        Grid.SetColumn(resetWorkspaceButton, 1);
+        Grid.SetColumn(workspaceButton, 2);
         AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
         pane.Control.ToolbarDetailContent = toolbarDetail;
+    }
+
+    private static bool CanResetPaneWorkspaceToTabDefault(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        if (pane.WorkspaceOverrideReference is not null || !string.IsNullOrWhiteSpace(pane.WorkspaceOverride))
+        {
+            return true;
+        }
+
+        return HasPendingWorkspaceChange(tab, pane);
     }
 
     private async Task ShowWorkspaceDialogAndApplyAsync(ZellijSamplePane pane)
