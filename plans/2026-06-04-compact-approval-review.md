@@ -17,13 +17,22 @@ Out of scope: approval-policy editing, revocation, global/cross-session auto-acc
 - [x] Added non-breaking advanced Core seam `IOpenCodeApprovalHistorySession` plus `OpenCodeApprovalHistoryRecord`/status DTOs.
 - [x] Implemented built-in runtime approval-history persistence under host-approved `StorageRoot` when `PersistenceOptions.Enabled` is true, independent of autosave and without snapshot schema changes.
 - [x] Runtime/control history updates dedupe by approval request id and record only successfully handled built-in/control/host-bridge approval decisions.
+- [x] Added fail-closed runtime reuse for persisted safe `AlwaysAllowed`/`Always` approval history after restart, scoped to the same session/workspace storage identity with exact ordinal permission and pattern-sequence matching.
+- [x] Auto-reused approvals now POST the current pending request with `reply = always` before hiding it, then record the current request with an automatic reuse message; failed or uncertain reuse leaves the pending approval visible.
 - [x] Stopped recording question submit/dismiss outcomes as approval history.
 - [x] Updated focused control tests for no header approvals button, bounded count-bearing menu action, menu action opening the manager, manager content beyond the old 8-row cap, scrollable manager list structure, pending inline plus manager pending row, manager pending actions, host-bridge decisions, and question exclusion.
 - [x] Added focused runtime storage proof that approval history survives restart/reload with autosave disabled under host-approved storage root.
+- [x] Added focused runtime proof for matching restart auto-reuse and fail-closed behavior for different permission, different pattern sequence, non-Always history, and disabled persistence.
 - [x] Updated control contract, product boundary, current-state, and compatibility docs for the new approval manager/storage seam and non-goals.
 
 ## Validation
 
+- 2026-06-04 revision for persisted `Always allowed` grant reuse:
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistory"`: passed, 7 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: passed, 4 tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `git diff --check`: passed.
+- Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)$`: passed.
 - 2026-06-04 revision for corrected session-menu approvals action:
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: initially failed because `ListBox` does not expose `HorizontalContentAlignment`; passed after removing that invalid XAML property, 4 tests.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderMenuButtonStaysAdjacentToTitleAndToolbarContentRightAligned"`: passed, 1 test.

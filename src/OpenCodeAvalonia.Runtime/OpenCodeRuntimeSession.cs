@@ -8512,7 +8512,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 continue;
             }
 
-            return new OpenCodeApprovalRequest(
+            var request = new OpenCodeApprovalRequest(
                 item.GetProperty("id").GetString()!,
                 SessionId,
                 item.GetProperty("permission").GetString() ?? string.Empty,
@@ -8528,9 +8528,96 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 item.TryGetProperty("metadata", out var metadata)
                     ? metadata.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.ToString(), StringComparer.Ordinal)
                     : new Dictionary<string, string>(StringComparer.Ordinal));
+
+            return await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false)
+                ? null
+                : request;
         }
 
         return null;
+    }
+
+    private async Task<bool> TryReusePersistedAlwaysApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsSafePendingApprovalForReuse(request))
+        {
+            return false;
+        }
+
+        var records = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        var matchingGrant = records.LastOrDefault(record => IsReusableAlwaysApprovalGrant(record, request));
+        if (matchingGrant is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/permission/{request.RequestId}/reply", new
+            {
+                reply = "always",
+                message = string.Empty,
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+
+        await RecordApprovalDecisionAsync(
+            request,
+            new OpenCodeApprovalDecision(
+                request.RequestId,
+                OpenCodeApprovalReply.Always,
+                $"Automatically reused matching session grant from {matchingGrant.RequestId}"),
+            cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private static bool IsReusableAlwaysApprovalGrant(OpenCodeApprovalHistoryRecord record, OpenCodeApprovalRequest request)
+    {
+        return record.Status == OpenCodeApprovalRecordStatus.AlwaysAllowed
+               && record.Reply == OpenCodeApprovalReply.Always
+               && string.Equals(record.SessionId, request.SessionId, StringComparison.Ordinal)
+               && string.Equals(record.Permission, request.Permission, StringComparison.Ordinal)
+               && ApprovalPatternsEqual(record.Patterns, request.Patterns);
+    }
+
+    private static bool IsSafePendingApprovalForReuse(OpenCodeApprovalRequest request)
+    {
+        return !string.IsNullOrWhiteSpace(request.RequestId)
+               && !string.IsNullOrWhiteSpace(request.SessionId)
+               && !string.IsNullOrWhiteSpace(request.Permission)
+               && request.Patterns is not null
+               && request.Patterns.Count <= MaxApprovalHistoryPatterns
+               && IsSafeApprovalHistoryText(request.RequestId)
+               && IsSafeApprovalHistoryText(request.SessionId)
+               && IsSafeApprovalHistoryText(request.Permission)
+               && request.Patterns.All(pattern => !string.IsNullOrWhiteSpace(pattern) && IsSafeApprovalHistoryText(pattern))
+               && IsSafeApprovalHistoryText(request.ToolCallId)
+               && IsSafeApprovalHistoryText(request.MessageId);
+    }
+
+    private static bool ApprovalPatternsEqual(IReadOnlyList<string> grantPatterns, IReadOnlyList<string> requestPatterns)
+    {
+        if (grantPatterns.Count != requestPatterns.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < grantPatterns.Count; index++)
+        {
+            if (!string.Equals(grantPatterns[index], requestPatterns[index], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<OpenCodeQuestionRequest?> LoadPendingQuestionAsync(CancellationToken cancellationToken)
