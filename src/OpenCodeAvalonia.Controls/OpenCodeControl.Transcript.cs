@@ -943,23 +943,102 @@ public partial class OpenCodeControl
     {
         RunUiAction(async () =>
         {
-            if (sender is not Button button)
+            if (sender is Button button)
+            {
+                await CopyMessageByIdAsync(button.CommandParameter as string).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnTranscriptMessageContextMenuOpened(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        var message = (menu.PlacementTarget as Control)?.DataContext as OpenCodeMessageViewItem;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            item.CommandParameter = message?.Id;
+            item.IsVisible = item.Header?.ToString() switch
+            {
+                "Copy all" => message?.CanCopy == true,
+                "Fork" => message?.CanFork == true,
+                "Revert" => message?.CanRevert == true,
+                _ => false,
+            };
+        }
+    }
+
+    private void OnCopyAllContextMenuClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is MenuItem item)
+            {
+                await CopyMessageByIdAsync(item.CommandParameter as string).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private async Task CopyMessageByIdAsync(string? messageId)
+    {
+        var message = _viewModel.GetMessage(messageId);
+        if (message is null || !message.CanCopy)
+        {
+            return;
+        }
+
+        await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(message.Id, "copy")).ConfigureAwait(false);
+        if (_clipboardTextSetterOverride is not null)
+        {
+            await CopyTextToClipboardAsync(message.PlainText, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(message.PlainText).ConfigureAwait(false);
+        }
+    }
+
+    private void OnMessageForkContextMenuClick(object? sender, RoutedEventArgs e)
+    {
+        ExecuteSelectedMessageRuntimeAction(sender, OpenCodeRuntimeActionKind.Fork);
+    }
+
+    private void OnMessageRevertContextMenuClick(object? sender, RoutedEventArgs e)
+    {
+        ExecuteSelectedMessageRuntimeAction(sender, OpenCodeRuntimeActionKind.Undo);
+    }
+
+    private void ExecuteSelectedMessageRuntimeAction(object? sender, OpenCodeRuntimeActionKind action)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not MenuItem item || item.CommandParameter is not string messageId || string.IsNullOrWhiteSpace(messageId))
             {
                 return;
             }
 
-            var message = _viewModel.GetMessage(button.CommandParameter as string);
-            if (message is null)
+            var message = _viewModel.GetMessage(messageId);
+            var allowed = action switch
+            {
+                OpenCodeRuntimeActionKind.Fork => message?.CanFork == true,
+                OpenCodeRuntimeActionKind.Undo => message?.CanRevert == true,
+                _ => false,
+            };
+            if (!allowed)
             {
                 return;
             }
 
-            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(message.Id, "copy")).ConfigureAwait(false);
-            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is not null)
+            await ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action)
             {
-                await clipboard.SetTextAsync(message.PlainText).ConfigureAwait(false);
-            }
+                SourceMessageId = messageId,
+            }).ConfigureAwait(false);
         });
     }
 

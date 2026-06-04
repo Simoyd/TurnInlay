@@ -1511,6 +1511,20 @@ var value = {index};
         return scrollViewer!;
     }
 
+    private static ContextMenu GetMessageContextMenu(Window window, string messageId)
+    {
+        var group = window.GetVisualDescendants()
+            .OfType<Grid>()
+            .Single(grid => grid.Name == "TranscriptMessageGroup"
+                && grid.DataContext is OpenCodeMessageViewItem message
+                && string.Equals(message.Id, messageId, StringComparison.Ordinal));
+        Assert.NotNull(group.ContextMenu);
+        var menu = group.ContextMenu!;
+        menu.PlacementTarget = group;
+        menu.Open(group);
+        return menu;
+    }
+
     private static ScrollState ReadScrollState(ScrollViewer scrollViewer)
     {
         return new ScrollState(

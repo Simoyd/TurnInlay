@@ -100,6 +100,7 @@ public sealed class OpenCodeContractsTests
         {
             DisabledReason = "Host policy has not allowed sharing.",
             ShareUri = new Uri("https://share.example/ses-child"),
+            SupportedSourceMessageIds = ["msg-1"],
         };
         var externalOpen = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test", "Example")
         {
@@ -116,6 +117,8 @@ public sealed class OpenCodeContractsTests
         Assert.Equal("tail-1", marker.TailStartMessageId);
         Assert.True(action.RequiresHostPolicy);
         Assert.True(action.IsDisabled);
+        Assert.True(action.SupportsSourceMessage);
+        Assert.Equal(["msg-1"], action.SupportedSourceMessageIds);
         Assert.Equal("https://share.example/ses-child", action.ShareUri!.ToString());
         Assert.Equal("MarkdownLink", externalOpen.SourceSurface);
         Assert.Equal("msg-1", externalOpen.MessageId);

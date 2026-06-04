@@ -187,11 +187,20 @@
                           Classes.tightTrailing="{Binding UsesTightTrailingSpacing}"
                           HorizontalAlignment="Stretch"
                           ClipToBounds="False">
-             <Grid x:Name="TranscriptMessageGroup"
-                   HorizontalAlignment="Stretch"
-                   ClipToBounds="False"
-                   ColumnDefinitions="6,3,6,3,6,*,6"
-                   automation:AutomationProperties.Name="Transcript message group">
+              <Grid x:Name="TranscriptMessageGroup"
+                    HorizontalAlignment="Stretch"
+                    ClipToBounds="False"
+                    ColumnDefinitions="6,3,6,3,6,*,6"
+                    Focusable="{Binding HasMessageContextActions}"
+                    automation:AutomationProperties.Name="Transcript message group"
+                    automation:AutomationProperties.HelpText="Use the context menu for message actions.">
+                <Grid.ContextMenu>
+                  <ContextMenu x:CompileBindings="False" Opened="OnTranscriptMessageContextMenuOpened">
+                    <MenuItem Header="Copy all" Click="OnCopyAllContextMenuClick" automation:AutomationProperties.Name="Copy all message text" />
+                    <MenuItem Header="Fork" Click="OnMessageForkContextMenuClick" automation:AutomationProperties.Name="Fork from this message" />
+                    <MenuItem Header="Revert" Click="OnMessageRevertContextMenuClick" automation:AutomationProperties.Name="Revert to this message" />
+                  </ContextMenu>
+                </Grid.ContextMenu>
                 <Grid x:Name="TranscriptMessageBracket"
                       Grid.Column="{Binding TranscriptBracketColumn}"
                       RowDefinitions="*"

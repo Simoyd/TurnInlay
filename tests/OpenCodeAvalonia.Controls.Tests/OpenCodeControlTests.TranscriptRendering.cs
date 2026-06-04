@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -634,6 +635,121 @@ public sealed partial class OpenCodeControlTests
                 .Select(AutomationProperties.GetName)
                 .ToArray();
             Assert.Equal(["Copy message"], userActionNames);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageContextMenuCopiesAndInvokesSourceAwareActionsOnlyWhenAdvertised()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions =
+                [
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Undo, "Undo") { SupportedSourceMessageIds = ["msg-user"] },
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork") { SupportedSourceMessageIds = ["msg-user"] },
+                ],
+            };
+            var copied = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var invoked = new List<OpenCodeControl.OpenCodeMessageInvokedEventArgs>();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied.TrySetResult(text);
+                    return Task.CompletedTask;
+                }));
+            control.MessageInvoked += (_, args) => invoked.Add(args);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var userMenu = GetMessageContextMenu(window, "msg-user");
+            var userItems = userMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            Assert.Equal(["Copy all", "Fork", "Revert"], userItems.Select(item => item.Header?.ToString()).ToArray());
+            Assert.All(userItems, item => Assert.Equal("msg-user", item.CommandParameter));
+
+            InvokeNonPublicHandler(control, "OnCopyAllContextMenuClick", userItems.Single(item => Equals(item.Header, "Copy all")), new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Inspect the repo", await copied.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.Contains(invoked, args => args.MessageId == "msg-user" && args.Action == "copy");
+
+            InvokeNonPublicHandler(control, "OnMessageForkContextMenuClick", userItems.Single(item => Equals(item.Header, "Fork")), new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Fork, TimeSpan.FromSeconds(3));
+            Assert.Equal("msg-user", fakeSession.LastRuntimeActionSourceMessageId);
+
+            InvokeNonPublicHandler(control, "OnMessageRevertContextMenuClick", userItems.Single(item => Equals(item.Header, "Revert")), new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Undo, TimeSpan.FromSeconds(3));
+            Assert.Equal("msg-user", fakeSession.LastRuntimeActionSourceMessageId);
+
+            var assistantItems = GetMessageContextMenu(window, "msg-assistant").Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            Assert.Equal(["Copy all"], assistantItems.Select(item => item.Header?.ToString()).ToArray());
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions =
+                [
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Undo, "Undo"),
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork"),
+                ],
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messageItems = GetMessageContextMenu(window, "msg-markdown").Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            Assert.Equal(["Copy all"], messageItems.Select(item => item.Header?.ToString()).ToArray());
+
+            var richText = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(text => text.IsVisible
+                    && text.ContextMenu?.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "Open link")) == true));
+            var linkItems = richText.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", linkItems);
+            Assert.Contains("Copy link target", linkItems);
+            Assert.Contains("Copy link text", linkItems);
 
             window.Close();
             await control.ResetAsync();

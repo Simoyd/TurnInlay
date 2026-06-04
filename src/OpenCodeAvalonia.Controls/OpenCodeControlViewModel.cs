@@ -580,6 +580,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             SyncTaskProgress(session, toggles);
         }
 
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            SyncMessageRuntimeSourceActions(session);
+        }
+
         if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
             SyncInlineThinkingIndicator(scope.HasFlag(OpenCodeControlSyncScope.Transcript));
@@ -1617,6 +1622,29 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
         RefreshContextSizeText();
+    }
+
+    private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)
+    {
+        var forkSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Fork);
+        var revertSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Undo);
+        foreach (var message in Messages)
+        {
+            message.SetRuntimeSourceActions(forkSourceIds.Contains(message.Id), revertSourceIds.Contains(message.Id));
+        }
+    }
+
+    private static HashSet<string> GetRuntimeActionSourceMessageIds(IOpenCodeSession session, OpenCodeRuntimeActionKind kind)
+    {
+        if (!session.Capabilities.SupportsRuntimeActions)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var option = session.Capabilities.RuntimeActions.FirstOrDefault(action => action.Kind == kind && !action.IsDisabled && action.SupportsSourceMessage);
+        return option is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : option.SupportedSourceMessageIds.ToHashSet(StringComparer.Ordinal);
     }
 
     private void SyncTaskProgress(IOpenCodeSession session, OpenCodeFeatureToggles toggles)

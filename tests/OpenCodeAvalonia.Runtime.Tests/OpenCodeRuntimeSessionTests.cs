@@ -8662,6 +8662,105 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeProjectionHidesRevertedMessagesByLiveOrderNotLexicalIdOrder()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-002");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-010", "visible even though lexically after cursor"),
+            server.CreateAssistantMessage("msg-011", "visible answer"),
+            server.CreateUserMessage("msg-002", "reverted cursor"),
+            server.CreateAssistantMessage("msg-001", "hidden even though lexically before cursor"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal(["msg-010", "msg-011"], session.Messages.Select(message => message.Id).ToArray());
+        var undo = Assert.Single(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo);
+        Assert.False(undo.IsDisabled);
+        Assert.True(undo.SupportsSourceMessage);
+        Assert.Equal(["msg-010"], undo.SupportedSourceMessageIds);
+    }
+
+    [Fact]
+    public async Task RuntimeSelectedSourceUndoAndRedoRefreshVisibleProjection()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-first", "first"),
+            server.CreateAssistantMessage("msg-answer", "answer"),
+            server.CreateUserMessage("msg-second", "second"),
+            server.CreateAssistantMessage("msg-tail", "tail"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var completedRefreshesBeforeUndo = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+            new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo)
+            {
+                SourceMessageId = "msg-second",
+            });
+
+        await WaitUntilAsync(
+            () => session.Messages.Select(message => message.Id).SequenceEqual(["msg-first", "msg-answer"]),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("msg-second", undo.RootElement.GetProperty("messageID").GetString());
+        }
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeUndo,
+            TimeSpan.FromSeconds(3));
+
+        var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(["msg-first", "msg-answer"], session.Messages.Select(message => message.Id).ToArray());
+
+        var completedRefreshesBeforeRedo = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo);
+
+        await WaitUntilAsync(
+            () => session.Messages.Select(message => message.Id).SequenceEqual(["msg-first", "msg-answer", "msg-second", "msg-tail"]),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal($"/session/{session.SessionId}/unrevert", server.LastRuntimeActionPath);
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRedo,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(["msg-first", "msg-answer", "msg-second", "msg-tail"], session.Messages.Select(message => message.Id).ToArray());
+    }
+
+    [Fact]
+    public async Task RuntimeNewPromptAfterRevertClearsLocalProjectionCursor()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-second");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-first", "first"),
+            server.CreateAssistantMessage("msg-answer", "answer"),
+            server.CreateUserMessage("msg-second", "second"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal(["msg-first", "msg-answer"], session.Messages.Select(message => message.Id).ToArray());
+
+        await session.SubmitAsync("new prompt after revert");
+
+        Assert.Contains(session.Messages, message => message.Role == OpenCodeMessageRole.User
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "new prompt after revert"));
+    }
+
+    [Fact]
     public async Task RuntimeActionOptionsDisableUserMessageActionsWhenRevertHidesAllUserMessages()
     {
         using var server = new FakeOpenCodeServer();
@@ -10194,6 +10293,7 @@ public sealed class OpenCodeRuntimeSessionTests
     [InlineData("message-model")]
     [InlineData("bracketed-ipv6-loopback-runtime-action")]
     [InlineData("bare-ipv6-loopback-runtime-action")]
+    [InlineData("runtime-action-source-message-id")]
     public async Task SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields(string unsafeField)
     {
         using var server = new FakeOpenCodeServer();
@@ -10838,6 +10938,19 @@ public sealed class OpenCodeRuntimeSessionTests
                 Capabilities = OpenCodeSessionCapabilities.Empty with
                 {
                     RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share at ::1:40999")],
+                },
+            },
+            "runtime-action-source-message-id" => snapshot with
+            {
+                Capabilities = OpenCodeSessionCapabilities.Empty with
+                {
+                    RuntimeActions =
+                    [
+                        new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Undo, "Undo")
+                        {
+                            SupportedSourceMessageIds = ["{\"Authorization\":\"Bearer SECRET_SOURCE_MESSAGE\"}"],
+                        },
+                    ],
                 },
             },
             "preferred-model" => snapshot with
@@ -13039,6 +13152,15 @@ public sealed class OpenCodeRuntimeSessionTests
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (!string.IsNullOrWhiteSpace(LastRuntimeActionBodyJson))
+                {
+                    using var body = JsonDocument.Parse(LastRuntimeActionBodyJson);
+                    if (body.RootElement.TryGetProperty("messageID", out var messageId) && messageId.ValueKind == JsonValueKind.String)
+                    {
+                        SetRevertMessageId(messageId.GetString());
+                    }
+                }
+
                 return JsonResponse(new { status = "ok" });
             }
 
@@ -13055,6 +13177,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                SetRevertMessageId(null);
                 return JsonResponse(new { status = "ok" });
             }
 

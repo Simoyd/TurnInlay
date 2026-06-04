@@ -227,6 +227,11 @@ public sealed partial class OpenCodeRuntimeSession
         foreach (var action in RequireNotNull(capabilities.RuntimeActions, "Capabilities.RuntimeActions"))
         {
             RequireNotNull(action, "Capabilities.RuntimeActions[]");
+            RequireNotNull(action.SupportedSourceMessageIds, "Capabilities.RuntimeActions[].SupportedSourceMessageIds");
+            foreach (var sourceMessageId in action.SupportedSourceMessageIds)
+            {
+                RequireNotNull(sourceMessageId, "Capabilities.RuntimeActions[].SupportedSourceMessageIds[]");
+            }
         }
 
         foreach (var todo in RequireNotNull(capabilities.TodoItems, "Capabilities.TodoItems"))
@@ -871,6 +876,11 @@ public sealed partial class OpenCodeRuntimeSession
                     Description = SanitizeSnapshotOwnedText(action.Description),
                     DisabledReason = SanitizeSnapshotOwnedText(action.DisabledReason),
                     ShareUri = IsSafeSnapshotOwnedText(action.ShareUri?.ToString()) ? action.ShareUri : null,
+                    SupportedSourceMessageIds = action.SupportedSourceMessageIds
+                        .Select(id => SanitizeSnapshotOwnedText(id))
+                        .Where(static id => !string.IsNullOrWhiteSpace(id))
+                        .Select(static id => id!)
+                        .ToReadOnly(),
                 })
                 .ToReadOnly(),
             TodoItems = capabilities.TodoItems
@@ -1083,6 +1093,10 @@ public sealed partial class OpenCodeRuntimeSession
             EnsureSafeSnapshotOwnedText(action.Description, "Capabilities.RuntimeActions.Description");
             EnsureSafeSnapshotOwnedText(action.DisabledReason, "Capabilities.RuntimeActions.DisabledReason");
             EnsureSafeSnapshotOwnedText(action.ShareUri?.ToString(), "Capabilities.RuntimeActions.ShareUri");
+            foreach (var sourceMessageId in action.SupportedSourceMessageIds)
+            {
+                EnsureSafeSnapshotOwnedText(sourceMessageId, "Capabilities.RuntimeActions.SupportedSourceMessageIds");
+            }
         }
 
         foreach (var child in snapshot.Capabilities.ChildSessions)

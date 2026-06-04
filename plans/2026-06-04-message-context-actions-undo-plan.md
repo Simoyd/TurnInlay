@@ -4,10 +4,10 @@ Date: 2026-06-04
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for a separate implementation prompt.
+- Phase: implementation source-tested in assigned task worktree; live sidecar proof blocked.
 - Last updated: 2026-06-04.
-- Current confidence: high for implementation sequencing and risk classification; product/runtime behavior is still unimplemented and unvalidated.
-- Next action: implement the first slice by fixing order-based undo visual projection, then add message context actions behind explicit eligibility/source-support gates.
+- Current confidence: high for runnable non-GUI/source-tested behavior; no supported custom-sidecar route parity claim for `/revert` or `/unrevert` until live current-RID sidecar validation passes.
+- Next action: provide `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` or an app-local/artifact current-RID `opencode` sidecar, then run `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"`.
 - Human decisions: none for the recommended first implementation slice. Prompt restoration is deferred by default unless the user explicitly promotes full upstream-like prompt restoration into scope.
 
 ## Scope
@@ -35,6 +35,7 @@ This is reusable control/runtime behavior under `src/`, not Zellij SampleHost sh
 | Max-confidence control/Avalonia UX review | `session-id-0469` | Read-only control, context-menu, link-menu, copy, and accessibility review | Confirmed link menus must keep ownership, `Copy all` must follow side-copy visibility even for display-only rows, runtime actions must stay top-level/live/source-aware, and keyboard/accessibility acceptance criteria are needed. |
 | Max-confidence validation/proof review | `session-id-0468` | Read-only validation strategy and proof-quality review | Added non-lexical id, fake-server revert/unrevert, context-menu parity, nested-row, docs, and live-sidecar-proof classification requirements. |
 | Max-confidence product/API boundary review | `session-id-0467` | Read-only product boundary, public API, and docs review | Confirmed reusable `src/` boundary, host-owned fork routing, no new `Revert` enum by default, source-aware capability need, and docs updates required if public contracts change. |
+| Implementation validation | `session-id-0466` | Non-GUI validation and blocker classification | Runnable non-GUI validation passed; live current-RID sidecar proof is blocked by missing sidecar artifact/environment. |
 
 ## Current Behavior Summary
 
@@ -214,6 +215,7 @@ The default is to implement transcript rollback and selected-message action elig
 | New prompt after revert | Optimistic/new prompt rows could remain hidden by a stale local cursor | Explicitly clear or refresh cursor state on accepted new prompt after revert, with regression tests. |
 | Accessibility gap | Right-click-only actions would be hard to discover/use by keyboard or assistive tech | Add a focusable context-menu target or equivalent accessible menu affordance with automation text and tests/manual acceptance. |
 | Proof-level mismatch | Fake-server/source tests alone could be overstated as current sidecar parity | Record fake-server/source-only scope unless live current-RID custom-sidecar proof is run for runtime route claims. |
+| Missing current-RID sidecar proof | `/revert` and `/unrevert` custom-sidecar route parity remains unproven against the supported runtime artifact | Do not claim supported route parity until `Risk=RuntimeSidecar` passes with a valid current-RID sidecar artifact/environment. |
 
 ## Done Ledger
 
@@ -234,14 +236,23 @@ The default is to implement transcript rollback and selected-message action elig
 | Create this plan | Complete | `plans/2026-06-04-message-context-actions-undo-plan.md`. |
 | Validate plan-only changes | Complete | `git diff --check` passed; conflict-marker scan over `plans/*.md` passed; diff/status reviewed as docs-only. |
 | Validate max-confidence plan update | Complete | `git diff --check` passed; conflict-marker scan over Markdown passed; diff/status reviewed as docs-only. |
+| Add source-aware runtime action option contract | Complete | `OpenCodeRuntimeActionOption.SupportedSourceMessageIds` added and documented; Core contract test updated. |
+| Implement order-based revert projection | Complete | Runtime keeps full `_liveMessages`, projects visible live rows by locating `_revertMessageId` in live-message order, applies accepted Undo/Redo cursor immediately, and clears stale cursor on new prompt submission. |
+| Implement selected-source Undo/Revert routing | Complete | Built-in runtime uses `OpenCodeRuntimeActionKind.Undo` plus `OpenCodeRuntimeActionInvocation.SourceMessageId` for selected-source revert and rejects sources not in current visible live user messages. |
+| Implement message context menu actions | Complete | Row context menu exposes `Copy all`, `Fork`, and `Revert` with copy parity and explicit source-id gating; link-owned rich prose menus remain intact. |
+| Add focused runtime tests | Complete | Added non-lexical live-order projection, selected-source undo/redo projection refresh, and new-prompt-after-revert tests. |
+| Add focused control tests | Complete | Added context-menu copy/source-action gating and link-menu preservation tests. |
+| Update current reference docs | Complete | Updated `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md`; prompt restoration documented as not implemented. |
+| Record implementation validation lane results | Complete | Validation lane `session-id-0466` recorded runnable non-GUI pass results and current-RID sidecar blocker in this plan. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Prompt restoration on Revert | Full upstream-like message revert UX | Decide whether Revert should also restore the selected prompt into composer for the first implementation slice | This is a product UX decision, not just a code fact | Defaulted bypass: implement transcript revert first and record prompt restoration as deferred/narrowed behavior | Not needed for recommended first slice | Deferred by default | Ask only before claiming full upstream Revert parity. |
+| Prompt restoration on Revert | Full upstream-like message revert UX | Decide whether Revert should also restore the selected prompt into composer for the first implementation slice | This is a product UX decision, not just a code fact | Implemented bypass: selected-message Revert performs transcript rollback only through source-aware Undo; docs/tests do not claim prompt restoration | Not needed for requested implementation slice | Deferred by default | Ask only before claiming full upstream Revert parity. |
 | Zellij fork destination | Host shell behavior after selected-message fork | Decide later how Zellij should route forked sessions into panes/tabs | Host routing is outside reusable control behavior | Proposed bypass: keep control event only and leave SampleHost wiring for later | User already suggested worrying about Zellij fork later | Deferred | Do not implement SampleHost fork routing in the control slice. |
-| Manual UI acceptance | Right-click/context-menu feel and discoverability | Operator visual/manual acceptance after implementation | Automated tests cannot fully validate subjective menu feel | Proposed bypass: deterministic tests plus optional manual smoke when implementation exists | Not requested for this plan | Deferred | Record as manual validation if implementation proceeds. |
+| Manual UI acceptance | Right-click/context-menu feel and discoverability | Operator visual/manual acceptance after implementation | Automated tests cannot fully validate subjective menu feel, and agents must not launch UI/Windows smoke without explicit authorization | Bypass used: deterministic non-GUI tests; manual UI/Windows smoke remains not run by policy | Not requested for this validation lane | Not run | Run only through an explicitly authorized manual/operator UI smoke route. |
+| Live current-RID custom sidecar proof | Supported custom-sidecar route parity for `/revert` and `/unrevert` | Provide `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/*/native/opencode*`, or `artifacts/opencode-sidecars/**/opencode*` | Validation lane found none of the accepted sidecar artifact/environment paths present | Bypass used: source-tested/fake-server-tested and capability-gated behavior only; no route-parity claim | Not provided | Blocked | Provide a current-RID sidecar artifact/environment, then run `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"`. |
 
 ## Validation
 
@@ -257,4 +268,22 @@ Max-confidence update validation completed after this review:
 - Conflict-marker scan over Markdown passed with no matches.
 - Diff/status reviewed: only `plans/2026-06-04-message-context-actions-undo-plan.md` changed in the max-confidence follow-up.
 
-Product build, tests, sidecar proof, and UI smoke are not applicable to this plan-only record. They are required before implementation claims for undo visual projection or message context actions.
+Product build, tests, sidecar proof, and UI smoke were not applicable to the earlier plan-only records. Implementation validation is recorded below.
+
+Implementation validation in this task worktree:
+
+Validation lane `session-id-0466` recorded these results:
+
+- `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~OpenCodeContracts"` passed: 16 passed, 0 failed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~RuntimeProjectionHidesRevertedMessagesByLiveOrderNotLexicalIdOrder|FullyQualifiedName~RuntimeSelectedSourceUndoAndRedoRefreshVisibleProjection|FullyQualifiedName~RuntimeNewPromptAfterRevertClearsLocalProjectionCursor|FullyQualifiedName~SnapshotImportRejectsUnsafeSerializedOwnedMetadataFields"` passed: 17 passed, 0 failed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageContextMenuCopiesAndInvokesSourceAwareActionsOnlyWhenAdvertised|FullyQualifiedName~TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu"` passed: 2 passed, 0 failed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: all listed test projects passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed: Controls tests matched with 13 passed, 0 failed; other projects had no matching tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` blocked/not run: no `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, no app-local `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/*/native/opencode*`, and no `artifacts/opencode-sidecars/**/opencode*` artifact were present.
+- `git diff --check` passed.
+- Conflict-marker scan passed after classifying a CommonMark Setext heading fixture as a false positive.
+- `git diff --name-only --diff-filter=U` passed with no unresolved conflict files.
+- `git status --short` passed for scope review: tracked modifications only in expected files; no non-ignored untracked files.
+- Manual UI/Windows smoke: not run by policy.
+
+Runnable non-GUI validation passed. Product implementation remains source-tested/fake-server-tested and capability-gated, but final completion is blocked on live current-RID sidecar proof if supported `/revert` and `/unrevert` route parity is required.

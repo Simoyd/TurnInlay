@@ -1161,6 +1161,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 messageId,
                 parts);
 
+            _revertMessageId = null;
             _liveMessages = UpsertLiveMessage(_liveMessages, message);
             _livePartIdsByMessageId[messageId] = Enumerable.Range(0, parts.Count)
                 .Select(index => index.ToString(CultureInfo.InvariantCulture))
@@ -1742,7 +1743,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var action = invocation.Kind;
         var actionOption = ResolveExecutableRuntimeAction(action);
-        var forkSourceMessageId = action == OpenCodeRuntimeActionKind.Fork
+        var sourceMessageId = action is OpenCodeRuntimeActionKind.Fork or OpenCodeRuntimeActionKind.Undo
             ? ResolveRuntimeActionSourceMessageId(invocation)
             : null;
 
@@ -1756,9 +1757,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             OpenCodeRuntimeActionKind.Compact when model is not null => (HttpMethod.Post, $"/session/{SessionId}/summarize", (object?)new { providerID = model.ProviderId, modelID = model.ModelId }),
             OpenCodeRuntimeActionKind.Compact => throw new InvalidOperationException("A selected model is required to compact the active session."),
-            OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = GetLastVisibleUserMessageId() }),
+            OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = sourceMessageId }),
             OpenCodeRuntimeActionKind.Redo => (HttpMethod.Post, $"/session/{SessionId}/unrevert", (object?)new { }),
-            OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", (object?)new { messageID = forkSourceMessageId }),
+            OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", (object?)new { messageID = sourceMessageId }),
             OpenCodeRuntimeActionKind.Share => (HttpMethod.Post, $"/session/{SessionId}/share", (object?)new { }),
             OpenCodeRuntimeActionKind.Unshare => (HttpMethod.Delete, $"/session/{SessionId}/share", (object?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
@@ -1768,11 +1769,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             var forkParentSessionId = action == OpenCodeRuntimeActionKind.Fork ? SessionId : null;
             using var document = await SendAndReadDocumentAsync(request.Item1, request.Item2, request.Item3, cancellationToken).ConfigureAwait(false);
+            if (action is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Redo)
+            {
+                await ApplyAcceptedRuntimeRevertCursorAsync(action == OpenCodeRuntimeActionKind.Undo ? sourceMessageId : null, cancellationToken).ConfigureAwait(false);
+            }
+
             QueueRefresh(
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities,
                 "runtime-action",
                 CreateRuntimeActionRefreshPlan(action));
-            return ParseRuntimeActionResult(action, document.RootElement, forkParentSessionId, forkSourceMessageId);
+            return ParseRuntimeActionResult(action, document.RootElement, forkParentSessionId, sourceMessageId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1782,6 +1788,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private async Task ApplyAcceptedRuntimeRevertCursorAsync(string? revertMessageId, CancellationToken cancellationToken)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _revertMessageId = string.IsNullOrWhiteSpace(revertMessageId) ? null : revertMessageId;
+            RebuildCombinedState();
+            UpdateCapabilitiesFromMessages(Messages);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
     }
 
     public async Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ListSessionsAsync(
@@ -1869,17 +1892,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return routeChildren;
     }
 
-    private string GetLastVisibleUserMessageId()
-    {
-        var message = GetVisibleUserMessages(_liveMessages).LastOrDefault();
-        if (message is null)
-        {
-            throw new InvalidOperationException("There is no user message to undo in the active session.");
-        }
-
-        return message.Id;
-    }
-
     private string ResolveRuntimeActionSourceMessageId(OpenCodeRuntimeActionInvocation invocation)
     {
         var visibleLiveUserMessages = GetVisibleUserMessages(_liveMessages);
@@ -1897,7 +1909,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var message = visibleLiveUserMessages.LastOrDefault();
         if (message is null)
         {
-            throw new InvalidOperationException("There is no current live user message to fork in the active session.");
+            throw new InvalidOperationException("There is no current live user message for the selected runtime action in the active session.");
         }
 
         return message.Id;
@@ -2663,6 +2675,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _shareUri = sessionInfo.ShareUri;
         _revertMessageId = sessionInfo.RevertMessageId;
         UpdateTitle(sessionInfo.Title);
+        RebuildCombinedState();
+        UpdateCapabilitiesFromMessages(Messages);
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
     }
 
@@ -2711,6 +2725,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _shareUri = parsed.ShareUri;
             _revertMessageId = parsed.RevertMessageId;
+            RebuildCombinedState();
+            UpdateCapabilitiesFromMessages(Messages);
             Capabilities = ApplySessionScopedCapabilities(Capabilities);
             return UpdateTitle(parsed.Title);
         }
@@ -3073,6 +3089,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     NotifyChanged(OpenCodeSessionChangeKind.Title);
                 }
+
+                NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
 
                 QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title, "sse-event", CreateTranscriptBoundaryRepairPlan());
                 return;
@@ -9132,7 +9150,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions(IReadOnlyList<OpenCodeMessage> messages)
     {
-        var hasUserMessages = GetVisibleUserMessages(messages).Any();
+        var sourceMessageIds = GetVisibleUserMessages(messages)
+            .Select(static message => message.Id)
+            .ToArray();
+        var hasUserMessages = sourceMessageIds.Length > 0;
         var needsUserMessage = hasUserMessages ? null : "A prior user message is required for this session action.";
         var needsRevert = string.IsNullOrWhiteSpace(_revertMessageId) ? "There is no reverted message to restore." : null;
         var needsShare = _shareUri is null ? "The active session is not shared." : null;
@@ -9140,9 +9161,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return new OpenCodeRuntimeActionOption[]
         {
             new(OpenCodeRuntimeActionKind.Compact, "Compact") { DisabledReason = needsUserMessage },
-            new(OpenCodeRuntimeActionKind.Undo, "Undo") { DisabledReason = needsUserMessage },
+            new(OpenCodeRuntimeActionKind.Undo, "Undo") { DisabledReason = needsUserMessage, SupportedSourceMessageIds = sourceMessageIds },
             new(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = needsRevert },
-            new(OpenCodeRuntimeActionKind.Fork, "Fork") { DisabledReason = needsUserMessage },
+            new(OpenCodeRuntimeActionKind.Fork, "Fork") { DisabledReason = needsUserMessage, SupportedSourceMessageIds = sourceMessageIds },
             new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = _shareUri },
             new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare, ShareUri = _shareUri },
         };
@@ -9194,15 +9215,47 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private IReadOnlyList<OpenCodeMessage> GetVisibleUserMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        return messages
-            .Where(message => message.Role == OpenCodeMessageRole.User && IsBeforeRevertBoundary(message.Id))
+        if (HasMissingRevertBoundary(messages))
+        {
+            return Array.Empty<OpenCodeMessage>();
+        }
+
+        return GetVisibleLiveMessages(messages)
+            .Where(message => message.Role == OpenCodeMessageRole.User)
             .ToReadOnly();
     }
 
-    private bool IsBeforeRevertBoundary(string messageId)
+    private IReadOnlyList<OpenCodeMessage> GetVisibleLiveMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        return string.IsNullOrWhiteSpace(_revertMessageId)
-            || string.CompareOrdinal(messageId, _revertMessageId) < 0;
+        return TryGetRevertBoundaryIndex(messages, out var revertIndex)
+            ? messages.Take(revertIndex).ToReadOnly()
+            : messages;
+    }
+
+    private bool HasMissingRevertBoundary(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        return !string.IsNullOrWhiteSpace(_revertMessageId)
+            && !TryGetRevertBoundaryIndex(messages, out _);
+    }
+
+    private bool TryGetRevertBoundaryIndex(IReadOnlyList<OpenCodeMessage> messages, out int index)
+    {
+        index = -1;
+        if (string.IsNullOrWhiteSpace(_revertMessageId))
+        {
+            return false;
+        }
+
+        for (var candidate = 0; candidate < messages.Count; candidate++)
+        {
+            if (string.Equals(messages[candidate].Id, _revertMessageId, StringComparison.Ordinal))
+            {
+                index = candidate;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private sealed record ProviderBootstrapResult(
@@ -9314,6 +9367,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
+        var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
         var currentModel = ResolveCurrentModelSelection(messages, Capabilities);
         var selected = currentModel is null
             ? null
@@ -9324,8 +9378,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
-            SupportsChildSessions = HasActiveSession && (_liveMessages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
-            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(_liveMessages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
+            SupportsChildSessions = HasActiveSession && (visibleLiveMessages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
+            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(visibleLiveMessages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
             CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentModel?.Variant,
@@ -9430,9 +9484,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void RebuildCombinedState()
     {
-        Messages = _restoredMessagePrefix.Count == 0 && _liveMessages.Count == 0
+        var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
+        Messages = _restoredMessagePrefix.Count == 0 && visibleLiveMessages.Count == 0
             ? Array.Empty<OpenCodeMessage>()
-            : NormalizeRetryMessageActions(new ReadOnlyCollection<OpenCodeMessage>(_restoredMessagePrefix.Concat(_liveMessages).ToList()));
+            : NormalizeRetryMessageActions(new ReadOnlyCollection<OpenCodeMessage>(_restoredMessagePrefix.Concat(visibleLiveMessages).ToList()));
         PendingApproval = _restoredPendingApproval ?? _livePendingApproval;
         PendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
         ToolActivities = ExtractToolActivities(Messages);
@@ -9482,7 +9537,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private IReadOnlyList<OpenCodeMessage> NormalizeRetryMessageActions(IReadOnlyList<OpenCodeMessage> messages)
     {
         var retryMessageId = messages
-            .LastOrDefault(message => message.Role == OpenCodeMessageRole.User && IsBeforeRevertBoundary(message.Id))
+            .LastOrDefault(message => message.Role == OpenCodeMessageRole.User)
             ?.Id;
         var normalized = new List<OpenCodeMessage>(messages.Count);
         var changed = false;

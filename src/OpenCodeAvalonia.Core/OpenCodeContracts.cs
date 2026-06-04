@@ -367,6 +367,10 @@ public sealed record OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind Kind,
 
     public Uri? ShareUri { get; init; }
 
+    public IReadOnlyList<string> SupportedSourceMessageIds { get; init; } = Array.Empty<string>();
+
+    public bool SupportsSourceMessage => SupportedSourceMessageIds.Count > 0;
+
     public bool IsDisabled => !string.IsNullOrWhiteSpace(DisabledReason);
 }
 

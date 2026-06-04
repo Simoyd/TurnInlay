@@ -27,6 +27,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private bool _canHostPendingPromptActivityIndicator;
     private bool _isQueued;
     private bool _usesTightTrailingSpacing;
+    private bool _canFork;
+    private bool _canRevert;
     private string? _turnFooterText;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
@@ -84,6 +86,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanRetry => string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
         && Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
+    public bool CanFork => _canFork;
+    public bool CanRevert => _canRevert;
+    public bool HasMessageContextActions => CanCopy || CanFork || CanRevert;
     public bool CanHostAssistantActivityIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
     public bool CanHostPendingPromptActivityIndicator => _canHostPendingPromptActivityIndicator;
     public bool Apply(OpenCodeMessageRenderState renderState)
@@ -152,9 +157,24 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
+        OnPropertyChanged(nameof(HasMessageContextActions));
         OnPropertyChanged(nameof(CanHostAssistantActivityIndicator));
         OnPropertyChanged(nameof(CanHostPendingPromptActivityIndicator));
         return true;
+    }
+
+    public void SetRuntimeSourceActions(bool canFork, bool canRevert)
+    {
+        if (_canFork == canFork && _canRevert == canRevert)
+        {
+            return;
+        }
+
+        _canFork = canFork;
+        _canRevert = canRevert;
+        OnPropertyChanged(nameof(CanFork));
+        OnPropertyChanged(nameof(CanRevert));
+        OnPropertyChanged(nameof(HasMessageContextActions));
     }
     public void InvalidateRenderState()
     {
