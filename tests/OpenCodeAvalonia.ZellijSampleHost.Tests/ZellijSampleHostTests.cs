@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -4044,6 +4045,30 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.Close();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceEditorStartLocationRetriesHomeWhenEditedFolderCannotResolve()
+    {
+        using var editedWorkspace = TemporaryDirectory.Create();
+        var userHome = GetExistingUserHome();
+        var requestedPaths = new List<string>();
+
+        var startLocation = await MainWindow.ResolveSuggestedStartLocationAsync(editedWorkspace.Path, ResolveFolderAsync);
+
+        Assert.Null(startLocation);
+        Assert.Equal(new[] { Path.GetFullPath(editedWorkspace.Path), Path.GetFullPath(userHome) }, requestedPaths);
+
+        Task<IStorageFolder?> ResolveFolderAsync(string path)
+        {
+            requestedPaths.Add(Path.GetFullPath(path));
+            if (requestedPaths.Count == 1)
+            {
+                throw new InvalidOperationException("edited folder cannot be resolved by storage provider");
+            }
+
+            return Task.FromResult<IStorageFolder?>(null);
+        }
     }
 
     [Fact]

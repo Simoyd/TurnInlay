@@ -11,11 +11,16 @@ internal static class OpenCodeStoragePickerStartLocations
 
     internal static async Task<IStorageFolder?> ResolveExistingDirectoryStartLocationAsync(IStorageProvider storageProvider, string? preferredPath)
     {
+        return await ResolveExistingDirectoryStartLocationAsync(preferredPath, path => storageProvider.TryGetFolderFromPathAsync(path)).ConfigureAwait(true);
+    }
+
+    internal static async Task<IStorageFolder?> ResolveExistingDirectoryStartLocationAsync(string? preferredPath, Func<string, Task<IStorageFolder?>> resolveFolderAsync)
+    {
         foreach (var path in EnumerateExistingDirectoryStartPaths(preferredPath))
         {
             try
             {
-                var folder = await storageProvider.TryGetFolderFromPathAsync(path).ConfigureAwait(true);
+                var folder = await resolveFolderAsync(path).ConfigureAwait(true);
                 if (folder is not null)
                 {
                     return folder;

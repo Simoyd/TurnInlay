@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
@@ -43,6 +44,31 @@ public sealed partial class OpenCodeControlTests
         var startPath = OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(Path.Combine(workspace.Path, "missing"));
 
         Assert.Equal(Path.GetFullPath(userHome), startPath);
+    }
+
+    [Fact]
+    public async Task StoragePickerStartLocationRetriesHomeWhenPreferredFolderResolverFails()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.True(Directory.Exists(userHome));
+        var requestedPaths = new List<string>();
+
+        var startLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(workspace.Path, ResolveFolderAsync);
+
+        Assert.Null(startLocation);
+        Assert.Equal(new[] { Path.GetFullPath(workspace.Path), Path.GetFullPath(userHome) }, requestedPaths);
+
+        Task<IStorageFolder?> ResolveFolderAsync(string path)
+        {
+            requestedPaths.Add(Path.GetFullPath(path));
+            if (requestedPaths.Count == 1)
+            {
+                throw new InvalidOperationException("preferred folder cannot be resolved by storage provider");
+            }
+
+            return Task.FromResult<IStorageFolder?>(null);
+        }
     }
 
     [Fact]

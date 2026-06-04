@@ -5070,11 +5070,16 @@ public sealed class MainWindow : Window
 
     private static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(Window owner, string? initialFolderPath)
     {
+        return await ResolveSuggestedStartLocationAsync(initialFolderPath, path => owner.StorageProvider.TryGetFolderFromPathAsync(path)).ConfigureAwait(true);
+    }
+
+    internal static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(string? initialFolderPath, Func<string, Task<IStorageFolder?>> resolveFolderAsync)
+    {
         foreach (var path in EnumerateDirectoryPickerStartPaths(initialFolderPath))
         {
             try
             {
-                var folder = await owner.StorageProvider.TryGetFolderFromPathAsync(path).ConfigureAwait(true);
+                var folder = await resolveFolderAsync(path).ConfigureAwait(true);
                 if (folder is not null)
                 {
                     return folder;

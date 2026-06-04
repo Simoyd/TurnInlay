@@ -20,10 +20,12 @@ Implement consistent picker initial-location behavior for audited local and mana
 ## Validation Ledger
 
 - [passed] `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~DebugHostManagedWslTests" -m:1` after fixing a new assertion issue; `45` passed.
-- [passed] `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter "FullyQualifiedName~StoragePickerStartPath" -m:1`; `2` passed.
-- [passed] `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~BrowseStartsFromEditedExistingPathAndFallsBackToHome|FullyQualifiedName~WorkspaceEditorBrowseFailureKeepsDialogUsableAndReportsStatus" -m:1`; `4` passed.
-- [passed] `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; fast suite passed across Core, Runtime, Controls, DebugHost, ZellijSampleHost, and LspBroker tests.
+- [passed] `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter "FullyQualifiedName~StoragePickerStart" -m:1`; `3` passed after adding resolver-retry coverage.
+- [passed] `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore --filter "FullyQualifiedName~BrowseStartsFromEditedExistingPathAndFallsBackToHome|FullyQualifiedName~WorkspaceEditorBrowseFailureKeepsDialogUsableAndReportsStatus|FullyQualifiedName~WorkspaceEditorStartLocationRetriesHomeWhenEditedFolderCannotResolve" -m:1`; `5` passed after adding resolver-retry coverage.
+- [passed] `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; final rerun passed across Core, Runtime, Controls, DebugHost, ZellijSampleHost, and LspBroker tests.
 - [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
+- [failed] Parallel focused test execution reproduced the same Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial rerun passed.
+- [failed] One fast-suite run failed in `PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState`; exact rerun passed and the final fast-suite rerun passed.
 
 ## Manual Blocker And Bypass Ledger
 
