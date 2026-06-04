@@ -22,6 +22,8 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [x] Fixed final review issue by gating workspace Browse on `StorageProvider.CanPickFolder`, matching the folder-picker handler.
 - [x] Triaged the Zellij stale manual WSL target failure to a test race against asynchronous render hydration, then replaced the fixed delay with the existing render-hydration wait.
 - [x] Ran final focused and fast-suite validation after the final review fixes and recorded exact results.
+- [x] Integrated current `origin/dev` `ad740f7a369561ca4e746404de8c9c7b7a20c33a` into `ai/browse-defaults`, producing merge commit `616289ef220143e32af46f09e52ee94b1de80032` with no conflicts and preserving the transcript selection-scroll integration work.
+- [x] Ran latest post-integration diff-scope, ancestry, whitespace, and fast-suite validation and recorded exact results.
 
 ## Validation Ledger
 
@@ -37,6 +39,8 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [passed] Final review fix `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`321`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
 - [passed] Final review fix `git diff --check`; no whitespace errors.
 - [passed] Final review fix conflict-marker scan for `<<<<<<<`/`>>>>>>>`; no matches.
+- [passed] Latest integration `git diff --check` after merging `origin/dev` `ad740f7a369561ca4e746404de8c9c7b7a20c33a`; no whitespace errors.
+- [passed] Latest integration `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`322`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
 - [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
 - [failed] Parallel focused test execution reproduced the same Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial rerun passed.
 - [failed] One fast-suite run failed in `PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState`; exact rerun passed and the final fast-suite rerun passed.
