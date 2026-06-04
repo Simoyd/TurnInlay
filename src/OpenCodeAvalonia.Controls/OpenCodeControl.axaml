@@ -34,14 +34,6 @@
             <controls:HeaderIdentityPanel x:Name="HeaderIdentityCluster" Gap="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
               <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusText}" automation:AutomationProperties.Name="Session status" automation:AutomationProperties.HelpText="{Binding StatusText}" />
               <TextBlock x:Name="HeaderTitleTextBlock" Classes="ocaChrome" FontSize="13" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <Button x:Name="ApprovalsButton" Classes="ocaChrome ghost headerAction" Click="OnApprovalsButtonClick" ToolTip.Tip="{Binding ApprovalSummaryText}" automation:AutomationProperties.Name="Session approvals" automation:AutomationProperties.HelpText="{Binding ApprovalSummaryText}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock FontSize="12" Text="Approvals" />
-                  <Border MinWidth="20" Padding="5,1" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" VerticalAlignment="Center">
-                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="#0F1622" Text="{Binding ApprovalBadgeText}" TextAlignment="Center" />
-                  </Border>
-                </StackPanel>
-              </Button>
               <Button x:Name="SessionMenuButton" Classes="ocaChrome ghost headerAction" Click="OnSessionMenuClick" Content="&#x22EE;" ToolTip.Tip="Session details and actions" automation:AutomationProperties.Name="Open session menu">
                 <primitives:FlyoutBase.AttachedFlyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
@@ -67,7 +59,7 @@
                           <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Actions" />
                             <Button x:Name="CommandPaletteButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
-                            <Button x:Name="ManageApprovalsButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnManageApprovalsClick" Content="Manage approvals..." automation:AutomationProperties.Name="Manage session approvals" />
+                            <Button x:Name="ManageApprovalsButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnManageApprovalsClick" Content="{Binding ApprovalManageMenuText}" ToolTip.Tip="{Binding ApprovalSummaryText}" automation:AutomationProperties.Name="Manage session approvals" automation:AutomationProperties.HelpText="{Binding ApprovalSummaryText}" />
                           </StackPanel>
 
                           <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False" ClipToBounds="True">
@@ -967,11 +959,10 @@
               </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="2" MaxHeight="430" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-              <StackPanel Spacing="10">
-                <TextBlock IsVisible="{Binding HasNoApprovalReviewItems}" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ApprovalManagerEmptyText}" />
-                <ItemsControl x:Name="ApprovalReviewItems" ItemsSource="{Binding ApprovalReviewItems}" automation:AutomationProperties.Name="Session approval records">
-                  <ItemsControl.ItemTemplate>
+            <Grid Grid.Row="2" MaxHeight="430" RowDefinitions="Auto,*" RowSpacing="10">
+              <TextBlock IsVisible="{Binding HasNoApprovalReviewItems}" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ApprovalManagerEmptyText}" />
+              <ListBox x:Name="ApprovalReviewItems" Grid.Row="1" Classes="ocaChrome" MaxHeight="430" ItemsSource="{Binding ApprovalReviewItems}" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" automation:AutomationProperties.Name="Session approval records">
+                <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="controls:OpenCodeApprovalReviewItem">
                       <Border Margin="0,0,0,8" Padding="14" Background="#1B2430" BorderBrush="#334256" BorderThickness="1" CornerRadius="14" automation:AutomationProperties.Name="{Binding AutomationName}">
                         <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
@@ -997,10 +988,9 @@
                         </Grid>
                       </Border>
                     </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </ScrollViewer>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
 
             <TextBlock Grid.Row="3" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Session-scoped display history only. This is not a global approval policy, revocation surface, auto-approval rule, or compliance audit log." TextWrapping="Wrap" />
           </Grid>

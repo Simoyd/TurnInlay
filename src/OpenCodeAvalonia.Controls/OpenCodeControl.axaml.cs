@@ -155,7 +155,6 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _toolbarPresenter;
     private readonly ContentPresenter _toolbarDetailPresenter;
-    private readonly Button _approvalsButton;
     private readonly Grid _approvalsManagerOverlay;
     private readonly Button _sessionMenuButton;
     private readonly StackPanel _toolbarDetailMenuSection;
@@ -314,7 +313,6 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
-        _approvalsButton = this.FindControl<Button>("ApprovalsButton") ?? throw new InvalidOperationException("ApprovalsButton was not found.");
         _approvalsManagerOverlay = this.FindControl<Grid>("ApprovalsManagerOverlay") ?? throw new InvalidOperationException("ApprovalsManagerOverlay was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
         _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");

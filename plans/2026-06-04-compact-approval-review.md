@@ -9,25 +9,33 @@ Out of scope: approval-policy editing, revocation, global/cross-session auto-acc
 ## Done Ledger
 
 - [x] Read `AGENTS.md`, loaded required `worktree-flow`, loaded Avalonia guidance, and verified the assigned task worktree/branch preflight.
-- [x] Removed approval/question decision row rendering from the session menu; the menu now has a single bounded `Manage approvals...` action.
-- [x] Added a bounded header `Approvals` affordance with `0`/`1`/`12`/`99+` badge behavior and pending/decided accessible summary text.
-- [x] Added a control-owned embedded `Session approvals` overlay with close behavior, bounded dimensions, internal scrolling, summary counts, and session approval records.
+- [x] Removed approval/question decision row rendering from the session menu; the menu now has a single bounded `Manage approvals (N)` action with the current approval count.
+- [x] Removed the added header/title-row `Approvals` affordance and count badge so approvals management is exposed through the existing session menu instead of top chrome.
+- [x] Added a control-owned embedded `Session approvals` overlay with close behavior, bounded dimensions, a scrollable/virtualized record list, summary counts, and session approval records.
 - [x] Manager content includes current pending approval plus all recorded resolved approval records for the session, with request id, permission, bounded pattern summary/details, tool/message context, and decision text/message when available.
 - [x] Pending manager rows expose `Allow once`, `Always allow`, and `Reject` and delegate through the same response path as the composer.
 - [x] Added non-breaking advanced Core seam `IOpenCodeApprovalHistorySession` plus `OpenCodeApprovalHistoryRecord`/status DTOs.
 - [x] Implemented built-in runtime approval-history persistence under host-approved `StorageRoot` when `PersistenceOptions.Enabled` is true, independent of autosave and without snapshot schema changes.
 - [x] Runtime/control history updates dedupe by approval request id and record only successfully handled built-in/control/host-bridge approval decisions.
 - [x] Stopped recording question submit/dismiss outcomes as approval history.
-- [x] Updated focused control tests for bounded menu, manager content beyond the old 8-row cap, `99+` badge cap, pending inline plus manager pending row, manager pending actions, host-bridge decisions, and question exclusion.
+- [x] Updated focused control tests for no header approvals button, bounded count-bearing menu action, menu action opening the manager, manager content beyond the old 8-row cap, scrollable manager list structure, pending inline plus manager pending row, manager pending actions, host-bridge decisions, and question exclusion.
 - [x] Added focused runtime storage proof that approval history survives restart/reload with autosave disabled under host-approved storage root.
 - [x] Updated control contract, product boundary, current-state, and compatibility docs for the new approval manager/storage seam and non-goals.
 
 ## Validation
 
+- 2026-06-04 revision for corrected session-menu approvals action:
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: initially failed because `ListBox` does not expose `HorizontalContentAlignment`; passed after removing that invalid XAML property, 4 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderMenuButtonStaysAdjacentToTitleAndToolbarContentRightAligned"`: passed, 1 test.
+- Runtime persistence test for `ApprovalHistoryPersistsAcrossRuntimeRestartUnderStorageRoot`: not applicable for this revision because no runtime or approval persistence files changed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `git diff --check`: passed.
+- Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)$`: passed.
+- Historical validation for commit `2e690d2f6c445398d30fef45fb75c0e7c4202021`:
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: passed, 4 tests.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistoryPersistsAcrossRuntimeRestartUnderStorageRoot"`: passed, 1 test.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: initially failed on an expected updated header-layout assertion and a Zellij fixed-delay hydration race; exact reruns passed after fixes, and the final fast-suite rerun passed.
-- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderApprovalAndMenuButtonsStayAdjacentToTitleAndToolbarContentRightAligned"`: passed after updating the expected title/approvals/menu adjacency.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderApprovalAndMenuButtonsStayAdjacentToTitleAndToolbarContentRightAligned"`: passed for the previous header layout assertion before this revision removed that approvals header control.
 - `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose"`: failed before the test used render hydration instead of a fixed delay; passed after the test update.
 - `git diff --check`: passed.
 - Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)`: passed. A broader preliminary scan reported a Markdown heading underline false positive in `OpenCodeMarkdownRendererTests.cs`.

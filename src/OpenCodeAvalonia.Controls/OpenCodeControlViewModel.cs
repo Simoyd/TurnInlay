@@ -314,9 +314,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public bool HasNoApprovalReviewItems => ApprovalReviewItems.Count == 0;
 
-    public string ApprovalBadgeText => ApprovalTotalCount > 99
-        ? "99+"
-        : ApprovalTotalCount.ToString(CultureInfo.InvariantCulture);
+    public string ApprovalManageMenuText => $"Manage approvals ({ApprovalTotalCount.ToString(CultureInfo.InvariantCulture)})";
 
     public string ApprovalSummaryText => $"{ApprovalPendingCount.ToString(CultureInfo.InvariantCulture)} pending, {ApprovalResolvedCount.ToString(CultureInfo.InvariantCulture)} decided";
 
@@ -718,7 +716,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ApprovalTotalCount));
         OnPropertyChanged(nameof(HasApprovalReviewItems));
         OnPropertyChanged(nameof(HasNoApprovalReviewItems));
-        OnPropertyChanged(nameof(ApprovalBadgeText));
+        OnPropertyChanged(nameof(ApprovalManageMenuText));
         OnPropertyChanged(nameof(ApprovalSummaryText));
         OnPropertyChanged(nameof(ApprovalManagerSummaryText));
         OnPropertyChanged(nameof(ApprovalManagerEmptyText));

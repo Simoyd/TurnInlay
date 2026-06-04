@@ -2587,17 +2587,23 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
 
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
-            Assert.Equal("1", ReadStringProperty(control.DataContext!, "ApprovalBadgeText"));
+            Assert.Null(control.FindControl<Button>("ApprovalsButton"));
+            Assert.Equal("Manage approvals (1)", ReadStringProperty(control.DataContext!, "ApprovalManageMenuText"));
             Assert.Contains(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"), row => ReadStringProperty(row, "Status") == "Pending");
 
             await OpenSessionMenuAsync(control);
-            Assert.NotNull(control.FindControl<Button>("ManageApprovalsButton"));
+            var manageApprovalsButton = control.FindControl<Button>("ManageApprovalsButton")!;
+            Assert.Equal("Manage approvals (1)", manageApprovalsButton.Content);
+            Assert.Equal(HorizontalAlignment.Stretch, manageApprovalsButton.HorizontalAlignment);
+            Assert.Equal(HorizontalAlignment.Left, manageApprovalsButton.HorizontalContentAlignment);
+            Assert.True(manageApprovalsButton.Bounds.Width <= ReadResource<double>(control, "OpenCodeControlSessionMenuWidth"));
+            Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => string.Equals(button.Name, "ManageApprovalsButton", StringComparison.Ordinal));
             Assert.Null(control.FindControl<ItemsControl>("DecisionReviewItems"));
 
-            control.FindControl<Button>("ApprovalsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            manageApprovalsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
             Assert.True(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
-            var managerRows = ((IEnumerable<object>)control.FindControl<ItemsControl>("ApprovalReviewItems")!.ItemsSource!).ToArray();
+            var managerRows = ((IEnumerable<object>)control.FindControl<ListBox>("ApprovalReviewItems")!.ItemsSource!).ToArray();
             Assert.Contains(managerRows, row => ReadStringProperty(row, "Status") == "Pending" && ReadStringProperty(row, "RequestId") == "approval-a");
             control.FindControl<Button>("CloseApprovalsManagerButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(1);
@@ -2615,7 +2621,7 @@ public sealed partial class OpenCodeControlTests
             fakeSession.ReplacePendingApproval("approval-b");
             await Task.Delay(75);
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
-            Assert.Equal("2", ReadStringProperty(control.DataContext!, "ApprovalBadgeText"));
+            Assert.Equal("Manage approvals (2)", ReadStringProperty(control.DataContext!, "ApprovalManageMenuText"));
             Assert.Equal("1 pending, 1 decided", ReadStringProperty(control.DataContext!, "ApprovalSummaryText"));
             rows = ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Pending" && ReadStringProperty(row, "RequestId") == "approval-b");
@@ -2642,16 +2648,22 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(75);
-            await WaitUntilAsync(() => ReadStringProperty(control.DataContext!, "ApprovalBadgeText") == "99+", TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ReadStringProperty(control.DataContext!, "ApprovalManageMenuText") == "Manage approvals (106)", TimeSpan.FromSeconds(2));
+            Assert.Null(control.FindControl<Button>("ApprovalsButton"));
 
             await OpenSessionMenuAsync(control);
-            Assert.NotNull(control.FindControl<Button>("ManageApprovalsButton"));
+            var manageApprovalsButton = control.FindControl<Button>("ManageApprovalsButton")!;
+            Assert.Equal("Manage approvals (106)", manageApprovalsButton.Content);
             Assert.Null(control.FindControl<ItemsControl>("DecisionReviewItems"));
 
-            control.FindControl<Button>("ApprovalsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            manageApprovalsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(3);
             Assert.True(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
-            var rows = ((IEnumerable<object>)control.FindControl<ItemsControl>("ApprovalReviewItems")!.ItemsSource!).ToArray();
+            var approvalReviewItems = control.FindControl<ListBox>("ApprovalReviewItems")!;
+            Assert.Equal(430, approvalReviewItems.MaxHeight);
+            Assert.Equal(ScrollBarVisibility.Disabled, approvalReviewItems.GetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty));
+            Assert.Equal(ScrollBarVisibility.Auto, approvalReviewItems.GetValue(ScrollViewer.VerticalScrollBarVisibilityProperty));
+            var rows = ((IEnumerable<object>)approvalReviewItems.ItemsSource!).ToArray();
             Assert.Equal(106, rows.Length);
             Assert.Contains(rows, row => ReadStringProperty(row, "RequestId") == "approval-001");
             Assert.Contains(rows, row => ReadStringProperty(row, "RequestId") == "approval-105");

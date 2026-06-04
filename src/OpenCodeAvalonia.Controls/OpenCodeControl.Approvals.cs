@@ -8,11 +8,6 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
-    private void OnApprovalsButtonClick(object? sender, RoutedEventArgs e)
-    {
-        OpenApprovalsManager();
-    }
-
     private void OnManageApprovalsClick(object? sender, RoutedEventArgs e)
     {
         OpenApprovalsManager();
@@ -67,7 +62,7 @@ public partial class OpenCodeControl
     private void CloseApprovalsManager()
     {
         _viewModel.CloseApprovalsManager();
-        Dispatcher.UIThread.Post(() => _approvalsButton.Focus(), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => _sessionMenuButton.Focus(), DispatcherPriority.Background);
     }
 
     private async Task LoadApprovalHistoryForSessionAsync(IOpenCodeSession? session)

@@ -1038,7 +1038,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task HeaderApprovalAndMenuButtonsStayAdjacentToTitleAndToolbarContentRightAligned()
+    public async Task HeaderMenuButtonStaysAdjacentToTitleAndToolbarContentRightAligned()
     {
         await _session.Dispatch(async () =>
         {
@@ -1062,21 +1062,19 @@ public sealed partial class OpenCodeControlTests
 
             var toolbarPanel = control.FindControl<Border>("ToolbarPanel")!;
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock")!;
-            var approvalsButton = control.FindControl<Button>("ApprovalsButton")!;
+            Assert.Null(control.FindControl<Button>("ApprovalsButton"));
             var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter")!;
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock")!;
 
             var titleBounds = GetBoundsRelativeTo(titleText, control);
-            var approvalsBounds = GetBoundsRelativeTo(approvalsButton, control);
             var menuBounds = GetBoundsRelativeTo(sessionMenuButton, control);
             var toolbarBounds = GetBoundsRelativeTo(toolbarPanel, control);
             var presenterBounds = GetBoundsRelativeTo(toolbarPresenter, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
 
             var headerGap = ReadResource<double>(control, "OpenCodeControlHeaderIdentityGap") + 1;
-            Assert.InRange(approvalsBounds.Left - titleBounds.Right, 0, headerGap);
-            Assert.InRange(menuBounds.Left - approvalsBounds.Right, 0, headerGap);
+            Assert.InRange(menuBounds.Left - titleBounds.Right, 0, headerGap);
             Assert.Equal("--", contextSize.Text);
             Assert.Equal("Context size", AutomationProperties.GetName(contextSize));
             Assert.Equal(contextSize.Text, AutomationProperties.GetHelpText(contextSize));
