@@ -24,6 +24,28 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
+    public void StoragePickerStartPathUsesExistingCurrentTextBeforeHome()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        var startPath = OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(workspace.Path);
+
+        Assert.Equal(Path.GetFullPath(workspace.Path), startPath);
+    }
+
+    [Fact]
+    public void StoragePickerStartPathFallsBackToCurrentPlatformHomeWhenTextIsInvalid()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.True(Directory.Exists(userHome));
+
+        var startPath = OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(Path.Combine(workspace.Path, "missing"));
+
+        Assert.Equal(Path.GetFullPath(userHome), startPath);
+    }
+
+    [Fact]
     public async Task AutomaticControlStartsInBackgroundWithoutBlockingComposer()
     {
         await _session.Dispatch(async () =>

@@ -116,7 +116,7 @@ public partial class OpenCodeControl
     private async void OnWorkspaceBrowseClick(object? sender, EventArgs e)
     {
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storageProvider is null || !storageProvider.CanOpen)
+        if (storageProvider is null || !storageProvider.CanPickFolder)
         {
             SetWorkspaceMenuStatus("Folder picker is not available in this host.", isError: true);
             return;
@@ -128,6 +128,7 @@ public partial class OpenCodeControl
             {
                 Title = "Select OpenCode workspace",
                 AllowMultiple = false,
+                SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, _workspaceSelector.EditorPath).ConfigureAwait(true),
             });
 
             var path = folders.FirstOrDefault()?.TryGetLocalPath();

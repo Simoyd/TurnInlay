@@ -1,0 +1,32 @@
+# Browse Dialog Defaults Plan
+
+## Scope
+
+Implement consistent picker initial-location behavior for audited local and managed WSL browse entry points. Local browse starts from existing current text/workspace and falls back to the current-platform home directory. Managed WSL browse starts from the current absolute Linux path converted to WSL UNC, then the selected distro default user's Linux home converted to WSL UNC, and fails closed instead of opening unseeded when no WSL start folder resolves.
+
+## Done Ledger
+
+- [x] Created WSL task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-browse-defaults` on branch `ai/browse-defaults` from fetched `origin/dev`.
+- [x] Audited the requested picker call sites in Controls, SampleHostCommon, Zellij SampleHost, Runtime, and existing tests.
+- [x] Added a narrow internal Controls helper for existing-directory picker start locations.
+- [x] Updated `OpenCodeControl` composer attach and workspace browse picker options to intentionally supply start locations.
+- [x] Added runtime managed WSL default-user home resolution through the existing command-runner seam without sidecar/provisioning commands.
+- [x] Updated shared managed WSL picker candidate ordering and fail-closed behavior.
+- [x] Updated Zellij local browse start-location resolution to retry home when the preferred storage folder cannot be resolved.
+- [x] Added/updated focused tests for local and managed WSL browse-default behavior.
+- [x] Ran targeted validation and recorded exact results.
+- [x] Reviewed pre-commit diff/status and staged only the intended browse-default implementation, tests, and plan files.
+
+## Validation Ledger
+
+- [passed] `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~DebugHostManagedWslTests" -m:1` after fixing a new assertion issue; `45` passed.
+- [passed] `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter "FullyQualifiedName~StoragePickerStartPath" -m:1`; `2` passed.
+- [passed] `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~BrowseStartsFromEditedExistingPathAndFallsBackToHome|FullyQualifiedName~WorkspaceEditorBrowseFailureKeepsDialogUsableAndReportsStatus" -m:1`; `4` passed.
+- [passed] `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; fast suite passed across Core, Runtime, Controls, DebugHost, ZellijSampleHost, and LspBroker tests.
+- [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
+
+## Manual Blocker And Bypass Ledger
+
+- [x] GUI app launch/manual smoke is intentionally not run; user explicitly excluded GUI launches and repo policy makes UI smoke manual/operator-owned.
+- [x] Upstream `opencode` submodule initialization is not needed for this picker-default implementation.
+- [x] Avalonia DevTools migration guidance was loaded as required by tooling guidance, but DevTools package/tool changes are out of scope for this browse-default task and were not applied.

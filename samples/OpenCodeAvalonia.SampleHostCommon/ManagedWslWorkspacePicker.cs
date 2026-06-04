@@ -58,7 +58,9 @@ public interface IManagedWslWorkspacePickerService
 
     Task<ManagedWslWorkspacePickerPathValidationResult> ValidatePathAsync(string distro, string linuxPath, CancellationToken cancellationToken);
 
-    Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken);
+    Task<string?> ResolveDefaultUserHomePathAsync(string distro, CancellationToken cancellationToken);
+
+    Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, IReadOnlyList<string> suggestedUncPaths, CancellationToken cancellationToken);
 }
 
 public sealed class ManagedWslWorkspacePicker : UserControl
@@ -229,12 +231,18 @@ public sealed class ManagedWslWorkspacePicker : UserControl
     {
         var snapshot = CaptureSnapshot();
         var cancellationToken = StartOperation();
-        var suggestedUnc = OpenCodeWslUncPath.TryCreateSuggestedUnc(snapshot.Distro, snapshot.LinuxWorkspacePath);
         _browseButton.IsEnabled = false;
         SetStatus("Opening WSL folder picker. This may start the selected distro through Windows' WSL filesystem provider...");
         try
         {
-            var pickResult = await Service.PickFolderAsync(TopLevel.GetTopLevel(this), suggestedUnc, cancellationToken).ConfigureAwait(true);
+            var suggestedUncPaths = await ResolveWslBrowseStartCandidatesAsync(snapshot, cancellationToken).ConfigureAwait(true);
+            if (!snapshot.IsCurrent(this))
+            {
+                SetIgnoredStatus("WSL browse was cancelled because the target, distro, or path changed while resolving the default WSL home.");
+                return null;
+            }
+
+            var pickResult = await Service.PickFolderAsync(TopLevel.GetTopLevel(this), suggestedUncPaths, cancellationToken).ConfigureAwait(true);
             if (!snapshot.IsCurrent(this))
             {
                 SetIgnoredStatus("WSL browse result was ignored because the target, distro, or path changed while the picker was open.");
@@ -316,6 +324,26 @@ public sealed class ManagedWslWorkspacePicker : UserControl
             {
                 _browseButton.IsEnabled = true;
             }
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ResolveWslBrowseStartCandidatesAsync(ManagedWslPickerSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        var candidates = new List<string>(capacity: 2);
+        AddSuggestedUncCandidate(candidates, snapshot.Distro, snapshot.LinuxWorkspacePath);
+
+        var homePath = await Service.ResolveDefaultUserHomePathAsync(snapshot.Distro, cancellationToken).ConfigureAwait(true);
+        AddSuggestedUncCandidate(candidates, snapshot.Distro, homePath);
+
+        return candidates;
+    }
+
+    private static void AddSuggestedUncCandidate(List<string> candidates, string distro, string? linuxPath)
+    {
+        var uncPath = OpenCodeWslUncPath.TryCreateSuggestedUnc(distro, linuxPath);
+        if (uncPath is not null && !candidates.Contains(uncPath, StringComparer.OrdinalIgnoreCase))
+        {
+            candidates.Add(uncPath);
         }
     }
 
@@ -618,15 +646,21 @@ public sealed class DefaultManagedWslWorkspacePickerService : IManagedWslWorkspa
         return new ManagedWslWorkspacePickerPathValidationResult(result.IsValid, result.CanonicalPath, result.Message);
     }
 
-    public Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
+    public async Task<string?> ResolveDefaultUserHomePathAsync(string distro, CancellationToken cancellationToken)
     {
-        return _folderPicker.PickFolderAsync(owner, suggestedUncPath, cancellationToken);
+        var result = await _runtimeService.ResolveDefaultUserHomePathAsync(distro, cancellationToken).ConfigureAwait(false);
+        return result.IsValid ? result.HomePath : null;
+    }
+
+    public Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, IReadOnlyList<string> suggestedUncPaths, CancellationToken cancellationToken)
+    {
+        return _folderPicker.PickFolderAsync(owner, suggestedUncPaths, cancellationToken);
     }
 }
 
 internal sealed class ManagedWslWorkspaceFolderPicker
 {
-    internal async Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
+    internal async Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, IReadOnlyList<string> suggestedUncPaths, CancellationToken cancellationToken)
     {
         var storageProvider = owner?.StorageProvider;
         if (storageProvider is null || !storageProvider.CanPickFolder)
@@ -642,16 +676,24 @@ internal sealed class ManagedWslWorkspaceFolderPicker
                 AllowMultiple = false,
             };
 
-            if (!string.IsNullOrWhiteSpace(suggestedUncPath))
+            foreach (var suggestedUncPath in suggestedUncPaths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
                     options.SuggestedStartLocation = await storageProvider.TryGetFolderFromPathAsync(suggestedUncPath).ConfigureAwait(true);
+                    if (options.SuggestedStartLocation is not null)
+                    {
+                        break;
+                    }
                 }
                 catch
                 {
-                    // SuggestedStartLocation is only a convenience; keep browse usable if it cannot resolve.
                 }
+            }
+
+            if (options.SuggestedStartLocation is null)
+            {
+                return ManagedWslWorkspacePickerFolderPickResult.Failed("Unable to resolve a WSL start folder for the selected distro. Manual Linux path entry is unchanged.");
             }
 
             var folders = await storageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);

@@ -168,6 +168,26 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
         AssertNoSidecarOrProvisioningCommands(runner);
     }
 
+    [Fact]
+    public async Task RealManagedWslServiceResolvesDefaultUserHomeWithoutProvisioningCommands()
+    {
+        var runner = new FakeWslProcessRunner(arguments =>
+        {
+            Assert.Contains("--distribution", arguments);
+            Assert.Contains("Ubuntu", arguments);
+            Assert.Contains(arguments, argument => argument.Contains("pwd -P", StringComparison.Ordinal));
+            return new OpenCodeManagedWslWorkspaceCommandResult(0, "/home/operator\n", string.Empty, TimedOut: false);
+        });
+        var service = CreateRealService(runner);
+
+        var result = await service.ResolveDefaultUserHomePathAsync("Ubuntu", CancellationToken.None);
+
+        Assert.True(result.IsValid, result.Message);
+        Assert.Equal("/home/operator", result.HomePath);
+        Assert.Single(runner.Calls);
+        AssertNoSidecarOrProvisioningCommands(runner);
+    }
+
     [Theory]
     [InlineData("\nUbuntu")]
     [InlineData("Ubuntu\t")]
@@ -241,8 +261,68 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
             Assert.Equal("/home/user/repo", window.LinuxWorkspacePath);
             Assert.Contains("Ubuntu", window.WslDistroOptions);
             Assert.Equal(1, service.PickCallCount);
+            Assert.Equal(new[] { @"\\wsl.localhost\Ubuntu\home\user\old", @"\\wsl.localhost\Ubuntu\home\user" }, service.LastSuggestedUncPaths);
             Assert.Equal(1, service.ValidateDistroCallCount);
             Assert.Equal(1, service.ValidatePathCallCount);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BrowseWslWorkspaceUsesSelectedDistroHomeWhenLinuxTextIsInvalidOrWindowsPath()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var service = new FakeManagedWslWorkspaceService
+            {
+                DefaultUserHomePath = "/home/operator",
+                PickResult = ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\operator\repo"),
+            };
+            service.PathResults[("Ubuntu", "/home/operator/repo")] = ManagedWslWorkspacePickerPathValidationResult.Valid("/home/operator/repo");
+            var window = CreateWindow(workspace.Path, storage.Path, service);
+            window.ManagedUbuntuWslEnabled = true;
+            window.WslDistro = "Ubuntu";
+            window.LinuxWorkspacePath = @"C:\Users\operator\repo";
+
+            await window.BrowseManagedWslWorkspaceAsync();
+
+            Assert.Equal(new[] { @"\\wsl.localhost\Ubuntu\home\operator" }, service.LastSuggestedUncPaths);
+            Assert.Equal("/home/operator/repo", window.LinuxWorkspacePath);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BrowseWslWorkspaceFailsClosedWhenNoWslStartCandidateExists()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var service = new FakeManagedWslWorkspaceService
+            {
+                DefaultUserHomePath = null,
+                PickResult = ManagedWslWorkspacePickerFolderPickResult.Failed("picker should not open unseeded"),
+            };
+            var window = CreateWindow(workspace.Path, storage.Path, service);
+            window.ManagedUbuntuWslEnabled = true;
+            window.WslDistro = "Ubuntu";
+            window.LinuxWorkspacePath = @"C:\Users\operator\repo";
+
+            await window.BrowseManagedWslWorkspaceAsync();
+
+            Assert.Empty(service.LastSuggestedUncPaths);
+            Assert.Equal(1, service.PickCallCount);
+            Assert.Equal(@"C:\Users\operator\repo", window.LinuxWorkspacePath);
+            Assert.Contains("no WSL start folder", GetNamed<TextBlock>(window, "SampleStatusText").Text, StringComparison.OrdinalIgnoreCase);
 
             window.Close();
             return true;
@@ -618,7 +698,11 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
 
         internal ManagedWslWorkspacePickerFolderPickResult PickResult { get; init; } = ManagedWslWorkspacePickerFolderPickResult.Cancelled();
 
+        internal string? DefaultUserHomePath { get; init; } = "/home/user";
+
         internal Dictionary<(string Distro, string Path), ManagedWslWorkspacePickerPathValidationResult> PathResults { get; } = new();
+
+        internal IReadOnlyList<string> LastSuggestedUncPaths { get; private set; } = Array.Empty<string>();
 
         internal bool DelayPicker { get; init; }
 
@@ -665,9 +749,20 @@ public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.Head
                 : ManagedWslWorkspacePickerPathValidationResult.Valid(linuxPath));
         }
 
-        public async Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
+        public Task<string?> ResolveDefaultUserHomePathAsync(string distro, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(DefaultUserHomePath);
+        }
+
+        public async Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, IReadOnlyList<string> suggestedUncPaths, CancellationToken cancellationToken)
         {
             PickCallCount++;
+            LastSuggestedUncPaths = suggestedUncPaths.ToArray();
+            if (LastSuggestedUncPaths.Count == 0)
+            {
+                return ManagedWslWorkspacePickerFolderPickResult.Failed("No WSL start folder resolved; manual Linux path entry is unchanged.");
+            }
+
             if (!DelayPicker)
             {
                 return PickResult;

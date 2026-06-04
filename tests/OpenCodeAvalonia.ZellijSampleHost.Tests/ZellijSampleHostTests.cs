@@ -7878,7 +7878,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             return Task.FromResult(validatePath?.Invoke(distro, linuxPath) ?? ManagedWslWorkspacePickerPathValidationResult.Valid(linuxPath));
         }
 
-        public Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, string? suggestedUncPath, CancellationToken cancellationToken)
+        public Task<string?> ResolveDefaultUserHomePathAsync(string distro, CancellationToken cancellationToken)
+        {
+            return Task.FromResult<string?>("/home/user");
+        }
+
+        public Task<ManagedWslWorkspacePickerFolderPickResult> PickFolderAsync(TopLevel? owner, IReadOnlyList<string> suggestedUncPaths, CancellationToken cancellationToken)
         {
             return Task.FromResult(pickFolder?.Invoke() ?? ManagedWslWorkspacePickerFolderPickResult.Cancelled());
         }

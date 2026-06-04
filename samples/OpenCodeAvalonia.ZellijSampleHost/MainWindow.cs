@@ -5070,18 +5070,34 @@ public sealed class MainWindow : Window
 
     private static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(Window owner, string? initialFolderPath)
     {
-        if (string.IsNullOrWhiteSpace(initialFolderPath))
+        foreach (var path in EnumerateDirectoryPickerStartPaths(initialFolderPath))
         {
-            return null;
+            try
+            {
+                var folder = await owner.StorageProvider.TryGetFolderFromPathAsync(path).ConfigureAwait(true);
+                if (folder is not null)
+                {
+                    return folder;
+                }
+            }
+            catch
+            {
+            }
         }
 
-        try
+        return null;
+    }
+
+    private static IEnumerable<string> EnumerateDirectoryPickerStartPaths(string? initialFolderPath)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in new[] { initialFolderPath, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
         {
-            return await owner.StorageProvider.TryGetFolderFromPathAsync(initialFolderPath).ConfigureAwait(true);
-        }
-        catch
-        {
-            return null;
+            var path = TryResolveExistingDirectoryPath(candidate);
+            if (path is not null && seen.Add(path))
+            {
+                yield return path;
+            }
         }
     }
 
