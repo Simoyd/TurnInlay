@@ -38,6 +38,8 @@ public sealed class ZellijSampleTab
 
     public List<ZellijSamplePane> Panes { get; }
 
+    internal long WorkspaceChangeGeneration { get; set; }
+
     internal long RemovalGeneration { get; set; }
 
     internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);

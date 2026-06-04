@@ -504,13 +504,17 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. managed WSL sidecar unavailable");
                 },
             };
-            window.Tabs[0].Workspace = new ZellijSampleWorkspaceReference(
+            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
                 ZellijSampleWorkspaceTargetKind.WslDistro,
                 "Ubuntu",
                 @"\\wsl.localhost\Ubuntu\home\operator\repo",
                 "/home/operator/repo",
                 null,
                 OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            foreach (var tab in window.Tabs)
+            {
+                tab.Workspace = managedWslWorkspace;
+            }
             StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
             {
                 startAttempts++;
@@ -1757,7 +1761,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     },
                 ]);
             await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(paneDefault, [paneDefault, workspaceDefault])),
+            };
             var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
             StubSeededPaneLifecycle(recovered, startOverride: (pane, control, _) =>
             {
@@ -1932,7 +1939,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task StartupCatalogDoesNotSeedPrimaryLocalModelDefaultIntoManagedWslWorkspace()
+    public async Task StartupCatalogLoadsManagedWslDefaultFromManagedWslTargetCatalog()
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
@@ -1977,7 +1984,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var startAttempts = 0;
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true))
             {
-                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(catalogModel)),
+                ModelCatalogLoaderForTesting = (configuration, _) => Task.FromResult(CreateCapabilities(
+                    configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                        ? new OpenCodeModelSelection("provider", "wsl-model")
+                        : catalogModel)),
             };
             StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
             {
@@ -1993,11 +2003,519 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var wslPane = Assert.Single(wsl.Panes);
             Assert.Equal(catalogModel, local.WorkspaceDefaultModel);
             Assert.Equal(catalogModel, local.Panes[0].PreferredModel);
-            Assert.Null(wsl.WorkspaceDefaultModel);
-            Assert.Null(wslPane.PreferredModel);
-            Assert.True(wslPane.StartupFailed);
-            Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, wslPane.StartupFailureKind);
-            Assert.Equal(1, startAttempts);
+            Assert.Equal(new OpenCodeModelSelection("provider", "wsl-model"), wsl.WorkspaceDefaultModel);
+            Assert.Equal(new OpenCodeModelSelection("provider", "wsl-model"), wslPane.PreferredModel);
+            Assert.False(wslPane.StartupFailed);
+            Assert.Equal(2, startAttempts);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FreshPaneStartupResolvesPersistedPreferredModelAgainstTargetCatalogBeforeStart()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "stale-fresh-preferred-model-state.json");
+        var staleSelection = new OpenCodeModelSelection("provider", "local-model", "thinking");
+        var targetDefault = new OpenCodeModelSelection("provider", "wsl-default");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-wsl",
+            "tab-wsl",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-wsl",
+                    "Managed WSL",
+                    @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("wsl-1", "Operator", null, null) { PreferredModel = staleSelection }])
+                {
+                    WorkspaceDefaultModel = staleSelection,
+                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
+                        ZellijSampleWorkspaceTargetKind.WslDistro,
+                        "Ubuntu",
+                        EndpointUrl: null,
+                        ServerPath: "/home/operator/repo",
+                        AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl),
+                },
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var configurations = new Dictionary<string, OpenCodeRuntimeConfiguration>(StringComparer.Ordinal);
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(targetDefault)),
+            };
+            StubSeededPaneLifecycle(window, startOverride: (pane, control, _) =>
+            {
+                configurations[pane.Id] = control.RuntimeConfiguration!;
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(targetDefault, window.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal(targetDefault, window.Tabs[0].Panes[0].PreferredModel);
+            Assert.Equal(targetDefault, configurations["wsl-1"].PreferredModel);
+            Assert.NotEqual(staleSelection, configurations["wsl-1"].PreferredModel);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupCatalogSharesSameManagedWslDistroAndSeparatesDifferentDistros()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "target-catalog-sharing-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-local",
+            "tab-local",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 5,
+            [
+                CreateSinglePaneTabState("tab-local", "Local", workspace.Path, null),
+                CreateSinglePaneTabState("tab-ubuntu-a", "Ubuntu A", @"\\wsl.localhost\Ubuntu\home\operator\repo-a", new ZellijSampleWorkspaceTargetState(
+                    ZellijSampleWorkspaceTargetKind.WslDistro,
+                    "Ubuntu",
+                    EndpointUrl: null,
+                    ServerPath: "/home/operator/repo-a",
+                    AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl)),
+                CreateSinglePaneTabState("tab-ubuntu-b", "Ubuntu B", @"\\wsl.localhost\Ubuntu\home\operator\repo-b", new ZellijSampleWorkspaceTargetState(
+                    ZellijSampleWorkspaceTargetKind.WslDistro,
+                    "Ubuntu",
+                    EndpointUrl: null,
+                    ServerPath: "/home/operator/repo-b",
+                    AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl)),
+                CreateSinglePaneTabState("tab-ubuntu-24", "Ubuntu 24", @"\\wsl.localhost\Ubuntu-24.04\home\operator\repo", new ZellijSampleWorkspaceTargetState(
+                    ZellijSampleWorkspaceTargetKind.WslDistro,
+                    "Ubuntu-24.04",
+                    EndpointUrl: null,
+                    ServerPath: "/home/operator/repo",
+                    AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl)),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var loadCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true))
+            {
+                ModelCatalogLoaderForTesting = (configuration, _) =>
+                {
+                    var key = configuration.ExecutionTarget?.Authority ?? "local";
+                    loadCounts[key] = loadCounts.GetValueOrDefault(key) + 1;
+                    return Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("provider", $"{key}-model")));
+                },
+            };
+            StubSeededPaneLifecycle(window);
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(1, loadCounts["local"]);
+            Assert.Equal(1, loadCounts["Ubuntu"]);
+            Assert.Equal(1, loadCounts["Ubuntu-24.04"]);
+            Assert.Equal(new OpenCodeModelSelection("provider", "Ubuntu-model"), window.Tabs.Single(tab => tab.Id == "tab-ubuntu-a").WorkspaceDefaultModel);
+            Assert.Equal(new OpenCodeModelSelection("provider", "Ubuntu-model"), window.Tabs.Single(tab => tab.Id == "tab-ubuntu-b").WorkspaceDefaultModel);
+            Assert.Equal(new OpenCodeModelSelection("provider", "Ubuntu-24.04-model"), window.Tabs.Single(tab => tab.Id == "tab-ubuntu-24").WorkspaceDefaultModel);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneWorkspaceTargetChangeFallsBackToTargetDefaultWhenOldVariantIsMissing()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var oldSelection = new OpenCodeModelSelection("provider", "shared-model", "thinking");
+            var targetDefault = new OpenCodeModelSelection("provider", "wsl-default");
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(
+                    targetDefault,
+                    [targetDefault, new OpenCodeModelSelection("provider", "shared-model")])),
+            };
+            var pane = window.Tabs[0].Panes[0];
+            pane.PreferredModel = oldSelection;
+            pane.StartupFailed = true;
+            pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
+            StubPaneLifecycle(pane);
+
+            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/home/operator/repo",
+                "/home/operator/repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            Assert.True(await window.ChangePaneWorkspaceAsync(pane, managedWslWorkspace));
+
+            Assert.False(pane.IsStarted);
+            Assert.Equal(targetDefault, pane.PreferredModel);
+            Assert.Equal(targetDefault, pane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.False(pane.StartupFailed);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InactivePaneRetargetIgnoresStaleCatalogCompletionAfterNewerRetarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var modelA = new OpenCodeModelSelection("provider", "target-a-model");
+            var modelB = new OpenCodeModelSelection("provider", "target-b-model");
+            var targetAEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseTargetA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = async (configuration, _) =>
+                {
+                    var authority = configuration.ExecutionTarget?.Authority;
+                    if (string.Equals(authority, "Ubuntu-A", StringComparison.Ordinal))
+                    {
+                        targetAEntered.SetResult();
+                        await releaseTargetA.Task.ConfigureAwait(false);
+                        return CreateCapabilities(modelA);
+                    }
+
+                    return string.Equals(authority, "Ubuntu-B", StringComparison.Ordinal)
+                        ? CreateCapabilities(modelB)
+                        : CreateCapabilities(new OpenCodeModelSelection("provider", "local-model"));
+                },
+            };
+            var pane = window.Tabs[0].Panes[0];
+            pane.PreferredModel = new OpenCodeModelSelection("provider", "old-model", "thinking");
+            pane.StartupFailed = true;
+            pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
+
+            var targetA = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-A",
+                @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
+                "/home/operator/repo-a",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var targetB = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-B",
+                @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
+                "/home/operator/repo-b",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            var targetATask = window.ChangePaneWorkspaceAsync(pane, targetA);
+            await targetAEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.True(pane.IsOperationInProgress);
+            Assert.Equal("Ubuntu-A", pane.WorkspaceOverrideReference?.Authority);
+
+            var targetBTask = window.ChangePaneWorkspaceAsync(pane, targetB);
+
+            Assert.True(await targetBTask.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.False(pane.IsOperationInProgress);
+            Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+            Assert.Equal(modelB, pane.PreferredModel);
+            Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+            Assert.Equal(targetB.DisplayPath, pane.AppliedWorkspacePath);
+            Assert.Equal(targetB, pane.AppliedWorkspace);
+            Assert.False(pane.StartupFailed);
+            Assert.Contains("Ubuntu-B", window.StatusText, StringComparison.Ordinal);
+
+            releaseTargetA.SetResult();
+
+            Assert.False(await targetATask.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.False(pane.IsOperationInProgress);
+            Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+            Assert.Equal(modelB, pane.PreferredModel);
+            Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+            Assert.Equal(targetB.DisplayPath, pane.AppliedWorkspacePath);
+            Assert.Equal(targetB, pane.AppliedWorkspace);
+            Assert.False(pane.StartupFailed);
+            Assert.Contains("Ubuntu-B", window.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Ubuntu-A", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartedPaneWorkspaceSwitchIgnoresStaleCatalogCompletionAfterNewerRetarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var modelA = new OpenCodeModelSelection("provider", "target-a-model");
+            var modelB = new OpenCodeModelSelection("provider", "target-b-model");
+            var targetAEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseTargetA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startedConfigurations = new List<OpenCodeRuntimeConfiguration>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = async (configuration, _) =>
+                {
+                    var authority = configuration.ExecutionTarget?.Authority;
+                    if (string.Equals(authority, "Ubuntu-A", StringComparison.Ordinal))
+                    {
+                        targetAEntered.SetResult();
+                        await releaseTargetA.Task.ConfigureAwait(false);
+                        return CreateCapabilities(modelA);
+                    }
+
+                    return string.Equals(authority, "Ubuntu-B", StringComparison.Ordinal)
+                        ? CreateCapabilities(modelB)
+                        : CreateCapabilities(new OpenCodeModelSelection("provider", "local-model"));
+                },
+            };
+            var pane = window.Tabs[0].Panes[0];
+            pane.IsStarted = true;
+            pane.PreferredModel = new OpenCodeModelSelection("provider", "old-model", "thinking");
+            StubPaneLifecycle(pane, startOverride: (_, control, _) =>
+            {
+                startedConfigurations.Add(control.RuntimeConfiguration!);
+                return Task.CompletedTask;
+            });
+
+            var targetA = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-A",
+                @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
+                "/home/operator/repo-a",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var targetB = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-B",
+                @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
+                "/home/operator/repo-b",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            try
+            {
+                var targetATask = window.ChangePaneWorkspaceAsync(pane, targetA);
+                await targetAEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+                Assert.True(pane.IsOperationInProgress);
+                Assert.False(pane.IsStarted);
+                Assert.Equal("Ubuntu-A", pane.WorkspaceOverrideReference?.Authority);
+
+                var targetBTask = window.ChangePaneWorkspaceAsync(pane, targetB);
+
+                Assert.True(await targetBTask.WaitAsync(TimeSpan.FromSeconds(2)));
+                Assert.False(pane.IsOperationInProgress);
+                Assert.False(pane.IsStarted);
+                Assert.Empty(startedConfigurations);
+                Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+                Assert.Equal(modelB, pane.PreferredModel);
+                Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+                Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+                Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+                Assert.Equal(targetB.DisplayPath, pane.AppliedWorkspacePath);
+                Assert.Equal(targetB, pane.AppliedWorkspace);
+                Assert.False(pane.StartupFailed);
+                Assert.Contains("Ubuntu-B", window.StatusText, StringComparison.Ordinal);
+
+                releaseTargetA.SetResult();
+
+                Assert.False(await targetATask.WaitAsync(TimeSpan.FromSeconds(2)));
+                Assert.False(pane.IsOperationInProgress);
+                Assert.False(pane.IsStarted);
+                Assert.Empty(startedConfigurations);
+                Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+                Assert.Equal(modelB, pane.PreferredModel);
+                Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+                Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+                Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+                Assert.Equal(targetB.DisplayPath, pane.AppliedWorkspacePath);
+                Assert.Equal(targetB, pane.AppliedWorkspace);
+                Assert.False(pane.StartupFailed);
+                Assert.Contains("Ubuntu-B", window.StatusText, StringComparison.Ordinal);
+                Assert.DoesNotContain("Ubuntu-A", window.StatusText, StringComparison.Ordinal);
+            }
+            finally
+            {
+                releaseTargetA.TrySetResult();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceTargetChangeIgnoresStalePaneOverrideCatalogCompletionAfterPaneRetarget()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "stale-workspace-change-pane-override-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var modelA = new OpenCodeModelSelection("provider", "target-a-model");
+            var modelB = new OpenCodeModelSelection("provider", "target-b-model");
+            var modelC = new OpenCodeModelSelection("provider", "target-c-model");
+            var targetAEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseTargetA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath))
+            {
+                ModelCatalogLoaderForTesting = async (configuration, _) =>
+                {
+                    var authority = configuration.ExecutionTarget?.Authority;
+                    if (string.Equals(authority, "Ubuntu-A", StringComparison.Ordinal))
+                    {
+                        targetAEntered.SetResult();
+                        await releaseTargetA.Task.ConfigureAwait(false);
+                        return CreateCapabilities(modelA);
+                    }
+
+                    return string.Equals(authority, "Ubuntu-B", StringComparison.Ordinal)
+                        ? CreateCapabilities(modelB)
+                        : string.Equals(authority, "Ubuntu-C", StringComparison.Ordinal)
+                        ? CreateCapabilities(modelC)
+                        : CreateCapabilities(new OpenCodeModelSelection("provider", "local-model"));
+                },
+            };
+            var pane = window.Tabs[0].Panes[0];
+            pane.PreferredModel = new OpenCodeModelSelection("provider", "old-model", "thinking");
+
+            var targetA = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-A",
+                @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
+                "/home/operator/repo-a",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var targetB = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-B",
+                @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
+                "/home/operator/repo-b",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var targetC = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-C",
+                @"\\wsl.localhost\Ubuntu-C\home\operator\repo-c",
+                "/home/operator/repo-c",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            pane.WorkspaceOverride = targetA.DisplayPath;
+            pane.WorkspaceOverrideReference = targetA;
+
+            var workspaceChangeTask = window.ChangeWorkspaceAsync(window.Tabs[0].Id, targetC);
+            await targetAEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Equal("Ubuntu-C", window.Tabs[0].Workspace.Authority);
+            Assert.Equal(modelC, window.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal("Ubuntu-A", pane.WorkspaceOverrideReference?.Authority);
+
+            Assert.True(await window.ChangePaneWorkspaceAsync(pane, targetB).WaitAsync(TimeSpan.FromSeconds(2)));
+            await window.FlushShellStateAutosaveForTestingAsync();
+            var statusAfterPaneRetarget = window.StatusText;
+            var saveAttemptsAfterPaneRetarget = window.ShellStateSaveAttemptCountForTesting;
+
+            Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+            Assert.Equal(modelB, pane.PreferredModel);
+            Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+            Assert.Contains("Ubuntu-B", statusAfterPaneRetarget, StringComparison.Ordinal);
+
+            releaseTargetA.SetResult();
+
+            Assert.False(await workspaceChangeTask.WaitAsync(TimeSpan.FromSeconds(2)));
+            await window.FlushShellStateAutosaveForTestingAsync();
+
+            Assert.Equal("Ubuntu-C", window.Tabs[0].Workspace.Authority);
+            Assert.Equal(modelC, window.Tabs[0].WorkspaceDefaultModel);
+            Assert.Equal("Ubuntu-B", pane.WorkspaceOverrideReference?.Authority);
+            Assert.Equal(modelB, pane.PreferredModel);
+            Assert.Equal(modelB, pane.Control.RuntimeConfiguration!.PreferredModel);
+            Assert.Equal("Ubuntu-B", pane.Control.RuntimeConfiguration.ExecutionTarget?.Authority);
+            Assert.Equal("/home/operator/repo-b", pane.Control.RuntimeConfiguration.ExecutionTarget?.WorkspacePath);
+            Assert.Equal(statusAfterPaneRetarget, window.StatusText);
+            Assert.Equal(saveAttemptsAfterPaneRetarget, window.ShellStateSaveAttemptCountForTesting);
+            Assert.DoesNotContain("Ubuntu-A", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceTargetChangeLoadsTargetCatalogAndResolvesExistingPreferences()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var oldSelection = new OpenCodeModelSelection("provider", "local-model", "thinking");
+            var targetDefault = new OpenCodeModelSelection("provider", "wsl-default");
+            var loadAttempts = new List<OpenCodeRuntimeConfiguration>();
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (configuration, _) =>
+                {
+                    loadAttempts.Add(configuration);
+                    return Task.FromResult(CreateCapabilities(
+                        targetDefault,
+                        [targetDefault, new OpenCodeModelSelection("provider", "local-model")]));
+                },
+            };
+            window.Tabs[0].WorkspaceDefaultModel = oldSelection;
+            foreach (var pane in window.Tabs[0].Panes)
+            {
+                pane.PreferredModel = oldSelection;
+            }
+
+            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu",
+                "/home/operator/repo",
+                "/home/operator/repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+
+            Assert.True(await window.ChangeWorkspaceAsync(window.Tabs[0].Id, managedWslWorkspace));
+
+            var loadAttempt = Assert.Single(loadAttempts);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, loadAttempt.AcquisitionKind);
+            Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, loadAttempt.ExecutionTarget?.Kind);
+            Assert.Equal("Ubuntu", loadAttempt.ExecutionTarget?.Authority);
+            Assert.Equal(targetDefault, window.Tabs[0].WorkspaceDefaultModel);
+            Assert.All(window.Tabs[0].Panes, pane => Assert.Equal(targetDefault, pane.PreferredModel));
+            Assert.Contains("Workspace path for Workspace A updated", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -2959,7 +3477,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task DefaultSeededStartupStartsCatalogIndependentPanesWhileCatalogLoads()
+    public async Task DefaultSeededStartupStartsRestoredPanesWhileFreshPanesAwaitCatalog()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -2986,13 +3504,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             window.Show();
             await catalogEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            await WaitUntilAsync(() => attempts.Contains("a-1", StringComparer.Ordinal)
-                && attempts.Contains("a-2", StringComparer.Ordinal));
+            await WaitUntilAsync(() => attempts.Contains("a-1", StringComparer.Ordinal));
 
-            Assert.Equal(["a-1", "a-2"], attempts);
+            Assert.Equal(["a-1"], attempts);
             Assert.True(window.Tabs[0].Panes[0].IsStarted);
-            Assert.True(window.Tabs[0].Panes[1].IsStarted);
-            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(2), pane =>
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane =>
             {
                 Assert.False(pane.IsStarted);
                 Assert.False(pane.StartupFailed);
@@ -3527,22 +4043,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             StubSeededPaneLifecycle(window);
             window.SelectTab(0);
             window.Show();
-            await Task.Delay(50);
+            await WaitUntilAsync(() => window.Tabs
+                .Take(2)
+                .SelectMany(tab => tab.Panes)
+                .All(pane => !pane.IsOperationInProgress && (pane.IsStarted || pane.StartupFailed)));
+            await WaitForRenderHydrationAsync(window);
 
             var root = Assert.IsType<Grid>(window.Content);
             var topBefore = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
             window.SelectTab(1);
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
             var topAfter = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
 
             AssertStableBounds(topBefore, topAfter);
             Assert.All(topAfter.Values, bounds => Assert.InRange(bounds.Height, 26, 28));
 
             FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
             var leftBefore = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
             window.SelectTab(0);
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
             var leftAfter = GetWorkspaceHeaderBounds(window, root, "Workspace A", "Workspace B", "Workspace C");
 
             AssertStableBounds(leftBefore, leftAfter);
@@ -3931,7 +4451,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 "/mnt/c/source/repo",
                 null,
                 OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-            Assert.True(window.ChangeWorkspace(window.Tabs[0].Id, workspaceTarget));
+            Assert.True(await window.ChangeWorkspaceAsync(window.Tabs[0].Id, workspaceTarget));
             Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
             Assert.Contains("updated", window.StatusText, StringComparison.Ordinal);
 
@@ -4418,7 +4938,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         await _session.Dispatch(async () =>
         {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(firstModel, [firstModel, secondModel])),
+            };
             StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
@@ -6053,10 +6576,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     {
         using var workspace = TemporaryDirectory.Create();
 
-        await _session.Dispatch(() =>
+        await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.Tabs[0].Panes[0].PreferredModel = new OpenCodeModelSelection("test-provider", "test-model");
+            var model = new OpenCodeModelSelection("test-provider", "test-model");
+            window.ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(model));
+            window.Tabs[0].Panes[0].PreferredModel = model;
+            Assert.True(await window.ChangeWorkspaceAsync(window.Tabs[0].Id, window.Tabs[0].Workspace));
 
             Assert.True(window.ConfigurePaneForStart("a-1", out var errorMessage));
             Assert.Null(errorMessage);
@@ -6246,7 +6772,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         await _session.Dispatch(async () =>
         {
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            {
+                ModelCatalogLoaderForTesting = (_, _) => Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("provider-a", "model-a"))),
+            };
             var pane = window.Tabs[0].Panes[0];
             var startAttempts = 0;
             pane.StartControlAsync = (_, _) =>
@@ -7127,7 +7656,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
@@ -7441,9 +7971,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
     private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection model, string? agent = null)
     {
-        var variants = string.IsNullOrWhiteSpace(model.Variant)
+        return CreateCapabilities(model, [model], agent);
+    }
+
+    private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection currentModel, IReadOnlyList<OpenCodeModelSelection> availableModels, string? agent = null)
+    {
+        var variants = string.IsNullOrWhiteSpace(currentModel.Variant)
             ? Array.Empty<string>()
-            : new[] { model.Variant };
+            : new[] { currentModel.Variant };
         var agents = string.IsNullOrWhiteSpace(agent)
             ? Array.Empty<OpenCodeAgentOption>()
             : new[] { new OpenCodeAgentOption(agent, null, OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false) };
@@ -7452,16 +7987,20 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             SupportsModelSelection = true,
             SupportsVariantSelection = variants.Length > 0,
             SupportsAgentSelection = agents.Length > 0,
-            AvailableModels =
-            [
-                new OpenCodeModelOption(model.ProviderId, model.ModelId, model.ModelId, variants, SupportsReasoning: false)
+            AvailableModels = availableModels
+                .Select(model => new OpenCodeModelOption(
+                    model.ProviderId,
+                    model.ModelId,
+                    model.ModelId,
+                    string.IsNullOrWhiteSpace(model.Variant) ? Array.Empty<string>() : new[] { model.Variant },
+                    SupportsReasoning: false)
                 {
                     ProviderName = model.ProviderId,
-                },
-            ],
-            CurrentModel = new OpenCodeModelSelection(model.ProviderId, model.ModelId, model.Variant),
+                })
+                .ToArray(),
+            CurrentModel = new OpenCodeModelSelection(currentModel.ProviderId, currentModel.ModelId, currentModel.Variant),
             AvailableVariants = variants,
-            CurrentVariant = model.Variant,
+            CurrentVariant = currentModel.Variant,
             AvailableAgents = agents,
             CurrentAgent = agent,
         };
@@ -7502,6 +8041,21 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     new Dictionary<string, string>(),
                     [new ZellijSampleShellPaneState("a-1", "Operator", null, null)]),
             ]);
+    }
+
+    private static ZellijSampleShellTabState CreateSinglePaneTabState(string id, string title, string workspacePath, ZellijSampleWorkspaceTargetState? target)
+    {
+        return new ZellijSampleShellTabState(
+            id,
+            title,
+            workspacePath,
+            "test1",
+            2,
+            new Dictionary<string, string>(),
+            [new ZellijSampleShellPaneState($"{id}-1", "Operator", null, null)])
+        {
+            WorkspaceTarget = target,
+        };
     }
 
     private static Task WaitForDefaultStartupAsync(MainWindow window)

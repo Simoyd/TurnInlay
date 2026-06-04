@@ -1,7 +1,7 @@
 # Target-Scoped Model Catalog And Workspace Default Plan
 
 Date: 2026-06-04
-Status: Max-confidence reviewed; ready for a separate implementation prompt.
+Status: Code reviewed; hold-to-close readiness fix recorded; full SampleHost tests passed after that fix; manual Windows/WSL UI validation remains not run. This plan does not claim coordinator completion, commit, push, or handoff state.
 
 ## Problem
 
@@ -26,10 +26,10 @@ Make SampleHost model catalog/default state target-scoped, not app-wide and not 
 
 Target compatibility key should start with:
 
-- acquisition kind: built-in current RID, managed WSL, or external endpoint
+- acquisition kind: built-in current RID or managed WSL for the current simple SampleHost route
 - runtime target kind
 - WSL distro/authority for managed WSL
-- external endpoint identity for external runtime targets
+- external endpoint identity remains out of scope for this SampleHost plan; stale external/manual WSL records should fail closed or normalize back to the supported simple route instead of replaying endpoint state
 - optional later extension for host-owned config/env policy if provider config can vary within the same runtime target
 
 For this SampleHost plan, the default key is target-only. That keeps the fix small and matches the current sidecar-sharing model, but it must not claim correctness for workspace-local OpenCode project config differences inside one target. If same-target workspaces can intentionally expose different provider/model catalogs, a later host-owned config-policy/fingerprint dimension is required before sharing defaults across them.
@@ -40,7 +40,7 @@ Expected behavior:
 - Two managed WSL tabs in the same distro share the WSL target catalog/default and WSL sidecar.
 - A Windows tab with a WSL pane uses or loads the WSL target catalog/default for that pane.
 - Different WSL distros use separate target catalogs/defaults.
-- External endpoint catalogs/defaults are scoped to that endpoint/target.
+- External endpoint catalog/default expansion remains out of scope for this SampleHost plan.
 - Unused target sidecars become releasable once no pane/session/catalog operation still holds a lease.
 
 ## Model Selection Policy On Target Switch
@@ -127,10 +127,28 @@ Material findings folded into this plan:
 - 2026-06-04: User accepted the direction to attempt old model reuse only after validating it against the new target catalog, otherwise fall back to the new target catalog default.
 - 2026-06-04: Recorded this target-scoped catalog/default implementation plan; no implementation started.
 - 2026-06-04: Ran five max-confidence read-only review lanes and folded the synthesis into this plan; no implementation started.
+- 2026-06-04: Implemented SampleHost-local target-scoped model catalog/default cache for the current simple route, keyed by acquisition kind, target kind, and managed WSL authority; fresh startup, add-workspace, add-pane, manual start, workspace target change, pane workspace override, and default-model dialog paths now resolve against the effective target catalog. External endpoint catalog/default expansion remains out of scope; stale external/manual WSL records are legacy-safe and do not replay endpoint state through this route.
+- 2026-06-04: Added/updated Zellij SampleHost tests for mixed Windows/local plus managed WSL default loading, same-distro WSL catalog sharing, different-distro catalog separation, exact selection reuse, and missing-variant fallback to the new target default.
+- 2026-06-04: Ran `NUGET_PACKAGES=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/nuget DOTNET_CLI_HOME=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/dotnet-home dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore`; passed with 189/189 tests.
+- 2026-06-04: Fixed review-found gaps so fresh panes with restored non-null `PreferredModel` values wait for target-catalog validation before startup/configuration, and workspace target changes load/reuse the new target catalog before resolving workspace/pane defaults.
+- 2026-06-04: Ran focused review-fix tests for stale fresh-pane preferred-model validation, workspace target catalog loading, seeded fresh-pane catalog waiting, pane override fallback, and adjacent workspace-change flows; passed with 7/7 tests.
+- 2026-06-04: Ran `NUGET_PACKAGES=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/nuget DOTNET_CLI_HOME=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/dotnet-home dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore`; passed with 191/191 tests after the review fixes.
+- 2026-06-04: Fixed the review-found started-pane workspace switch stale-generation race by guarding target catalog completion before unresolved-model checks, runtime configuration apply, or restart.
+- 2026-06-04: Added a regression test proving a stale started-pane switch catalog completion cannot apply/start the old target after a newer inactive retarget supersedes it.
+- 2026-06-04: Ran focused stale-retarget tests and full `NUGET_PACKAGES=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/nuget DOTNET_CLI_HOME=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/dotnet-home dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore`; passed with 193/193 tests.
+- 2026-06-04: Fixed the remaining workspace target-change repair stale-completion path by adding tab workspace-change generation/currentness checks and passing pane-effective-workspace guards into fresh-pane model repair.
+- 2026-06-04: Added a regression test proving a stale workspace-change pane override catalog completion cannot overwrite a newer pane retarget's target, preferred model, runtime configuration, status, or dirty/save-observable state.
+- 2026-06-04: Ran focused `WorkspaceTargetChangeIgnoresStalePaneOverrideCatalogCompletionAfterPaneRetarget`; passed 1/1.
+- 2026-06-04: Ran full `NUGET_PACKAGES=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/nuget DOTNET_CLI_HOME=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/dotnet-home dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore`; passed with 194/194 tests.
+- 2026-06-04: Strengthened the stale fresh-pane resolution guard to require the pane still be owned by the tab before applying a catalog completion.
+- 2026-06-04: Reran focused `WorkspaceTargetChangeIgnoresStalePaneOverrideCatalogCompletionAfterPaneRetarget`; passed 1/1.
+- 2026-06-04: Final read-only code review found no material code correctness issue; it identified stale docs/plan wording that still described the pre-fix full-suite failure and overclaimed external endpoint catalog/default separation.
+- 2026-06-04: Fixed the hold-to-close readiness issue after the stale 193/194 failure evidence; reran full `NUGET_PACKAGES=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/nuget DOTNET_CLI_HOME=/home/operator/source/repos/worktrees/OpenCodeAvalonia-target-scoped-catalog-plan/artifacts/dotnet-home dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore`; passed with 194/194 tests.
+- 2026-06-04: Manual Windows/WSL UI validation remains not run, and this plan cleanup does not claim coordinator completion, commit, push, or handoff state.
 
 ## Manual Blocker And Bypass Ledger
 
-- No current blocker for implementation planning.
+- No current blocker for source implementation or focused automated SampleHost tests.
 - Human decisions: none before implementation under the target-scoped SampleHost default.
 - Manual Windows/WSL UI validation will be required after implementation because agents should not launch the interactive SampleHost without explicit authorization for that exact launch.
 - If the product later chooses a single host-owned provider/model configuration shared across Windows and WSL, this plan should be narrowed so target catalogs validate availability but do not own independent user-facing defaults.
