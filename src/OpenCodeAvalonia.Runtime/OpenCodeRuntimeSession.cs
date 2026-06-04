@@ -2062,13 +2062,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         EnsureCurrentPendingApprovalRequest(decision.RequestId);
         var pendingApproval = _livePendingApproval!;
 
-        var reply = decision.Reply switch
-        {
-            OpenCodeApprovalReply.Once => "once",
-            OpenCodeApprovalReply.Always => "always",
-            OpenCodeApprovalReply.Reject => "reject",
-            _ => throw new ArgumentOutOfRangeException(nameof(decision)),
-        };
+        var reply = MapApprovalReplyToSidecarReply(decision.Reply);
 
         try
         {
@@ -2095,6 +2089,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static string MapApprovalReplyToSidecarReply(OpenCodeApprovalReply reply)
+    {
+        return reply switch
+        {
+            OpenCodeApprovalReply.Once => "once",
+            OpenCodeApprovalReply.Always => "once",
+            OpenCodeApprovalReply.Reject => "reject",
+            _ => throw new ArgumentOutOfRangeException(nameof(reply)),
+        };
     }
 
     public async Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
@@ -8557,7 +8562,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             await SendAsync(HttpMethod.Post, $"/permission/{request.RequestId}/reply", new
             {
-                reply = "always",
+                reply = MapApprovalReplyToSidecarReply(OpenCodeApprovalReply.Always),
                 message = string.Empty,
             }, cancellationToken).ConfigureAwait(false);
         }

@@ -9312,11 +9312,17 @@ public sealed class OpenCodeRuntimeSessionTests
                     TimeSpan.FromSeconds(3));
 
                 await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-persist", OpenCodeApprovalReply.Always, "operator accepted"));
+                Assert.NotNull(server.LastPermissionReplyBodyJson);
+                using var replyDocument = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
+                Assert.Equal("once", replyDocument.RootElement.GetProperty("reply").GetString());
+
                 var recorded = await ((IOpenCodeApprovalHistorySession)session).LoadApprovalHistoryAsync();
                 var record = Assert.Single(recorded);
                 Assert.Equal("perm-persist", record.RequestId);
                 Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, record.Status);
+                Assert.Equal(OpenCodeApprovalReply.Always, record.Reply);
                 Assert.Equal("operator accepted", record.DecisionMessage);
+                AssertNoPermissionReplyUsedAlways(server);
             }
 
             await using (var restarted = await server.CreateSessionAsync(
@@ -9382,12 +9388,13 @@ public sealed class OpenCodeRuntimeSessionTests
                 Assert.Null(restarted.PendingApproval);
                 Assert.NotNull(server.LastPermissionReplyBodyJson);
                 using var document = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
-                Assert.Equal("always", document.RootElement.GetProperty("reply").GetString());
+                Assert.Equal("once", document.RootElement.GetProperty("reply").GetString());
                 var records = await ((IOpenCodeApprovalHistorySession)restarted).LoadApprovalHistoryAsync();
                 var reused = Assert.Single(records, record => record.RequestId == "perm-reuse");
                 Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, reused.Status);
                 Assert.Equal(OpenCodeApprovalReply.Always, reused.Reply);
                 Assert.Equal("Automatically reused matching session grant from perm-grant", reused.DecisionMessage);
+                AssertNoPermissionReplyUsedAlways(server);
             }
         }
         finally
@@ -10979,6 +10986,15 @@ public sealed class OpenCodeRuntimeSessionTests
         return path;
     }
 
+    private static void AssertNoPermissionReplyUsedAlways(FakeOpenCodeServer server)
+    {
+        foreach (var bodyJson in server.PermissionReplyBodyJsons)
+        {
+            using var document = JsonDocument.Parse(bodyJson);
+            Assert.NotEqual("always", document.RootElement.GetProperty("reply").GetString());
+        }
+    }
+
     private static async Task SeedPersistedApprovalHistoryAsync(
         FakeOpenCodeServer server,
         string storageRoot,
@@ -11606,6 +11622,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
         private readonly List<string> _promptBodyJsons = [];
+        private readonly List<string> _permissionReplyBodyJsons = [];
         private readonly List<SseStream> _eventStreams = [];
         private readonly List<string> _eventRequestPaths = [];
         private readonly FakeOpenCodeHttpHandler _handler;
@@ -11762,6 +11779,17 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastRuntimeActionBodyJson { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
+
+        public IReadOnlyList<string> PermissionReplyBodyJsons
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _permissionReplyBodyJsons.ToArray();
+                }
+            }
+        }
 
         public void QueueNextSessionId(string sessionId)
         {
@@ -13427,7 +13455,15 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))
             {
-                LastPermissionReplyBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                var replyBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                lock (_sync)
+                {
+                    LastPermissionReplyBodyJson = replyBodyJson;
+                    if (replyBodyJson is not null)
+                    {
+                        _permissionReplyBodyJsons.Add(replyBodyJson);
+                    }
+                }
 
                 if (Interlocked.Exchange(ref _failNextPermissionReply, 0) == 1)
                 {
