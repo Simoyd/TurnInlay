@@ -156,6 +156,106 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task LongMessageCopyActionSticksToTranscriptViewportUntilMessageBottomScrollsOff()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string longMessageId = "msg-sticky-copy-long";
+            var longText = CreateMultilineText("sticky copy line", 180);
+            var start = DateTimeOffset.UtcNow.AddMinutes(-10);
+            var tailMessages = Enumerable.Range(0, 24)
+                .Select(index => CreateCopyableMessage(
+                    $"msg-sticky-copy-tail-{index:D2}",
+                    OpenCodeMessageRole.User,
+                    $"tail message {index:D2}",
+                    start.AddSeconds(index + 1)))
+                .ToArray();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                CreateCopyableMessage(longMessageId, OpenCodeMessageRole.Assistant, longText, start),
+                .. tailMessages,
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsMessageActions = true,
+            };
+
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 720,
+                Height = 360,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            var longBubble = FindTranscriptTextBubble(window, longText);
+            var copyButton = FindMessageCopyButton(window, longMessageId);
+            var initialBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var contentTop = initialBubbleBounds.Top + scrollViewer.Offset.Y;
+            var contentBottom = initialBubbleBounds.Bottom + scrollViewer.Offset.Y;
+            var maxOffset = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+            var viewportBottom = scrollViewer.Viewport.Height;
+            Assert.True(initialBubbleBounds.Height > scrollViewer.Viewport.Height * 2, $"Expected the fixture bubble to span multiple viewports. BubbleHeight={initialBubbleBounds.Height}, Viewport={scrollViewer.Viewport.Height}.");
+            Assert.True(maxOffset > contentBottom + 16, $"Expected tail content to allow scrolling past the long bubble. MaxOffset={maxOffset}, LongBubbleBottom={contentBottom}.");
+
+            var naturalBottomOffset = Math.Clamp(contentBottom - viewportBottom + 20, 0, maxOffset);
+            await UserScrollToAsync(control, scrollViewer, naturalBottomOffset, settle: true);
+            var naturalBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var naturalActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.InRange(naturalBubbleBounds.Bottom, 1, viewportBottom + 1);
+            Assert.InRange(Math.Abs(naturalActionBounds.Bottom - naturalBubbleBounds.Bottom), 0, 2.5);
+
+            var stickyOffset = Math.Clamp(contentTop + Math.Min(160, Math.Max(80, initialBubbleBounds.Height / 3)), 0, contentBottom - viewportBottom - 20);
+            await UserScrollToAsync(control, scrollViewer, stickyOffset, settle: true);
+            var stickyBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var stickyActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.True(stickyBubbleBounds.Top < 0, $"Expected long bubble top above viewport while sticky. Top={stickyBubbleBounds.Top}.");
+            Assert.True(stickyBubbleBounds.Bottom > viewportBottom + 20, $"Expected long bubble bottom below viewport while sticky. Bottom={stickyBubbleBounds.Bottom}, ViewportBottom={viewportBottom}.");
+            Assert.InRange(Math.Abs(stickyActionBounds.Bottom - viewportBottom), 0, 2.5);
+            Assert.InRange(stickyActionBounds.Left - stickyBubbleBounds.Right, 0, 8);
+
+            await UserScrollToAsync(control, scrollViewer, contentBottom + 20, settle: true);
+            var pastBubbleBounds = GetBoundsRelativeTo(longBubble, scrollViewer);
+            var pastActionBounds = GetBoundsRelativeTo(copyButton, scrollViewer);
+            Assert.True(pastBubbleBounds.Bottom < 0, $"Expected long bubble bottom above viewport after scrolling past it. Bottom={pastBubbleBounds.Bottom}.");
+            Assert.True(pastActionBounds.Bottom < 0, $"Expected copy action to scroll off with its message. Bottom={pastActionBounds.Bottom}.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+
+        static OpenCodeMessage CreateCopyableMessage(string id, OpenCodeMessageRole role, string text, DateTimeOffset createdAt)
+        {
+            return new OpenCodeMessage(
+                id,
+                role,
+                createdAt,
+                [new OpenCodeTextMessagePart(text)],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy | (role == OpenCodeMessageRole.User ? OpenCodeMessageActionAvailability.Retry : OpenCodeMessageActionAvailability.None));
+        }
+
+        static Button FindMessageCopyButton(Window window, string messageId)
+        {
+            return Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => AutomationProperties.GetName(button) == "Copy message"
+                    && string.Equals(button.CommandParameter?.ToString(), messageId, StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public async Task LongTranscriptStreamingUpdatesReuseStableItemsWithoutCollectionReset()
     {
         await _session.Dispatch(async () =>
@@ -290,6 +390,189 @@ const shortLine = 1;
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(90);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 680,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.38, settle: true);
+
+            var before = ReadScrollState(scrollViewer);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+            var selectableCandidates = window.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .Where(block => block.IsVisible
+                    && block.Classes.Contains("transcriptSelectableHitArea")
+                    && !string.IsNullOrWhiteSpace(ReadSelectableText(block)))
+                .ToArray();
+            var viewportCandidates = selectableCandidates
+                .Where(block => IsWithinTranscriptViewport(block, scrollViewer))
+                .ToArray();
+            SelectableTextBlock? selectableText = null;
+            var dragStart = default(Point);
+            var dragEnd = default(Point);
+            foreach (var block in viewportCandidates)
+            {
+                if (TryGetSelectableDragInput(window, block, out var hitOwner, out dragStart, out dragEnd))
+                {
+                    selectableText = hitOwner;
+                    break;
+                }
+            }
+
+            Assert.True(
+                selectableText is not null,
+                $"Expected a visible transcript selectable text hit target. Candidates={selectableCandidates.Length}, ViewportCandidates={viewportCandidates.Length}, Diagnostics={DescribeSelectableHitCandidates(window, viewportCandidates)}");
+
+            window.MouseMove(dragStart, RawInputModifiers.None);
+            await WaitForLayoutAsync(1);
+            window.MouseDown(dragStart, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            var bringIntoView = new RequestBringIntoViewEventArgs
+            {
+                RoutedEvent = Control.RequestBringIntoViewEvent,
+                TargetObject = selectableText!,
+                TargetRect = new Rect(selectableText!.Bounds.Size),
+                Source = selectableText,
+            };
+            selectableText.RaiseEvent(bringIntoView);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(dragEnd, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(dragEnd, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            var after = ReadScrollState(scrollViewer);
+            Assert.True(bringIntoView.Handled, "Expected the real pointer press path to arm transcript selectable-text RequestBringIntoView suppression.");
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableTextBlock>(), block => !string.IsNullOrWhiteSpace(block.SelectedText));
+            Assert.InRange(Math.Abs(after.OffsetY - before.OffsetY), 0, 0.5);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+
+        static bool IsWithinTranscriptViewport(Control control, ScrollViewer scrollViewer)
+        {
+            if (control.Bounds.Width <= 0 || control.Bounds.Height <= 0)
+            {
+                return false;
+            }
+
+            var point = control.TranslatePoint(new Point(0, 0), scrollViewer);
+            return point is { } topLeft
+                && topLeft.Y >= 0
+                && topLeft.Y + control.Bounds.Height <= scrollViewer.Viewport.Height;
+        }
+
+        static string DescribeSelectableHitCandidates(Window window, IReadOnlyList<SelectableTextBlock> candidates)
+        {
+            return string.Join("; ", candidates.Take(5).Select(block =>
+            {
+                var bounds = GetBoundsRelativeTo(block, window);
+                var point = new Point(bounds.Left + Math.Min(Math.Max(1, bounds.Width - 1), 12), bounds.Top + Math.Min(Math.Max(1, bounds.Height - 1), ResolveLineHeight(block) / 2));
+                var hit = window.InputHitTest(point);
+                var owner = hit is Visual visual
+                    ? visual as SelectableTextBlock ?? visual.GetVisualAncestors().OfType<SelectableTextBlock>().FirstOrDefault()
+                    : null;
+                var ownerBounds = owner is null ? "<none>" : GetBoundsRelativeTo(owner, window).ToString();
+                var ownerClasses = owner is null ? "<none>" : string.Join(",", owner.Classes);
+                var text = NormalizeNewlines(ReadSelectableText(block)) ?? string.Empty;
+                return $"Text='{text[..Math.Min(text.Length, 24)]}', Bounds={bounds}, Hit={hit?.GetType().Name ?? "<null>"}, OwnerBounds={ownerBounds}, OwnerClasses={ownerClasses}";
+            }));
+        }
+
+        static bool TryGetSelectableDragInput(Window window, SelectableTextBlock block, out SelectableTextBlock owner, out Point start, out Point end)
+        {
+            owner = null!;
+            start = default;
+            end = default;
+            var text = ReadSelectableText(block);
+            if (string.IsNullOrWhiteSpace(text) || block.Bounds.Width <= 0 || block.Bounds.Height <= 0)
+            {
+                return false;
+            }
+
+            var bounds = GetBoundsRelativeTo(block, window);
+            var lineHeight = ResolveLineHeight(block);
+            foreach (var yOffset in new[] { lineHeight / 2, lineHeight, lineHeight * 1.5, lineHeight * 2 })
+            {
+                var y = bounds.Top + Math.Min(Math.Max(1, bounds.Height - 1), yOffset);
+                var hits = new List<(SelectableTextBlock Owner, Point Point)>();
+                foreach (var xOffset in CreateHitScanOffsets(bounds.Width))
+                {
+                    var candidate = new Point(bounds.Left + xOffset, y);
+                    if (TryGetSelectableHitOwner(window, candidate, out var hitOwner))
+                    {
+                        hits.Add((hitOwner, candidate));
+                    }
+                }
+
+                for (var left = 0; left < hits.Count - 1; left++)
+                {
+                    for (var right = hits.Count - 1; right > left; right--)
+                    {
+                        if (ReferenceEquals(hits[left].Owner, hits[right].Owner)
+                            && hits[right].Point.X - hits[left].Point.X >= 4)
+                        {
+                            owner = hits[left].Owner;
+                            start = hits[left].Point;
+                            end = hits[right].Point;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        static bool TryGetSelectableHitOwner(Window window, Point point, out SelectableTextBlock owner)
+        {
+            owner = null!;
+            if (window.InputHitTest(point) is not Visual hit)
+            {
+                return false;
+            }
+
+            owner = hit as SelectableTextBlock
+                ?? hit.GetVisualAncestors().OfType<SelectableTextBlock>().FirstOrDefault()!;
+            return owner is not null;
+        }
+
+        static IEnumerable<double> CreateHitScanOffsets(double width)
+        {
+            var right = Math.Max(1, width - 2);
+            foreach (var x in new[] { 2d, 4d, 8d, 12d, 18d, 24d, 32d, 48d, 64d, 96d, 128d, 192d, right })
+            {
+                if (x < right)
+                {
+                    yield return x;
+                }
+            }
+
+            yield return right;
+        }
     }
 
     [Fact]

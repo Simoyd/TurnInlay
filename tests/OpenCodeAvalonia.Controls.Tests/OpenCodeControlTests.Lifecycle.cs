@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
@@ -23,6 +24,61 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Fact]
+    public void StoragePickerStartPathUsesExistingCurrentTextBeforeHome()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        var startPath = OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(workspace.Path);
+
+        Assert.Equal(Path.GetFullPath(workspace.Path), startPath);
+    }
+
+    [Fact]
+    public void StoragePickerStartPathFallsBackToCurrentPlatformHomeWhenTextIsInvalid()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.True(Directory.Exists(userHome));
+
+        var startPath = OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(Path.Combine(workspace.Path, "missing"));
+
+        Assert.Equal(Path.GetFullPath(userHome), startPath);
+    }
+
+    [Fact]
+    public async Task StoragePickerStartLocationRetriesHomeWhenPreferredFolderResolverFails()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.True(Directory.Exists(userHome));
+        var requestedPaths = new List<string>();
+
+        var startLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(workspace.Path, ResolveFolderAsync);
+
+        Assert.Null(startLocation);
+        Assert.Equal(new[] { Path.GetFullPath(workspace.Path), Path.GetFullPath(userHome) }, requestedPaths);
+
+        Task<IStorageFolder?> ResolveFolderAsync(string path)
+        {
+            requestedPaths.Add(Path.GetFullPath(path));
+            if (requestedPaths.Count == 1)
+            {
+                throw new InvalidOperationException("preferred folder cannot be resolved by storage provider");
+            }
+
+            return Task.FromResult<IStorageFolder?>(null);
+        }
+    }
+
+    [Fact]
+    public void WorkspaceBrowseAvailabilityUsesFolderPickerCapability()
+    {
+        Assert.False(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: false, canPickFolder: true));
+        Assert.False(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: true, canPickFolder: false));
+        Assert.True(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: true, canPickFolder: true));
+    }
+
     [Fact]
     public async Task AutomaticControlStartsInBackgroundWithoutBlockingComposer()
     {

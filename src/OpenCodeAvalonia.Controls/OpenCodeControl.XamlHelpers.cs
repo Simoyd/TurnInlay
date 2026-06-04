@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -16,6 +17,8 @@ internal sealed class MessageSideActionPanel : Panel
     public static readonly StyledProperty<HorizontalAlignment> ContentHorizontalAlignmentProperty =
         AvaloniaProperty.Register<MessageSideActionPanel, HorizontalAlignment>(nameof(ContentHorizontalAlignment), HorizontalAlignment.Left);
 
+    private ScrollViewer? _viewportScrollViewer;
+
     public double ActionGap
     {
         get => GetValue(ActionGapProperty);
@@ -26,6 +29,18 @@ internal sealed class MessageSideActionPanel : Panel
     {
         get => GetValue(ContentHorizontalAlignmentProperty);
         set => SetValue(ContentHorizontalAlignmentProperty, value);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AttachViewportScrollViewer();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        DetachViewportScrollViewer();
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -84,12 +99,80 @@ internal sealed class MessageSideActionPanel : Panel
         content?.Arrange(new Rect(startX, 0, contentWidth, finalSize.Height));
         if (actionsVisible)
         {
-            var contentHeight = Math.Min(finalSize.Height, content?.DesiredSize.Height ?? finalSize.Height);
-            var actionY = Math.Max(0, contentHeight - actions!.DesiredSize.Height);
-            actions.Arrange(new Rect(startX + contentWidth + gap, actionY, actionWidth, actions.DesiredSize.Height));
+            var actionControl = actions!;
+            var actionY = ResolveActionY(actionControl, content, finalSize);
+            actionControl.Arrange(new Rect(startX + contentWidth + gap, actionY, actionWidth, actionControl.DesiredSize.Height));
         }
 
         return finalSize;
+    }
+
+    private void AttachViewportScrollViewer()
+    {
+        var scrollViewer = this.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+        if (ReferenceEquals(_viewportScrollViewer, scrollViewer))
+        {
+            return;
+        }
+
+        DetachViewportScrollViewer();
+        if (scrollViewer is null)
+        {
+            return;
+        }
+
+        _viewportScrollViewer = scrollViewer;
+        _viewportScrollViewer.ScrollChanged += OnViewportScrollChanged;
+        _viewportScrollViewer.SizeChanged += OnViewportSizeChanged;
+        InvalidateArrange();
+    }
+
+    private void DetachViewportScrollViewer()
+    {
+        if (_viewportScrollViewer is null)
+        {
+            return;
+        }
+
+        _viewportScrollViewer.ScrollChanged -= OnViewportScrollChanged;
+        _viewportScrollViewer.SizeChanged -= OnViewportSizeChanged;
+        _viewportScrollViewer = null;
+    }
+
+    private double ResolveActionY(Control actions, Control? content, Size finalSize)
+    {
+        var contentHeight = Math.Min(finalSize.Height, content?.DesiredSize.Height ?? finalSize.Height);
+        var actionHeight = actions.DesiredSize.Height;
+        var naturalY = Math.Max(0, contentHeight - actionHeight);
+        var scrollViewer = _viewportScrollViewer;
+        if (scrollViewer is null)
+        {
+            return naturalY;
+        }
+
+        var viewportHeight = scrollViewer.Viewport.Height;
+        if (viewportHeight <= 0 || double.IsInfinity(viewportHeight) || double.IsNaN(viewportHeight))
+        {
+            return naturalY;
+        }
+
+        var viewportBottom = scrollViewer.TranslatePoint(new Point(0, viewportHeight), this);
+        if (viewportBottom is null)
+        {
+            return naturalY;
+        }
+
+        return Math.Clamp(viewportBottom.Value.Y - actionHeight, 0, naturalY);
+    }
+
+    private void OnViewportScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        InvalidateArrange();
+    }
+
+    private void OnViewportSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        InvalidateArrange();
     }
 }
 
