@@ -155,6 +155,14 @@ public enum OpenCodeApprovalReply
     Reject,
 }
 
+public enum OpenCodeApprovalRecordStatus
+{
+    Pending,
+    AllowedOnce,
+    AlwaysAllowed,
+    Rejected,
+}
+
 public enum OpenCodeExternalOpenKind
 {
     File,
@@ -405,6 +413,23 @@ public sealed record OpenCodeApprovalDecision(
     string RequestId,
     OpenCodeApprovalReply Reply,
     string? Message = null);
+
+public sealed record OpenCodeApprovalHistoryRecord(
+    string RequestId,
+    string SessionId,
+    string Permission,
+    IReadOnlyList<string> Patterns,
+    string? ToolCallId,
+    string? MessageId,
+    OpenCodeApprovalRecordStatus Status,
+    DateTimeOffset RecordedAtUtc)
+{
+    public OpenCodeApprovalReply? Reply { get; init; }
+
+    public string? DecisionMessage { get; init; }
+
+    public DateTimeOffset? ResolvedAtUtc { get; init; }
+}
 
 public sealed record OpenCodeQuestionOption(string Label, string Description);
 
@@ -891,6 +916,19 @@ public interface IOpenCodeSession : IAsyncDisposable
     Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default);
 
     Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default);
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeApprovalHistorySession
+{
+    IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; }
+
+    Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default);
+
+    Task RecordApprovalDecisionAsync(
+        OpenCodeApprovalRequest request,
+        OpenCodeApprovalDecision decision,
+        CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

@@ -1318,6 +1318,184 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
+    public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var records = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        lock (_approvalHistorySync)
+        {
+            _approvalHistory = records;
+            return _approvalHistory;
+        }
+    }
+
+    public async Task RecordApprovalDecisionAsync(
+        OpenCodeApprovalRequest request,
+        OpenCodeApprovalDecision decision,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(decision);
+        if (!string.Equals(request.RequestId, decision.RequestId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The approval decision must target the supplied approval request.", nameof(decision));
+        }
+
+        if (string.IsNullOrWhiteSpace(SessionId))
+        {
+            return;
+        }
+
+        var record = CreateApprovalHistoryRecord(request, decision);
+        var existingRecords = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        var records = existingRecords
+            .Where(existing => !string.Equals(existing.RequestId, record.RequestId, StringComparison.Ordinal))
+            .Append(record)
+            .OrderBy(existing => existing.RecordedAtUtc)
+            .ThenBy(existing => existing.RequestId, StringComparer.Ordinal)
+            .ToReadOnly();
+
+        lock (_approvalHistorySync)
+        {
+            _approvalHistory = records;
+        }
+
+        var filePath = GetSessionApprovalHistoryFilePath();
+        if (filePath is null || !CanPersistApprovalHistory())
+        {
+            return;
+        }
+
+        try
+        {
+            var directory = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(directory);
+            var document = new ApprovalHistoryDocument(
+                ApprovalHistorySchemaVersion,
+                GetWorkspaceStorageIdentity(),
+                SessionId,
+                records);
+            var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
+            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
+        {
+        }
+    }
+
+    private async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryRecordsAsync(CancellationToken cancellationToken)
+    {
+        if (!CanPersistApprovalHistory())
+        {
+            return Array.Empty<OpenCodeApprovalHistoryRecord>();
+        }
+
+        var filePath = GetSessionApprovalHistoryFilePath();
+        if (filePath is null || !File.Exists(filePath))
+        {
+            return Array.Empty<OpenCodeApprovalHistoryRecord>();
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(filePath);
+            var document = await JsonSerializer.DeserializeAsync<ApprovalHistoryDocument>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
+            if (document is null
+                || document.SchemaVersion != ApprovalHistorySchemaVersion
+                || !string.Equals(document.SessionId, SessionId, StringComparison.Ordinal)
+                || !string.Equals(document.WorkspacePath, GetWorkspaceStorageIdentity(), StringComparison.Ordinal)
+                || document.Records is null)
+            {
+                return Array.Empty<OpenCodeApprovalHistoryRecord>();
+            }
+
+            return document.Records
+                .Where(IsSafeApprovalHistoryRecord)
+                .GroupBy(record => record.RequestId, StringComparer.Ordinal)
+                .Select(group => group.OrderBy(record => record.RecordedAtUtc).Last())
+                .OrderBy(record => record.RecordedAtUtc)
+                .ThenBy(record => record.RequestId, StringComparer.Ordinal)
+                .ToReadOnly();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Array.Empty<OpenCodeApprovalHistoryRecord>();
+        }
+    }
+
+    private OpenCodeApprovalHistoryRecord CreateApprovalHistoryRecord(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision)
+    {
+        var recordedAt = DateTimeOffset.UtcNow;
+        var status = decision.Reply switch
+        {
+            OpenCodeApprovalReply.Once => OpenCodeApprovalRecordStatus.AllowedOnce,
+            OpenCodeApprovalReply.Always => OpenCodeApprovalRecordStatus.AlwaysAllowed,
+            OpenCodeApprovalReply.Reject => OpenCodeApprovalRecordStatus.Rejected,
+            _ => throw new ArgumentOutOfRangeException(nameof(decision)),
+        };
+
+        return new OpenCodeApprovalHistoryRecord(
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.RequestId) ?? string.Empty) ?? string.Empty,
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(SessionId) ?? string.Empty) ?? string.Empty,
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.Permission) ?? string.Empty) ?? string.Empty,
+            request.Patterns
+                .Where(static pattern => !string.IsNullOrWhiteSpace(pattern))
+                .Take(MaxApprovalHistoryPatterns)
+                .Select(pattern => TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(pattern) ?? string.Empty) ?? string.Empty)
+                .Where(static pattern => !string.IsNullOrWhiteSpace(pattern))
+                .ToReadOnly(),
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.ToolCallId)),
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.MessageId)),
+            status,
+            recordedAt)
+        {
+            Reply = decision.Reply,
+            DecisionMessage = TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(decision.Message)),
+            ResolvedAtUtc = recordedAt,
+        };
+    }
+
+    private static bool IsSafeApprovalHistoryRecord(OpenCodeApprovalHistoryRecord record)
+    {
+        return !string.IsNullOrWhiteSpace(record.RequestId)
+               && !string.IsNullOrWhiteSpace(record.SessionId)
+               && !string.IsNullOrWhiteSpace(record.Permission)
+               && record.Patterns is not null
+               && record.Patterns.Count <= MaxApprovalHistoryPatterns
+               && record.Patterns.All(IsSafeApprovalHistoryText)
+               && IsSafeApprovalHistoryText(record.RequestId)
+               && IsSafeApprovalHistoryText(record.SessionId)
+               && IsSafeApprovalHistoryText(record.Permission)
+               && IsSafeApprovalHistoryText(record.ToolCallId)
+               && IsSafeApprovalHistoryText(record.MessageId)
+               && IsSafeApprovalHistoryText(record.DecisionMessage)
+               && (record.Status is OpenCodeApprovalRecordStatus.AllowedOnce
+                   or OpenCodeApprovalRecordStatus.AlwaysAllowed
+                   or OpenCodeApprovalRecordStatus.Rejected);
+    }
+
+    private static bool IsSafeApprovalHistoryText(string? value)
+    {
+        return value is null || (value.Length <= MaxApprovalHistoryTextChars && IsSafeSnapshotOwnedText(value));
+    }
+
+    private static string? TruncateApprovalHistoryText(string? value)
+    {
+        return value is { Length: > MaxApprovalHistoryTextChars }
+            ? value[..MaxApprovalHistoryTextChars]
+            : value;
+    }
+
     private async Task<IReadOnlyList<RuntimeTerminalPromptRowRecord>> LoadRuntimeTerminalPromptRowsAsync(CancellationToken cancellationToken)
     {
         if (!CanPersistRuntimeTerminalPromptRows())
@@ -1481,6 +1659,13 @@ public sealed partial class OpenCodeRuntimeSession
                && !string.IsNullOrWhiteSpace(SessionId);
     }
 
+    private bool CanPersistApprovalHistory()
+    {
+        return _persistenceOptions.Enabled
+               && !string.IsNullOrWhiteSpace(_storageRoot)
+               && !string.IsNullOrWhiteSpace(SessionId);
+    }
+
     private string? GetWorkspaceAutosaveRootDirectory()
     {
         if (string.IsNullOrWhiteSpace(_storageRoot))
@@ -1518,6 +1703,23 @@ public sealed partial class OpenCodeRuntimeSession
             workspaceHash,
             SessionId,
             "terminal-rows.json");
+    }
+
+    private string? GetSessionApprovalHistoryFilePath()
+    {
+        if (string.IsNullOrWhiteSpace(_storageRoot) || string.IsNullOrWhiteSpace(SessionId))
+        {
+            return null;
+        }
+
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
+        return Path.Combine(
+            _storageRoot,
+            "OpenCodeAvalonia",
+            "approval-history",
+            workspaceHash,
+            SessionId,
+            "approval-history.json");
     }
 
     private string GetWorkspaceStorageIdentity()
@@ -1598,6 +1800,12 @@ public sealed partial class OpenCodeRuntimeSession
         string WorkspacePath,
         string SessionId,
         IReadOnlyList<RuntimeTerminalPromptRowRecord> Rows);
+
+    private sealed record ApprovalHistoryDocument(
+        int SchemaVersion,
+        string WorkspacePath,
+        string SessionId,
+        IReadOnlyList<OpenCodeApprovalHistoryRecord> Records);
 
     private sealed record RuntimeTerminalPromptRowRecord(
         int SchemaVersion,

@@ -108,13 +108,17 @@ internal sealed class HeaderIdentityPanel : Panel
     {
         var status = Children.Count > 0 ? Children[0] : null;
         var title = Children.Count > 1 ? Children[1] : null;
-        var menu = Children.Count > 2 ? Children[2] : null;
+        var actions = GetActionChildren().ToArray();
         var infinite = new Size(double.PositiveInfinity, availableSize.Height);
 
         MeasureIfVisible(status, infinite);
-        MeasureIfVisible(menu, infinite);
+        foreach (var action in actions)
+        {
+            MeasureIfVisible(action, infinite);
+        }
 
-        var fixedWidth = GetVisibleWidth(status) + GetVisibleWidth(menu) + GetVisibleGap(status, title) + GetVisibleGap(title, menu);
+        var actionsWidth = GetVisibleChildrenWidth(actions);
+        var fixedWidth = GetVisibleWidth(status) + actionsWidth + GetVisibleGap(status, title) + GetVisibleGap(title, actions.FirstOrDefault(IsVisibleLayoutChild));
         var titleWidth = double.IsInfinity(availableSize.Width)
             ? double.PositiveInfinity
             : Math.Max(0, availableSize.Width - fixedWidth);
@@ -126,14 +130,14 @@ internal sealed class HeaderIdentityPanel : Panel
             desiredWidth = Math.Min(desiredWidth, availableSize.Width);
         }
 
-        return new Size(desiredWidth, Math.Max(GetVisibleHeight(status), Math.Max(GetVisibleHeight(title), GetVisibleHeight(menu))));
+        return new Size(desiredWidth, Math.Max(GetVisibleHeight(status), Math.Max(GetVisibleHeight(title), GetVisibleChildrenHeight(actions))));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         var status = Children.Count > 0 ? Children[0] : null;
         var title = Children.Count > 1 ? Children[1] : null;
-        var menu = Children.Count > 2 ? Children[2] : null;
+        var actions = GetActionChildren().ToArray();
         var x = 0d;
 
         if (IsVisibleLayoutChild(status))
@@ -143,20 +147,26 @@ internal sealed class HeaderIdentityPanel : Panel
             x += size.Width + GetVisibleGap(status, title);
         }
 
-        var menuWidth = GetVisibleWidth(menu);
-        var menuGap = GetVisibleGap(title, menu);
+        var actionsWidth = GetVisibleChildrenWidth(actions);
+        var menuGap = GetVisibleGap(title, actions.FirstOrDefault(IsVisibleLayoutChild));
         if (IsVisibleLayoutChild(title))
         {
-            var availableTitleWidth = Math.Max(0, finalSize.Width - x - menuGap - menuWidth);
+            var availableTitleWidth = Math.Max(0, finalSize.Width - x - menuGap - actionsWidth);
             var titleWidth = Math.Min(title!.DesiredSize.Width, availableTitleWidth);
             title.Arrange(new Rect(x, CenterY(finalSize.Height, title.DesiredSize.Height), titleWidth, title.DesiredSize.Height));
             x += titleWidth + menuGap;
         }
 
-        if (IsVisibleLayoutChild(menu))
+        foreach (var action in actions)
         {
-            var size = menu!.DesiredSize;
-            menu.Arrange(new Rect(Math.Min(x, Math.Max(0, finalSize.Width - size.Width)), CenterY(finalSize.Height, size.Height), size.Width, size.Height));
+            if (!IsVisibleLayoutChild(action))
+            {
+                continue;
+            }
+
+            var size = action!.DesiredSize;
+            action.Arrange(new Rect(Math.Min(x, Math.Max(0, finalSize.Width - size.Width)), CenterY(finalSize.Height, size.Height), size.Width, size.Height));
+            x += size.Width + Gap;
         }
 
         return finalSize;
@@ -183,6 +193,30 @@ internal sealed class HeaderIdentityPanel : Panel
     private static double GetVisibleHeight(Control? control)
     {
         return IsVisibleLayoutChild(control) ? control!.DesiredSize.Height : 0;
+    }
+
+    private IEnumerable<Control?> GetActionChildren()
+    {
+        for (var index = 2; index < Children.Count; index++)
+        {
+            yield return Children[index];
+        }
+    }
+
+    private double GetVisibleChildrenWidth(IReadOnlyList<Control?> children)
+    {
+        var visible = children.Where(IsVisibleLayoutChild).ToArray();
+        if (visible.Length == 0)
+        {
+            return 0;
+        }
+
+        return visible.Sum(GetVisibleWidth) + (visible.Length - 1) * Gap;
+    }
+
+    private static double GetVisibleChildrenHeight(IEnumerable<Control?> children)
+    {
+        return children.Where(IsVisibleLayoutChild).Select(GetVisibleHeight).DefaultIfEmpty(0).Max();
     }
 
     private static bool IsVisibleLayoutChild(Control? control)

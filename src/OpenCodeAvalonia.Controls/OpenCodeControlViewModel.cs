@@ -63,6 +63,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeSessionState _state;
     private OpenCodeApprovalRequest? _pendingApproval;
     private OpenCodeQuestionRequestViewItem? _pendingQuestion;
+    private bool _showApprovalsManager;
     private IReadOnlyList<OpenCodeModelOption> _allAvailableModels = Array.Empty<OpenCodeModelOption>();
     private OpenCodeModelProviderViewItem? _selectedModelProvider;
     private OpenCodeModelOption? _selectedModel;
@@ -123,7 +124,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public ObservableCollection<OpenCodeVariantPickerItem> AvailableVariantItems { get; } = new();
 
-    public ObservableCollection<OpenCodeDecisionReviewItem> DecisionReviewItems { get; } = new();
+    public ObservableCollection<OpenCodeApprovalReviewItem> ApprovalReviewItems { get; } = new();
+
+    public ObservableCollection<OpenCodeApprovalHistoryRecord> ApprovalHistoryRecords { get; } = new();
 
     public string TitleText
     {
@@ -259,7 +262,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(ApprovalPatternsText));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
                 OnPropertyChanged(nameof(HasPendingInteraction));
-                RaiseDecisionReviewSummaryPropertyChanges();
+                RebuildApprovalReviewItems();
             }
         }
     }
@@ -283,7 +286,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasNoPendingQuestion));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
                 OnPropertyChanged(nameof(HasPendingInteraction));
-                RaiseDecisionReviewSummaryPropertyChanges();
             }
         }
     }
@@ -296,31 +298,33 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public bool HasPendingInteraction => PendingApproval is not null || PendingQuestion is not null;
 
-    public bool HasDecisionReviewItems => DecisionReviewItems.Count > 0;
-
-    public bool ShowDecisionReviewHint => HasPendingInteraction && HasDecisionReviewItems;
-
-    public string DecisionReviewHintText
+    public bool ShowApprovalsManager
     {
-        get
-        {
-            var count = DecisionReviewItems.Count;
-            return count == 1
-                ? "1 previous decision available in the session menu"
-                : $"{count.ToString(CultureInfo.InvariantCulture)} previous decisions available in the session menu";
-        }
+        get => _showApprovalsManager;
+        private set => SetField(ref _showApprovalsManager, value);
     }
 
-    public string DecisionReviewMenuHeaderText
-    {
-        get
-        {
-            var count = DecisionReviewItems.Count;
-            return count == 1
-                ? "Recent decisions (1)"
-                : $"Recent decisions ({count.ToString(CultureInfo.InvariantCulture)})";
-        }
-    }
+    public int ApprovalPendingCount => PendingApproval is null ? 0 : 1;
+
+    public int ApprovalResolvedCount => ApprovalHistoryRecords.Count;
+
+    public int ApprovalTotalCount => ApprovalPendingCount + ApprovalResolvedCount;
+
+    public bool HasApprovalReviewItems => ApprovalReviewItems.Count > 0;
+
+    public bool HasNoApprovalReviewItems => ApprovalReviewItems.Count == 0;
+
+    public string ApprovalBadgeText => ApprovalTotalCount > 99
+        ? "99+"
+        : ApprovalTotalCount.ToString(CultureInfo.InvariantCulture);
+
+    public string ApprovalSummaryText => $"{ApprovalPendingCount.ToString(CultureInfo.InvariantCulture)} pending, {ApprovalResolvedCount.ToString(CultureInfo.InvariantCulture)} decided";
+
+    public string ApprovalManagerSummaryText => ApprovalTotalCount == 1
+        ? $"1 session approval ({ApprovalSummaryText})"
+        : $"{ApprovalTotalCount.ToString(CultureInfo.InvariantCulture)} session approvals ({ApprovalSummaryText})";
+
+    public string ApprovalManagerEmptyText => "No approvals have been recorded for this session.";
 
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {
@@ -636,31 +640,88 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return PendingQuestion?.BuildResponse();
     }
 
-    public void AddDecisionReviewRecord(OpenCodeDecisionReviewItem item)
+    public void OpenApprovalsManager()
     {
-        ArgumentNullException.ThrowIfNull(item);
-        DecisionReviewItems.Insert(0, item);
-        while (DecisionReviewItems.Count > 8)
+        ShowApprovalsManager = true;
+    }
+
+    public void CloseApprovalsManager()
+    {
+        ShowApprovalsManager = false;
+    }
+
+    public void SetApprovalHistoryRecords(IEnumerable<OpenCodeApprovalHistoryRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ApprovalHistoryRecords.Clear();
+        foreach (var record in records
+                     .Where(static record => !string.IsNullOrWhiteSpace(record.RequestId))
+                     .GroupBy(static record => record.RequestId, StringComparer.Ordinal)
+                     .Select(static group => group.OrderBy(record => record.RecordedAtUtc).Last())
+                     .OrderByDescending(static record => record.RecordedAtUtc)
+                     .ThenBy(static record => record.RequestId, StringComparer.Ordinal))
         {
-            DecisionReviewItems.RemoveAt(DecisionReviewItems.Count - 1);
+            ApprovalHistoryRecords.Add(record);
         }
 
-        OnPropertyChanged(nameof(HasDecisionReviewItems));
-        RaiseDecisionReviewSummaryPropertyChanges();
+        RebuildApprovalReviewItems();
     }
 
-    public void ClearDecisionReviewRecords()
+    public void UpsertApprovalHistoryRecord(OpenCodeApprovalHistoryRecord record)
     {
-        DecisionReviewItems.Clear();
-        OnPropertyChanged(nameof(HasDecisionReviewItems));
-        RaiseDecisionReviewSummaryPropertyChanges();
+        ArgumentNullException.ThrowIfNull(record);
+        var existing = ApprovalHistoryRecords.FirstOrDefault(item => string.Equals(item.RequestId, record.RequestId, StringComparison.Ordinal));
+        if (existing is not null)
+        {
+            ApprovalHistoryRecords.Remove(existing);
+        }
+
+        var insertIndex = 0;
+        while (insertIndex < ApprovalHistoryRecords.Count && ApprovalHistoryRecords[insertIndex].RecordedAtUtc > record.RecordedAtUtc)
+        {
+            insertIndex++;
+        }
+
+        ApprovalHistoryRecords.Insert(insertIndex, record);
+        RebuildApprovalReviewItems();
     }
 
-    private void RaiseDecisionReviewSummaryPropertyChanges()
+    public void ClearApprovalHistoryRecords()
     {
-        OnPropertyChanged(nameof(ShowDecisionReviewHint));
-        OnPropertyChanged(nameof(DecisionReviewHintText));
-        OnPropertyChanged(nameof(DecisionReviewMenuHeaderText));
+        ApprovalHistoryRecords.Clear();
+        RebuildApprovalReviewItems();
+    }
+
+    private void RebuildApprovalReviewItems()
+    {
+        ApprovalReviewItems.Clear();
+        var resolvedIds = ApprovalHistoryRecords
+            .Select(static record => record.RequestId)
+            .ToHashSet(StringComparer.Ordinal);
+        if (PendingApproval is not null && !resolvedIds.Contains(PendingApproval.RequestId))
+        {
+            ApprovalReviewItems.Add(OpenCodeApprovalReviewItem.ForPending(PendingApproval));
+        }
+
+        foreach (var record in ApprovalHistoryRecords)
+        {
+            ApprovalReviewItems.Add(OpenCodeApprovalReviewItem.ForHistory(record));
+        }
+
+        RaiseApprovalSummaryPropertyChanges();
+    }
+
+    private void RaiseApprovalSummaryPropertyChanges()
+    {
+        OnPropertyChanged(nameof(ApprovalPendingCount));
+        OnPropertyChanged(nameof(ApprovalResolvedCount));
+        OnPropertyChanged(nameof(ApprovalTotalCount));
+        OnPropertyChanged(nameof(HasApprovalReviewItems));
+        OnPropertyChanged(nameof(HasNoApprovalReviewItems));
+        OnPropertyChanged(nameof(ApprovalBadgeText));
+        OnPropertyChanged(nameof(ApprovalSummaryText));
+        OnPropertyChanged(nameof(ApprovalManagerSummaryText));
+        OnPropertyChanged(nameof(ApprovalManagerEmptyText));
     }
 
     public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()

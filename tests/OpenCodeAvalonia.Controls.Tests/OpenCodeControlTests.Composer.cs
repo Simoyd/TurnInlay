@@ -2575,7 +2575,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task DecisionReviewKeepsPendingApprovalInlineAndRecentDecisionsInSessionMenu()
+    public async Task ApprovalManagerKeepsPendingInlineAndSessionMenuBounded()
     {
         await _session.Dispatch(async () =>
         {
@@ -2587,27 +2587,39 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
 
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
-            Assert.False(control.FindControl<Border>("DecisionReviewHintCard")!.IsVisible);
-            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "DecisionReviewItems"));
+            Assert.Equal("1", ReadStringProperty(control.DataContext!, "ApprovalBadgeText"));
+            Assert.Contains(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"), row => ReadStringProperty(row, "Status") == "Pending");
+
+            await OpenSessionMenuAsync(control);
+            Assert.NotNull(control.FindControl<Button>("ManageApprovalsButton"));
+            Assert.Null(control.FindControl<ItemsControl>("DecisionReviewItems"));
+
+            control.FindControl<Button>("ApprovalsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
+            var managerRows = ((IEnumerable<object>)control.FindControl<ItemsControl>("ApprovalReviewItems")!.ItemsSource!).ToArray();
+            Assert.Contains(managerRows, row => ReadStringProperty(row, "Status") == "Pending" && ReadStringProperty(row, "RequestId") == "approval-a");
+            control.FindControl<Button>("CloseApprovalsManagerButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(1);
 
             var allowButton = control.FindControl<Button>("ApprovalOnceButton");
             allowButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
 
-            await OpenSessionMenuAsync(control);
-            var reviewItems = control.FindControl<ItemsControl>("DecisionReviewItems");
-            var rows = ((IEnumerable<object>)reviewItems!.ItemsSource!).ToArray();
-            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "Kind") == "Approval");
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems")
+                .Any(row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "RequestId") == "approval-a"), TimeSpan.FromSeconds(2));
+            var rows = ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").ToArray();
+            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "RequestId") == "approval-a");
             Assert.Equal(OpenCodeApprovalReply.Once, fakeSession.LastApprovalDecision!.Reply);
 
             fakeSession.ReplacePendingApproval("approval-b");
             await Task.Delay(75);
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
-            var hint = control.FindControl<Border>("DecisionReviewHintCard");
-            Assert.True(hint!.IsVisible);
-            Assert.Equal("1 previous decision available in the session menu", ReadStringProperty(control.DataContext!, "DecisionReviewHintText"));
-            rows = ((IEnumerable<object>)reviewItems!.ItemsSource!).ToArray();
-            Assert.DoesNotContain(rows, row => ReadStringProperty(row, "Status") == "Pending");
+            Assert.Equal("2", ReadStringProperty(control.DataContext!, "ApprovalBadgeText"));
+            Assert.Equal("1 pending, 1 decided", ReadStringProperty(control.DataContext!, "ApprovalSummaryText"));
+            rows = ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").ToArray();
+            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Pending" && ReadStringProperty(row, "RequestId") == "approval-b");
+            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "RequestId") == "approval-a");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2616,69 +2628,74 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes()
+    public async Task ApprovalManagerShowsAllRecordsCapsBadgeAndAllowsPendingActions()
     {
         await _session.Dispatch(async () =>
         {
-            var alwaysSession = FakeSession.CreateWithApproval("session-always", "approval-always");
-            var alwaysControl = new OpenCodeControl { Session = alwaysSession };
-            var alwaysWindow = new Window { Width = 900, Height = 700, Content = alwaysControl };
+            var records = Enumerable.Range(1, 105)
+                .Select(index => CreateApprovalHistoryRecord($"approval-{index:D3}", index % 2 == 0 ? OpenCodeApprovalRecordStatus.AlwaysAllowed : OpenCodeApprovalRecordStatus.AllowedOnce, DateTimeOffset.UtcNow.AddMinutes(-index)))
+                .ToArray();
+            var fakeSession = FakeSession.CreateWithApproval("session-many", "approval-pending");
+            fakeSession.SetApprovalHistoryForTest(records);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 980, Height = 740, Content = control };
 
-            alwaysWindow.Show();
+            window.Show();
             await Task.Delay(75);
-            alwaysControl.FindControl<Button>("ApprovalAlwaysButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => alwaysSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
-            await OpenSessionMenuAsync(alwaysControl);
-            await WaitUntilAsync(() => ((IEnumerable<object>)alwaysControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
-                .Any(row => ReadStringProperty(row, "Status") == "Always allowed" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ReadStringProperty(control.DataContext!, "ApprovalBadgeText") == "99+", TimeSpan.FromSeconds(2));
 
-            var alwaysRows = ((IEnumerable<object>)alwaysControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
-            Assert.Contains(alwaysRows, row => ReadStringProperty(row, "Status") == "Always allowed" && ReadStringProperty(row, "Kind") == "Approval");
-            Assert.Equal(OpenCodeApprovalReply.Always, alwaysSession.LastApprovalDecision!.Reply);
-            alwaysWindow.Close();
+            await OpenSessionMenuAsync(control);
+            Assert.NotNull(control.FindControl<Button>("ManageApprovalsButton"));
+            Assert.Null(control.FindControl<ItemsControl>("DecisionReviewItems"));
 
-            var rejectSession = FakeSession.CreateWithApproval("session-reject", "approval-reject");
-            var rejectControl = new OpenCodeControl { Session = rejectSession };
-            var rejectWindow = new Window { Width = 900, Height = 700, Content = rejectControl };
+            control.FindControl<Button>("ApprovalsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(3);
+            Assert.True(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
+            var rows = ((IEnumerable<object>)control.FindControl<ItemsControl>("ApprovalReviewItems")!.ItemsSource!).ToArray();
+            Assert.Equal(106, rows.Length);
+            Assert.Contains(rows, row => ReadStringProperty(row, "RequestId") == "approval-001");
+            Assert.Contains(rows, row => ReadStringProperty(row, "RequestId") == "approval-105");
+            Assert.Contains(rows, row => ReadStringProperty(row, "RequestId") == "approval-pending" && ReadStringProperty(row, "Status") == "Pending");
 
-            rejectWindow.Show();
-            await Task.Delay(75);
-            rejectControl.FindControl<Button>("ApprovalRejectButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => rejectSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
-            await OpenSessionMenuAsync(rejectControl);
-            await WaitUntilAsync(() => ((IEnumerable<object>)rejectControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
-                .Any(row => ReadStringProperty(row, "Status") == "Rejected" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
+            var managerRejectButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => Equals(button.Content, "Reject") && button.CommandParameter is not null);
+            managerRejectButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            Assert.Equal(OpenCodeApprovalReply.Reject, fakeSession.LastApprovalDecision!.Reply);
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems")
+                .Any(row => ReadStringProperty(row, "RequestId") == "approval-pending" && ReadStringProperty(row, "Status") == "Rejected"), TimeSpan.FromSeconds(2));
 
-            var rejectRows = ((IEnumerable<object>)rejectControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
-            Assert.Contains(rejectRows, row => ReadStringProperty(row, "Status") == "Rejected" && ReadStringProperty(row, "Kind") == "Approval");
-            Assert.Equal(OpenCodeApprovalReply.Reject, rejectSession.LastApprovalDecision!.Reply);
-            rejectWindow.Close();
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
 
+    [Fact]
+    public async Task ApprovalManagerRecordsHostBridgeApprovalOutcome()
+    {
+        await _session.Dispatch(async () =>
+        {
             var bridgeSession = FakeSession.CreateWithApproval("session-bridge", "approval-bridge");
             var hostBridge = new FakeHostBridge();
-            var bridgeControl = new OpenCodeControl
+            var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
                 RoutePendingRequestsToHostBridge = true,
                 Session = bridgeSession,
             };
-            var bridgeWindow = new Window { Width = 900, Height = 700, Content = bridgeControl };
+            var window = new Window { Width = 900, Height = 700, Content = control };
 
-            bridgeWindow.Show();
+            window.Show();
             await hostBridge.WaitForApprovalRequestAsync();
             hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-bridge", OpenCodeApprovalReply.Once));
             await WaitUntilAsync(() => bridgeSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
-            await OpenSessionMenuAsync(bridgeControl);
-            await WaitUntilAsync(() => ((IEnumerable<object>)bridgeControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
-                .Any(row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems")
+                .Any(row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "RequestId") == "approval-bridge"), TimeSpan.FromSeconds(2));
 
-            var bridgeRows = ((IEnumerable<object>)bridgeControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
-            Assert.Contains(bridgeRows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "Kind") == "Approval");
             Assert.Equal(OpenCodeApprovalReply.Once, bridgeSession.LastApprovalDecision!.Reply);
-
-            bridgeWindow.Close();
-            await alwaysSession.DisposeAsync();
-            await rejectSession.DisposeAsync();
+            window.Close();
             await bridgeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2779,7 +2796,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task DecisionReviewRecordsQuestionSubmitAndDismissWithoutHostBridgePolicyChanges()
+    public async Task ApprovalManagerDoesNotRecordQuestionSubmitOrDismiss()
     {
         await _session.Dispatch(async () =>
         {
@@ -2791,19 +2808,12 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
 
             Assert.True(control.FindControl<Border>("QuestionCard")!.IsVisible);
-            Assert.False(control.FindControl<Border>("DecisionReviewHintCard")!.IsVisible);
-            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "DecisionReviewItems"));
+            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
 
             var submitButton = control.FindControl<Button>("QuestionSubmitButton");
             submitButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => fakeSession.LastQuestionResponse is not null, TimeSpan.FromSeconds(2));
-            await OpenSessionMenuAsync(control);
-            var reviewItems = control.FindControl<ItemsControl>("DecisionReviewItems");
-            await WaitUntilAsync(
-                () => ((IEnumerable<object>)reviewItems!.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question"),
-                TimeSpan.FromSeconds(2));
-            var rows = ((IEnumerable<object>)reviewItems!.ItemsSource!).ToArray();
-            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question");
+            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
             Assert.NotNull(fakeSession.LastQuestionResponse);
 
             var dismissSession = FakeSession.CreateWithQuestion("session-dismiss", "question-dismiss");
@@ -2812,19 +2822,41 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             var dismissButton = control.FindControl<Button>("QuestionRejectButton");
             dismissButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await OpenSessionMenuAsync(control);
-            reviewItems = control.FindControl<ItemsControl>("DecisionReviewItems");
-            await WaitUntilAsync(
-                () => ((IEnumerable<object>)reviewItems!.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question"),
-                TimeSpan.FromSeconds(2));
-            rows = ((IEnumerable<object>)reviewItems!.ItemsSource!).ToArray();
-            Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question");
+            await WaitForLayoutAsync(2);
+            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
 
             window.Close();
             await fakeSession.DisposeAsync();
             await dismissSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static OpenCodeApprovalHistoryRecord CreateApprovalHistoryRecord(
+        string requestId,
+        OpenCodeApprovalRecordStatus status,
+        DateTimeOffset recordedAt)
+    {
+        var reply = status switch
+        {
+            OpenCodeApprovalRecordStatus.AllowedOnce => OpenCodeApprovalReply.Once,
+            OpenCodeApprovalRecordStatus.AlwaysAllowed => OpenCodeApprovalReply.Always,
+            OpenCodeApprovalRecordStatus.Rejected => OpenCodeApprovalReply.Reject,
+            _ => (OpenCodeApprovalReply?)null,
+        };
+        return new OpenCodeApprovalHistoryRecord(
+            requestId,
+            "session-many",
+            "edit",
+            [$"src/{requestId}.cs", $"tests/{requestId}.cs"],
+            $"tool-{requestId}",
+            $"msg-{requestId}",
+            status,
+            recordedAt)
+        {
+            Reply = reply,
+            ResolvedAtUtc = reply is null ? null : recordedAt,
+        };
     }
 
     [Fact]

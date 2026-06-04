@@ -31,7 +31,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
-    IOpenCodeTranscriptWorkBoundarySession
+    IOpenCodeTranscriptWorkBoundarySession,
+    IOpenCodeApprovalHistorySession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -52,7 +53,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private const int MaxStoredRawPayloadChars = 4000;
     private const int MaxRuntimeOwnedErrorTextChars = 2000;
     private const int RuntimeTerminalPromptRowsSchemaVersion = 1;
+    private const int ApprovalHistorySchemaVersion = 1;
     private const int MaxRuntimeTerminalPromptRowsPerSession = 128;
+    private const int MaxApprovalHistoryPatterns = 32;
+    private const int MaxApprovalHistoryTextChars = 1000;
     private const string RuntimeTerminalPromptMetadataSourceKey = "source";
     private const string RuntimeTerminalPromptErrorSource = "opencodeavalonia_runtime_prompt_error";
     private const string RuntimeTerminalPromptInterruptedSource = "opencodeavalonia_runtime_prompt_interrupted";
@@ -90,6 +94,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _streamingDeltaFlushSync = new();
     private readonly object _stagedContextSync = new();
     private readonly object _diagnosticSync = new();
+    private readonly object _approvalHistorySync = new();
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
     private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
@@ -143,6 +148,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private OpenCodeQuestionRequest? _livePendingQuestion;
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
+    private IReadOnlyList<OpenCodeApprovalHistoryRecord> _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
     private OpenCodeSessionSnapshot? _lastRecoverableSnapshot;
     private string? _lastAutosaveFingerprint;
     private Uri? _shareUri;
@@ -399,6 +405,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
     public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; private set; }
+
+    public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory
+    {
+        get
+        {
+            lock (_approvalHistorySync)
+            {
+                return _approvalHistory;
+            }
+        }
+    }
 
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
@@ -2021,12 +2038,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (_restoredPendingApproval is not null
             && string.Equals(_restoredPendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal))
         {
+            var request = _restoredPendingApproval;
             _restoredPendingApproval = null;
             _restoredMessagePrefix.Add(CreateNoticeMessage(
                 "restored-approval-resolved",
                 $"Restored approval '{decision.RequestId}' was answered with '{decision.Reply}'."));
             RebuildCombinedState();
             SetState(OpenCodeSessionState.Ready, "Ready");
+            if (request is not null)
+            {
+                await RecordApprovalDecisionAsync(request, decision, cancellationToken).ConfigureAwait(false);
+            }
+
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(OpenCodeSessionChangeKind.Transcript);
             NotifyChanged(OpenCodeSessionChangeKind.Approval);
@@ -2035,6 +2058,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         EnsureCurrentPendingApprovalRequest(decision.RequestId);
+        var pendingApproval = _livePendingApproval!;
 
         var reply = decision.Reply switch
         {
@@ -2051,6 +2075,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 reply,
                 message = decision.Message ?? string.Empty,
             }, cancellationToken).ConfigureAwait(false);
+            await RecordApprovalDecisionAsync(pendingApproval, decision, cancellationToken).ConfigureAwait(false);
             var changedKind = await ClearResolvedLiveOperatorStateAsync(decision.RequestId, questionRequestId: null, cancellationToken).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {

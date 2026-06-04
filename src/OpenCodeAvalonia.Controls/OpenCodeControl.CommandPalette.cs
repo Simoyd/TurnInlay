@@ -12,7 +12,15 @@ public partial class OpenCodeControl
         if (e.Key == Key.P && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.Handled = true;
+            CloseApprovalsManager();
             OpenCommandPalette();
+            return;
+        }
+
+        if (_viewModel.ShowApprovalsManager && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseApprovalsManager();
             return;
         }
 

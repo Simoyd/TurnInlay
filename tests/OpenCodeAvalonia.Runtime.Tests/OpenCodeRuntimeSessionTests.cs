@@ -9289,6 +9289,58 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ApprovalHistoryPersistsAcrossRuntimeRestartUnderStorageRoot()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetPermissions(session.SessionId, [server.CreateApproval("perm-persist", "edit", "call-persist", "msg-persist")]);
+                server.PushEvent("permission.asked", new
+                {
+                    sessionID = session.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+                    TimeSpan.FromSeconds(3));
+
+                await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-persist", OpenCodeApprovalReply.Always, "operator accepted"));
+                var recorded = await ((IOpenCodeApprovalHistorySession)session).LoadApprovalHistoryAsync();
+                var record = Assert.Single(recorded);
+                Assert.Equal("perm-persist", record.RequestId);
+                Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, record.Status);
+                Assert.Equal("operator accepted", record.DecisionMessage);
+            }
+
+            await using (var restarted = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                var records = await ((IOpenCodeApprovalHistorySession)restarted).LoadApprovalHistoryAsync();
+                var record = Assert.Single(records);
+                Assert.Equal("perm-persist", record.RequestId);
+                Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, record.Status);
+                Assert.Equal(OpenCodeApprovalReply.Always, record.Reply);
+                Assert.Equal("edit", record.Permission);
+                Assert.Equal(["**/*"], record.Patterns);
+            }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ApprovalResponseFailsClosedWhenRequestIsNotPendingForActiveSession()
     {
         using var server = new FakeOpenCodeServer();
