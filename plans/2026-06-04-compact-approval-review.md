@@ -26,9 +26,16 @@ Out of scope: approval-policy editing, revocation, global/cross-session auto-acc
 - [x] Updated control contract, product boundary, current-state, and compatibility docs for the new approval manager/storage seam and non-goals.
 - [x] Added `/new`/new-conversation reset behavior that clears control-visible approval manager history and built-in in-memory/persisted approval history for the previous active session before the runtime drops that session id.
 - [x] Added focused control and runtime tests proving `/new` clears manager-visible approval records and prevents persisted `Always allowed` grant reuse after restart.
+- [x] Added approval-history load invalidation so delayed loads started before `/new` cannot repopulate manager-visible history, with a focused delayed-load control regression test.
 
 ## Validation
 
+- 2026-06-04 revision for delayed approval-history load invalidation after `/new`:
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerNewIgnoresDelayedApprovalHistoryLoadFromPreviousConversation|FullyQualifiedName~ComposerNewClearsApprovalManagerHistoryForControlOwnedSession|FullyQualifiedName~ComposerExecutesNew"`: passed, 4 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: passed, 5 tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `git diff --check`: passed.
+- Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)$`: passed.
 - 2026-06-04 revision for `/new` approval clearing:
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerNewClearsApprovalManagerHistoryForControlOwnedSession|FullyQualifiedName~ComposerExecutesNew"`: passed, 3 tests. A parallel focused run emitted one transient MSBuild copy retry warning while another test project was building `OpenCodeAvalonia.Runtime.dll`; the command recovered and passed.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistoryAlwaysGrantClearedByStartNewConversationBeforeRestart|FullyQualifiedName~ApprovalHistoryAlwaysGrantAutoRepliesMatchingPendingApprovalAfterRestart"`: passed, 2 tests.

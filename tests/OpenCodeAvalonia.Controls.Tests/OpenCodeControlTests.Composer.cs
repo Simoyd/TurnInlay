@@ -1996,6 +1996,57 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerNewIgnoresDelayedApprovalHistoryLoadFromPreviousConversation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var records = new[]
+            {
+                CreateApprovalHistoryRecord("approval-delayed-old", OpenCodeApprovalRecordStatus.AlwaysAllowed, DateTimeOffset.UtcNow.AddMinutes(-1)),
+            };
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetApprovalHistoryForTest(records);
+            fakeSession.LoadApprovalHistoryStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            fakeSession.LoadApprovalHistoryRelease = new TaskCompletionSource<IReadOnlyList<OpenCodeApprovalHistoryRecord>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(fakeSession)));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
+            await fakeSession.LoadApprovalHistoryStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
+
+            composer!.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(
+                () => !ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").Any()
+                    && ReadStringProperty(control.DataContext!, "ApprovalManageMenuText") == "Manage approvals (0)",
+                TimeSpan.FromSeconds(2));
+
+            fakeSession.LoadApprovalHistoryRelease.SetResult(records);
+            await WaitForLayoutAsync(4);
+
+            Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
+            Assert.Equal("Manage approvals (0)", ReadStringProperty(control.DataContext!, "ApprovalManageMenuText"));
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText()
     {
         await _session.Dispatch(async () =>

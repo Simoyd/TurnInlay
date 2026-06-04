@@ -211,6 +211,7 @@ public partial class OpenCodeControl : UserControl
     private CancellationTokenSource _hostBridgeCts = new();
     private long _lifecycleVersion;
     private long _hostBridgeVersion;
+    private long _approvalHistoryLoadVersion;
     private bool _ownsSession;
     private Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>> _startBuiltInSessionAsync = OpenCodeRuntime.StartSessionAsync;
     private Task? _automaticStartupTask;
@@ -1113,6 +1114,7 @@ public partial class OpenCodeControl : UserControl
         await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            InvalidateApprovalHistoryLoads();
             _viewModel.ClearApprovalHistoryRecords();
             _viewModel.CloseApprovalsManager();
         });

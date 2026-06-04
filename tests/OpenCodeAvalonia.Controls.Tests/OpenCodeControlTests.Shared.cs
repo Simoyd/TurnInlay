@@ -229,6 +229,10 @@ console.log("markdown");
 
         public Exception? ImportSnapshotException { get; set; }
 
+        public TaskCompletionSource<bool>? LoadApprovalHistoryStarted { get; set; }
+
+        public TaskCompletionSource<IReadOnlyList<OpenCodeApprovalHistoryRecord>>? LoadApprovalHistoryRelease { get; set; }
+
         public static FakeSession CreateBaseline()
         {
             var session = new FakeSession
@@ -1366,9 +1370,15 @@ var value = {index};
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(ApprovalHistory);
+            LoadApprovalHistoryStarted?.TrySetResult(true);
+            if (LoadApprovalHistoryRelease is { } release)
+            {
+                return await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return ApprovalHistory;
         }
 
         public Task RecordApprovalDecisionAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)

@@ -65,17 +65,40 @@ public partial class OpenCodeControl
         Dispatcher.UIThread.Post(() => _sessionMenuButton.Focus(), DispatcherPriority.Background);
     }
 
-    private async Task LoadApprovalHistoryForSessionAsync(IOpenCodeSession? session)
+    private long InvalidateApprovalHistoryLoads()
+    {
+        return Interlocked.Increment(ref _approvalHistoryLoadVersion);
+    }
+
+    private bool IsCurrentApprovalHistoryLoad(IOpenCodeSession? session, long loadVersion)
+    {
+        return loadVersion == Interlocked.Read(ref _approvalHistoryLoadVersion)
+            && ReferenceEquals(_activeSession, session);
+    }
+
+    private async Task LoadApprovalHistoryForSessionAsync(IOpenCodeSession? session, long loadVersion)
     {
         if (session is null)
         {
-            await Dispatcher.UIThread.InvokeAsync(_viewModel.ClearApprovalHistoryRecords);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentApprovalHistoryLoad(session, loadVersion))
+                {
+                    _viewModel.ClearApprovalHistoryRecords();
+                }
+            });
             return;
         }
 
         if (session is not IOpenCodeApprovalHistorySession historySession)
         {
-            await Dispatcher.UIThread.InvokeAsync(_viewModel.ClearApprovalHistoryRecords);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentApprovalHistoryLoad(session, loadVersion))
+                {
+                    _viewModel.ClearApprovalHistoryRecords();
+                }
+            });
             return;
         }
 
@@ -84,7 +107,7 @@ public partial class OpenCodeControl
             var records = await historySession.LoadApprovalHistoryAsync(_shutdownCts.Token).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (ReferenceEquals(_activeSession, session))
+                if (IsCurrentApprovalHistoryLoad(session, loadVersion))
                 {
                     _viewModel.SetApprovalHistoryRecords(records);
                 }

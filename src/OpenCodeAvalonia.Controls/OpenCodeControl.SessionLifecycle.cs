@@ -41,6 +41,7 @@ public partial class OpenCodeControl
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
+        var approvalHistoryLoadVersion = InvalidateApprovalHistoryLoads();
         _shareConsentAccepted = false;
         ResetTranscriptInteractionState();
 
@@ -50,12 +51,13 @@ public partial class OpenCodeControl
         }
 
         QueueSyncFromSession(OpenCodeControlSyncScope.All);
-        _ = LoadApprovalHistoryForSessionAsync(session);
+        _ = LoadApprovalHistoryForSessionAsync(session, approvalHistoryLoadVersion);
     }
 
     private (IOpenCodeSession? Session, bool OwnsSession) ResetBoundSession()
     {
         Interlocked.Increment(ref _lifecycleVersion);
+        InvalidateApprovalHistoryLoads();
         ResetHostBridgeAwaitState();
         var previous = _activeSession;
         var previousOwnsSession = _ownsSession;
