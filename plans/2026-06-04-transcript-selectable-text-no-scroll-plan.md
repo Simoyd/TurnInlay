@@ -28,17 +28,21 @@ Fix transcript selectable-text click/selection focus so it does not scroll the t
 - [x] Narrowly extended suppression lifetime through the selectable-text pointer gesture and dispatcher-posted post-release cleanup after the real drag exposed a release/final-selection scroll escape.
 - [x] Run focused regression validation after follow-up.
 - [x] Run matching transcript scroll risk validation after follow-up.
-- [x] Broad `Speed!=Slow` validation not rerun in the follow-up lane per scoped review-fix instructions; prior lane status is recorded below.
+- [x] Recorded final focused regression, transcript-scroll risk, and fast-suite validation evidence from follow-up validation lanes.
+- [x] Classified the one non-reproduced `Risk=TranscriptScroll` rerun failure as Avalonia headless cleanup infrastructure flake evidence, not a product assertion failure.
+- [x] Run docs-only validation for this plan-only handoff update.
 - [x] Commit local task branch handoff.
 - [x] Commit local follow-up task branch handoff.
 
 ## Validation Ledger
 
 - Pre-review `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset"`: passed, 1 synthetic-helper test passed, 0 failed.
-- Pre-review `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: failed on unrelated-looking runtime test `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionSharedSidecarTests.ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback` message mismatch; not triaged in this scoped follow-up lane.
+- Pre-review `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: failed on unrelated-looking runtime test `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionSharedSidecarTests.ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback` message mismatch; later fast-suite validation passed and this failure did not reproduce.
 - Pre-review `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed, 16 matched controls tests passed, non-matching projects reported no tests for the filter.
 - Follow-up `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset"`: passed, 1 real-pointer regression passed, 0 failed.
-- Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed, 16 matched controls tests passed, non-matching projects reported no tests for the filter.
+- Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: initially failed once with 16 `[Test Class Cleanup Failure] System.NullReferenceException` failures from Avalonia headless cleanup (`HeadlessUnitTestSession.Dispose` through `tests/OpenCodeAvalonia.Testing/SharedHeadlessTestSession.cs:30` and controls shared cleanup); independent rerun passed 16/16. Classified as non-reproduced infrastructure/headless cleanup flake, not a product assertion failure.
+- Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across the fast suite: `OpenCodeAvalonia.LspBroker.Tests` 13 passed, `OpenCodeAvalonia.Core.Tests` 16 passed, `OpenCodeAvalonia.Runtime.Tests` 510 passed, `OpenCodeAvalonia.Controls.Tests` 317 passed, `OpenCodeAvalonia.ZellijSampleHost.Tests` 187 passed, and `OpenCodeAvalonia.DebugHost.Tests` 69 passed.
+- Handoff lane docs-only validation for this plan-only update: `git diff --check` passed with no output; conflict-marker scan of the changed plan file passed with no matches.
 
 ## Manual Blocker And Bypass Ledger
 
