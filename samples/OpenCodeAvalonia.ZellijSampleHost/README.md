@@ -7,7 +7,7 @@ Current first pass:
 - ordinary sample tabs with per-tab workspace paths
 - compact workspace bar controls with top-tab/left-rail workspace header toggling, workspace-tab context menus ordered as rename/path/default-model actions, hold-`X` workspace removal inside tab chrome, and a compact `+` add-workspace control
 - pane-level workspace override display/configuration
-- pane-level workspace display and empty-session workspace switching through a typed path plus browse dialog
+- pane-level workspace display and empty-session workspace switching through a typed path plus browse dialog, plus a pane toolbar `Tab default` reset action that retargets a pane back to the owning workspace tab's current default
 - sample-local `swap_tiled_layout` parser and layout cycling with deterministic embedded layout definitions: built-in `test1`/`test2`, imported local tiled layouts `vertical3`, `vertical4`, `vertical`, `horizontal`, and `stacked`, plus visible disabled catalog entries for unsupported floating layouts `staggered`, `enlarged`, and `spread`; imported `tab_template` chrome panes are excluded from sample user-pane count matching
 - corner layout selector validity is evaluated per active workspace; unsupported floating layouts, layouts without a matching variant, and layouts that would hide panes remain visible but disabled with status/accessibility reasons, while forced compatible layout changes synchronize the selected layout only to real selectable tiled layouts
 - percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
