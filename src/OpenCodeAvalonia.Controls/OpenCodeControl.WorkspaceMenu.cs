@@ -38,7 +38,7 @@ public partial class OpenCodeControl
         _workspaceSelector.IsEditing = !hostControlled && _workspaceEditorOpen;
         _workspaceSelector.CanChange = canApply;
         _workspaceSelector.CanUseHome = canApply;
-        _workspaceSelector.CanBrowse = canApply && TopLevel.GetTopLevel(this)?.StorageProvider.CanOpen == true;
+        _workspaceSelector.CanBrowse = CanUseWorkspaceFolderPicker(canApply, TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true);
         _workspaceSelector.CanApply = canApply && _workspaceEditorOpen;
         _workspaceSelector.CanCancel = !_workspaceOperationInProgress;
 
@@ -87,6 +87,11 @@ public partial class OpenCodeControl
         _workspaceSelector.IsStatusError = isError;
     }
 
+    internal static bool CanUseWorkspaceFolderPicker(bool canApply, bool canPickFolder)
+    {
+        return canApply && canPickFolder;
+    }
+
     private void OnWorkspaceChangeClick(object? sender, EventArgs e)
     {
         if (!CanApplyWorkspaceChange())
@@ -116,7 +121,7 @@ public partial class OpenCodeControl
     private async void OnWorkspaceBrowseClick(object? sender, EventArgs e)
     {
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storageProvider is null || !storageProvider.CanOpen)
+        if (storageProvider is null || !storageProvider.CanPickFolder)
         {
             SetWorkspaceMenuStatus("Folder picker is not available in this host.", isError: true);
             return;
@@ -128,6 +133,7 @@ public partial class OpenCodeControl
             {
                 Title = "Select OpenCode workspace",
                 AllowMultiple = false,
+                SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, _workspaceSelector.EditorPath).ConfigureAwait(true),
             });
 
             var path = folders.FirstOrDefault()?.TryGetLocalPath();

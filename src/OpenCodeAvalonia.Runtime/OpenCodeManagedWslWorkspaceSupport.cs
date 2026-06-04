@@ -148,7 +148,7 @@ internal sealed record OpenCodeWslUncPath(string Distro, string LinuxPath)
 
         if (!OpenCodeManagedWslWorkspaceInput.TryNormalizeLinuxWorkspacePath(linuxPath, out var normalized))
         {
-            normalized = "/home";
+            return null;
         }
 
         if (string.Equals(normalized, "/", StringComparison.Ordinal))
@@ -198,11 +198,19 @@ internal sealed record OpenCodeManagedWslPathValidationResult(bool IsValid, stri
     internal static OpenCodeManagedWslPathValidationResult Invalid(string message) => new(false, null, message);
 }
 
+internal sealed record OpenCodeManagedWslHomePathResult(bool IsValid, string? HomePath, string? Message)
+{
+    internal static OpenCodeManagedWslHomePathResult Valid(string homePath) => new(true, homePath, null);
+
+    internal static OpenCodeManagedWslHomePathResult Invalid(string message) => new(false, null, message);
+}
+
 internal sealed class OpenCodeManagedWslWorkspaceService
 {
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ValidateTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan PathTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan HomeTimeout = TimeSpan.FromSeconds(8);
 
     private readonly IOpenCodeManagedWslWorkspaceCommandRunner _runner;
 
@@ -321,6 +329,32 @@ internal sealed class OpenCodeManagedWslWorkspaceService
             ? "/mnt/<drive> paths run Linux tools against a mounted Windows filesystem; native Linux paths are preferred."
             : null;
         return OpenCodeManagedWslPathValidationResult.Valid(normalizedCanonicalPath, warning);
+    }
+
+    internal async Task<OpenCodeManagedWslHomePathResult> ResolveDefaultUserHomePathAsync(string distro, CancellationToken cancellationToken)
+    {
+        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
+        {
+            return OpenCodeManagedWslHomePathResult.Invalid("Managed Ubuntu WSL first-slice support accepts only Ubuntu or Ubuntu-* distro names.");
+        }
+
+        distro = distro.Trim();
+        var result = await _runner.RunAsync(
+            ["--distribution", distro, "--exec", "sh", "-lc", "home=${HOME:-}; [ -n \"$home\" ] || exit 10; [ -d \"$home\" ] || exit 11; cd -P -- \"$home\" || exit 12; pwd -P"],
+            HomeTimeout,
+            cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return OpenCodeManagedWslHomePathResult.Invalid($"Unable to resolve the default user home directory for WSL distro '{distro}'.");
+        }
+
+        var homePath = ParseOutputLines(result.Output).FirstOrDefault();
+        if (!OpenCodeManagedWslWorkspaceInput.TryNormalizeLinuxWorkspacePath(homePath, out var normalizedHomePath))
+        {
+            return OpenCodeManagedWslHomePathResult.Invalid($"Default user home directory for WSL distro '{distro}' was not an absolute Linux path.");
+        }
+
+        return OpenCodeManagedWslHomePathResult.Valid(normalizedHomePath);
     }
 
     private static IEnumerable<string> ParseQuietDistroList(string output)

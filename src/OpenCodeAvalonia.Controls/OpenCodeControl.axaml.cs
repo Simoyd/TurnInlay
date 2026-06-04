@@ -259,6 +259,10 @@ public partial class OpenCodeControl : UserControl
     private double _pendingTranscriptDetailAnchorY;
     private double _pendingTranscriptDetailOffsetY;
     private long _transcriptDetailAnchorGeneration;
+    private bool _transcriptSelectableTextFocusInputActive;
+    private SelectableTextBlock? _pendingTranscriptSelectableTextFocusTarget;
+    private Vector _pendingTranscriptSelectableTextFocusOffset;
+    private long _transcriptSelectableTextFocusGeneration;
     private int _thinkingAnimationFrame;
     private Bitmap? _startupBackdropBitmap;
     private bool _startupBackdropRefreshQueued;
@@ -360,6 +364,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptScrollViewer.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
         _transcriptScrollViewer.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
         _transcriptScrollViewer.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
+        _transcriptItems.AddHandler(Control.RequestBringIntoViewEvent, OnTranscriptRequestBringIntoView, RoutingStrategies.Bubble, handledEventsToo: true);
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptItems.SizeChanged += OnTranscriptSizeChanged;
         _chromeRoot.SizeChanged += OnChromeRootSizeChanged;

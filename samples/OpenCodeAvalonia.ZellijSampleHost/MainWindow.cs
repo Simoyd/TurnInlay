@@ -3876,7 +3876,10 @@ public sealed class MainWindow : Window
     {
         var closeButton = pane.CurrentCloseButton;
         var workspaceButton = pane.CurrentWorkspaceButton;
-        var removalPending = TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab);
+        var resetWorkspaceButton = pane.CurrentResetWorkspaceButton;
+        var hasOwner = TryFindPaneOwner(pane, out var ownerTab);
+        var removalPending = hasOwner && IsWorkspaceRemovalPending(ownerTab);
+        var canResetToTabDefault = hasOwner && CanResetPaneWorkspaceToTabDefault(ownerTab, pane);
 
         if (closeButton is not null)
         {
@@ -3887,6 +3890,12 @@ public sealed class MainWindow : Window
         {
             workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
             workspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane);
+        }
+
+        if (resetWorkspaceButton is not null)
+        {
+            resetWorkspaceButton.IsEnabled = canResetToTabDefault && !removalPending && !pane.IsOperationInProgress;
+            resetWorkspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane) && canResetToTabDefault;
         }
     }
 
@@ -3930,21 +3939,58 @@ public sealed class MainWindow : Window
         };
         pane.CurrentWorkspaceButton = workspaceButton;
 
+        var canResetToTabDefault = CanResetPaneWorkspaceToTabDefault(tab, pane);
+        var resetWorkspaceButton = new Button
+        {
+            Content = "Tab default",
+            IsVisible = IsWorkspaceEditAffordanceVisible(pane) && canResetToTabDefault,
+            IsEnabled = canResetToTabDefault && !removalPending && !pane.IsOperationInProgress,
+        };
+        resetWorkspaceButton.Classes.Add("ghost");
+        resetWorkspaceButton.Classes.Add("headerAction");
+        AutomationProperties.SetName(resetWorkspaceButton, $"Reset workspace to tab default for {pane.Title}");
+        AutomationProperties.SetHelpText(resetWorkspaceButton, $"Reset {pane.Title} to tab default workspace: {NormalizeWorkspaceReference(tab.Workspace).DisplayLabel}");
+        ToolTip.SetTip(resetWorkspaceButton, $"Reset workspace to tab default for {pane.Title}: {NormalizeWorkspaceReference(tab.Workspace).DisplayLabel}");
+        resetWorkspaceButton.Click += async (_, _) =>
+        {
+            DismissPaneSessionMenu(pane);
+            if (!TryFindPaneOwner(pane, out var ownerTab))
+            {
+                _statusText = $"Workspace reset for {pane.Title} blocked because the pane is no longer open.";
+                return;
+            }
+
+            await ChangePaneWorkspaceAsync(pane, ownerTab.Workspace).ConfigureAwait(true);
+        };
+        pane.CurrentResetWorkspaceButton = resetWorkspaceButton;
+
         var toolbarDetail = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = 4,
             ClipToBounds = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
                 pathText,
+                resetWorkspaceButton,
                 workspaceButton,
             },
         };
-        Grid.SetColumn(workspaceButton, 1);
+        Grid.SetColumn(resetWorkspaceButton, 1);
+        Grid.SetColumn(workspaceButton, 2);
         AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
         pane.Control.ToolbarDetailContent = toolbarDetail;
+    }
+
+    private static bool CanResetPaneWorkspaceToTabDefault(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        if (pane.WorkspaceOverrideReference is not null || !string.IsNullOrWhiteSpace(pane.WorkspaceOverride))
+        {
+            return true;
+        }
+
+        return HasPendingWorkspaceChange(tab, pane);
     }
 
     private async Task ShowWorkspaceDialogAndApplyAsync(ZellijSamplePane pane)
@@ -5381,18 +5427,39 @@ public sealed class MainWindow : Window
 
     private static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(Window owner, string? initialFolderPath)
     {
-        if (string.IsNullOrWhiteSpace(initialFolderPath))
+        return await ResolveSuggestedStartLocationAsync(initialFolderPath, path => owner.StorageProvider.TryGetFolderFromPathAsync(path)).ConfigureAwait(true);
+    }
+
+    internal static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(string? initialFolderPath, Func<string, Task<IStorageFolder?>> resolveFolderAsync)
+    {
+        foreach (var path in EnumerateDirectoryPickerStartPaths(initialFolderPath))
         {
-            return null;
+            try
+            {
+                var folder = await resolveFolderAsync(path).ConfigureAwait(true);
+                if (folder is not null)
+                {
+                    return folder;
+                }
+            }
+            catch
+            {
+            }
         }
 
-        try
+        return null;
+    }
+
+    private static IEnumerable<string> EnumerateDirectoryPickerStartPaths(string? initialFolderPath)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in new[] { initialFolderPath, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
         {
-            return await owner.StorageProvider.TryGetFolderFromPathAsync(initialFolderPath).ConfigureAwait(true);
-        }
-        catch
-        {
-            return null;
+            var path = TryResolveExistingDirectoryPath(candidate);
+            if (path is not null && seen.Add(path))
+            {
+                yield return path;
+            }
         }
     }
 
