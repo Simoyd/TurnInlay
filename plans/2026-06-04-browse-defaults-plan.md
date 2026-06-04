@@ -19,6 +19,9 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [x] Integrated fetched `origin/dev` into `ai/browse-defaults`, preserving sticky-message-copy integration changes and browse-default changes.
 - [x] Fixed composer attach browse so native file picker invocation resumes on the Avalonia UI thread after start-location resolution.
 - [x] Ran post-integration review-fix validation and recorded exact results.
+- [x] Fixed final review issue by gating workspace Browse on `StorageProvider.CanPickFolder`, matching the folder-picker handler.
+- [x] Triaged the Zellij stale manual WSL target failure to a test race against asynchronous render hydration, then replaced the fixed delay with the existing render-hydration wait.
+- [x] Ran final focused and fast-suite validation after the final review fixes and recorded exact results.
 
 ## Validation Ledger
 
@@ -28,9 +31,16 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [passed] `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; final rerun passed across Core, Runtime, Controls, DebugHost, ZellijSampleHost, and LspBroker tests.
 - [passed] Post-review follow-up `git diff --check` after integrating `origin/dev` and fixing composer attach UI-thread picker invocation.
 - [passed] Post-review follow-up `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`320`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
+- [passed] Final review fix `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter "FullyQualifiedName~WorkspaceBrowseAvailabilityUsesFolderPickerCapability" -m:1`; `1` passed on serial rerun.
+- [passed] Final review fix `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore --filter "FullyQualifiedName~WorkspaceAndPaneMenusDropStaleManualWslTargetToLocal" -m:1`; `1` passed.
+- [passed] Final review fix `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore --filter "FullyQualifiedName~WorkspaceAndPaneMenusShowManagedWslTargetAuthorityAndServerPath" -m:1`; `1` passed.
+- [passed] Final review fix `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`321`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
+- [passed] Final review fix `git diff --check`; no whitespace errors.
+- [passed] Final review fix conflict-marker scan for `<<<<<<<`/`>>>>>>>`; no matches.
 - [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
 - [failed] Parallel focused test execution reproduced the same Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial rerun passed.
 - [failed] One fast-suite run failed in `PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState`; exact rerun passed and the final fast-suite rerun passed.
+- [failed] Final parallel focused controls/Zellij validation attempt hit an Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial controls rerun passed.
 
 ## Manual Blocker And Bypass Ledger
 

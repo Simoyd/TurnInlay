@@ -2597,7 +2597,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
 
             var selectButton = FindButton(window, "Select workspace Recovered stale WSL");
             Assert.Contains("Windows/local", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);
@@ -2652,7 +2652,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
 
             var selectButton = FindButton(window, "Select workspace Managed WSL");
             Assert.Contains("Managed Ubuntu WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);

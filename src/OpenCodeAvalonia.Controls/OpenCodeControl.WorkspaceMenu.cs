@@ -38,7 +38,7 @@ public partial class OpenCodeControl
         _workspaceSelector.IsEditing = !hostControlled && _workspaceEditorOpen;
         _workspaceSelector.CanChange = canApply;
         _workspaceSelector.CanUseHome = canApply;
-        _workspaceSelector.CanBrowse = canApply && TopLevel.GetTopLevel(this)?.StorageProvider.CanOpen == true;
+        _workspaceSelector.CanBrowse = CanUseWorkspaceFolderPicker(canApply, TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true);
         _workspaceSelector.CanApply = canApply && _workspaceEditorOpen;
         _workspaceSelector.CanCancel = !_workspaceOperationInProgress;
 
@@ -85,6 +85,11 @@ public partial class OpenCodeControl
     {
         _workspaceSelector.StatusText = statusText;
         _workspaceSelector.IsStatusError = isError;
+    }
+
+    internal static bool CanUseWorkspaceFolderPicker(bool canApply, bool canPickFolder)
+    {
+        return canApply && canPickFolder;
     }
 
     private void OnWorkspaceChangeClick(object? sender, EventArgs e)

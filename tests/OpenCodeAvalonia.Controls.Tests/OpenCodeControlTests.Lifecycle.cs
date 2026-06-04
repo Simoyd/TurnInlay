@@ -72,6 +72,14 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void WorkspaceBrowseAvailabilityUsesFolderPickerCapability()
+    {
+        Assert.False(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: false, canPickFolder: true));
+        Assert.False(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: true, canPickFolder: false));
+        Assert.True(OpenCodeControl.CanUseWorkspaceFolderPicker(canApply: true, canPickFolder: true));
+    }
+
+    [Fact]
     public async Task AutomaticControlStartsInBackgroundWithoutBlockingComposer()
     {
         await _session.Dispatch(async () =>
