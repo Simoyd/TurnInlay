@@ -102,6 +102,8 @@ public sealed class ZellijSamplePane
 
     internal Button? CurrentWorkspaceButton { get; set; }
 
+    internal Button? CurrentResetWorkspaceButton { get; set; }
+
     internal Func<OpenCodeControl, CancellationToken, Task> ResetControlAsync { get; set; } =
         static (control, cancellationToken) => control.ResetAsync(cancellationToken);
 
