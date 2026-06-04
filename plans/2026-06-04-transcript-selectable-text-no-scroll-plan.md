@@ -33,6 +33,7 @@ Fix transcript selectable-text click/selection focus so it does not scroll the t
 - [x] Run docs-only validation for this plan-only handoff update.
 - [x] Commit local task branch handoff.
 - [x] Commit local follow-up task branch handoff.
+- [x] Integrated latest `origin/dev` before push closeout and reran post-merge validation.
 
 ## Validation Ledger
 
@@ -43,6 +44,7 @@ Fix transcript selectable-text click/selection focus so it does not scroll the t
 - Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: initially failed once with 16 `[Test Class Cleanup Failure] System.NullReferenceException` failures from Avalonia headless cleanup (`HeadlessUnitTestSession.Dispose` through `tests/OpenCodeAvalonia.Testing/SharedHeadlessTestSession.cs:30` and controls shared cleanup); independent rerun passed 16/16. Classified as non-reproduced infrastructure/headless cleanup flake, not a product assertion failure.
 - Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across the fast suite: `OpenCodeAvalonia.LspBroker.Tests` 13 passed, `OpenCodeAvalonia.Core.Tests` 16 passed, `OpenCodeAvalonia.Runtime.Tests` 510 passed, `OpenCodeAvalonia.Controls.Tests` 317 passed, `OpenCodeAvalonia.ZellijSampleHost.Tests` 187 passed, and `OpenCodeAvalonia.DebugHost.Tests` 69 passed.
 - Handoff lane docs-only validation for this plan-only update: `git diff --check` passed with no output; conflict-marker scan of the changed plan file passed with no matches.
+- Post-merge push-closeout validation after merging latest `origin/dev`: focused real-pointer regression passed 1/1; `Risk=TranscriptScroll` passed 17 matched controls tests; `Speed!=Slow` passed across the fast suite: `OpenCodeAvalonia.LspBroker.Tests` 13 passed, `OpenCodeAvalonia.Core.Tests` 16 passed, `OpenCodeAvalonia.Runtime.Tests` 510 passed, `OpenCodeAvalonia.Controls.Tests` 318 passed, `OpenCodeAvalonia.ZellijSampleHost.Tests` 189 passed, and `OpenCodeAvalonia.DebugHost.Tests` 69 passed; `git diff --check` passed; changed-file conflict-marker scan passed with no matches.
 
 ## Manual Blocker And Bypass Ledger
 
