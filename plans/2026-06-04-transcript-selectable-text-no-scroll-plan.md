@@ -15,23 +15,30 @@ Fix transcript selectable-text click/selection focus so it does not scroll the t
 - Detect pointer presses originating from transcript `SelectableTextBlock` or subclasses in the existing transcript pointer tunnel handler.
 - Store a short-lived pending selectable-text target and the current transcript offset.
 - Handle matching `Control.RequestBringIntoViewEvent` on the transcript item subtree before the outer scroll presenter changes offset.
-- Clear the pending target on pointer release, transcript reset, and dispatcher-posted cleanup.
+- Keep the pending target active through the selectable-text pointer gesture, then clear it on transcript reset or a dispatcher-posted cleanup after release.
+- During that pending gesture window, suppress transcript selectable hit-area bring-into-view requests even when Avalonia headless/source routing reports a duplicated selectable owner instance.
 
 ## Done Ledger
 
 - [x] Created exclusive WSL task worktree from fetched `origin/dev` on `ai/no-selection-scroll`.
 - [x] Added targeted selectable-text bring-into-view suppression under `src/OpenCodeAvalonia.Controls`.
 - [x] Added a focused headless regression under `tests/OpenCodeAvalonia.Controls.Tests`.
-- [x] Run focused regression validation.
-- [x] Run required fast suite validation.
-- [x] Run matching transcript scroll risk validation.
+- [x] Recorded review finding that the first regression used private helper setup plus a synthetic `RequestBringIntoView` and did not prove the real pointer arming path.
+- [x] Reworked the regression to use real headless `MouseDown`/drag/`MouseUp` against an actual visible transcript selectable text coordinate, with the post-press request proving `OnTranscriptPointerPressed` armed suppression.
+- [x] Narrowly extended suppression lifetime through the selectable-text pointer gesture and dispatcher-posted post-release cleanup after the real drag exposed a release/final-selection scroll escape.
+- [x] Run focused regression validation after follow-up.
+- [x] Run matching transcript scroll risk validation after follow-up.
+- [x] Broad `Speed!=Slow` validation not rerun in the follow-up lane per scoped review-fix instructions; prior lane status is recorded below.
 - [x] Commit local task branch handoff.
+- [x] Commit local follow-up task branch handoff.
 
 ## Validation Ledger
 
-- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset"`: passed, 1 test passed, 0 failed.
-- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, all matched fast tests passed.
-- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed, 16 matched controls tests passed, non-matching projects reported no tests for the filter.
+- Pre-review `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset"`: passed, 1 synthetic-helper test passed, 0 failed.
+- Pre-review `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: failed on unrelated-looking runtime test `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionSharedSidecarTests.ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback` message mismatch; not triaged in this scoped follow-up lane.
+- Pre-review `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed, 16 matched controls tests passed, non-matching projects reported no tests for the filter.
+- Follow-up `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset"`: passed, 1 real-pointer regression passed, 0 failed.
+- Follow-up `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: passed, 16 matched controls tests passed, non-matching projects reported no tests for the filter.
 
 ## Manual Blocker And Bypass Ledger
 

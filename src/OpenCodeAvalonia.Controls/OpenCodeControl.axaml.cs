@@ -259,6 +259,7 @@ public partial class OpenCodeControl : UserControl
     private double _pendingTranscriptDetailAnchorY;
     private double _pendingTranscriptDetailOffsetY;
     private long _transcriptDetailAnchorGeneration;
+    private bool _transcriptSelectableTextFocusInputActive;
     private SelectableTextBlock? _pendingTranscriptSelectableTextFocusTarget;
     private Vector _pendingTranscriptSelectableTextFocusOffset;
     private long _transcriptSelectableTextFocusGeneration;
