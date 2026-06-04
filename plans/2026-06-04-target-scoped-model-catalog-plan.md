@@ -1,7 +1,7 @@
 # Target-Scoped Model Catalog And Workspace Default Plan
 
 Date: 2026-06-04
-Status: Planning record only; implementation not started.
+Status: Max-confidence reviewed; ready for a separate implementation prompt.
 
 ## Problem
 
@@ -32,6 +32,8 @@ Target compatibility key should start with:
 - external endpoint identity for external runtime targets
 - optional later extension for host-owned config/env policy if provider config can vary within the same runtime target
 
+For this SampleHost plan, the default key is target-only. That keeps the fix small and matches the current sidecar-sharing model, but it must not claim correctness for workspace-local OpenCode project config differences inside one target. If same-target workspaces can intentionally expose different provider/model catalogs, a later host-owned config-policy/fingerprint dimension is required before sharing defaults across them.
+
 Expected behavior:
 
 - Two Windows/local tabs share the Windows target catalog/default and Windows sidecar.
@@ -47,22 +49,27 @@ When a workspace or pane switches targets, treat the old model selection as a pr
 
 1. Load or reuse the new target catalog.
 2. Try to resolve the previous provider/model/variant against the new target catalog.
-3. If the same selection exists, apply that catalog-backed selection for the new target.
-4. If it does not exist, use the new target catalog default.
-5. If no default exists, use the first selectable row only if the existing SampleHost default/fallback policy allows it; otherwise require explicit user selection.
+3. If the exact same provider/model/variant selection exists, apply that catalog-backed selection for the new target.
+4. If provider/model exists but the old variant does not, do not silently strip or change the variant; use the new target catalog default.
+5. If the old selection does not exist, use the new target catalog default.
+6. If no default exists, use the first selectable row only if the existing SampleHost default/fallback policy allows it; otherwise require explicit user selection.
 
 This keeps the safety invariant: every fresh pane startup uses a selection backed by the target it will actually run on.
 
 ## Implementation Shape
 
 1. Add a small SampleHost-owned target catalog/default cache keyed by normalized catalog target.
-2. Replace single `_modelCatalog` startup assumptions with target lookup/loading for the pane/workspace being started or retargeted.
-3. Keep sharing defaults between workspaces whose normalized catalog target matches.
-4. On add-workspace/add-pane/start-pane, ensure the pane target has a resolved catalog-backed default before startup.
-5. On workspace/pane retarget, discard stale in-flight catalog results when the target changed, or cancel them where practical.
-6. Dispose/release catalog-bootstrap leases after catalog load, and rely on runtime sidecar lease ref-counting for active sessions.
-7. Preserve existing live-conversation safety: do not silently retarget an active conversation across Windows/WSL boundaries.
-8. Persist workspace/pane defaults with enough target metadata to avoid replaying a stale Windows-backed default as WSL-backed state.
+2. Cache pure catalog/default state only: status, rows, resolved target default, error text, in-flight load/generation, and target display label. Do not retain runtime sessions, HTTP clients, sidecar leases, endpoints, credentials, or processes in the cache.
+3. Use a per-target single-flight load with a generation/token. Stale completions must prove the key/generation is still current before updating defaults, status, shell state, or panes.
+4. Replace single `_modelCatalog` startup assumptions with target lookup/loading for the pane/workspace being started, retargeted, or configured.
+5. Keep sharing defaults between workspaces whose normalized catalog target matches.
+6. Run target catalog/default resolution before every fresh startup-capable path: seeded startup, add workspace, add pane, manual start, workspace target change, and pane workspace override.
+7. Update the workspace default model dialog to use the clicked workspace target catalog, not the primary workspace catalog. Show target-specific loading, failure, retry, and fallback/default status.
+8. On workspace/pane retarget, re-resolve or clear workspace defaults and pane `PreferredModel` for the new effective target. Persisted and existing selections are preferences until validated against the effective target catalog.
+9. Dispose/release catalog-bootstrap leases after catalog load, and rely on runtime sidecar lease ref-counting for active sessions. Cancel abandoned target loads on shutdown/removal where practical; otherwise ignore stale completions.
+10. Preserve existing live-conversation safety: do not silently retarget an active conversation across Windows/WSL boundaries.
+11. Persist workspace/pane defaults with enough target provenance to avoid replaying a stale Windows-backed default as WSL-backed state. Legacy unscoped model selections should be revalidated against the effective target catalog before fresh-pane startup, not quarantined solely because target provenance is absent.
+12. Preserve exact restored session behavior separately: `SessionRunTarget` remains tied to compatible exact session bindings, and fresh panes continue to ignore `SessionRunTarget`.
 
 ## Validation Plan
 
@@ -72,9 +79,38 @@ This keeps the safety invariant: every fresh pane startup uses a selection backe
 - Tests for different WSL distro not reusing the first WSL catalog/default.
 - Tests for target switch preserving the old model only when it resolves in the new target catalog.
 - Tests for target switch falling back to new target default when the old model is absent.
+- Tests for provider/model match with missing old variant falling back to new target default.
+- Tests for add-workspace, add-pane, manual start, workspace target change, and pane workspace override all using target catalog/default resolution.
+- Tests for the default-model dialog using the clicked workspace's target catalog and reporting target-specific load/failure status.
+- Tests for legacy unscoped persisted defaults being revalidated or cleared without quarantining otherwise valid shell state.
+- Tests for failure scoping: a WSL catalog failure must not poison Windows/local target status, and vice versa.
 - Tests that stale catalog load completion does not overwrite a newer target/default.
+- Tests for workspace removal/shutdown during target catalog load.
 - Risk-targeted runtime/sidecar lease tests only if runtime lease behavior is changed; otherwise product runtime tests are not required for a SampleHost-only catalog cache.
-- Manual UI validation remains required for real Windows/WSL startup UX and sidecar shutdown observation.
+- Normal implementation validation still needs the repo fast suite after code changes.
+- Manual UI validation remains required for real Windows/WSL startup UX, target-specific wording, same-distro reuse, and sidecar shutdown/release observation.
+
+## Max-Confidence Review Synthesis
+
+Review lanes used on 2026-06-04:
+
+- Product/user outcome and SampleHost boundary.
+- Architecture/runtime integration fit.
+- Concurrency, stale async results, and sidecar/catalog lifetime.
+- Persistence, schema compatibility, and target metadata.
+- Validation strategy and UX/status wording.
+
+Human decisions: none. The safe default is to implement target-scoped SampleHost behavior, keep it local to the sample unless a runtime gap is proven, validate old selections against the new target catalog before reuse, and avoid claiming correctness for same-target workspace-local provider config differences.
+
+Material findings folded into this plan:
+
+- Target-scoped catalog/defaults must apply to every startup-capable path, not only seeded startup.
+- Existing persisted model selections and pane `PreferredModel` values are not trustworthy as catalog-backed after a target change; treat them as preferences until revalidated.
+- The workspace default model dialog must become target-aware; otherwise users can still be blocked on non-primary WSL targets.
+- Catalog load state should be single-flight per target and pure data only, with stale completion protection.
+- Catalog failures and status text should be target-scoped.
+- Existing shell-state compatibility should remain non-destructive: do not quarantine valid state only because old model selections lack new target provenance.
+- External endpoint UI expansion remains out of scope unless separately promoted.
 
 ## Out Of Scope For This Plan
 
@@ -90,9 +126,12 @@ This keeps the safety invariant: every fresh pane startup uses a selection backe
 - 2026-06-04: Investigated the reported WSL second-tab block as a read-only source review with three subagent lanes; concluded the immediate issue is SampleHost app-wide catalog/default state, not broken sidecar sharing.
 - 2026-06-04: User accepted the direction to attempt old model reuse only after validating it against the new target catalog, otherwise fall back to the new target catalog default.
 - 2026-06-04: Recorded this target-scoped catalog/default implementation plan; no implementation started.
+- 2026-06-04: Ran five max-confidence read-only review lanes and folded the synthesis into this plan; no implementation started.
 
 ## Manual Blocker And Bypass Ledger
 
 - No current blocker for implementation planning.
+- Human decisions: none before implementation under the target-scoped SampleHost default.
 - Manual Windows/WSL UI validation will be required after implementation because agents should not launch the interactive SampleHost without explicit authorization for that exact launch.
 - If the product later chooses a single host-owned provider/model configuration shared across Windows and WSL, this plan should be narrowed so target catalogs validate availability but do not own independent user-facing defaults.
+- If the product later requires correctness for workspace-local OpenCode config differences inside the same normalized target, add a host-owned config-policy/fingerprint dimension to the catalog key before sharing defaults across those workspaces.
