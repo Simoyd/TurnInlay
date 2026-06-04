@@ -234,7 +234,7 @@ public partial class OpenCodeControl
         {
             Title = "Attach files",
             AllowMultiple = true,
-            SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, WorkspacePath).ConfigureAwait(false),
+            SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, WorkspacePath).ConfigureAwait(true),
         }).ConfigureAwait(false);
 
         if (files.Count == 0)
