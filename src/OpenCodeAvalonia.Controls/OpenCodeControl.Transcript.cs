@@ -84,15 +84,114 @@ public partial class OpenCodeControl
         if (IsTranscriptScrollbarInput(e.Source))
         {
             BeginTranscriptUserScrollInput();
+            return;
+        }
+
+        if (TryGetTranscriptSelectableTextBlock(e.Source) is { } selectableText)
+        {
+            BeginTranscriptSelectableTextFocusSuppression(selectableText);
         }
     }
 
     private void OnTranscriptPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        _transcriptSelectableTextFocusInputActive = false;
+        QueueTranscriptSelectableTextFocusSuppressionCleanup();
+
         if (_transcriptUserScrollActive)
         {
             EndTranscriptUserScrollInput();
         }
+    }
+
+    private void OnTranscriptRequestBringIntoView(object? sender, RequestBringIntoViewEventArgs e)
+    {
+        if (!ShouldSuppressTranscriptSelectableTextBringIntoView(e.TargetObject))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (_transcriptScrollViewer.Offset != _pendingTranscriptSelectableTextFocusOffset)
+        {
+            _transcriptProgrammaticScroll = true;
+            try
+            {
+                _transcriptScrollViewer.Offset = _pendingTranscriptSelectableTextFocusOffset;
+            }
+            finally
+            {
+                _transcriptProgrammaticScroll = false;
+            }
+        }
+    }
+
+    private void BeginTranscriptSelectableTextFocusSuppression(SelectableTextBlock selectableText)
+    {
+        _pendingTranscriptSelectableTextFocusTarget = selectableText;
+        _pendingTranscriptSelectableTextFocusOffset = _transcriptScrollViewer.Offset;
+        _transcriptSelectableTextFocusInputActive = true;
+        _transcriptSelectableTextFocusGeneration++;
+        QueueTranscriptSelectableTextFocusSuppressionCleanup();
+    }
+
+    private void QueueTranscriptSelectableTextFocusSuppressionCleanup()
+    {
+        var generation = _transcriptSelectableTextFocusGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == _transcriptSelectableTextFocusGeneration && !_transcriptSelectableTextFocusInputActive)
+            {
+                ClearTranscriptSelectableTextFocusSuppression();
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void ClearTranscriptSelectableTextFocusSuppression()
+    {
+        _transcriptSelectableTextFocusInputActive = false;
+        _pendingTranscriptSelectableTextFocusTarget = null;
+        _pendingTranscriptSelectableTextFocusOffset = default;
+        _transcriptSelectableTextFocusGeneration++;
+    }
+
+    private bool ShouldSuppressTranscriptSelectableTextBringIntoView(Visual? targetObject)
+    {
+        if (_pendingTranscriptSelectableTextFocusTarget is not { } selectableText || targetObject is null)
+        {
+            return false;
+        }
+
+        return ReferenceEquals(targetObject, selectableText)
+            || targetObject.GetVisualAncestors().Any(ancestor => ReferenceEquals(ancestor, selectableText))
+            || TryGetTranscriptSelectableHitArea(targetObject) is not null;
+    }
+
+    private static SelectableTextBlock? TryGetTranscriptSelectableTextBlock(object? source)
+    {
+        if (source is Visual visual)
+        {
+            return TryGetTranscriptSelectableHitArea(visual)
+                ?? visual.GetVisualAncestors().OfType<SelectableTextBlock>().FirstOrDefault();
+        }
+
+        return source switch
+        {
+            SelectableTextBlock selectableText => selectableText,
+            _ => null,
+        };
+    }
+
+    private static SelectableTextBlock? TryGetTranscriptSelectableHitArea(Visual visual)
+    {
+        if (visual is SelectableTextBlock selectableText && selectableText.Classes.Contains("transcriptSelectableHitArea"))
+        {
+            return selectableText;
+        }
+
+        return visual.GetVisualAncestors()
+            .OfType<SelectableTextBlock>()
+            .FirstOrDefault(block => block.Classes.Contains("transcriptSelectableHitArea"));
     }
 
     private void OnTranscriptDetailExpanderPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -800,6 +899,10 @@ public partial class OpenCodeControl
         _pendingTranscriptDetailAnchorY = 0;
         _pendingTranscriptDetailOffsetY = 0;
         _transcriptDetailAnchorGeneration++;
+        _transcriptSelectableTextFocusInputActive = false;
+        _pendingTranscriptSelectableTextFocusTarget = null;
+        _pendingTranscriptSelectableTextFocusOffset = default;
+        _transcriptSelectableTextFocusGeneration++;
 
         _transcriptProgrammaticScroll = true;
         try
