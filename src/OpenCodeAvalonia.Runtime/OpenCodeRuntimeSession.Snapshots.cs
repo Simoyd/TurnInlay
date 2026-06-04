@@ -1393,6 +1393,57 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
+    private async Task ClearApprovalHistoryForActiveSessionAsync(CancellationToken cancellationToken)
+    {
+        lock (_approvalHistorySync)
+        {
+            _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
+        }
+
+        var filePath = GetSessionApprovalHistoryFilePath();
+        if (filePath is null || !CanPersistApprovalHistory())
+        {
+            return;
+        }
+
+        try
+        {
+            var directory = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(directory);
+            var document = new ApprovalHistoryDocument(
+                ApprovalHistorySchemaVersion,
+                GetWorkspaceStorageIdentity(),
+                SessionId,
+                Array.Empty<OpenCodeApprovalHistoryRecord>());
+            var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
+            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                File.Delete(filePath);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new InvalidOperationException("Failed to clear session approval history before starting a new conversation.", ex);
+        }
+    }
+
     private async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryRecordsAsync(CancellationToken cancellationToken)
     {
         if (!CanPersistApprovalHistory())

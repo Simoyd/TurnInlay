@@ -24,9 +24,19 @@ Out of scope: approval-policy editing, revocation, global/cross-session auto-acc
 - [x] Added focused runtime storage proof that approval history survives restart/reload with autosave disabled under host-approved storage root.
 - [x] Added focused runtime proof for matching restart auto-reuse and fail-closed behavior for different permission, different pattern sequence, non-Always history, and disabled persistence.
 - [x] Updated control contract, product boundary, current-state, and compatibility docs for the new approval manager/storage seam and non-goals.
+- [x] Added `/new`/new-conversation reset behavior that clears control-visible approval manager history and built-in in-memory/persisted approval history for the previous active session before the runtime drops that session id.
+- [x] Added focused control and runtime tests proving `/new` clears manager-visible approval records and prevents persisted `Always allowed` grant reuse after restart.
 
 ## Validation
 
+- 2026-06-04 revision for `/new` approval clearing:
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerNewClearsApprovalManagerHistoryForControlOwnedSession|FullyQualifiedName~ComposerExecutesNew"`: passed, 3 tests. A parallel focused run emitted one transient MSBuild copy retry warning while another test project was building `OpenCodeAvalonia.Runtime.dll`; the command recovered and passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistoryAlwaysGrantClearedByStartNewConversationBeforeRestart|FullyQualifiedName~ApprovalHistoryAlwaysGrantAutoRepliesMatchingPendingApprovalAfterRestart"`: passed, 2 tests.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistory"`: passed, 8 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager|FullyQualifiedName~ComposerNewClearsApprovalManagerHistoryForControlOwnedSession"`: passed, 5 tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `git diff --check`: passed.
+- Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)$`: passed.
 - 2026-06-04 revision for persisted `Always allowed` grant reuse:
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistory"`: passed, 7 tests.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ApprovalManager"`: passed, 4 tests.

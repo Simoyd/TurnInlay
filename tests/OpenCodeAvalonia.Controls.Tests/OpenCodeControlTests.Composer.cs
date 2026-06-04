@@ -1942,6 +1942,60 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerNewClearsApprovalManagerHistoryForControlOwnedSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var records = new[]
+            {
+                CreateApprovalHistoryRecord("approval-old-always", OpenCodeApprovalRecordStatus.AlwaysAllowed, DateTimeOffset.UtcNow.AddMinutes(-2)),
+                CreateApprovalHistoryRecord("approval-old-once", OpenCodeApprovalRecordStatus.AllowedOnce, DateTimeOffset.UtcNow.AddMinutes(-1)),
+            };
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetApprovalHistoryForTest(records);
+            var control = new OpenCodeControl
+            {
+                WorkspacePath = workspace.Path,
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(fakeSession)));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(
+                () => ReadStringProperty(control.DataContext!, "ApprovalManageMenuText") == "Manage approvals (2)",
+                TimeSpan.FromSeconds(2));
+
+            await OpenSessionMenuAsync(control);
+            control.FindControl<Button>("ManageApprovalsButton")!
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
+            Assert.Equal(2, ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").Count());
+
+            composer!.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            await WaitUntilAsync(
+                () => !ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").Any()
+                    && ReadStringProperty(control.DataContext!, "ApprovalManageMenuText") == "Manage approvals (0)",
+                TimeSpan.FromSeconds(2));
+            Assert.False(control.FindControl<Grid>("ApprovalsManagerOverlay")!.IsVisible);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText()
     {
         await _session.Dispatch(async () =>

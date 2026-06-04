@@ -1111,6 +1111,11 @@ public partial class OpenCodeControl : UserControl
         });
 
         await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _viewModel.ClearApprovalHistoryRecords();
+            _viewModel.CloseApprovalsManager();
+        });
     }
 
     private async Task CopyShareUriAsync(Uri shareUri, string successMessage, CancellationToken cancellationToken)

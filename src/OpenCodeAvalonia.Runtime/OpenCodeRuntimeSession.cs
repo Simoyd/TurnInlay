@@ -653,6 +653,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                await ClearApprovalHistoryForActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+
                 await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
