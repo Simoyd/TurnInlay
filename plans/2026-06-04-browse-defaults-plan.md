@@ -41,6 +41,8 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [passed] Final review fix conflict-marker scan for `<<<<<<<`/`>>>>>>>`; no matches.
 - [passed] Latest integration `git diff --check` after merging `origin/dev` `ad740f7a369561ca4e746404de8c9c7b7a20c33a`; no whitespace errors.
 - [passed] Latest integration `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`322`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
+- [passed] Latest integration `git merge-base --is-ancestor origin/dev HEAD`; exit code `0`, proving `origin/dev` is contained in the task branch.
+- [passed] Latest integration `git diff --name-status origin/dev..HEAD`; limited to browse-default implementation files, browse tests, and `plans/2026-06-04-browse-defaults-plan.md`, with transcript selection-scroll files absent from the task diff.
 - [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
 - [failed] Parallel focused test execution reproduced the same Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial rerun passed.
 - [failed] One fast-suite run failed in `PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState`; exact rerun passed and the final fast-suite rerun passed.
