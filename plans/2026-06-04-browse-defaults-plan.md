@@ -24,6 +24,7 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [x] Ran final focused and fast-suite validation after the final review fixes and recorded exact results.
 - [x] Integrated current `origin/dev` `ad740f7a369561ca4e746404de8c9c7b7a20c33a` into `ai/browse-defaults`, producing merge commit `616289ef220143e32af46f09e52ee94b1de80032` with no conflicts and preserving the transcript selection-scroll integration work.
 - [x] Ran latest post-integration diff-scope, ancestry, whitespace, and fast-suite validation and recorded exact results.
+- [x] Recorded final handoff validation evidence for final-review accepted HEAD `9462e4f87f5fc45fc22a0afa3fa65d721f25032a`, including the transient runtime fast-suite failure, isolated rerun, runtime-project pass, and final full fast-suite rerun.
 
 ## Validation Ledger
 
@@ -43,6 +44,10 @@ Implement consistent picker initial-location behavior for audited local and mana
 - [passed] Latest integration `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; passed across Core (`16`), Runtime (`510`), Controls (`322`), DebugHost (`72`), ZellijSampleHost (`190`), and LspBroker (`13`) tests.
 - [passed] Latest integration `git merge-base --is-ancestor origin/dev HEAD`; exit code `0`, proving `origin/dev` is contained in the task branch.
 - [passed] Latest integration `git diff --name-status origin/dev..HEAD`; limited to browse-default implementation files, browse tests, and `plans/2026-06-04-browse-defaults-plan.md`, with transcript selection-scroll files absent from the task diff.
+- [failed] Final handoff first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` run failed `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions` with Expected `1` Actual `2`; treated as transient/runtime flake because follow-up validation passed.
+- [passed] Final handoff isolated rerun of `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions` passed.
+- [passed] Final handoff runtime-project validation passed after the transient runtime flake.
+- [passed] Final handoff final full fast-suite rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed with `1123` passed.
 - [failed] Initial `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostManagedWslTests"` hit an Avalonia/MSBuild PDB file-lock build error before test execution; rerun serially passed.
 - [failed] Parallel focused test execution reproduced the same Avalonia/MSBuild PDB file-lock build error for Controls before test execution; serial rerun passed.
 - [failed] One fast-suite run failed in `PaneTabDefaultResetButtonClearsOverrideAndPersistedOverrideState`; exact rerun passed and the final fast-suite rerun passed.
