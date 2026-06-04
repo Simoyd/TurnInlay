@@ -58,7 +58,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Zellij SampleHost default shell-state persistence, simplified workspace default model UX, and exact-session run-target metadata | `plans/2026-05-25-zellij-samplehost-default-persistence-plan.md`, `plans/2026-05-25-samplehost-simplified-default-model-ux-plan.md`, and restored exact-session run-target fix plan in `plans/2026-05-25-samplehost-restored-run-target-plan.md` |
 | Zellij SampleHost button density and composer Stop/Send visual cleanup | `plans/2026-05-31-zellij-samplehost-button-density-plan.md` |
 | Zellij SampleHost persistence/recovery crash-hardening investigation | `plans/2026-05-25-samplehost-persistence-recovery-investigation.md` |
-| Zellij SampleHost startup model catalog selector follow-up | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md` |
+| Zellij SampleHost startup model catalog selector follow-up | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md`; target-scoped Windows/WSL catalog/default follow-up in `plans/2026-06-04-target-scoped-model-catalog-plan.md` |
 | Control workspace/type-first startup and Zellij startup follow-up | Implemented locally by `plans/2026-05-29-control-workspace-type-first-startup-plan.md`; narrower predecessor `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` is planning evidence for the Zellij catalog/pane-startup sub-slice |
 | Async UI reactivity and pane hydration scheduling | `plans/2026-05-31-async-ui-reactivity-plan.md` |
 | Zellij SampleHost responsive workspace/layout/pane refresh planning | `plans/2026-05-29-zellij-responsive-refresh-plan.md` |
