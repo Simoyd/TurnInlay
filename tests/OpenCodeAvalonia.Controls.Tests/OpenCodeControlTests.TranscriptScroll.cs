@@ -293,6 +293,75 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(90);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 680,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.38, settle: true);
+
+            var before = ReadScrollState(scrollViewer);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+            var selectableText = window.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .Where(block => block.IsVisible && block.Classes.Contains("transcriptSelectableHitArea"))
+                .FirstOrDefault(block => IsWithinTranscriptViewport(block, scrollViewer));
+            Assert.NotNull(selectableText);
+
+            InvokeNonPublicHandler(control, "BeginTranscriptSelectableTextFocusSuppression", selectableText!);
+            var bringIntoView = new RequestBringIntoViewEventArgs
+            {
+                RoutedEvent = Control.RequestBringIntoViewEvent,
+                TargetObject = selectableText!,
+                TargetRect = new Rect(selectableText!.Bounds.Size),
+                Source = selectableText,
+            };
+
+            selectableText.RaiseEvent(bringIntoView);
+            await WaitForLayoutAsync(2);
+
+            var after = ReadScrollState(scrollViewer);
+            Assert.True(bringIntoView.Handled);
+            Assert.InRange(Math.Abs(after.OffsetY - before.OffsetY), 0, 0.5);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+
+        static bool IsWithinTranscriptViewport(Control control, ScrollViewer scrollViewer)
+        {
+            if (control.Bounds.Width <= 0 || control.Bounds.Height <= 0)
+            {
+                return false;
+            }
+
+            var point = control.TranslatePoint(new Point(0, 0), scrollViewer);
+            return point is { } topLeft
+                && topLeft.Y >= 0
+                && topLeft.Y + control.Bounds.Height <= scrollViewer.Viewport.Height;
+        }
+    }
+
+    [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowsOnlyWhileUserRemainsAtBottom()
