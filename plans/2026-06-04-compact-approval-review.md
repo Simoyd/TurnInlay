@@ -36,7 +36,7 @@ Out of scope: approval-policy editing, revocation, global/cross-session auto-acc
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalHistoryPersistsAcrossRuntimeRestartUnderStorageRoot"`: passed, 1 test.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: initially failed on an expected updated header-layout assertion and a Zellij fixed-delay hydration race; exact reruns passed after fixes, and the final fast-suite rerun passed.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderApprovalAndMenuButtonsStayAdjacentToTitleAndToolbarContentRightAligned"`: passed for the previous header layout assertion before this revision removed that approvals header control.
-- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose"`: failed before the test used render hydration instead of a fixed delay; passed after the test update.
+- `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~WorkspaceAndPaneMenusShowManagedWslTargetAuthorityAndServerPath"`: failed before the test used render hydration instead of a fixed delay; passed after the test update.
 - `git diff --check`: passed.
 - Exact conflict-marker scan with `^(<<<<<<< .+|=======$|>>>>>>> .+)`: passed. A broader preliminary scan reported a Markdown heading underline false positive in `OpenCodeMarkdownRendererTests.cs`.
 
