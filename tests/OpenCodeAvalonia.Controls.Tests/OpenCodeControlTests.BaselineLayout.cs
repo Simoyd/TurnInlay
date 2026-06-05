@@ -1062,6 +1062,7 @@ public sealed partial class OpenCodeControlTests
 
             var toolbarPanel = control.FindControl<Border>("ToolbarPanel")!;
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock")!;
+            Assert.Null(control.FindControl<Button>("ApprovalsButton"));
             var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter")!;
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock")!;
@@ -1072,7 +1073,8 @@ public sealed partial class OpenCodeControlTests
             var presenterBounds = GetBoundsRelativeTo(toolbarPresenter, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
 
-            Assert.InRange(menuBounds.Left - titleBounds.Right, 0, ReadResource<double>(control, "OpenCodeControlHeaderIdentityGap") + 1);
+            var headerGap = ReadResource<double>(control, "OpenCodeControlHeaderIdentityGap") + 1;
+            Assert.InRange(menuBounds.Left - titleBounds.Right, 0, headerGap);
             Assert.Equal("--", contextSize.Text);
             Assert.Equal("Context size", AutomationProperties.GetName(contextSize));
             Assert.Equal(contextSize.Text, AutomationProperties.GetHelpText(contextSize));

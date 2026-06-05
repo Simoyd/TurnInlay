@@ -61,110 +61,112 @@ internal sealed class OpenCodeQuestionRequestViewItem
 
 
 
-internal sealed class OpenCodeDecisionReviewItem
-
+internal sealed class OpenCodeApprovalReviewItem
 {
-
-    private OpenCodeDecisionReviewItem(string requestId, string kind, string summary, string detail, string status, bool isPending)
-
+    private OpenCodeApprovalReviewItem(
+        string requestId,
+        string status,
+        string permission,
+        IReadOnlyList<string> patterns,
+        string? toolCallId,
+        string? messageId,
+        string decisionText,
+        string? decisionMessage,
+        bool isPending)
     {
-
         RequestId = requestId;
-
-        Kind = kind;
-
-        Summary = summary;
-
-        Detail = detail;
-
         Status = status;
-
+        Permission = permission;
+        Patterns = patterns;
+        ToolCallId = toolCallId;
+        MessageId = messageId;
+        DecisionText = decisionText;
+        DecisionMessage = decisionMessage;
         IsPending = isPending;
-
     }
-
-
 
     public string RequestId { get; }
 
-
-
-    public string Kind { get; }
-
-
-
-    public string Summary { get; }
-
-
-
-    public string Detail { get; }
-
-
-
     public string Status { get; }
 
+    public string Permission { get; }
 
+    public IReadOnlyList<string> Patterns { get; }
+
+    public string? ToolCallId { get; }
+
+    public string? MessageId { get; }
+
+    public string DecisionText { get; }
+
+    public string? DecisionMessage { get; }
 
     public bool IsPending { get; }
 
+    public bool HasDecisionMessage => !string.IsNullOrWhiteSpace(DecisionMessage);
 
-
-    public string AutomationName => $"{Status} {Kind} decision";
-
-
-
-    public static OpenCodeDecisionReviewItem ForPendingApproval(string requestId, string permission, string patterns)
-
+    public string PatternSummary => Patterns.Count switch
     {
+        0 => "No patterns recorded",
+        1 => Patterns[0],
+        _ => $"{Patterns.Count} patterns: {string.Join(", ", Patterns.Take(3))}{(Patterns.Count > 3 ? ", ..." : string.Empty)}",
+    };
 
-        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, patterns, "Pending", true);
+    public string PatternDetail => Patterns.Count == 0 ? "No patterns recorded" : string.Join(Environment.NewLine, Patterns);
 
+    public string ToolContext => string.IsNullOrWhiteSpace(ToolCallId) ? "Tool: not recorded" : $"Tool: {ToolCallId}";
+
+    public string MessageContext => string.IsNullOrWhiteSpace(MessageId) ? "Message: not recorded" : $"Message: {MessageId}";
+
+    public string AutomationName => $"{Status} approval {Permission}";
+
+    public static OpenCodeApprovalReviewItem ForPending(OpenCodeApprovalRequest request)
+    {
+        return new OpenCodeApprovalReviewItem(
+            request.RequestId,
+            "Pending",
+            request.Permission,
+            request.Patterns,
+            request.ToolCallId,
+            request.MessageId,
+            "Waiting for operator response",
+            null,
+            isPending: true);
     }
 
-
-
-    public static OpenCodeDecisionReviewItem ForPendingQuestion(string requestId, string title)
-
+    public static OpenCodeApprovalReviewItem ForHistory(OpenCodeApprovalHistoryRecord record)
     {
-
-        return new OpenCodeDecisionReviewItem(requestId, "Question", title, "Waiting for operator input", "Pending", true);
-
+        return new OpenCodeApprovalReviewItem(
+            record.RequestId,
+            FormatStatus(record.Status),
+            record.Permission,
+            record.Patterns,
+            record.ToolCallId,
+            record.MessageId,
+            FormatDecision(record),
+            record.DecisionMessage,
+            isPending: false);
     }
 
-
-
-    public static OpenCodeDecisionReviewItem ForApprovalResult(string requestId, OpenCodeApprovalReply reply, string permission)
-
+    private static string FormatStatus(OpenCodeApprovalRecordStatus status)
     {
-
-        var status = reply switch
-
+        return status switch
         {
-
-            OpenCodeApprovalReply.Once => "Allowed once",
-
-            OpenCodeApprovalReply.Always => "Always allowed",
-
-            OpenCodeApprovalReply.Reject => "Rejected",
-
-            _ => reply.ToString(),
-
+            OpenCodeApprovalRecordStatus.Pending => "Pending",
+            OpenCodeApprovalRecordStatus.AllowedOnce => "Allowed once",
+            OpenCodeApprovalRecordStatus.AlwaysAllowed => "Always allowed",
+            OpenCodeApprovalRecordStatus.Rejected => "Rejected",
+            _ => status.ToString(),
         };
-
-        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, "Current session only", status, false);
-
     }
 
-
-
-    public static OpenCodeDecisionReviewItem ForQuestionResult(string requestId, string summary, bool dismissed)
-
+    private static string FormatDecision(OpenCodeApprovalHistoryRecord record)
     {
-
-        return new OpenCodeDecisionReviewItem(requestId, "Question", summary, "Current session only", dismissed ? "Dismissed" : "Answered", false);
-
+        var status = FormatStatus(record.Status);
+        return record.ResolvedAtUtc is null
+            ? status
+            : $"{status} at {record.ResolvedAtUtc.Value.LocalDateTime:g}";
     }
-
 }
 
 

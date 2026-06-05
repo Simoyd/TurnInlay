@@ -41,6 +41,7 @@ public partial class OpenCodeControl
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
+        var approvalHistoryLoadVersion = InvalidateApprovalHistoryLoads();
         _shareConsentAccepted = false;
         ResetTranscriptInteractionState();
 
@@ -50,11 +51,13 @@ public partial class OpenCodeControl
         }
 
         QueueSyncFromSession(OpenCodeControlSyncScope.All);
+        _ = LoadApprovalHistoryForSessionAsync(session, approvalHistoryLoadVersion);
     }
 
     private (IOpenCodeSession? Session, bool OwnsSession) ResetBoundSession()
     {
         Interlocked.Increment(ref _lifecycleVersion);
+        InvalidateApprovalHistoryLoads();
         ResetHostBridgeAwaitState();
         var previous = _activeSession;
         var previousOwnsSession = _ownsSession;
@@ -87,7 +90,8 @@ public partial class OpenCodeControl
         ClearPromptHistory();
         _selectedFileMentions.Clear();
         ResetTranscriptInteractionState();
-        _viewModel.ClearDecisionReviewRecords();
+        _viewModel.ClearApprovalHistoryRecords();
+        _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
@@ -498,7 +502,7 @@ public partial class OpenCodeControl
                 && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
             {
                 await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
-                await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForApprovalResult(request.RequestId, decision.Reply, request.Permission)));
+                await RecordApprovalDecisionForReviewAsync(originatingSession, request, decision, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)
@@ -527,7 +531,6 @@ public partial class OpenCodeControl
                 && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
             {
                 await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
-                await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(request.RequestId, "Host bridge answered", dismissed: false)));
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)

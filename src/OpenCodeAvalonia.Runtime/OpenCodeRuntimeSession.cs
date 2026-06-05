@@ -31,7 +31,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
-    IOpenCodeTranscriptWorkBoundarySession
+    IOpenCodeTranscriptWorkBoundarySession,
+    IOpenCodeApprovalHistorySession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -52,7 +53,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private const int MaxStoredRawPayloadChars = 4000;
     private const int MaxRuntimeOwnedErrorTextChars = 2000;
     private const int RuntimeTerminalPromptRowsSchemaVersion = 1;
+    private const int ApprovalHistorySchemaVersion = 1;
     private const int MaxRuntimeTerminalPromptRowsPerSession = 128;
+    private const int MaxApprovalHistoryPatterns = 32;
+    private const int MaxApprovalHistoryTextChars = 1000;
     private const string RuntimeTerminalPromptMetadataSourceKey = "source";
     private const string RuntimeTerminalPromptErrorSource = "opencodeavalonia_runtime_prompt_error";
     private const string RuntimeTerminalPromptInterruptedSource = "opencodeavalonia_runtime_prompt_interrupted";
@@ -90,6 +94,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _streamingDeltaFlushSync = new();
     private readonly object _stagedContextSync = new();
     private readonly object _diagnosticSync = new();
+    private readonly object _approvalHistorySync = new();
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
     private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
@@ -143,6 +148,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private OpenCodeQuestionRequest? _livePendingQuestion;
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
+    private IReadOnlyList<OpenCodeApprovalHistoryRecord> _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
     private OpenCodeSessionSnapshot? _lastRecoverableSnapshot;
     private string? _lastAutosaveFingerprint;
     private Uri? _shareUri;
@@ -400,6 +406,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; private set; }
 
+    public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory
+    {
+        get
+        {
+            lock (_approvalHistorySync)
+            {
+                return _approvalHistory;
+            }
+        }
+    }
+
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
     public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
@@ -636,6 +653,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                await ClearApprovalHistoryForActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+
                 await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
@@ -2033,12 +2052,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (_restoredPendingApproval is not null
             && string.Equals(_restoredPendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal))
         {
+            var request = _restoredPendingApproval;
             _restoredPendingApproval = null;
             _restoredMessagePrefix.Add(CreateNoticeMessage(
                 "restored-approval-resolved",
                 $"Restored approval '{decision.RequestId}' was answered with '{decision.Reply}'."));
             RebuildCombinedState();
             SetState(OpenCodeSessionState.Ready, "Ready");
+            if (request is not null)
+            {
+                await RecordApprovalDecisionAsync(request, decision, cancellationToken).ConfigureAwait(false);
+            }
+
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(OpenCodeSessionChangeKind.Transcript);
             NotifyChanged(OpenCodeSessionChangeKind.Approval);
@@ -2047,14 +2072,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         EnsureCurrentPendingApprovalRequest(decision.RequestId);
+        var pendingApproval = _livePendingApproval!;
 
-        var reply = decision.Reply switch
-        {
-            OpenCodeApprovalReply.Once => "once",
-            OpenCodeApprovalReply.Always => "always",
-            OpenCodeApprovalReply.Reject => "reject",
-            _ => throw new ArgumentOutOfRangeException(nameof(decision)),
-        };
+        var reply = MapApprovalReplyToSidecarReply(decision.Reply);
 
         try
         {
@@ -2063,6 +2083,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 reply,
                 message = decision.Message ?? string.Empty,
             }, cancellationToken).ConfigureAwait(false);
+            await RecordApprovalDecisionAsync(pendingApproval, decision, cancellationToken).ConfigureAwait(false);
             var changedKind = await ClearResolvedLiveOperatorStateAsync(decision.RequestId, questionRequestId: null, cancellationToken).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {
@@ -2080,6 +2101,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static string MapApprovalReplyToSidecarReply(OpenCodeApprovalReply reply)
+    {
+        return reply switch
+        {
+            OpenCodeApprovalReply.Once => "once",
+            OpenCodeApprovalReply.Always => "once",
+            OpenCodeApprovalReply.Reject => "reject",
+            _ => throw new ArgumentOutOfRangeException(nameof(reply)),
+        };
     }
 
     public async Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
@@ -8505,7 +8537,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 continue;
             }
 
-            return new OpenCodeApprovalRequest(
+            var request = new OpenCodeApprovalRequest(
                 item.GetProperty("id").GetString()!,
                 SessionId,
                 item.GetProperty("permission").GetString() ?? string.Empty,
@@ -8521,9 +8553,96 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 item.TryGetProperty("metadata", out var metadata)
                     ? metadata.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.ToString(), StringComparer.Ordinal)
                     : new Dictionary<string, string>(StringComparer.Ordinal));
+
+            return await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false)
+                ? null
+                : request;
         }
 
         return null;
+    }
+
+    private async Task<bool> TryReusePersistedAlwaysApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsSafePendingApprovalForReuse(request))
+        {
+            return false;
+        }
+
+        var records = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        var matchingGrant = records.LastOrDefault(record => IsReusableAlwaysApprovalGrant(record, request));
+        if (matchingGrant is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/permission/{request.RequestId}/reply", new
+            {
+                reply = MapApprovalReplyToSidecarReply(OpenCodeApprovalReply.Always),
+                message = string.Empty,
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+
+        await RecordApprovalDecisionAsync(
+            request,
+            new OpenCodeApprovalDecision(
+                request.RequestId,
+                OpenCodeApprovalReply.Always,
+                $"Automatically reused matching session grant from {matchingGrant.RequestId}"),
+            cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private static bool IsReusableAlwaysApprovalGrant(OpenCodeApprovalHistoryRecord record, OpenCodeApprovalRequest request)
+    {
+        return record.Status == OpenCodeApprovalRecordStatus.AlwaysAllowed
+               && record.Reply == OpenCodeApprovalReply.Always
+               && string.Equals(record.SessionId, request.SessionId, StringComparison.Ordinal)
+               && string.Equals(record.Permission, request.Permission, StringComparison.Ordinal)
+               && ApprovalPatternsEqual(record.Patterns, request.Patterns);
+    }
+
+    private static bool IsSafePendingApprovalForReuse(OpenCodeApprovalRequest request)
+    {
+        return !string.IsNullOrWhiteSpace(request.RequestId)
+               && !string.IsNullOrWhiteSpace(request.SessionId)
+               && !string.IsNullOrWhiteSpace(request.Permission)
+               && request.Patterns is not null
+               && request.Patterns.Count <= MaxApprovalHistoryPatterns
+               && IsSafeApprovalHistoryText(request.RequestId)
+               && IsSafeApprovalHistoryText(request.SessionId)
+               && IsSafeApprovalHistoryText(request.Permission)
+               && request.Patterns.All(pattern => !string.IsNullOrWhiteSpace(pattern) && IsSafeApprovalHistoryText(pattern))
+               && IsSafeApprovalHistoryText(request.ToolCallId)
+               && IsSafeApprovalHistoryText(request.MessageId);
+    }
+
+    private static bool ApprovalPatternsEqual(IReadOnlyList<string> grantPatterns, IReadOnlyList<string> requestPatterns)
+    {
+        if (grantPatterns.Count != requestPatterns.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < grantPatterns.Count; index++)
+        {
+            if (!string.Equals(grantPatterns[index], requestPatterns[index], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<OpenCodeQuestionRequest?> LoadPendingQuestionAsync(CancellationToken cancellationToken)

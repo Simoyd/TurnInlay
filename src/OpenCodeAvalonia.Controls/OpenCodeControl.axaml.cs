@@ -155,6 +155,7 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _toolbarPresenter;
     private readonly ContentPresenter _toolbarDetailPresenter;
+    private readonly Grid _approvalsManagerOverlay;
     private readonly Button _sessionMenuButton;
     private readonly StackPanel _toolbarDetailMenuSection;
     private readonly OpenCodeWorkspaceSelector _workspaceSelector;
@@ -210,6 +211,7 @@ public partial class OpenCodeControl : UserControl
     private CancellationTokenSource _hostBridgeCts = new();
     private long _lifecycleVersion;
     private long _hostBridgeVersion;
+    private long _approvalHistoryLoadVersion;
     private bool _ownsSession;
     private Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>> _startBuiltInSessionAsync = OpenCodeRuntime.StartSessionAsync;
     private Task? _automaticStartupTask;
@@ -316,6 +318,7 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
+        _approvalsManagerOverlay = this.FindControl<Grid>("ApprovalsManagerOverlay") ?? throw new InvalidOperationException("ApprovalsManagerOverlay was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
         _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");
         _workspaceSelector = this.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector") ?? throw new InvalidOperationException("WorkspaceSelector was not found.");
@@ -1115,6 +1118,12 @@ public partial class OpenCodeControl : UserControl
         });
 
         await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            InvalidateApprovalHistoryLoads();
+            _viewModel.ClearApprovalHistoryRecords();
+            _viewModel.CloseApprovalsManager();
+        });
     }
 
     private async Task CopyShareUriAsync(Uri shareUri, string successMessage, CancellationToken cancellationToken)

@@ -3171,6 +3171,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             StubSeededPaneLifecycle(window);
             window.Show();
             await WaitForRenderHydrationAsync(window);
+            await WaitUntilAsync(() => window.Tabs[0].Panes[0].Control.ToolbarDetailContent is Grid);
 
             var selectButton = FindButton(window, "Select workspace Managed WSL");
             Assert.Contains("Managed Ubuntu WSL: Ubuntu", AutomationProperties.GetHelpText(selectButton), StringComparison.Ordinal);

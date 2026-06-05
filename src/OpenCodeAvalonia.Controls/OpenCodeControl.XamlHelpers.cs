@@ -191,13 +191,13 @@ internal sealed class HeaderIdentityPanel : Panel
     {
         var status = Children.Count > 0 ? Children[0] : null;
         var title = Children.Count > 1 ? Children[1] : null;
-        var menu = Children.Count > 2 ? Children[2] : null;
+        var action = Children.Count > 2 ? Children[2] : null;
         var infinite = new Size(double.PositiveInfinity, availableSize.Height);
 
         MeasureIfVisible(status, infinite);
-        MeasureIfVisible(menu, infinite);
+        MeasureIfVisible(action, infinite);
 
-        var fixedWidth = GetVisibleWidth(status) + GetVisibleWidth(menu) + GetVisibleGap(status, title) + GetVisibleGap(title, menu);
+        var fixedWidth = GetVisibleWidth(status) + GetVisibleWidth(action) + GetVisibleGap(status, title) + GetVisibleGap(title, action);
         var titleWidth = double.IsInfinity(availableSize.Width)
             ? double.PositiveInfinity
             : Math.Max(0, availableSize.Width - fixedWidth);
@@ -209,14 +209,14 @@ internal sealed class HeaderIdentityPanel : Panel
             desiredWidth = Math.Min(desiredWidth, availableSize.Width);
         }
 
-        return new Size(desiredWidth, Math.Max(GetVisibleHeight(status), Math.Max(GetVisibleHeight(title), GetVisibleHeight(menu))));
+        return new Size(desiredWidth, Math.Max(GetVisibleHeight(status), Math.Max(GetVisibleHeight(title), GetVisibleHeight(action))));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         var status = Children.Count > 0 ? Children[0] : null;
         var title = Children.Count > 1 ? Children[1] : null;
-        var menu = Children.Count > 2 ? Children[2] : null;
+        var action = Children.Count > 2 ? Children[2] : null;
         var x = 0d;
 
         if (IsVisibleLayoutChild(status))
@@ -226,20 +226,20 @@ internal sealed class HeaderIdentityPanel : Panel
             x += size.Width + GetVisibleGap(status, title);
         }
 
-        var menuWidth = GetVisibleWidth(menu);
-        var menuGap = GetVisibleGap(title, menu);
+        var actionWidth = GetVisibleWidth(action);
+        var menuGap = GetVisibleGap(title, action);
         if (IsVisibleLayoutChild(title))
         {
-            var availableTitleWidth = Math.Max(0, finalSize.Width - x - menuGap - menuWidth);
+            var availableTitleWidth = Math.Max(0, finalSize.Width - x - menuGap - actionWidth);
             var titleWidth = Math.Min(title!.DesiredSize.Width, availableTitleWidth);
             title.Arrange(new Rect(x, CenterY(finalSize.Height, title.DesiredSize.Height), titleWidth, title.DesiredSize.Height));
             x += titleWidth + menuGap;
         }
 
-        if (IsVisibleLayoutChild(menu))
+        if (IsVisibleLayoutChild(action))
         {
-            var size = menu!.DesiredSize;
-            menu.Arrange(new Rect(Math.Min(x, Math.Max(0, finalSize.Width - size.Width)), CenterY(finalSize.Height, size.Height), size.Width, size.Height));
+            var size = action!.DesiredSize;
+            action.Arrange(new Rect(Math.Min(x, Math.Max(0, finalSize.Width - size.Width)), CenterY(finalSize.Height, size.Height), size.Width, size.Height));
         }
 
         return finalSize;

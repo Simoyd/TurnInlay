@@ -92,7 +92,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -146,6 +146,8 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
 
         public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; set; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+
+        public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; private set; } = Array.Empty<OpenCodeApprovalHistoryRecord>();
 
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
@@ -226,6 +228,10 @@ console.log("markdown");
         public Exception? RetryException { get; set; }
 
         public Exception? ImportSnapshotException { get; set; }
+
+        public TaskCompletionSource<bool>? LoadApprovalHistoryStarted { get; set; }
+
+        public TaskCompletionSource<IReadOnlyList<OpenCodeApprovalHistoryRecord>>? LoadApprovalHistoryRelease { get; set; }
 
         public static FakeSession CreateBaseline()
         {
@@ -1042,6 +1048,12 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Approval);
         }
 
+        public void SetApprovalHistoryForTest(IEnumerable<OpenCodeApprovalHistoryRecord> records)
+        {
+            ApprovalHistory = records.ToArray();
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
         public void ApplyCombinedTranscriptAndApprovalChange(string messageId, string text, string requestId)
         {
             Messages = Messages
@@ -1355,6 +1367,48 @@ var value = {index};
             State = OpenCodeSessionState.Ready;
             StatusText = "Ready";
             RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            return Task.CompletedTask;
+        }
+
+        public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
+        {
+            LoadApprovalHistoryStarted?.TrySetResult(true);
+            if (LoadApprovalHistoryRelease is { } release)
+            {
+                return await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return ApprovalHistory;
+        }
+
+        public Task RecordApprovalDecisionAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            var status = decision.Reply switch
+            {
+                OpenCodeApprovalReply.Once => OpenCodeApprovalRecordStatus.AllowedOnce,
+                OpenCodeApprovalReply.Always => OpenCodeApprovalRecordStatus.AlwaysAllowed,
+                OpenCodeApprovalReply.Reject => OpenCodeApprovalRecordStatus.Rejected,
+                _ => throw new ArgumentOutOfRangeException(nameof(decision)),
+            };
+            var recordedAt = DateTimeOffset.UtcNow;
+            var record = new OpenCodeApprovalHistoryRecord(
+                request.RequestId,
+                request.SessionId,
+                request.Permission,
+                request.Patterns,
+                request.ToolCallId,
+                request.MessageId,
+                status,
+                recordedAt)
+            {
+                Reply = decision.Reply,
+                DecisionMessage = decision.Message,
+                ResolvedAtUtc = recordedAt,
+            };
+            ApprovalHistory = ApprovalHistory
+                .Where(existing => !string.Equals(existing.RequestId, request.RequestId, StringComparison.Ordinal))
+                .Append(record)
+                .ToArray();
             return Task.CompletedTask;
         }
 

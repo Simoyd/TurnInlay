@@ -59,6 +59,7 @@
                           <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Actions" />
                             <Button x:Name="CommandPaletteButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
+                            <Button x:Name="ManageApprovalsButton" Classes="ocaChrome ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnManageApprovalsClick" Content="{Binding ApprovalManageMenuText}" ToolTip.Tip="{Binding ApprovalSummaryText}" automation:AutomationProperties.Name="Manage session approvals" automation:AutomationProperties.HelpText="{Binding ApprovalSummaryText}" />
                           </StackPanel>
 
                           <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False" ClipToBounds="True">
@@ -741,35 +742,6 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="DecisionReviewCard"
-                       IsVisible="{Binding HasDecisionReviewItems}"
-                       Padding="{DynamicResource OpenCodeControlComposerCardPadding}"
-                      Background="#171F2A"
-                      BorderBrush="#2C394A"
-                      BorderThickness="1"
-                      CornerRadius="14"
-                      automation:AutomationProperties.Name="Decision review">
-                 <StackPanel Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
-                  <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Decision review" />
-                  <ItemsControl x:Name="DecisionReviewItems" ItemsSource="{Binding DecisionReviewItems}">
-                    <ItemsControl.ItemTemplate>
-                       <DataTemplate x:DataType="controls:OpenCodeDecisionReviewItem">
-                        <Border Margin="{DynamicResource OpenCodeControlDecisionItemMargin}" Padding="{DynamicResource OpenCodeControlDecisionItemPadding}" Background="#1C2632" BorderBrush="#334256" BorderThickness="1" CornerRadius="10" automation:AutomationProperties.Name="{Binding AutomationName}">
-                          <Grid ColumnDefinitions="86,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlDecisionItemGap}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Status}" />
-                            <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlDecisionItemTextGap}">
-                              <TextBlock Classes="ocaChrome" FontSize="12" FontWeight="SemiBold" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
-                              <TextBlock FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Kind}" />
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-
               <Border x:Name="ShareConfirmationCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
@@ -960,6 +932,78 @@
           </Border>
       </StackPanel>
 
+      </Grid>
+
+      <Grid x:Name="ApprovalsManagerOverlay"
+            Background="#8A0F141C"
+            Focusable="True"
+            IsHitTestVisible="True"
+            IsVisible="{Binding ShowApprovalsManager}"
+            KeyDown="OnApprovalManagerOverlayKeyDown"
+            automation:AutomationProperties.Name="Session approvals manager">
+        <Border HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                MaxWidth="920"
+                MaxHeight="620"
+                Margin="18"
+                Padding="22"
+                Background="{StaticResource OpenCodeControlPopupBackgroundBrush}"
+                BorderBrush="{StaticResource OpenCodeControlOverlayStrokeBrush}"
+                BorderThickness="1"
+                CornerRadius="22"
+                BoxShadow="0 24 70 0 #77000000">
+          <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="ocaChrome" FontSize="18" FontWeight="SemiBold" Text="Session approvals" />
+                <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ApprovalManagerSummaryText}" />
+              </StackPanel>
+              <Button x:Name="CloseApprovalsManagerButton" Grid.Column="1" Classes="ocaChrome ghost" Click="OnCloseApprovalsManagerClick" Content="Close" automation:AutomationProperties.Name="Close session approvals" />
+            </Grid>
+
+            <Border Grid.Row="1" Padding="12,8" Background="#17202C" BorderBrush="#2A3749" BorderThickness="1" CornerRadius="12">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Current pending approval stays inline in the composer; resolved rows are review-only." TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ApprovalSummaryText}" />
+              </Grid>
+            </Border>
+
+            <Grid Grid.Row="2" MaxHeight="430" RowDefinitions="Auto,*" RowSpacing="10">
+              <TextBlock IsVisible="{Binding HasNoApprovalReviewItems}" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ApprovalManagerEmptyText}" />
+              <ListBox x:Name="ApprovalReviewItems" Grid.Row="1" Classes="ocaChrome" MaxHeight="430" ItemsSource="{Binding ApprovalReviewItems}" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" automation:AutomationProperties.Name="Session approval records">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="controls:OpenCodeApprovalReviewItem">
+                      <Border Margin="0,0,0,8" Padding="14" Background="#1B2430" BorderBrush="#334256" BorderThickness="1" CornerRadius="14" automation:AutomationProperties.Name="{Binding AutomationName}">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+                          <Grid ColumnDefinitions="112,*,Auto" ColumnSpacing="12">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Status}" />
+                            <TextBlock Grid.Column="1" Classes="ocaChrome" FontSize="13" FontWeight="SemiBold" Text="{Binding Permission}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding RequestId}" TextTrimming="CharacterEllipsis" />
+                          </Grid>
+                          <TextBlock Grid.Row="1" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PatternSummary}" TextWrapping="Wrap" ToolTip.Tip="{Binding PatternDetail}" />
+                          <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToolContext}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding MessageContext}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DecisionText}" TextTrimming="CharacterEllipsis" />
+                          </Grid>
+                          <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DecisionMessage}" TextWrapping="Wrap" IsVisible="{Binding HasDecisionMessage}" />
+                            <WrapPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding IsPending}">
+                              <Button Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding}" Click="OnApprovalManagerOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once from manager" />
+                              <Button Classes="ocaChrome primary" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding}" Click="OnApprovalManagerAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval from manager" />
+                              <Button Classes="ocaChrome danger" CommandParameter="{Binding}" Click="OnApprovalManagerRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval from manager" />
+                            </WrapPanel>
+                          </Grid>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+
+            <TextBlock Grid.Row="3" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Session-scoped display history only. This is not a global approval policy, revocation surface, auto-approval rule, or compliance audit log." TextWrapping="Wrap" />
+          </Grid>
+        </Border>
       </Grid>
 
       <Grid x:Name="StartupOverlay"

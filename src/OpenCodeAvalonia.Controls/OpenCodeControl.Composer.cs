@@ -292,8 +292,9 @@ public partial class OpenCodeControl
                 return;
             }
 
-            await _activeSession.RespondToApprovalAsync(new OpenCodeApprovalDecision(request.RequestId, reply)).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForApprovalResult(request.RequestId, reply, request.Permission)));
+            var decision = new OpenCodeApprovalDecision(request.RequestId, reply);
+            await _activeSession.RespondToApprovalAsync(decision).ConfigureAwait(false);
+            await RecordApprovalDecisionForReviewAsync(_activeSession, request, decision, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -313,7 +314,6 @@ public partial class OpenCodeControl
             }
 
             await _activeSession!.RespondToQuestionAsync(response).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(response.RequestId, "Submitted answers", dismissed: false)));
         }
         catch (Exception ex)
         {
@@ -333,7 +333,6 @@ public partial class OpenCodeControl
             }
 
             await _activeSession.RejectQuestionAsync(request.RequestId).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(request.RequestId, "Question dismissed", dismissed: true)));
         }
         catch (Exception ex)
         {

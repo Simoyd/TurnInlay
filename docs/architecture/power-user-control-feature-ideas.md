@@ -13,7 +13,7 @@ The active selected follow-up plan is `plans/2026-04-25-selected-power-user-foll
 The current post-route/reduction plan explicitly excludes text-to-speech, speech-to-text, non-Windows validation, CI/release readiness, release-grade sidecar distribution, and stable API minimization. Provider-overflow proof is deferred as later user/manual live compaction proof, formal Windows accessibility validation is deferred until after first RC while obvious accessibility affordances remain expected in adjacent UI work, and polished starter conversion is deferred while the one-control publish path is prioritized.
 
 ### Transcript Search And Filter
-Useful for long sessions where an operator needs to find prior errors, file names, commands, approvals, code blocks, or assistant claims. This is likely high value, but it is deferred so the selected follow-up plan can focus on command palette, history, decision review, task progress, and external-open context first.
+Useful for long sessions where an operator needs to find prior errors, file names, commands, approvals, code blocks, or assistant claims. This is likely high value, but it is deferred so the selected follow-up plan can focus on command palette, history, session approval review, task progress, and external-open context first.
 
 ### Run Map Or Session Timeline
 Useful for jumping between prompts, tool bursts, approvals, errors, compactions, retries, and future undo/fork markers. This should stay control-local and optional if promoted later.

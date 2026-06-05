@@ -9388,6 +9388,296 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ApprovalHistoryPersistsAcrossRuntimeRestartUnderStorageRoot()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetPermissions(session.SessionId, [server.CreateApproval("perm-persist", "edit", "call-persist", "msg-persist")]);
+                server.PushEvent("permission.asked", new
+                {
+                    sessionID = session.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+                    TimeSpan.FromSeconds(3));
+
+                await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-persist", OpenCodeApprovalReply.Always, "operator accepted"));
+                Assert.NotNull(server.LastPermissionReplyBodyJson);
+                using var replyDocument = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
+                Assert.Equal("once", replyDocument.RootElement.GetProperty("reply").GetString());
+
+                var recorded = await ((IOpenCodeApprovalHistorySession)session).LoadApprovalHistoryAsync();
+                var record = Assert.Single(recorded);
+                Assert.Equal("perm-persist", record.RequestId);
+                Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, record.Status);
+                Assert.Equal(OpenCodeApprovalReply.Always, record.Reply);
+                Assert.Equal("operator accepted", record.DecisionMessage);
+                AssertNoPermissionReplyUsedAlways(server);
+            }
+
+            await using (var restarted = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                var records = await ((IOpenCodeApprovalHistorySession)restarted).LoadApprovalHistoryAsync();
+                var record = Assert.Single(records);
+                Assert.Equal("perm-persist", record.RequestId);
+                Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, record.Status);
+                Assert.Equal(OpenCodeApprovalReply.Always, record.Reply);
+                Assert.Equal("edit", record.Permission);
+                Assert.Equal(["**/*"], record.Patterns);
+            }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantAutoRepliesMatchingPendingApprovalAfterRestart()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetPermissions(session.SessionId, [server.CreateApproval("perm-grant", "external_directory", "call-grant", "msg-grant")]);
+                server.PushEvent("permission.asked", new
+                {
+                    sessionID = session.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+                    TimeSpan.FromSeconds(3));
+
+                await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-grant", OpenCodeApprovalReply.Always, "operator accepted"));
+            }
+
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetPermissions(server.SessionId, [server.CreateApproval("perm-reuse", "external_directory", "call-reuse", "msg-reuse")]);
+
+            await using (var restarted = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                await WaitUntilAsync(
+                    () => server.PermissionReplyCount > replyCountBeforeRestart,
+                    TimeSpan.FromSeconds(3));
+
+                Assert.Null(restarted.PendingApproval);
+                Assert.NotNull(server.LastPermissionReplyBodyJson);
+                using var document = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
+                Assert.Equal("once", document.RootElement.GetProperty("reply").GetString());
+                var records = await ((IOpenCodeApprovalHistorySession)restarted).LoadApprovalHistoryAsync();
+                var reused = Assert.Single(records, record => record.RequestId == "perm-reuse");
+                Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, reused.Status);
+                Assert.Equal(OpenCodeApprovalReply.Always, reused.Reply);
+                Assert.Equal("Automatically reused matching session grant from perm-grant", reused.DecisionMessage);
+                AssertNoPermissionReplyUsedAlways(server);
+            }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantClearedByStartNewConversationBeforeRestart()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetPermissions(session.SessionId, [server.CreateApproval("perm-before-new", "edit", "call-before-new", "msg-before-new")]);
+                server.PushEvent("permission.asked", new
+                {
+                    sessionID = session.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => session.PendingApproval?.RequestId == "perm-before-new",
+                    TimeSpan.FromSeconds(3));
+
+                await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-before-new", OpenCodeApprovalReply.Always, "operator accepted"));
+                Assert.Single(await ((IOpenCodeApprovalHistorySession)session).LoadApprovalHistoryAsync());
+                Assert.Single(GetApprovalHistoryFiles(storageRoot));
+
+                await session.StartNewConversationAsync();
+
+                Assert.Empty(((IOpenCodeApprovalHistorySession)session).ApprovalHistory);
+                Assert.Empty(GetApprovalHistoryFiles(storageRoot));
+            }
+
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetPermissions(server.SessionId, [server.CreateApproval("perm-after-new", "edit", "call-after-new", "msg-after-new")]);
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => restarted.PendingApproval?.RequestId == "perm-after-new",
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantFailsClosedForDifferentPermissionAfterRestart()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await SeedPersistedApprovalHistoryAsync(server, storageRoot, OpenCodeApprovalReply.Always, "edit");
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetPermissions(server.SessionId, [server.CreateApproval("perm-different-permission", "read")]);
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => restarted.PendingApproval?.RequestId == "perm-different-permission",
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantFailsClosedForDifferentPatternsAfterRestart()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await SeedPersistedApprovalHistoryAsync(server, storageRoot, OpenCodeApprovalReply.Always, "external_directory", ["**/*"]);
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetPermissions(server.SessionId, [server.CreateApproval("perm-different-pattern", "external_directory", patterns: ["/home/example"])]);
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => restarted.PendingApproval?.RequestId == "perm-different-pattern",
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(OpenCodeApprovalReply.Once)]
+    [InlineData(OpenCodeApprovalReply.Reject)]
+    public async Task ApprovalHistoryNonAlwaysRecordsFailClosedAfterRestart(OpenCodeApprovalReply seedReply)
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await SeedPersistedApprovalHistoryAsync(server, storageRoot, seedReply, "edit");
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetPermissions(server.SessionId, [server.CreateApproval("perm-non-always", "edit")]);
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await WaitUntilAsync(
+                () => restarted.PendingApproval?.RequestId == "perm-non-always",
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantFailsClosedWhenPersistenceDisabledAfterRestart()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using (var session = await server.CreateSessionAsync(
+                         persistenceOptions: OpenCodePersistenceOptions.Disabled,
+                         existingSessionId: server.SessionId,
+                         restoreLatestAutosaveOnStart: false))
+        {
+            server.SetPermissions(session.SessionId, [server.CreateApproval("perm-disabled-seed", "edit")]);
+            server.PushEvent("permission.asked", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.PendingApproval?.RequestId == "perm-disabled-seed",
+                TimeSpan.FromSeconds(3));
+
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-disabled-seed", OpenCodeApprovalReply.Always));
+        }
+
+        var replyCountBeforeRestart = server.PermissionReplyCount;
+        server.SetPermissions(server.SessionId, [server.CreateApproval("perm-disabled-restart", "edit")]);
+
+        await using var restarted = await server.CreateSessionAsync(
+            persistenceOptions: OpenCodePersistenceOptions.Disabled,
+            existingSessionId: server.SessionId,
+            restoreLatestAutosaveOnStart: false);
+
+        await WaitUntilAsync(
+            () => restarted.PendingApproval?.RequestId == "perm-disabled-restart",
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+    }
+
+    [Fact]
     public async Task ApprovalResponseFailsClosedWhenRequestIsNotPendingForActiveSession()
     {
         using var server = new FakeOpenCodeServer();
@@ -10796,6 +11086,40 @@ public sealed class OpenCodeRuntimeSessionTests
         return path;
     }
 
+    private static void AssertNoPermissionReplyUsedAlways(FakeOpenCodeServer server)
+    {
+        foreach (var bodyJson in server.PermissionReplyBodyJsons)
+        {
+            using var document = JsonDocument.Parse(bodyJson);
+            Assert.NotEqual("always", document.RootElement.GetProperty("reply").GetString());
+        }
+    }
+
+    private static async Task SeedPersistedApprovalHistoryAsync(
+        FakeOpenCodeServer server,
+        string storageRoot,
+        OpenCodeApprovalReply reply,
+        string permission,
+        IReadOnlyList<string>? patterns = null)
+    {
+        await using var session = await server.CreateSessionAsync(
+            storageRoot: storageRoot,
+            persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+            existingSessionId: server.SessionId,
+            restoreLatestAutosaveOnStart: false);
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-seed", permission, patterns: patterns)]);
+        server.PushEvent("permission.asked", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.PendingApproval?.RequestId == "perm-seed",
+            TimeSpan.FromSeconds(3));
+
+        await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-seed", reply));
+    }
+
     private static string[] GetSnapshotFiles(string storageRoot)
     {
         return Directory.Exists(storageRoot)
@@ -10807,6 +11131,13 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         return Directory.Exists(storageRoot)
             ? Directory.GetFiles(storageRoot, "terminal-rows.json", SearchOption.AllDirectories)
+            : Array.Empty<string>();
+    }
+
+    private static string[] GetApprovalHistoryFiles(string storageRoot)
+    {
+        return Directory.Exists(storageRoot)
+            ? Directory.GetFiles(storageRoot, "approval-history.json", SearchOption.AllDirectories)
             : Array.Empty<string>();
     }
 
@@ -11404,6 +11735,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
         private readonly List<string> _promptBodyJsons = [];
+        private readonly List<string> _permissionReplyBodyJsons = [];
         private readonly List<SseStream> _eventStreams = [];
         private readonly List<string> _eventRequestPaths = [];
         private readonly FakeOpenCodeHttpHandler _handler;
@@ -11560,6 +11892,17 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastRuntimeActionBodyJson { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
+
+        public IReadOnlyList<string> PermissionReplyBodyJsons
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _permissionReplyBodyJsons.ToArray();
+                }
+            }
+        }
 
         public void QueueNextSessionId(string sessionId)
         {
@@ -11948,17 +12291,19 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateApproval(string id, string permission, string? toolCallId = null, string? messageId = null)
+        public object CreateApproval(
+            string id,
+            string permission,
+            string? toolCallId = null,
+            string? messageId = null,
+            IReadOnlyList<string>? patterns = null)
         {
             return new
             {
                 id,
                 sessionID = SessionId,
                 permission,
-                patterns = new[]
-                {
-                    "**/*",
-                },
+                patterns = patterns ?? ["**/*"],
                 tool = new
                 {
                     callID = toolCallId,
@@ -13233,7 +13578,15 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))
             {
-                LastPermissionReplyBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                var replyBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                lock (_sync)
+                {
+                    LastPermissionReplyBodyJson = replyBodyJson;
+                    if (replyBodyJson is not null)
+                    {
+                        _permissionReplyBodyJsons.Add(replyBodyJson);
+                    }
+                }
 
                 if (Interlocked.Exchange(ref _failNextPermissionReply, 0) == 1)
                 {
