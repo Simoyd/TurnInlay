@@ -244,8 +244,9 @@ The default is to implement transcript rollback and selected-message action elig
 | Add focused control tests | Complete | Added context-menu copy/source-action gating and link-menu preservation tests. |
 | Update current reference docs | Complete | Updated `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md`; prompt restoration documented as not implemented. |
 | Record implementation validation lane results | Complete | Validation lane `session-id-0466` recorded runnable non-GUI pass results and current-RID sidecar blocker in this plan. |
-| Fix selectable text context-menu routing | Complete | Normal right-click/context requests on visible selectable transcript text now open the ancestor message action menu; actual rich-prose link hits still use link-owned context menus. |
-| Add focused text-routing control tests | Complete | Added headless right-click coverage for plain selectable text, non-link rich prose, and actual rich-prose link menu preservation. |
+| Fix selectable text context-menu routing | Complete | Normal right-click/context requests on visible selectable transcript text now open the ancestor message action menu; pointer-down no longer opens row menus; actual rich-prose link hits still use link-owned context menus. |
+| Add focused text-routing control tests | Complete | Added headless right-click coverage for plain selectable text, non-link rich prose, actual rich-prose link menu preservation, and single-open row menu lifecycle. |
+| Fix transcript context-menu lifecycle | Complete | ContextRequested is now the only control path that opens row message menus; opening row menus closes other transcript row/link menus, and link menu open closes stale row menus while preserving link ownership. |
 | Update text-routing docs | Complete | Updated `docs/reference/transcript-projection.md` and `docs/architecture/current-state.md` so message actions are no longer described as row-chrome-only behavior. |
 
 ## Manual Blocker And Bypass Ledger
@@ -293,5 +294,12 @@ Validation lane `session-id-0466` recorded these results:
 - `git diff --name-only --diff-filter=U` passed with no unresolved conflict files.
 - `git status --short` passed for scope review: tracked modifications only in expected files; no non-ignored untracked files.
 - Manual UI/Windows smoke: not run by policy.
+
+Context-menu lifecycle follow-up validation in this implementation lane:
+
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextRightClickOpensMessageContextActions|FullyQualifiedName~TranscriptSelectableTextRightClickClosesPreviousMessageContextMenu|FullyQualifiedName~TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu"` passed: 3 passed, 0 failed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface"` passed: 15 passed, 0 failed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 16, LspBroker 13, Controls 326, Runtime 514, DebugHost 72, ZellijSampleHost 197; 0 failed.
+- GUI/Windows smoke: not run by policy.
 
 Runnable non-GUI validation passed. Product implementation remains source-tested/fake-server-tested and capability-gated, but final completion is blocked on live current-RID sidecar proof if supported `/revert` and `/unrevert` route parity is required.

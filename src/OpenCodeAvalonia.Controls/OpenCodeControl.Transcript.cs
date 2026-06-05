@@ -89,35 +89,8 @@ public partial class OpenCodeControl
 
         if (TryGetTranscriptSelectableTextBlock(e.Source) is { } selectableText)
         {
-            if (TryOpenMessageContextMenuFromSelectableText(selectableText, e))
-            {
-                return;
-            }
-
             BeginTranscriptSelectableTextFocusSuppression(selectableText);
         }
-    }
-
-    private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(selectableText).Properties.IsRightButtonPressed)
-        {
-            return false;
-        }
-
-        if (selectableText is SelectableRichProseText richText
-            && richText.IsPointOverLink(e.GetPosition(richText)))
-        {
-            return false;
-        }
-
-        var opened = TryOpenMessageContextMenuFromSelectableText(selectableText);
-        if (opened)
-        {
-            e.Handled = true;
-        }
-
-        return opened;
     }
 
     private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText, ContextRequestedEventArgs e)
@@ -126,6 +99,7 @@ public partial class OpenCodeControl
             && e.TryGetPosition(richText, out var point)
             && richText.IsPointOverLink(point))
         {
+            CloseTranscriptContextMenusExcept(richText.ContextMenu);
             return false;
         }
 
@@ -140,17 +114,46 @@ public partial class OpenCodeControl
 
     private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText)
     {
-        var group = selectableText.GetVisualAncestors()
-            .OfType<Grid>()
-            .FirstOrDefault(IsTopLevelTranscriptMessageGroup);
+        var group = TryGetTranscriptMessageGroup(selectableText);
+        return TryOpenMessageContextMenuFromGroup(group);
+    }
+
+    private bool TryOpenMessageContextMenuFromGroup(Grid? group)
+    {
         if (group?.ContextMenu is null || group.DataContext is not OpenCodeMessageViewItem { HasMessageContextActions: true })
         {
             return false;
         }
 
+        CloseTranscriptContextMenusExcept(group.ContextMenu);
         group.ContextMenu.PlacementTarget = group;
-        group.ContextMenu.Open(group);
+        if (!group.ContextMenu.IsOpen)
+        {
+            group.ContextMenu.Open(group);
+        }
+
         return true;
+    }
+
+    private void CloseTranscriptContextMenusExcept(ContextMenu? except)
+    {
+        foreach (var group in _transcriptItems.GetVisualDescendants().OfType<Grid>().Where(IsTopLevelTranscriptMessageGroup))
+        {
+            CloseTranscriptContextMenu(group.ContextMenu, except);
+        }
+
+        foreach (var richText in _transcriptItems.GetVisualDescendants().OfType<SelectableRichProseText>())
+        {
+            CloseTranscriptContextMenu(richText.ContextMenu, except);
+        }
+    }
+
+    private static void CloseTranscriptContextMenu(ContextMenu? menu, ContextMenu? except)
+    {
+        if (menu is not null && !ReferenceEquals(menu, except) && menu.IsOpen)
+        {
+            menu.Close();
+        }
     }
 
     private void OnTranscriptPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -169,6 +172,12 @@ public partial class OpenCodeControl
         if (TryGetTranscriptSelectableTextBlock(e.Source) is { } selectableText)
         {
             TryOpenMessageContextMenuFromSelectableText(selectableText, e);
+            return;
+        }
+
+        if (TryOpenMessageContextMenuFromGroup(TryGetTranscriptMessageGroup(e.Source)))
+        {
+            e.Handled = true;
         }
     }
 
@@ -248,6 +257,18 @@ public partial class OpenCodeControl
             SelectableTextBlock selectableText => selectableText,
             _ => null,
         };
+    }
+
+    private Grid? TryGetTranscriptMessageGroup(object? source)
+    {
+        if (source is Grid grid && IsTopLevelTranscriptMessageGroup(grid))
+        {
+            return grid;
+        }
+
+        return source is Visual visual
+            ? visual.GetVisualAncestors().OfType<Grid>().FirstOrDefault(IsTopLevelTranscriptMessageGroup)
+            : null;
     }
 
     private static SelectableTextBlock? TryGetTranscriptSelectableHitArea(Visual visual)
@@ -1230,6 +1251,14 @@ public partial class OpenCodeControl
 
             await OpenExternalRequestAsync(request, messageId).ConfigureAwait(false);
         });
+    }
+
+    private void OnRichProseLinkContextMenuOpened(object? sender, EventArgs e)
+    {
+        if (sender is SelectableRichProseText richText)
+        {
+            CloseTranscriptContextMenusExcept(richText.ContextMenu);
+        }
     }
 
     private void OnRichProseLinkCopyRequested(object? sender, OpenCodeRichProseLinkCopyRequestedEventArgs e)

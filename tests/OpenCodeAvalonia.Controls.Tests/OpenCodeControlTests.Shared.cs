@@ -1513,11 +1513,7 @@ var value = {index};
 
     private static ContextMenu GetMessageContextMenu(Window window, string messageId, bool open = true)
     {
-        var group = window.GetVisualDescendants()
-            .OfType<Grid>()
-            .Single(grid => grid.Name == "TranscriptMessageGroup"
-                && grid.DataContext is OpenCodeMessageViewItem message
-                && string.Equals(message.Id, messageId, StringComparison.Ordinal));
+        var group = GetMessageGroup(window, messageId);
         Assert.NotNull(group.ContextMenu);
         var menu = group.ContextMenu!;
         if (open)
@@ -1527,6 +1523,15 @@ var value = {index};
         }
 
         return menu;
+    }
+
+    private static Grid GetMessageGroup(Window window, string messageId)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Grid>()
+            .Single(grid => grid.Name == "TranscriptMessageGroup"
+                && grid.DataContext is OpenCodeMessageViewItem message
+                && string.Equals(message.Id, messageId, StringComparison.Ordinal));
     }
 
     private static ScrollState ReadScrollState(ScrollViewer scrollViewer)
@@ -1797,6 +1802,15 @@ var value = {index};
         Assert.True(
             hit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
             $"Expected drag start to hit selectable text owner '{block.Name ?? block.GetType().Name}', but hit '{hit?.GetType().Name ?? "<null>"}'.");
+    }
+
+    private static void RightClickSelectableText(Window window, SelectableTextBlock block)
+    {
+        var bounds = GetBoundsRelativeTo(block, window);
+        var point = ResolveSelectableHitPoint(window, block, bounds, bounds.Center, ResolveLineHeight(block));
+        window.MouseMove(point, RawInputModifiers.None);
+        window.MouseDown(point, MouseButton.Right, RawInputModifiers.RightMouseButton);
+        window.MouseUp(point, MouseButton.Right, RawInputModifiers.None);
     }
 
     private static Point ResolveSelectableHitPoint(Window window, SelectableTextBlock block, Rect bounds, Point preferred, double lineHeight)

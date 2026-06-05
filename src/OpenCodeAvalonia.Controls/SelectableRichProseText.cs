@@ -34,6 +34,8 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
 
     public event EventHandler<OpenCodeRichProseLinkCopyRequestedEventArgs>? LinkCopyRequested;
 
+    public event EventHandler? LinkContextMenuOpened;
+
     protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
     internal bool IsPointOverLink(Point point)
@@ -235,6 +237,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     private ContextMenu CreateLinkContextMenu()
     {
         var menu = new ContextMenu();
+        menu.Opened += (_, _) => LinkContextMenuOpened?.Invoke(this, EventArgs.Empty);
         foreach (var link in _ownerLinkSpans.Select(static span => span.Link).DistinctBy(static link => (link.Target.Target, link.LabelText)))
         {
             var hasOneLink = _ownerLinkSpans.Count == 1;
