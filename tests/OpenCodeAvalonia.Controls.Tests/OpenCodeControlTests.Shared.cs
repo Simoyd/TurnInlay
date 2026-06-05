@@ -1511,7 +1511,7 @@ var value = {index};
         return scrollViewer!;
     }
 
-    private static ContextMenu GetMessageContextMenu(Window window, string messageId)
+    private static ContextMenu GetMessageContextMenu(Window window, string messageId, bool open = true)
     {
         var group = window.GetVisualDescendants()
             .OfType<Grid>()
@@ -1520,8 +1520,12 @@ var value = {index};
                 && string.Equals(message.Id, messageId, StringComparison.Ordinal));
         Assert.NotNull(group.ContextMenu);
         var menu = group.ContextMenu!;
-        menu.PlacementTarget = group;
-        menu.Open(group);
+        if (open)
+        {
+            menu.PlacementTarget = group;
+            menu.Open(group);
+        }
+
         return menu;
     }
 

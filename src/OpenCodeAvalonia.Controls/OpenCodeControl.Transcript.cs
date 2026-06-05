@@ -89,8 +89,68 @@ public partial class OpenCodeControl
 
         if (TryGetTranscriptSelectableTextBlock(e.Source) is { } selectableText)
         {
+            if (TryOpenMessageContextMenuFromSelectableText(selectableText, e))
+            {
+                return;
+            }
+
             BeginTranscriptSelectableTextFocusSuppression(selectableText);
         }
+    }
+
+    private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(selectableText).Properties.IsRightButtonPressed)
+        {
+            return false;
+        }
+
+        if (selectableText is SelectableRichProseText richText
+            && richText.IsPointOverLink(e.GetPosition(richText)))
+        {
+            return false;
+        }
+
+        var opened = TryOpenMessageContextMenuFromSelectableText(selectableText);
+        if (opened)
+        {
+            e.Handled = true;
+        }
+
+        return opened;
+    }
+
+    private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText, ContextRequestedEventArgs e)
+    {
+        if (selectableText is SelectableRichProseText richText
+            && e.TryGetPosition(richText, out var point)
+            && richText.IsPointOverLink(point))
+        {
+            return false;
+        }
+
+        var opened = TryOpenMessageContextMenuFromSelectableText(selectableText);
+        if (opened)
+        {
+            e.Handled = true;
+        }
+
+        return opened;
+    }
+
+    private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText)
+    {
+        var group = selectableText.GetVisualAncestors()
+            .OfType<Grid>()
+            .FirstOrDefault(IsTopLevelTranscriptMessageGroup);
+        if (group?.ContextMenu is null || group.DataContext is not OpenCodeMessageViewItem { HasMessageContextActions: true })
+        {
+            return false;
+        }
+
+        group.ContextMenu.PlacementTarget = group;
+        group.ContextMenu.Open(group);
+        return true;
     }
 
     private void OnTranscriptPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -101,6 +161,14 @@ public partial class OpenCodeControl
         if (_transcriptUserScrollActive)
         {
             EndTranscriptUserScrollInput();
+        }
+    }
+
+    private void OnTranscriptContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (TryGetTranscriptSelectableTextBlock(e.Source) is { } selectableText)
+        {
+            TryOpenMessageContextMenuFromSelectableText(selectableText, e);
         }
     }
 
@@ -957,7 +1025,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        var message = (menu.PlacementTarget as Control)?.DataContext as OpenCodeMessageViewItem;
+        var message = ResolveTranscriptMessageContextMenuMessage(menu);
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
             item.CommandParameter = message?.Id;
@@ -969,6 +1037,29 @@ public partial class OpenCodeControl
                 _ => false,
             };
         }
+    }
+
+    private OpenCodeMessageViewItem? ResolveTranscriptMessageContextMenuMessage(ContextMenu menu)
+    {
+        if (menu.PlacementTarget is not Control target)
+        {
+            return null;
+        }
+
+        if (target.DataContext is OpenCodeMessageViewItem directMessage)
+        {
+            return directMessage;
+        }
+
+        if (target is Visual visual)
+        {
+            return visual.GetVisualAncestors()
+                .OfType<Grid>()
+                .FirstOrDefault(IsTopLevelTranscriptMessageGroup)
+                ?.DataContext as OpenCodeMessageViewItem;
+        }
+
+        return null;
     }
 
     private void OnCopyAllContextMenuClick(object? sender, RoutedEventArgs e)

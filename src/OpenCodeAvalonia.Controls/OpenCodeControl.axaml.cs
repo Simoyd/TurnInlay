@@ -364,6 +364,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptScrollViewer.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
         _transcriptScrollViewer.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
         _transcriptScrollViewer.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
+        _transcriptScrollViewer.AddHandler(ContextRequestedEvent, OnTranscriptContextRequested, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(Control.RequestBringIntoViewEvent, OnTranscriptRequestBringIntoView, RoutingStrategies.Bubble, handledEventsToo: true);
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptItems.SizeChanged += OnTranscriptSizeChanged;

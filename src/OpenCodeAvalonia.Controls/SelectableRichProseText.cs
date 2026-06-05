@@ -36,6 +36,11 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
 
     protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
+    internal bool IsPointOverLink(Point point)
+    {
+        return TryGetLinkAt(point, out _);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (TextWrapping != TextWrapping.NoWrap

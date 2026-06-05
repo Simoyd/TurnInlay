@@ -244,6 +244,9 @@ The default is to implement transcript rollback and selected-message action elig
 | Add focused control tests | Complete | Added context-menu copy/source-action gating and link-menu preservation tests. |
 | Update current reference docs | Complete | Updated `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md`; prompt restoration documented as not implemented. |
 | Record implementation validation lane results | Complete | Validation lane `session-id-0466` recorded runnable non-GUI pass results and current-RID sidecar blocker in this plan. |
+| Fix selectable text context-menu routing | Complete | Normal right-click/context requests on visible selectable transcript text now open the ancestor message action menu; actual rich-prose link hits still use link-owned context menus. |
+| Add focused text-routing control tests | Complete | Added headless right-click coverage for plain selectable text, non-link rich prose, and actual rich-prose link menu preservation. |
+| Update text-routing docs | Complete | Updated `docs/reference/transcript-projection.md` and `docs/architecture/current-state.md` so message actions are no longer described as row-chrome-only behavior. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -279,6 +282,11 @@ Validation lane `session-id-0466` recorded these results:
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageContextMenuCopiesAndInvokesSourceAwareActionsOnlyWhenAdvertised|FullyQualifiedName~TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu"` passed: 2 passed, 0 failed.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: all listed test projects passed.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed: Controls tests matched with 13 passed, 0 failed; other projects had no matching tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptSelectableTextRightClickOpensMessageContextActions|FullyQualifiedName~TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu"` passed: 2 passed, 0 failed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface|FullyQualifiedName~TranscriptSelectableTextRightClickOpensMessageContextActions|FullyQualifiedName~TranscriptMessageContextMenuCopiesAndInvokesSourceAwareActionsOnlyWhenAdvertised|FullyQualifiedName~TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu"` passed: 16 passed, 0 failed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 16, LspBroker 13, Runtime 514, DebugHost 72, ZellijSampleHost 197, Controls 325; 0 failed.
+- `git diff --check` passed.
+- Conflict-marker scan over `src`, `tests`, `docs`, and `plans` found only the known CommonMark Setext heading fixture in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeMarkdownRendererTests.cs`; no unresolved conflict files were found.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` blocked/not run: no `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, no app-local `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/*/native/opencode*`, and no `artifacts/opencode-sidecars/**/opencode*` artifact were present.
 - `git diff --check` passed.
 - Conflict-marker scan passed after classifying a CommonMark Setext heading fixture as a false positive.

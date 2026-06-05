@@ -711,11 +711,70 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task TranscriptSelectableTextRightClickOpensMessageContextActions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions =
+                [
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Undo, "Undo") { SupportedSourceMessageIds = ["msg-user"] },
+                    new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork") { SupportedSourceMessageIds = ["msg-user"] },
+                ],
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var text = AssertVisibleSelectableText(window, "Inspect the repo");
+            var bounds = GetBoundsRelativeTo(text, window);
+            var point = ResolveSelectableHitPoint(window, text, bounds, bounds.Center, ResolveLineHeight(text));
+            window.MouseMove(point, RawInputModifiers.None);
+            window.MouseDown(point, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(point, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            var menu = GetMessageContextMenu(window, "msg-user", open: false);
+            Assert.True(menu.IsOpen);
+            var items = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            Assert.Equal(["Copy all", "Fork", "Revert"], items.Select(item => item.Header?.ToString()).ToArray());
+            Assert.All(items, item => Assert.Equal("msg-user", item.CommandParameter));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptMessageContextMenuHidesRuntimeActionsWithoutSourceSupportAndPreservesLinkMenu()
     {
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts = [new OpenCodeTextMessagePart("Plain [Docs](https://example.com/docs) tail.", OpenCodeTextFormat.Markdown)],
+                },
+            ];
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
                 SupportsRuntimeActions = true,
@@ -739,8 +798,12 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var messageItems = GetMessageContextMenu(window, "msg-markdown").Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown");
+            var messageItems = messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
             Assert.Equal(["Copy all"], messageItems.Select(item => item.Header?.ToString()).ToArray());
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+            Assert.False(messageMenu.IsOpen);
 
             var richText = Assert.Single(window.GetVisualDescendants()
                 .OfType<SelectableRichProseText>()
@@ -750,6 +813,33 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Open link", linkItems);
             Assert.Contains("Copy link target", linkItems);
             Assert.Contains("Copy link text", linkItems);
+
+            var richTextContent = NormalizeNewlines(ReadSelectableText(richText));
+            Assert.NotNull(richTextContent);
+            var nonLinkPoint = await GetNativeTextPositionPointAsync(window, richText, richTextContent!.IndexOf("Plain", StringComparison.Ordinal), "Plain".Length);
+            window.MouseMove(nonLinkPoint, RawInputModifiers.None);
+            window.MouseDown(nonLinkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(nonLinkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(messageMenu.IsOpen);
+            Assert.Equal(["Copy all"], messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header?.ToString()).ToArray());
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+
+            var linkPoint = await GetNativeTextPositionPointAsync(window, richText, richTextContent.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(linkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.True(richText.ContextMenu!.IsOpen);
+            var openedLinkItems = richText.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", openedLinkItems);
+            Assert.DoesNotContain("Copy all", openedLinkItems);
 
             window.Close();
             await control.ResetAsync();
