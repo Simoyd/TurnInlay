@@ -22,6 +22,8 @@ public sealed class MainWindow : Window
 {
     private static readonly AttachedProperty<FocusRestoreTarget?> FocusRestoreTargetProperty =
         AvaloniaProperty.RegisterAttached<MainWindow, Control, FocusRestoreTarget?>("FocusRestoreTarget");
+    private static readonly AttachedProperty<bool> PaneDragSurfaceConfiguredProperty =
+        AvaloniaProperty.RegisterAttached<MainWindow, Control, bool>("PaneDragSurfaceConfigured");
 
     private const double ThinPaneGap = 1;
     private const double WorkspaceChromeGap = 4;
@@ -592,9 +594,9 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private async void OnPaneDragHandlePointerPressed(ZellijSamplePane pane, PointerPressedEventArgs e)
+    private async void OnPaneHeaderDragSurfacePointerPressed(ZellijSamplePane pane, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || IsPaneHeaderDragBlockedSource(e.Source))
         {
             return;
         }
@@ -646,6 +648,16 @@ public sealed class MainWindow : Window
     private static string? GetPaneDragSourceId(DragEventArgs e)
     {
         return e.DataTransfer.TryGetValue(PaneDragDataFormat);
+    }
+
+    private static bool IsPaneHeaderDragBlockedSource(object? source)
+    {
+        return HasVisualAncestor<Button>(source)
+            || HasVisualAncestor<MenuItem>(source)
+            || HasVisualAncestor<TextBox>(source)
+            || HasVisualAncestor<ComboBox>(source)
+            || HasVisualAncestor<SelectingItemsControl>(source)
+            || HasVisualAncestor<Slider>(source);
     }
 
     private void RouteSessionNavigationRequest(ZellijSamplePane sourcePane, OpenCodeSessionNavigationRequest request)
@@ -4415,21 +4427,7 @@ public sealed class MainWindow : Window
     private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)
     {
         var removalPending = IsWorkspaceRemovalPending(tab);
-        var dragHandle = new Button
-        {
-            Content = "⇅",
-            IsEnabled = !removalPending && !pane.IsOperationInProgress,
-            MinWidth = 24,
-            Padding = new Thickness(0),
-        };
-        dragHandle.Classes.Add("ghost");
-        dragHandle.Classes.Add("headerAction");
-        AutomationProperties.SetName(dragHandle, $"Drag pane {pane.Title}");
-        AutomationProperties.SetHelpText(dragHandle, "Drag this pane onto another visible pane in the same workspace to swap their positions.");
-        ToolTip.SetTip(dragHandle, $"Drag {pane.Title} onto another pane to swap positions.");
-        dragHandle.ContextMenu = CreatePaneMoveContextMenu(tab, pane);
-        dragHandle.AddHandler(InputElement.PointerPressedEvent, (_, e) => OnPaneDragHandlePointerPressed(pane, e), RoutingStrategies.Tunnel, handledEventsToo: true);
-        pane.Control.HeaderContent = dragHandle;
+        ConfigurePaneHeaderDragSurface(tab, pane);
 
         var pathText = new TextBlock
         {
@@ -4447,7 +4445,7 @@ public sealed class MainWindow : Window
 
         var workspaceButton = new Button
         {
-            Content = "Change workspace...",
+            Content = "Workspace / Panels...",
             IsVisible = IsWorkspaceEditAffordanceVisible(pane),
             IsEnabled = !removalPending && !pane.IsOperationInProgress,
         };
@@ -4458,9 +4456,9 @@ public sealed class MainWindow : Window
             workspaceButton.ContextMenu = CreateSubagentPanelsContextMenu(pane);
         }
 
-        AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
-        AutomationProperties.SetHelpText(workspaceButton, $"Current target/path: {pathText.Text}");
-        ToolTip.SetTip(workspaceButton, $"Change workspace target/path for {pane.Title}. Current: {pathText.Text}");
+        AutomationProperties.SetName(workspaceButton, $"Workspace and Subagent Panels for {pane.Title}");
+        AutomationProperties.SetHelpText(workspaceButton, $"Click to change workspace target/path. Right-click for Subagent Panels. Current target/path: {pathText.Text}");
+        ToolTip.SetTip(workspaceButton, $"Click to change workspace target/path for {pane.Title}; right-click for Subagent Panels. Current: {pathText.Text}");
         workspaceButton.Click += async (_, _) =>
         {
             DismissPaneSessionMenu(pane);
@@ -4510,6 +4508,41 @@ public sealed class MainWindow : Window
         Grid.SetColumn(workspaceButton, 2);
         AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
         pane.Control.ToolbarDetailContent = toolbarDetail;
+    }
+
+    private void ConfigurePaneHeaderDragSurface(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        pane.Control.HeaderContent = null;
+        var headerSurface = pane.Control.FindControl<Grid>("ToolbarTitleRow");
+        if (headerSurface is null)
+        {
+            return;
+        }
+
+        headerSurface.Focusable = true;
+        headerSurface.Classes.Add("zellijPaneDragSurface");
+        headerSurface.ContextMenu = CreatePaneMoveContextMenu(tab, pane);
+        AutomationProperties.SetName(headerSurface, $"Pane header drag surface {pane.Title}");
+        AutomationProperties.SetHelpText(headerSurface, "Drag this existing pane header/title surface onto another visible pane in the same workspace to swap positions. Buttons and menus in the header are excluded; use Shift+F10 or the context menu for keyboard swap targets.");
+        ToolTip.SetTip(headerSurface, $"Drag the {pane.Title} header/title surface onto another pane to swap positions. Use Shift+F10 for swap targets.");
+
+        if (headerSurface.GetValue(PaneDragSurfaceConfiguredProperty))
+        {
+            return;
+        }
+
+        headerSurface.SetValue(PaneDragSurfaceConfiguredProperty, true);
+        headerSurface.AddHandler(InputElement.PointerPressedEvent, (_, e) => OnPaneHeaderDragSurfacePointerPressed(pane, e), RoutingStrategies.Tunnel, handledEventsToo: true);
+        headerSurface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Apps && (e.Key != Key.F10 || !e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+            {
+                return;
+            }
+
+            headerSurface.ContextMenu?.Open(headerSurface);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private ContextMenu CreatePaneMoveContextMenu(ZellijSampleTab tab, ZellijSamplePane sourcePane)

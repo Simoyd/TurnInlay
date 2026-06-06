@@ -38,7 +38,6 @@ Plans are dated execution records. They are not automatically current authority 
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
 | Agent workflow/documentation authority | `AGENTS.md`, the `worktree-flow` skill, `docs/README.md`, `docs/architecture/current-state.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/playbooks/docs-maintenance.md`, `docs/playbooks/test-selection.md`, and current decisions under `docs/decisions/` |
-| Future opencode agent/skill UI-precedent research gate | `plans/2026-06-06-opencode-agent-skill-standards-precedent-research-plan.md` routes future outside-repo updates for proactive visible-UI affordance standards, precedent, and iconography research before implementation |
 | C# task-worktree LSP broker workflow | `docs/playbooks/csharp-lsp-broker.md` and implementation record in `plans/2026-05-22-csharp-lsp-broker-workflow-plan.md` |
 | Agent documentation optimization implementation records | Historical execution evidence in `plans/2026-05-08-agent-docs-optimization-rc-plan.md`, `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`, `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`, and `plans/2026-05-08-accepted-agent-workflow-doc-cleanup-plan.md` |
 | Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |

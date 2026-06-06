@@ -113,6 +113,15 @@
   <Style Selector="Border.zellijStackedPaneTabBubble">
     <Setter Property="Background" Value="#101A28" />
   </Style>
+  <Style Selector="Grid.zellijPaneDragSurface">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Grid.zellijPaneDragSurface:pointerover">
+    <Setter Property="Background" Value="#101A28" />
+  </Style>
+  <Style Selector="Grid.zellijPaneDragSurface:focus">
+    <Setter Property="Background" Value="#16233A" />
+  </Style>
   <Style Selector="WrapPanel.zellijWorkspaceControls Button.zellijChromeButton">
     <Setter Property="Padding" Value="5,0" />
   </Style>

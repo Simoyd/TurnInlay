@@ -5486,7 +5486,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task PaneDragHandleStartsRealDragDropAndKeyboardSwapMenuUsesSameTabSwap()
+    public async Task PaneHeaderTitleSurfaceStartsRealDragDropAndKeyboardSwapMenuUsesSameTabSwap()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -5504,12 +5504,28 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 return Task.FromResult(DragDropEffects.None);
             };
 
-            var dragHandle = FindButton(window, "Drag pane Operator");
-            window.MouseDown(CenterOf(dragHandle, window), MouseButton.Left, RawInputModifiers.LeftMouseButton);
-            await WaitUntilAsync(() => dragDropCalls == 1);
-            window.MouseUp(CenterOf(dragHandle, window), MouseButton.Left, RawInputModifiers.None);
+            var operatorPane = window.ActiveTab.Panes[0].Control;
+            Assert.Null(operatorPane.HeaderContent);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => string.Equals(button.Content as string, "⇅", StringComparison.Ordinal));
+            Assert.Empty(FindButtons(window, "Drag pane Operator"));
 
-            var moveMenu = Assert.IsType<ContextMenu>(dragHandle.ContextMenu);
+            var headerSurface = FindControl<Grid>(operatorPane, "Pane header drag surface Operator");
+            var titleText = operatorPane.FindControl<TextBlock>("HeaderTitleTextBlock")!;
+            Assert.Contains("zellijPaneDragSurface", headerSurface.Classes);
+            AssertDescendantOf(titleText, headerSurface);
+            window.MouseDown(CenterOf(headerSurface, window), MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitUntilAsync(() => dragDropCalls == 1);
+            window.MouseUp(CenterOf(headerSurface, window), MouseButton.Left, RawInputModifiers.None);
+
+            var sessionMenuButton = operatorPane.FindControl<Button>("SessionMenuButton")!;
+            window.MouseDown(CenterOf(sessionMenuButton, window), MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await Task.Delay(50);
+            Assert.Equal(1, dragDropCalls);
+            window.MouseUp(CenterOf(sessionMenuButton, window), MouseButton.Left, RawInputModifiers.None);
+
+            headerSurface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift });
+            var moveMenu = Assert.IsType<ContextMenu>(headerSurface.ContextMenu);
+            Assert.True(moveMenu.IsOpen);
             var moveItems = Assert.IsAssignableFrom<IEnumerable<MenuItem>>(moveMenu.ItemsSource).ToArray();
             var swapWithReviewer = moveItems.Single(item => string.Equals(AutomationProperties.GetName(item), "Swap Operator with Reviewer", StringComparison.Ordinal));
             Assert.Equal("Swap with Reviewer", swapWithReviewer.Header);
@@ -8175,7 +8191,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var resetWorkspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Reset workspace to tab default for Operator"));
-            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace and Subagent Panels for Operator"));
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
             var contextSize = pane.Control.FindControl<TextBlock>("ContextSizeTextBlock");
             var toolbarPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarPresenter");
@@ -8206,7 +8222,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(2, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
-            Assert.Equal("Change workspace...", workspaceButton.Content);
+            Assert.Equal("Workspace / Panels...", workspaceButton.Content);
+            Assert.Contains("Subagent Panels", AutomationProperties.GetHelpText(workspaceButton), StringComparison.Ordinal);
+            Assert.Contains("Subagent Panels", ToolTip.GetTip(workspaceButton)?.ToString(), StringComparison.Ordinal);
+            var subagentMenu = Assert.IsType<ContextMenu>(workspaceButton.ContextMenu);
+            var subagentItems = Assert.IsAssignableFrom<IEnumerable<MenuItem>>(subagentMenu.ItemsSource).ToArray();
+            Assert.Equal(new[] { "Off", "Fixed recent 2", "Fixed recent 3", "All active (deferred)" }, subagentItems.Select(item => item.Header as string).ToArray());
+            Assert.False(subagentItems.Single(item => string.Equals(item.Header as string, "All active (deferred)", StringComparison.Ordinal)).IsEnabled);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Height);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.MinHeight);
@@ -8253,7 +8275,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => pane.Control.ToolbarDetailContent is Grid);
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
-            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace and Subagent Panels for Operator"));
 
             Assert.Equal(expectedPath, pathText.Text);
             Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
