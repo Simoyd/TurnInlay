@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: review-found all-active/lifecycle repair in progress after the corrected Session-menu implementation commit.
+- Phase: review-found all-active/lifecycle repair committed for local handoff.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and all-active repair plan; live current-RID sidecar proof remains outside this lane.
-- Next action: create a follow-up local commit for the validated all-active/lifecycle stability repair; no push/merge/cleanup is authorized in this lane.
+- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and committed all-active repair; live current-RID sidecar proof remains outside this lane.
+- Next action: coordinator review/closeout decision; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
@@ -194,7 +194,7 @@ When implementation is explicitly requested:
 - [x] Committed corrected implementation locally as `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` (`Fix subagent panels session menu`).
 - [x] Independent review marked that commit needs-fix for all-active idempotence/replay, lifecycle timestamp churn, repeated finished grace reset, and missing focused tests/docs.
 - [x] Implemented and validated the all-active/lifecycle stability follow-up with focused Zellij/control/runtime tests, serial fast-suite attempt plus exact rerun for the one transient runtime failure, and `git diff --check`.
-- [ ] Commit the all-active/lifecycle stability follow-up locally.
+- [x] Committed the all-active/lifecycle stability follow-up locally as `7d62bfe13e184c010861cfc9aecd5dfee70c0681` (`Fix all-active subagent lifecycle stability`).
 
 ## Manual Blocker And Bypass Ledger
 
@@ -204,4 +204,4 @@ When implementation is explicitly requested:
 | Live current-RID sidecar proof | Blocked/not run | Source/fake-server tests cannot prove real artifact event timing | Implementation may proceed with source/headless proof but must report live proof as blocked until artifact is available | Operator/coordinator |
 | First-attempt local commit | Revised in working tree | Existing branch commit contains rejected header-button UX | Corrected implementation removes the rejected UX; do not treat `3a0e467...` alone as accepted behavior | Implementation coordinator |
 | Initial solution build | Resolved | First full build attempt hit an output-file lock | Serial solution build and serial fast suite subsequently passed | Implementation coordinator |
-| Review-found all-active/lifecycle issues | Repaired pending commit | Commit `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` passed automated validation but was not accepted by review | Follow-up fix narrows to replay/idempotence, stable lifecycle change detection, grace idempotence, docs, and focused tests | This implementation lane |
+| Review-found all-active/lifecycle issues | Repaired and committed | Commit `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` passed automated validation but was not accepted by review | Follow-up fix narrows to replay/idempotence, stable lifecycle change detection, grace idempotence, docs, and focused tests | This implementation lane |
