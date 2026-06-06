@@ -9442,7 +9442,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? parentSessionId = null,
         IReadOnlyList<OpenCodeSessionReference>? childSessions = null)
     {
-        var facts = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
+        var candidatesByTaskCall = new Dictionary<string, Dictionary<string, OpenCodeChildTaskLifecycle>>(StringComparer.Ordinal);
         var messagesSnapshot = messages as IReadOnlyList<OpenCodeMessage> ?? messages.ToArray();
         foreach (var message in messagesSnapshot)
         {
@@ -9450,8 +9450,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
                 {
-                    var key = CreateChildTaskLifecycleKey(lifecycle);
-                    facts[key] = lifecycle;
+                    AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: true);
                 }
             }
         }
@@ -9462,6 +9461,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
                 {
+                    var inferredCandidatesByChild = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
                     foreach (var childSession in childSessions)
                     {
                         if (!TryInferTaskToolChildLifecycle(message, toolPart, parentSessionId, childSession, out var lifecycle))
@@ -9469,19 +9469,78 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             continue;
                         }
 
-                        var key = CreateChildTaskLifecycleKey(lifecycle);
-                        facts.TryAdd(key, lifecycle);
+                        var childSessionId = NormalizeLifecycleChildSessionId(lifecycle);
+                        if (childSessionId is not null)
+                        {
+                            inferredCandidatesByChild.TryAdd(childSessionId, lifecycle);
+                        }
+                    }
+
+                    foreach (var lifecycle in inferredCandidatesByChild.Values)
+                    {
+                        AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: false);
                     }
                 }
             }
         }
 
-        return facts.Values.ToReadOnly();
+        return candidatesByTaskCall.Values
+            .Where(static candidates => candidates.Count == 1)
+            .Select(static candidates => candidates.Values.First())
+            .ToReadOnly();
     }
 
-    private static string CreateChildTaskLifecycleKey(OpenCodeChildTaskLifecycle lifecycle)
+    private static void AddChildTaskLifecycleCandidate(
+        Dictionary<string, Dictionary<string, OpenCodeChildTaskLifecycle>> candidatesByTaskCall,
+        OpenCodeChildTaskLifecycle lifecycle,
+        bool replaceExistingChildCandidate)
     {
-        return $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}";
+        if (!TryCreateChildTaskCallKey(lifecycle, out var taskCallKey))
+        {
+            return;
+        }
+
+        var childSessionId = NormalizeLifecycleChildSessionId(lifecycle);
+        if (childSessionId is null)
+        {
+            return;
+        }
+
+        if (!candidatesByTaskCall.TryGetValue(taskCallKey, out var candidatesByChild))
+        {
+            candidatesByChild = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
+            candidatesByTaskCall.Add(taskCallKey, candidatesByChild);
+        }
+
+        if (replaceExistingChildCandidate)
+        {
+            candidatesByChild[childSessionId] = lifecycle;
+        }
+        else
+        {
+            candidatesByChild.TryAdd(childSessionId, lifecycle);
+        }
+    }
+
+    private static bool TryCreateChildTaskCallKey(OpenCodeChildTaskLifecycle lifecycle, out string key)
+    {
+        key = string.Empty;
+        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
+            || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
+            || string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
+        {
+            return false;
+        }
+
+        key = $"{lifecycle.ParentSessionId.Trim()}\u001f{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}";
+        return true;
+    }
+
+    private static string? NormalizeLifecycleChildSessionId(OpenCodeChildTaskLifecycle lifecycle)
+    {
+        return string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+            ? null
+            : lifecycle.ChildSession.SessionId.Trim();
     }
 
     private static bool TryExtractTaskToolChildLifecycle(

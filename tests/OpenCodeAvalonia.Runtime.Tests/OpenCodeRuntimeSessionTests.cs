@@ -319,6 +319,62 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RunningTaskToolWithoutMetadataWithMultipleChildReferencesForSameTaskCallFailsClosed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new
+            {
+                id = "child-one",
+                parentSessionId = server.SessionId,
+                title = "Child one",
+                messageID = "msg-task",
+                callID = "call-task-live",
+            },
+            new
+            {
+                id = "child-two",
+                parentSessionId = server.SessionId,
+                title = "Child two",
+                messageID = "msg-task",
+                callID = "call-task-live",
+            },
+        });
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Capabilities.ChildSessions.Count(reference => reference.SourceToolCallId == "call-task-live") == 2, TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => part.CallId == "call-task-live")),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Empty(session.ChildTaskLifecycles);
+    }
+
+    [Fact]
     public async Task BackgroundTaskMetadataBlocksLifecycleInferenceFromChildReference()
     {
         using var server = new FakeOpenCodeServer();

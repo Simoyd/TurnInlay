@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: user-reported all-active live child-session fallback repair validated for local handoff.
+- Phase: independent review fail-closed ambiguity repair validated for local handoff after commits `06569ce`/`d7a0605`.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the corrected UX direction, fixed-recent ordering model, stale all-active fail-closed repair, and deterministic child-session plus active-task all-active fallback; live current-RID sidecar proof remains outside this lane.
+- Current confidence: high for the corrected UX direction, fixed-recent ordering model, stale all-active fail-closed repair, deterministic child-session plus active-task all-active fallback, and the narrow ambiguity guard design; live current-RID sidecar proof remains outside this lane.
 - Next action: coordinator review/closeout decision after local handoff; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
@@ -203,6 +203,10 @@ When implementation is explicitly requested:
 - [x] Added focused runtime and Zellij tests for the user symptom and negative background/missing-association cases; focused runtime/Zellij validation, all Zellij all-active tests, runtime task-tool tests, `git diff --check`, and changed-file conflict-marker scan passed.
 - [x] Ran the serial fast suite; non-Zellij projects passed, Zellij suite had four render-hydration timeouts that passed on exact serial rerun and are recorded as transient validation noise rather than accepted failures.
 - [x] Committed the targeted all-active live child-session fallback repair locally as `06569ce521dfb5dbadfed14813a1b6de1f545f93` (`Fix all-active subagent panels without lifecycle metadata`).
+- [x] Independent review after `06569ce`/`d7a0605` marked the branch needs-fix because runtime lifecycle inference and Zellij sample fallback could map one parent `task` call to multiple distinct child refs and open all of them.
+- [x] Implemented a fail-closed ambiguity guard so each parent/source-message/tool-call mapping may yield exactly one distinct child session; duplicate claims for the same child are deduped, while multiple distinct child ids produce no inferred lifecycle/open panel for that task call.
+- [x] Added runtime and Zellij focused coverage for ambiguous child refs and child-refs-first ordering before later active task evidence.
+- [x] Validated the repair with focused runtime inference tests, focused Zellij all-active tests, serial fast suite, `git diff --check`, and changed-file conflict-marker scan. The first non-serial focused Zellij attempt hit the known transient Controls `.pdb` output-file lock and passed on serial rerun.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -217,3 +221,4 @@ When implementation is explicitly requested:
 | Initial focused Zellij validation attempt | Resolved | First focused non-serial test attempt hit the existing transient Controls `.pdb` output-file lock | Serial focused reruns passed after the lock cleared | This implementation lane |
 | Live all-active child-session/task fallback proof | Source/headless only in this lane | User's screenshot path needs live artifact/manual proof for final UI acceptance, but agent GUI launch and current-RID sidecar proof are out of scope | Runtime/control/sample tests cover deterministic source facts; manual GUI/live sidecar proof remains not run unless separately authorized | Operator/coordinator |
 | Serial fast-suite Zellij hydration timeouts | Resolved by exact rerun | Four unrelated Zellij headless tests timed out in `WaitForRenderHydrationAsync` during the aggregate fast-suite run | Exact serial rerun of the four timed-out tests passed; report aggregate fast suite as failed with successful exact rerun evidence | This implementation lane |
+| Independent-review ambiguity issue | Repaired/validated | One parent `task` call could previously infer/open more than one distinct child ref | Fail closed for multiple distinct child claims and cover runtime/sample fallback with focused tests | This implementation lane |
