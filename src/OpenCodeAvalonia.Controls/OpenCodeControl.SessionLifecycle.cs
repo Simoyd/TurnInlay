@@ -94,7 +94,7 @@ public partial class OpenCodeControl
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
@@ -283,14 +283,14 @@ public partial class OpenCodeControl
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             ApplyPropertyState();
             return;
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
+        _viewModel.SyncFromSession(activeSession, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
@@ -388,7 +388,7 @@ public partial class OpenCodeControl
         RaiseOnUiThread(RecordedUserMessageStateChanged, EventArgs.Empty);
     }
 
-    private bool ShouldRoutePendingRequestsToHostBridge => RoutePendingRequestsToHostBridge && HostBridge is not null;
+    private bool ShouldRoutePendingRequestsToHostBridge => IsInteractive && RoutePendingRequestsToHostBridge && HostBridge is not null;
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
     {
@@ -515,7 +515,7 @@ public partial class OpenCodeControl
     private static bool ChildSessionListsEqual(IReadOnlyList<OpenCodeSessionReference> left, IReadOnlyList<OpenCodeSessionReference> right)
     {
         return left.Count == right.Count
-            && left.Zip(right).All(pair => string.Equals(pair.First.SessionId, pair.Second.SessionId, StringComparison.Ordinal));
+            && left.Zip(right).All(pair => Equals(pair.First, pair.Second));
     }
 
     private void ResetHostBridgeAwaitState()
@@ -528,6 +528,11 @@ public partial class OpenCodeControl
 
     private (IOpenCodeHostBridge HostBridge, long Version, CancellationToken CancellationToken)? CaptureHostBridgeInvocation()
     {
+        if (!IsInteractive)
+        {
+            return null;
+        }
+
         var hostBridge = HostBridge;
         return hostBridge is null
             ? null
@@ -547,6 +552,7 @@ public partial class OpenCodeControl
             var (hostBridge, version, cancellationToken) = invocation.Value;
             var decision = await hostBridge.RequestApprovalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (version == Interlocked.Read(ref _hostBridgeVersion)
+                && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
                 && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
             {
@@ -576,6 +582,7 @@ public partial class OpenCodeControl
             var (hostBridge, version, cancellationToken) = invocation.Value;
             var response = await hostBridge.RequestQuestionAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (version == Interlocked.Read(ref _hostBridgeVersion)
+                && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
                 && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
             {

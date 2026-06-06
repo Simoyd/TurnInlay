@@ -1487,6 +1487,8 @@ var value = {index};
 
         public CancellationToken LastApprovalCancellationToken { get; private set; }
 
+        public CancellationToken LastQuestionCancellationToken { get; private set; }
+
         public Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default)
         {
             LastApprovalCancellationToken = cancellationToken;
@@ -1496,6 +1498,7 @@ var value = {index};
 
         public Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
         {
+            LastQuestionCancellationToken = cancellationToken;
             _questionRequest.TrySetResult(request);
             return _questionResponse.Task;
         }

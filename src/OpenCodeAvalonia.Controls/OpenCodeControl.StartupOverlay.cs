@@ -24,6 +24,8 @@ public partial class OpenCodeControl
         _providerPicker.IsEnabled = allowsOperatorInput;
         _modelPicker.IsEnabled = allowsOperatorInput;
         _variantPicker.IsEnabled = allowsOperatorInput;
+        _commandPaletteButton.IsVisible = IsInteractive;
+        _commandPaletteButton.IsEnabled = IsInteractive;
         _cancelButton.IsEnabled = IsInteractive && _viewModel.CanCancel;
         _submitButton.IsEnabled = CanSubmitCurrentDraft() && _viewModel.HasNoPendingInteraction;
         _suppressSelectionEvents = true;

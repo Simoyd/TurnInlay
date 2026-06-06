@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: first implementation slice in progress; swap movement, fork-to-panel routing, fixed-recent Subagent Panels, and reusable monitor/child-output seams are implemented in the task worktree pending full validation/handoff.
+- Phase: final-review monitor command-palette blocker and source workspace-retarget risk correction pass implemented and validated in the task worktree.
 - Last updated: 2026-06-05.
 - Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; high for fixed-recent subagent slots if a small child-session output seam and monitor-only control mode are implemented; medium/proof-gated for all-active subagent slots now that active-turn semantics are defined.
-- Next action: finish validation, fix any in-scope failures, then coordinator/handoff can review and commit; all-active remains deferred until reliable active-turn facts are available.
+- Next action: coordinator review/handoff; all-active remains deferred until reliable active-turn facts are available.
 - Plan owner/worktree: `ai/panel-fork-subagents-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`.
 
 ## Goal
@@ -297,6 +297,9 @@ Remaining human decisions:
 | 2026-06-05 | `@build` | Implemented source-pane fixed-recent Subagent Panels with stable placeholder slots and monitor-only attachments. | Done | `ZellijSamplePane`/shell-state subagent metadata, placeholder rendering, deterministic child observation, and focused Zellij test added. |
 | 2026-06-05 | `@build` | Evaluated all-active implementation proof. | Deferred | Current facts do not prove active-turn start/finish for unopened children without fake catalog/update timing; all-active remains disabled/deferred. |
 | 2026-06-05 | `@build` | Ran focused and fast validation. | Done | Focused controls seam tests passed; focused Zellij routing tests passed; failed Zellij toolbar regressions were fixed and exact rerun passed; one unrelated runtime fast-suite failure passed on exact rerun; final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed; unresolved-conflict scan passed. |
+| 2026-06-05 | `@build` | Corrected independent-review needs-fix gaps while keeping the original plan scope. | Done | Added real Avalonia `DragDrop.DoDragDropAsync` initiation from pane handles, snapshot-based fixed-recent reassignment, normal close/reset semantics for source-owned slots, monitor-mode pending-affordance and host-bridge mutation blocking, fork-vs-child routing discrimination, child-session metadata equality/update handling, restore/unsafe-movement proof, and a keyboard/context-menu same-tab swap fallback. Focused Zellij and controls reruns passed; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed. |
+| 2026-06-05 | `@build` | Corrected second independent-review remaining blockers only. | Done | Monitor mode now hides composer/attach/submit surfaces through operator-input-aware bindings, queues approval/question sync on mode changes, cancels HostBridge awaits, and blocks stale auto-responses; focused monitor tests passed. Started fixed-recent slot reassignment now marks changed started slots for reset/restart through the existing pane-start path while preserving pane/control identity; focused slot reassignment test passed. Incompatible restored subagent slot assignment metadata now clears when exact session binding is rejected; focused restore-path test passed. Initial fast-suite run timed out after two failures; both exact failures passed on rerun, and final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with a longer timeout. `git diff --check` and anchored changed-file conflict-marker scan passed. |
+| 2026-06-05 | `gpt-5.5 final repair` | Corrected final-review monitor command-palette blocker and classified/fixed the source workspace-retarget risk. | Done | Monitor mode now fail-closes command-palette keyboard/menu/stale-item routes and hides the session-menu palette entry; focused controls tests passed. Source pane workspace retarget/switch now closes owned subagent slots through normal pane close semantics before source binding is replaced/cleared; focused Zellij test passed. Final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed; conflict-marker scan had one false positive from a markdown underline fixture. |
 
 ## Manual Blocker And Bypass Ledger
 

@@ -2259,6 +2259,90 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task MonitorModeDoesNotOpenCommandPaletteFromKeyboardOrMenu()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+            };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var palette = control.FindControl<Border>("CommandPaletteCard");
+            var paletteItems = control.FindControl<ItemsControl>("CommandPaletteItems");
+            var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            Assert.NotNull(palette);
+            Assert.NotNull(paletteItems);
+            Assert.NotNull(commandButton);
+            Assert.False(commandButton!.IsVisible);
+            Assert.False(commandButton.IsEnabled);
+
+            var paletteKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.P, KeyModifiers = KeyModifiers.Control };
+            InvokeNonPublicHandler(control, "OnControlKeyDown", control, paletteKey);
+
+            Assert.True(paletteKey.Handled);
+            Assert.False(palette!.IsVisible);
+            Assert.Empty(((IEnumerable<object>)paletteItems!.ItemsSource!).ToArray());
+
+            commandButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            Assert.False(palette.IsVisible);
+            Assert.Empty(((IEnumerable<object>)paletteItems.ItemsSource!).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorModeIgnoresStaleCommandPaletteMutationItems()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(75);
+
+            control.FindControl<Button>("CommandPaletteButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var palette = control.FindControl<Border>("CommandPaletteCard");
+            var rows = ((IEnumerable<object>)control.FindControl<ItemsControl>("CommandPaletteItems")!.ItemsSource!).ToArray();
+            var focusRow = rows.Single(row => ReadStringProperty(row, "Title") == "Focus composer");
+            var retryRow = rows.Single(row => ReadStringProperty(row, "Title") == "Retry last turn");
+            Assert.True(ReadBoolProperty(retryRow, "IsEnabled"));
+
+            control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            await Task.Delay(25);
+
+            Assert.False(palette!.IsVisible);
+            InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = focusRow }, new Avalonia.Interactivity.RoutedEventArgs());
+            InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = retryRow }, new Avalonia.Interactivity.RoutedEventArgs());
+            await Task.Delay(100);
+
+            Assert.False(palette.IsVisible);
+            Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerShowsPassiveCommandHintAndPreservesCommandArguments()
     {
         await _session.Dispatch(async () =>

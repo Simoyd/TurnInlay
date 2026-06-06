@@ -354,6 +354,41 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ChildSessionsChangedPublishesMetadataUpdatesForSameSessionIds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var observed = new List<IReadOnlyList<OpenCodeSessionReference>>();
+            control.ChildSessionsChanged += (_, args) => observed.Add(args.ChildSessions);
+
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [new OpenCodeSessionReference("child-1", "parent-1", "Old", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", null)],
+            };
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await Task.Delay(50);
+
+            session.Capabilities = session.Capabilities with
+            {
+                ChildSessions = [new OpenCodeSessionReference("child-1", "parent-1", "New", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-1", null)],
+            };
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await Task.Delay(50);
+
+            Assert.Equal(2, observed.Count(items => items.Count == 1));
+            var latest = Assert.Single(observed.Last());
+            Assert.Equal("New", latest.Title);
+            Assert.Equal("agent-b", latest.Agent);
+            Assert.Equal("model-b", latest.Model!.ModelId);
+            Assert.Equal("New", Assert.Single(control.ChildSessions).Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MonitorInteractionModeBlocksOperatorMutationMethods()
     {
         await _session.Dispatch(async () =>
@@ -371,6 +406,226 @@ public sealed partial class OpenCodeControlTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork));
             Assert.Equal(0, session.SubmitAsyncCallCount);
             Assert.Equal(0, session.CancelAsyncCallCount);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllowUserInputFalseInteractiveKeepsCancelAvailableWithoutComposer()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRichWithActiveTool();
+            var control = new OpenCodeControl
+            {
+                AllowUserInput = false,
+                InteractionMode = OpenCodeControlInteractionMode.Interactive,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("AttachButton")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("SubmitButton")!));
+
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            Assert.NotNull(cancelButton);
+            Assert.True(IsEffectivelyVisible(cancelButton!));
+            Assert.True(cancelButton.IsEnabled);
+
+            cancelButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => session.CancelAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllowUserInputFalseInteractiveKeepsPendingApprovalAndQuestionAffordances()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalSession = FakeSession.CreateWithApproval("session-approval", "approval-allow-false");
+            var approvalControl = new OpenCodeControl
+            {
+                AllowUserInput = false,
+                InteractionMode = OpenCodeControlInteractionMode.Interactive,
+                Session = approvalSession,
+            };
+            var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
+
+            approvalWindow.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
+            var approvalButton = approvalControl.FindControl<Button>("ApprovalOnceButton");
+            Assert.NotNull(approvalButton);
+            Assert.True(IsEffectivelyVisible(approvalButton!));
+            Assert.True(approvalButton.IsEnabled);
+
+            approvalButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => approvalSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            Assert.Equal(OpenCodeApprovalReply.Once, approvalSession.LastApprovalDecision!.Reply);
+            approvalWindow.Close();
+
+            var questionSession = FakeSession.CreateWithQuestion("session-question", "question-allow-false");
+            var questionControl = new OpenCodeControl
+            {
+                AllowUserInput = false,
+                InteractionMode = OpenCodeControlInteractionMode.Interactive,
+                Session = questionSession,
+            };
+            var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
+
+            questionWindow.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
+            var questionButton = questionControl.FindControl<Button>("QuestionSubmitButton");
+            Assert.NotNull(questionButton);
+            Assert.True(IsEffectivelyVisible(questionButton!));
+            Assert.True(questionButton.IsEnabled);
+
+            questionButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => questionSession.LastQuestionResponse is not null, TimeSpan.FromSeconds(2));
+            Assert.Equal("question-allow-false", questionSession.LastQuestionResponse!.RequestId);
+
+            questionWindow.Close();
+            await approvalSession.DisposeAsync();
+            await questionSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorInteractionModeHidesPendingMutationAffordancesAndBlocksHostBridgeAutoResponse()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateBaseline();
+            var bridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                HostBridge = bridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("AttachButton")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("SubmitButton")!));
+            Assert.False(control.FindControl<Button>("CancelButton")!.IsEnabled);
+            Assert.Equal(0, bridge.ApprovalRequestCount);
+            Assert.Null(session.LastApprovalDecision);
+
+            session.ReplacePendingQuestion("question-monitor");
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+            Assert.Equal(0, bridge.QuestionRequestCount);
+            Assert.Null(session.LastQuestionResponse);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorInteractionModeToggleClearsPendingMutationAffordances()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalSession = FakeSession.CreateWithApproval("session-monitor-approval", "approval-monitor");
+            var approvalControl = new OpenCodeControl { Session = approvalSession };
+            var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
+            approvalWindow.Show();
+            await Task.Delay(100);
+
+            Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
+
+            approvalControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<Button>("AttachButton")!));
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<Button>("SubmitButton")!));
+            approvalWindow.Close();
+
+            var questionSession = FakeSession.CreateWithQuestion("session-monitor-question", "question-monitor");
+            var questionControl = new OpenCodeControl { Session = questionSession };
+            var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
+            questionWindow.Show();
+            await Task.Delay(100);
+
+            Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
+
+            questionControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<Button>("AttachButton")!));
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<Button>("SubmitButton")!));
+            questionWindow.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorInteractionModeToggleCancelsAndBlocksInFlightHostBridgeAutoResponses()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalBridge = new FakeHostBridge();
+            var approvalSession = FakeSession.CreateWithApproval("session-approval", "approval-bridge-monitor");
+            var approvalControl = new OpenCodeControl
+            {
+                HostBridge = approvalBridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = approvalSession,
+            };
+
+            await approvalBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(approvalBridge.LastApprovalCancellationToken.IsCancellationRequested);
+
+            approvalControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            Assert.True(approvalBridge.LastApprovalCancellationToken.IsCancellationRequested);
+            approvalBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-bridge-monitor", OpenCodeApprovalReply.Once));
+            await Task.Delay(100);
+
+            Assert.Null(approvalSession.LastApprovalDecision);
+
+            var questionBridge = new FakeHostBridge();
+            var questionSession = FakeSession.CreateWithQuestion("session-question", "question-bridge-monitor");
+            var questionControl = new OpenCodeControl
+            {
+                HostBridge = questionBridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = questionSession,
+            };
+
+            await questionBridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(questionBridge.LastQuestionCancellationToken.IsCancellationRequested);
+
+            questionControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            Assert.True(questionBridge.LastQuestionCancellationToken.IsCancellationRequested);
+            questionBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-bridge-monitor", [["continue"]]));
+            await Task.Delay(100);
+
+            Assert.Null(questionSession.LastQuestionResponse);
             return true;
         }, CancellationToken.None);
     }

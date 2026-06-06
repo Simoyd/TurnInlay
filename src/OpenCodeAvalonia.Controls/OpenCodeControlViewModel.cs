@@ -60,6 +60,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _canCancel;
     private bool _canSubmit;
     private bool _canSubmitActiveRunFollowUp;
+    private bool _operatorInputAvailable = true;
     private OpenCodeSessionState _state;
     private OpenCodeApprovalRequest? _pendingApproval;
     private OpenCodeQuestionRequestViewItem? _pendingQuestion;
@@ -238,6 +239,18 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public string SubmitButtonAutomationName => SubmitButtonHelpText;
 
+    public bool OperatorInputAvailable
+    {
+        get => _operatorInputAvailable;
+        private set
+        {
+            if (SetField(ref _operatorInputAvailable, value))
+            {
+                OnPropertyChanged(nameof(CanShowComposer));
+            }
+        }
+    }
+
     public OpenCodeSessionState State
     {
         get => _state;
@@ -262,6 +275,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(ApprovalPatternsText));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
                 OnPropertyChanged(nameof(HasPendingInteraction));
+                OnPropertyChanged(nameof(CanShowComposer));
                 RebuildApprovalReviewItems();
             }
         }
@@ -286,6 +300,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasNoPendingQuestion));
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
                 OnPropertyChanged(nameof(HasPendingInteraction));
+                OnPropertyChanged(nameof(CanShowComposer));
             }
         }
     }
@@ -297,6 +312,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool HasNoPendingInteraction => PendingApproval is null && PendingQuestion is null;
 
     public bool HasPendingInteraction => PendingApproval is not null || PendingQuestion is not null;
+
+    public bool CanShowComposer => OperatorInputAvailable && HasNoPendingInteraction;
 
     public bool ShowApprovalsManager
     {
@@ -538,6 +555,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
         bool allowUserInput,
+        bool allowMutationAffordances,
         string? fixedHeaderTitle)
     {
         if (scope == OpenCodeControlSyncScope.None)
@@ -545,10 +563,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return;
         }
 
+        OperatorInputAvailable = allowUserInput;
+
         if (scope.HasFlag(OpenCodeControlSyncScope.State))
         {
             StatusText = ResolveDisplayStatusText(session.State, session.StatusText, session.Messages);
-            CanCancel = session.CanCancel;
+            CanCancel = allowMutationAffordances && session.CanCancel;
             CanSubmitActiveRunFollowUp = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitActiveRunPromptFollowUp(session);
             CanSubmit = allowUserInput
                 && (OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State) || CanSubmitActiveRunFollowUp);
@@ -575,12 +595,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            PendingApproval = session.PendingApproval;
+            PendingApproval = allowMutationAffordances ? session.PendingApproval : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingQuestion = BuildQuestionViewItem(session.PendingQuestion, PendingQuestion);
+            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(session.PendingQuestion, PendingQuestion) : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))

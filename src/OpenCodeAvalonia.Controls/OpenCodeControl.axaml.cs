@@ -164,6 +164,7 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _toolbarDetailPresenter;
     private readonly Grid _approvalsManagerOverlay;
     private readonly Button _sessionMenuButton;
+    private readonly Button _commandPaletteButton;
     private readonly StackPanel _toolbarDetailMenuSection;
     private readonly OpenCodeWorkspaceSelector _workspaceSelector;
     private readonly Button _attachButton;
@@ -329,6 +330,7 @@ public partial class OpenCodeControl : UserControl
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
         _approvalsManagerOverlay = this.FindControl<Grid>("ApprovalsManagerOverlay") ?? throw new InvalidOperationException("ApprovalsManagerOverlay was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
+        _commandPaletteButton = this.FindControl<Button>("CommandPaletteButton") ?? throw new InvalidOperationException("CommandPaletteButton was not found.");
         _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");
         _workspaceSelector = this.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector") ?? throw new InvalidOperationException("WorkspaceSelector was not found.");
         _workspaceSelector.ChangeRequested += OnWorkspaceChangeClick;
@@ -485,7 +487,7 @@ public partial class OpenCodeControl : UserControl
         set
         {
             SetAndRaise(AllowUserInputProperty, ref _allowUserInput, value);
-            QueueSyncFromSession(OpenCodeControlSyncScope.State);
+            QueueSyncFromSession(OpenCodeControlSyncScope.State | OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question);
         }
     }
 
@@ -494,8 +496,17 @@ public partial class OpenCodeControl : UserControl
         get => _interactionMode;
         set
         {
+            var changed = _interactionMode != value;
             SetAndRaise(InteractionModeProperty, ref _interactionMode, value);
-            QueueSyncFromSession(OpenCodeControlSyncScope.State | OpenCodeControlSyncScope.Capabilities);
+            if (changed)
+            {
+                ResetHostBridgeAwaitState();
+                ResetHandledPendingRequestState();
+                ClearComposerSuggestions();
+                CloseCommandPalette();
+            }
+
+            QueueSyncFromSession(OpenCodeControlSyncScope.State | OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.Capabilities);
         }
     }
 

@@ -709,7 +709,7 @@ public partial class OpenCodeControl
 
     private void RefreshComposerSuggestions()
     {
-        if (!AllowUserInput || _viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
+        if (!AllowsOperatorInput || _viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
         {
             ClearComposerSuggestions();
             return;
@@ -907,7 +907,7 @@ public partial class OpenCodeControl
     private bool CanExecuteNewConversationCommand()
     {
         return FeatureToggles.ShowSlashCommands
-               && AllowUserInput
+               && AllowsOperatorInput
                && _viewModel.HasNoPendingInteraction
                && _ownsSession
                && _activeSession is IOpenCodeConversationLifecycleSession

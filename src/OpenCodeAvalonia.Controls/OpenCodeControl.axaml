@@ -819,13 +819,13 @@
                   <TextBox x:Name="ComposerTextBox"
                            Classes="ocaChrome"
                            AcceptsReturn="True"
-                           IsVisible="{Binding HasNoPendingInteraction}"
+                           IsVisible="{Binding CanShowComposer}"
                            MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"
                            TextWrapping="Wrap"
                            PlaceholderText="Ask about your code, paste files/images, or attach context"
                            automation:AutomationProperties.Name="Prompt composer" />
 
-                  <Button x:Name="AttachButton" Classes="ocaChrome ghost composerSecondaryAction" Click="OnAttachClick" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="Attach prompt file" automation:AutomationProperties.Name="Attach prompt file">
+                  <Button x:Name="AttachButton" Classes="ocaChrome ghost composerSecondaryAction" Click="OnAttachClick" IsVisible="{Binding CanShowComposer}" ToolTip.Tip="Attach prompt file" automation:AutomationProperties.Name="Attach prompt file">
                     <Button.Content>
                       <Viewbox Width="15" Height="15" Stretch="Uniform">
                         <Path Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.8" StrokeLineCap="Round" Fill="{x:Null}" Data="M21.44,11.05 L12.25,20.24 A6,6 0 0 1 3.76,11.76 L12.95,2.57 A4,4 0 0 1 18.61,8.23 L9.41,17.42 A2,2 0 0 1 6.59,14.59 L15.07,6.11" />
@@ -925,7 +925,7 @@
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
                   <Button x:Name="CancelButton" Classes="ocaChrome danger composerPrimaryAction" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
+                  <Button x:Name="SubmitButton" Classes="ocaChrome primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding CanShowComposer}" ToolTip.Tip="{Binding SubmitButtonHelpText}" automation:AutomationProperties.Name="{Binding SubmitButtonAutomationName}" automation:AutomationProperties.HelpText="{Binding SubmitButtonHelpText}" />
                 </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>

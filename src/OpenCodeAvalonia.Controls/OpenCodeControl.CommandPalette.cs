@@ -12,6 +12,12 @@ public partial class OpenCodeControl
         if (e.Key == Key.P && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.Handled = true;
+            if (!IsInteractive)
+            {
+                CloseCommandPalette();
+                return;
+            }
+
             CloseApprovalsManager();
             OpenCommandPalette();
             return;
@@ -33,6 +39,12 @@ public partial class OpenCodeControl
 
     private void OnCommandPaletteClick(object? sender, RoutedEventArgs e)
     {
+        if (!IsInteractive)
+        {
+            CloseCommandPalette();
+            return;
+        }
+
         CloseSessionMenu();
         OpenCommandPalette();
     }
@@ -44,6 +56,12 @@ public partial class OpenCodeControl
 
     private void OpenCommandPalette()
     {
+        if (!IsInteractive)
+        {
+            CloseCommandPalette();
+            return;
+        }
+
         RefreshCommandPaletteItems();
         _commandPaletteCard.IsVisible = true;
     }
@@ -57,6 +75,11 @@ public partial class OpenCodeControl
     private void RefreshCommandPaletteItems()
     {
         _commandPaletteItems.Clear();
+        if (!IsInteractive)
+        {
+            return;
+        }
+
         _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.FocusComposer, "Focus composer", "Move keyboard focus to the prompt composer.", "Ctrl+P"));
         _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Cancel, "Stop current run", _viewModel.CanCancel ? "Cancel the active runtime operation." : "No cancellable run is active.", "Control", _viewModel.CanCancel));
         var canRetry = _activeSession is not null && _viewModel.Messages.Any(message => message.CanRetry);
@@ -79,6 +102,12 @@ public partial class OpenCodeControl
 
     private void OnCommandPaletteItemClick(object? sender, RoutedEventArgs e)
     {
+        if (!IsInteractive)
+        {
+            CloseCommandPalette();
+            return;
+        }
+
         if (sender is not Button { CommandParameter: CommandPaletteItemViewItem item } || !item.IsEnabled)
         {
             return;
