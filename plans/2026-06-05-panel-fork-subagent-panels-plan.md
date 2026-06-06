@@ -2,8 +2,8 @@
 
 ## Status
 
-- Phase: final-review monitor command-palette blocker and source workspace-retarget risk correction pass implemented and validated in the task worktree.
-- Last updated: 2026-06-05.
+- Phase: final-review monitor command-palette blocker and source workspace-retarget risk correction pass implemented and validated in the task worktree; future drag-affordance UI decision recorded for later implementation.
+- Last updated: 2026-06-06.
 - Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; high for fixed-recent subagent slots if a small child-session output seam and monitor-only control mode are implemented; medium/proof-gated for all-active subagent slots now that active-turn semantics are defined.
 - Next action: coordinator review/handoff; all-active remains deferred until reliable active-turn facts are available.
 - Plan owner/worktree: `ai/panel-fork-subagents-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`.
@@ -46,6 +46,7 @@ Enable the Zellij SampleHost to support practical panel movement and to route fo
 - 2026-06-05 user discussion update: drag/drop should be the primary panel movement UX; fork should open a new pane that the user can later drag/drop; subagent panels should be source-pane-owned slots populated by recent or active subagent sessions, not necessarily direct one-off "open this subagent" commands.
 - 2026-06-05 follow-up user decision: first-pass drag/drop should be same-tab pane swap, not before/after insertion, because insertion would reflow panes away from the exact visible target the operator dropped on.
 - 2026-06-05 follow-up user decision: `AllActive` means child/subagent sessions with an active turn in progress, plus a 10-second post-finish grace timer before the shell panel stops being considered active and is removed.
+- 2026-06-06 follow-up user decision for future drag affordance UI: use the existing pane header/title area as the draggable surface, excluding actual buttons, menus, and other interactive controls. Show a subtle standard dotted grip only on hover/focus inside the existing header chrome. Keep margins/padding tight, add no extra row, do not use `HeaderContent`, and do not use up/down, sort, four-way, menu, or ellipsis icons. This is a future implementation requirement, not implemented by this plan update.
 - `plans/README.md`: dated plan conventions, flat ledger requirement, and `Manual Blocker And Bypass Ledger` requirement.
 - `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`: required ledger shape.
 - `docs/playbooks/docs-maintenance.md` and `docs/playbooks/test-selection.md`: docs-only and implementation validation routes.
@@ -101,6 +102,7 @@ Implement sample-local same-tab swap drag/drop over existing `ZellijSamplePane` 
 - Add small internal movement helpers near the owning sample host logic, not a shared orchestration layer. First-pass helpers should swap two pane positions in `tab.Panes` rather than insert before/after the target.
 - Start with same-tab drag/drop swap only. Preserve object identity, control instance, session state, draft, `RestoredSessionId`, `RestoredSessionBinding`, `SessionRunTarget`, operation state, and pane ID.
 - Make the primary visible UX pointer drag/drop. Any keyboard accessibility fallback should model the same destination-picking concept, not become the main workflow.
+- Future visible drag affordance must use the existing pane header/title area as the drag surface, excluding actual buttons, menus, and other interactive controls. The visual hint should be a subtle standard dotted grip on hover/focus inside the existing header chrome, with tight margins/padding, no extra row, no `HeaderContent`, and no up/down, sort, four-way, menu, or ellipsis icon metaphor.
 - Block movement while the shell is shutting down, a workspace removal is pending, or the source pane is in an operation state where the existing add/close/reset guards would make relocation unsafe.
 - Preserve stacked-pane selection intentionally: after movement, select/focus the moved pane in any resulting stack.
 - Mark shell state dirty and re-render; persistence should naturally follow the new `tab.Panes` order.
@@ -148,6 +150,7 @@ Implement or defer `AllActive` based on runtime/control proof during implementat
 Add minimal UI affordances after data/routing tests cover the invariants.
 
 - Add obvious drag handles/drop targets for pane movement, with keyboard-accessible destination selection as the accessibility fallback.
+- For the future drag affordance, prefer the existing header/title surface over a separate handle row. The dotted grip is only a subtle hover/focus hint inside current chrome; it must not increase row count or loosen pane density.
 - Add source-pane menu/dialog affordances for `Subagent Panels`: off or fixed recent count in the first implementation; all-active can be shown only as disabled/future if not implemented.
 - Provide clear labels/tooltips/automation names; avoid global shortcuts that collide with `OpenCodeControl` composer and command-palette behavior.
 - Add status text for routing outcomes such as "Fork opened in Pane N" or "Child session already open in Pane N".
@@ -157,6 +160,7 @@ Add minimal UI affordances after data/routing tests cover the invariants.
 
 - Default owner: Zellij SampleHost, not `OpenCodeControl`, unless a real reusable seam is missing.
 - Default movement: drag/drop-first same-tab pane swap, backed by internal list/object movement helpers.
+- Default drag affordance for future UI work: existing pane header/title area is draggable, actual buttons/menus/interactive controls are excluded, and the only visual grip is a subtle standard dotted hover/focus hint inside existing chrome.
 - Default fork target: a new sibling pane in the source pane's tab; focus an existing pane only when the target session is already bound. The user can then drag/drop the fork pane where desired.
 - Default subagent target: source-pane-owned fixed-recent reserved panels, not one-off manual opening as the primary concept.
 - Default subagent placeholders: visible, stable empty slots for the configured count.
@@ -180,6 +184,7 @@ Resolved/defaulted:
 - Placeholder behavior: fixed-recent slots are visible placeholders before enough child/subagent sessions exist.
 - Source close/reset behavior: follow normal pane close/reset semantics for the source and owned slot panes; no new runtime delete/archive/kill policy.
 - No-prompt behavior: subagent panes should be monitor-only/no-composer; this is an implementation requirement, not a user decision to leave vague.
+- Future drag affordance UI: accepted Option 3. Make the existing pane header/title area draggable; exclude actual buttons, menus, and interactive controls; show a subtle standard dotted grip on hover/focus inside the existing header chrome; keep tight margins/padding; add no extra row; do not use `HeaderContent`; and do not use up/down, sort, four-way, menu, or ellipsis icons. This remains a future implementation requirement and is not marked implemented by this docs update.
 
 Remaining human decisions:
 
@@ -228,6 +233,7 @@ Remaining human decisions:
 
 - Movement and open-in-pane actions are reachable without pointer-only gestures.
 - New affordances have clear labels/tooltips/automation names.
+- Future drag affordance uses the existing header/title surface and standard dotted grip hint without adding row height, padding, or misleading move/sort/menu iconography.
 - Status feedback distinguishes "opened new pane", "focused existing pane", and "failed/blocked" outcomes.
 
 ## Validation Strategy
@@ -300,6 +306,7 @@ Remaining human decisions:
 | 2026-06-05 | `@build` | Corrected independent-review needs-fix gaps while keeping the original plan scope. | Done | Added real Avalonia `DragDrop.DoDragDropAsync` initiation from pane handles, snapshot-based fixed-recent reassignment, normal close/reset semantics for source-owned slots, monitor-mode pending-affordance and host-bridge mutation blocking, fork-vs-child routing discrimination, child-session metadata equality/update handling, restore/unsafe-movement proof, and a keyboard/context-menu same-tab swap fallback. Focused Zellij and controls reruns passed; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed. |
 | 2026-06-05 | `@build` | Corrected second independent-review remaining blockers only. | Done | Monitor mode now hides composer/attach/submit surfaces through operator-input-aware bindings, queues approval/question sync on mode changes, cancels HostBridge awaits, and blocks stale auto-responses; focused monitor tests passed. Started fixed-recent slot reassignment now marks changed started slots for reset/restart through the existing pane-start path while preserving pane/control identity; focused slot reassignment test passed. Incompatible restored subagent slot assignment metadata now clears when exact session binding is rejected; focused restore-path test passed. Initial fast-suite run timed out after two failures; both exact failures passed on rerun, and final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with a longer timeout. `git diff --check` and anchored changed-file conflict-marker scan passed. |
 | 2026-06-05 | `gpt-5.5 final repair` | Corrected final-review monitor command-palette blocker and classified/fixed the source workspace-retarget risk. | Done | Monitor mode now fail-closes command-palette keyboard/menu/stale-item routes and hides the session-menu palette entry; focused controls tests passed. Source pane workspace retarget/switch now closes owned subagent slots through normal pane close semantics before source binding is replaced/cleared; focused Zellij test passed. Final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed; conflict-marker scan had one false positive from a markdown underline fixture. |
+| 2026-06-06 | User + `gpt-5.5 docs lane` | Recorded accepted future drag affordance UI decision without implementing or marking it implemented. | Done | Existing pane header/title area must be draggable in a future UI pass, excluding buttons/menus/interactive controls, with a subtle standard dotted grip on hover/focus inside existing header chrome, tight density, no extra row, no `HeaderContent`, and no up/down/sort/four-way/menu/ellipsis icons. |
 
 ## Manual Blocker And Bypass Ledger
 
