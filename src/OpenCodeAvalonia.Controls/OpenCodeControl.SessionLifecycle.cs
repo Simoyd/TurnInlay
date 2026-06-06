@@ -552,7 +552,16 @@ public partial class OpenCodeControl
     private static bool ChildTaskLifecycleListsEqual(IReadOnlyList<OpenCodeChildTaskLifecycle> left, IReadOnlyList<OpenCodeChildTaskLifecycle> right)
     {
         return left.Count == right.Count
-            && left.Zip(right).All(pair => Equals(pair.First, pair.Second));
+            && left.Zip(right).All(pair => ChildTaskLifecyclesEqual(pair.First, pair.Second));
+    }
+
+    private static bool ChildTaskLifecyclesEqual(OpenCodeChildTaskLifecycle left, OpenCodeChildTaskLifecycle right)
+    {
+        return Equals(left.ChildSession, right.ChildSession)
+            && string.Equals(left.ParentSessionId, right.ParentSessionId, StringComparison.Ordinal)
+            && string.Equals(left.SourceMessageId, right.SourceMessageId, StringComparison.Ordinal)
+            && string.Equals(left.ToolCallId, right.ToolCallId, StringComparison.Ordinal)
+            && left.Status == right.Status;
     }
 
     private void ResetHostBridgeAwaitState()

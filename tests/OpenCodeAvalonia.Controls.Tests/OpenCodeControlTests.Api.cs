@@ -415,6 +415,32 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ChildTaskLifecyclesChangedDoesNotRepublishTimestampOnlyChanges()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", new OpenCodeModelSelection("provider", "model"), "msg-1", "tool-1");
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var observed = new List<IReadOnlyList<OpenCodeChildTaskLifecycle>>();
+            control.ChildTaskLifecyclesChanged += (_, args) => observed.Add(args.ChildTaskLifecycles);
+
+            session.ChildTaskLifecycles = [lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            session.ChildTaskLifecycles = [lifecycle with { Timestamp = lifecycle.Timestamp.AddSeconds(30) }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Equal(1, observed.Count(items => items.Count == 1));
+            Assert.Equal(lifecycle.Timestamp, Assert.Single(control.ChildTaskLifecycles).Timestamp);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SessionMenuBoundsChildSessionNavigationAndShowsOverflowSummary()
     {
         await _session.Dispatch(async () =>

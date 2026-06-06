@@ -224,6 +224,50 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RunningTaskToolLifecycleFactsUseStableMessageTimestampAcrossReads()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-live",
+                    parentSessionId = session.SessionId,
+                },
+            },
+        });
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 1, TimeSpan.FromSeconds(3));
+
+        var first = Assert.Single(session.ChildTaskLifecycles);
+        await Task.Delay(25);
+        var second = Assert.Single(session.ChildTaskLifecycles);
+
+        Assert.Equal(first.Timestamp, second.Timestamp);
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
     public async Task RunningTaskToolMetadataUpdatesExistingChildSessionReferenceWithRicherFields()
     {
         using var server = new FakeOpenCodeServer();
@@ -383,6 +427,73 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-malformed", StringComparison.Ordinal));
         Assert.Empty(session.Capabilities.ChildSessions);
+    }
+
+    [Fact]
+    public async Task TaskToolMetadataBackgroundAndAmbiguousFactsFailClosed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-background",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-background",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Background subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-background",
+                    parentSessionId = session.SessionId,
+                    background = true,
+                },
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-ambiguous",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-ambiguous",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Ambiguous subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-ambiguous",
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => string.Equals(part.CallId, "call-task-background", StringComparison.Ordinal)))
+                && session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => string.Equals(part.CallId, "call-task-ambiguous", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+
+        Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-background", StringComparison.Ordinal));
+        Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-ambiguous", StringComparison.Ordinal));
+        Assert.Empty(session.ChildTaskLifecycles);
     }
 
     [Fact]

@@ -118,6 +118,7 @@ Current public control events:
 - `ExternalOpenRequested`
 - `SessionNavigationRequested`, raised when a child-session or fork affordance asks the host to navigate to another session; the control does not switch sessions by itself
 - `ChildSessionsChanged`, raised when the active session's deterministic child-session reference list changes
+- `ChildTaskLifecyclesChanged`, raised when the active session's foreground child task lifecycle fact list changes, ignoring observation timestamp-only churn
 - `ErrorRaised`
 
 Current event behavior notes:

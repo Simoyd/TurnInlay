@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: implementation in progress on corrected Session-menu UX; prior local implementation on this branch is not accepted as the target UX because it added a visible pane-header `Subagents...` button instead of redesigning the normal Session menu.
+- Phase: review-found all-active/lifecycle repair in progress after the corrected Session-menu implementation commit.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the corrected UX direction and fixed-recent ordering model; medium-high for all-active using parent `task` tool status, pending a narrow runtime/control lifecycle seam and live current-RID sidecar proof.
-- Next action: finish validation/handoff for the corrected implementation; no push/merge/cleanup is authorized in this lane.
+- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and all-active repair plan; live current-RID sidecar proof remains outside this lane.
+- Next action: create a follow-up local commit for the validated all-active/lifecycle stability repair; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
@@ -191,8 +191,10 @@ When implementation is explicitly requested:
 - [x] Updated current-state/control-contract docs for the corrected menu, activation registry, all-active lifecycle seam, and proof limits.
 - [x] Ran focused validation for changed Zellij/control behavior; initial solution build attempt failed on an output-file lock rather than a compile error.
 - [x] Reran serial solution build and serial fast suite successfully after the transient output-file lock cleared; `git diff --check` passed.
-- [x] Commit corrected implementation locally for handoff.
-- [ ] Commit corrected implementation locally.
+- [x] Committed corrected implementation locally as `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` (`Fix subagent panels session menu`).
+- [x] Independent review marked that commit needs-fix for all-active idempotence/replay, lifecycle timestamp churn, repeated finished grace reset, and missing focused tests/docs.
+- [x] Implemented and validated the all-active/lifecycle stability follow-up with focused Zellij/control/runtime tests, serial fast-suite attempt plus exact rerun for the one transient runtime failure, and `git diff --check`.
+- [ ] Commit the all-active/lifecycle stability follow-up locally.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -202,3 +204,4 @@ When implementation is explicitly requested:
 | Live current-RID sidecar proof | Blocked/not run | Source/fake-server tests cannot prove real artifact event timing | Implementation may proceed with source/headless proof but must report live proof as blocked until artifact is available | Operator/coordinator |
 | First-attempt local commit | Revised in working tree | Existing branch commit contains rejected header-button UX | Corrected implementation removes the rejected UX; do not treat `3a0e467...` alone as accepted behavior | Implementation coordinator |
 | Initial solution build | Resolved | First full build attempt hit an output-file lock | Serial solution build and serial fast suite subsequently passed | Implementation coordinator |
+| Review-found all-active/lifecycle issues | Repaired pending commit | Commit `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` passed automated validation but was not accepted by review | Follow-up fix narrows to replay/idempotence, stable lifecycle change detection, grace idempotence, docs, and focused tests | This implementation lane |

@@ -73,6 +73,7 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, List<TextBlock>> _paneActivityBadges = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TextBlock> _panePlaceholderStatusBlocks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _allActiveSubagentGraceTimers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _activeAllActiveSubagentKeys = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly ScrollViewer _workspaceHeaderScroller;
@@ -256,6 +257,7 @@ public sealed class MainWindow : Window
             }
 
             _allActiveSubagentGraceTimers.Clear();
+            _activeAllActiveSubagentKeys.Clear();
         };
         RequestRender("initial render");
     }
@@ -806,11 +808,17 @@ public sealed class MainWindow : Window
             .OrderBy(pane => pane.SubagentSlotIndex ?? int.MaxValue)
             .ToArray();
 
-        var staleSlots = mode == ZellijSampleSubagentPanelsMode.FixedRecent
-            ? existingSlots.Where(slot => (slot.SubagentSlotIndex ?? int.MaxValue) >= count).ToArray()
-            : existingSlots
-                .Where(slot => !HasActiveAllActiveTask(sourcePane, slot))
-                .ToArray();
+        var currentLifecycleFacts = mode == ZellijSampleSubagentPanelsMode.AllActive
+            ? sourcePane.Control.ChildTaskLifecycles
+            : Array.Empty<OpenCodeChildTaskLifecycle>();
+        var staleSlots = mode switch
+        {
+            ZellijSampleSubagentPanelsMode.FixedRecent => existingSlots.Where(slot => (slot.SubagentSlotIndex ?? int.MaxValue) >= count).ToArray(),
+            ZellijSampleSubagentPanelsMode.AllActive => existingSlots
+                .Where(slot => !HasActiveAllActiveTask(sourcePane, slot, currentLifecycleFacts))
+                .ToArray(),
+            _ => existingSlots,
+        };
         if (!await CloseSubagentSlotsAsync(sourcePane, staleSlots, "Subagent Panels").ConfigureAwait(true))
         {
             return false;
@@ -841,6 +849,10 @@ public sealed class MainWindow : Window
             }
 
             ApplyFixedRecentSubagentAssignments(sourcePane);
+        }
+        else if (mode == ZellijSampleSubagentPanelsMode.AllActive)
+        {
+            ObserveSourcePaneChildTaskLifecycles(sourcePane, currentLifecycleFacts);
         }
 
         RequestRender("subagent panels changed");
@@ -885,6 +897,7 @@ public sealed class MainWindow : Window
                 continue;
             }
 
+            RemoveAllActiveSubagentState(sourcePane, slot);
             await ClosePaneAsync(slot).ConfigureAwait(true);
             if (TryFindPaneOwner(slot, out _))
             {
@@ -961,7 +974,9 @@ public sealed class MainWindow : Window
         {
             if (lifecycle.IsActive)
             {
-                CancelAllActiveGraceTimer(CreateAllActiveSubagentKey(sourcePane, lifecycle));
+                var key = CreateAllActiveSubagentKey(sourcePane, lifecycle);
+                _activeAllActiveSubagentKeys.Add(key);
+                CancelAllActiveGraceTimer(key);
                 UpsertSubagentActivation(sourcePane, lifecycle.ChildSession);
                 EnsureAllActiveSubagentPane(ownerTab, sourcePane, lifecycle);
                 continue;
@@ -969,14 +984,21 @@ public sealed class MainWindow : Window
 
             if (lifecycle.IsFinished)
             {
+                _activeAllActiveSubagentKeys.Remove(CreateAllActiveSubagentKey(sourcePane, lifecycle));
                 StartAllActiveGraceTimer(sourcePane, lifecycle);
             }
         }
     }
 
-    private bool HasActiveAllActiveTask(ZellijSamplePane sourcePane, ZellijSamplePane slot)
+    private bool HasActiveAllActiveTask(ZellijSamplePane sourcePane, ZellijSamplePane slot, IReadOnlyList<OpenCodeChildTaskLifecycle>? currentLifecycleFacts = null)
     {
-        return _allActiveSubagentGraceTimers.ContainsKey(CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId));
+        var key = CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId);
+        return _activeAllActiveSubagentKeys.Contains(key)
+            || _allActiveSubagentGraceTimers.ContainsKey(key)
+            || (currentLifecycleFacts is not null
+                && currentLifecycleFacts.Any(lifecycle => lifecycle.IsActive
+                    && IsSupportedAllActiveLifecycle(sourcePane, lifecycle)
+                    && string.Equals(key, CreateAllActiveSubagentKey(sourcePane, lifecycle), StringComparison.Ordinal)));
     }
 
     private void EnsureAllActiveSubagentPane(ZellijSampleTab tab, ZellijSamplePane sourcePane, OpenCodeChildTaskLifecycle lifecycle)
@@ -1018,10 +1040,21 @@ public sealed class MainWindow : Window
     private void StartAllActiveGraceTimer(ZellijSamplePane sourcePane, OpenCodeChildTaskLifecycle lifecycle)
     {
         var key = CreateAllActiveSubagentKey(sourcePane, lifecycle);
-        CancelAllActiveGraceTimer(key);
+        if (_allActiveSubagentGraceTimers.ContainsKey(key))
+        {
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         _allActiveSubagentGraceTimers[key] = cts;
         _ = CloseAllActiveSubagentPaneAfterGraceAsync(sourcePane.Id, lifecycle.ChildSession.SessionId, lifecycle.ToolCallId, key, cts);
+    }
+
+    private void RemoveAllActiveSubagentState(ZellijSamplePane sourcePane, ZellijSamplePane slot)
+    {
+        var key = CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId);
+        _activeAllActiveSubagentKeys.Remove(key);
+        CancelAllActiveGraceTimer(key);
     }
 
     private async Task CloseAllActiveSubagentPaneAfterGraceAsync(string sourcePaneId, string childSessionId, string toolCallId, string key, CancellationTokenSource cts)

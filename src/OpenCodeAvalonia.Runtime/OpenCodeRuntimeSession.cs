@@ -9524,7 +9524,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             sourceMessageId,
             toolCallId,
             toolPart.Status,
-            DateTimeOffset.UtcNow);
+            message.CreatedAt);
         return true;
     }
 
