@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: user-reported all-active live child-session fallback repair in implementation/validation.
+- Phase: user-reported all-active live child-session fallback repair validated for local handoff.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
 - Current confidence: high for the corrected UX direction, fixed-recent ordering model, stale all-active fail-closed repair, and deterministic child-session plus active-task all-active fallback; live current-RID sidecar proof remains outside this lane.
-- Next action: run focused validation and commit the targeted follow-up locally; no push/merge/cleanup is authorized in this lane.
+- Next action: coordinator review/closeout decision after local handoff; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
@@ -202,6 +202,7 @@ When implementation is explicitly requested:
 - [x] Implemented a targeted fail-closed repair: runtime child task lifecycle facts now infer from deterministic child-session references plus matching foreground parent `task` tool evidence when task metadata is absent/delayed, and Zellij all-active also observes deterministic child sessions plus current active task evidence without opening from child sessions alone.
 - [x] Added focused runtime and Zellij tests for the user symptom and negative background/missing-association cases; focused runtime/Zellij validation, all Zellij all-active tests, runtime task-tool tests, `git diff --check`, and changed-file conflict-marker scan passed.
 - [x] Ran the serial fast suite; non-Zellij projects passed, Zellij suite had four render-hydration timeouts that passed on exact serial rerun and are recorded as transient validation noise rather than accepted failures.
+- [x] Committed the targeted all-active live child-session fallback repair locally as `06569ce521dfb5dbadfed14813a1b6de1f545f93` (`Fix all-active subagent panels without lifecycle metadata`).
 
 ## Manual Blocker And Bypass Ledger
 
