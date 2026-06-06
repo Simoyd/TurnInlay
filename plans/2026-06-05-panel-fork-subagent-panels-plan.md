@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: active brainstorming; implementation has not started.
+- Phase: ready-for-first-implementation handoff; implementation has not started.
 - Last updated: 2026-06-05.
-- Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; medium for source-pane-owned fixed-recent subagent slots; blocked for all-active subagent slots until child/subagent active/done facts are proven.
-- Next action: finish planning around remaining subagent activity-fact gaps, then proceed to implementation only after a separate implementation prompt.
+- Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; high for fixed-recent subagent slots if a small child-session output seam and monitor-only control mode are implemented; blocked for all-active subagent slots until child/subagent active/done facts are proven.
+- Next action: implementation can proceed for swap drag/drop, fork-to-pane, and fixed-recent subagent slots after a separate implementation prompt. All-active remains a later/proof-gated follow-up.
 - Plan owner/worktree: `ai/panel-fork-subagents-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`.
 
 ## Goal
@@ -22,8 +22,10 @@ Enable the Zellij SampleHost to support practical panel movement and to route fo
 - Reuse the existing `OpenCodeControl.SessionNavigationRequested` event and `OpenCodeRuntimeConfiguration.ExistingSessionId` attach path.
 - Treat panel movement as drag/drop movement of existing `ZellijSamplePane` objects, not recreating controls or retargeting runtime sessions.
 - Treat fork panel routing as automatic new-pane creation from deterministic `OpenCodeSessionReference` data.
-- Plan source-pane-owned subagent panel slots with two candidate policies: fixed count of most-recently activated subagent sessions, and all-active subagent panels that appear while active and close when inactive.
-- Add or adjust `src/` contracts/runtime/control only if implementation proves the existing reusable seam is insufficient.
+- Plan source-pane-owned subagent panel slots with fixed count of most-recently discovered deterministic child/subagent sessions for the first implementation.
+- Add a small reusable control output seam if needed so hosts can observe current child-session references without scraping internal view models.
+- Add a small reusable monitor-only/no-composer interaction mode if needed so attached subagent panes can display transcript/status without a valid prompt box or mutating operator controls.
+- Keep all-active subagent panels as a proof-gated follow-up until reliable active/done child-session facts exist.
 
 ## Out Of Scope
 
@@ -33,6 +35,7 @@ Enable the Zellij SampleHost to support practical panel movement and to route fo
 - Route-backed orphan recovery beyond exact persisted pane/session bindings.
 - Automatic opening of every background or catalog-discovered subagent session outside an explicitly configured source-pane subagent slot policy.
 - Command-only "move pane earlier/later" workflows as the primary end-state movement UX.
+- All-active subagent panel add/remove behavior in the first implementation unless active/done facts are proven against current contracts/runtime first.
 - GUI/manual smoke launched by agents. Manual UI validation remains operator-owned unless explicitly authorized.
 
 ## Authority Inputs
@@ -59,6 +62,19 @@ Six read-only `investigate` review lanes were dispatched on 2026-06-05. They wer
 | UX/accessibility review | `session-id-0461` | UX, accessibility, and input model | Command/menu movement first, keyboard-accessible labels/tooltips, fork/subagent placement through host-owned pane UI. |
 | Validation plan review | `session-id-0460` | Acceptance criteria, docs alignment, test sequencing | Add focused Zellij headless tests first, then fast suite. `src/` tests only if reusable seams change; runtime sidecar risk only if new runtime claims are made. |
 
+## Max-Confidence Follow-Up Review Lanes
+
+Six additional read-only `investigate` review lanes were dispatched after the user clarified swap drag/drop, fixed subagent placeholders, no valid prompt box in subagent panes, and uncertainty around lifecycle/all-active semantics.
+
+| Lane | Task/session id | Lens | Synthesis |
+| --- | --- | --- | --- |
+| Child/subagent facts | `session-id-0459` | Runtime/control child activation and active/done facts | Deterministic child references exist, but unopened child sessions expose no active/done state. Fixed-recent can use host-observed deterministic discovery order; all-active is blocked. |
+| Read-only slot UX | `session-id-0458` | Placeholders and no-prompt subagent panes | Empty slots should be host placeholders. Populated slots need more than `AllowUserInput=false` for strict no-prompt/no-mutation; plan a monitor-only control mode. |
+| Pane lifecycle | `session-id-0457` | Close/reset/shutdown/source ownership | Follow existing pane close/reset semantics. Source-owned slots are shell reservations, not runtime delete/archive/kill behavior. Rename policy concept to `Subagent Panels` setting. |
+| Drag/drop swap | `session-id-0456` | Same-tab pane swap feasibility | Same-tab visible-pane swap is feasible by swapping existing `ZellijSamplePane` objects in `tab.Panes`; fail closed for hidden/cross-tab/stack ambiguity in first pass. |
+| Slot state/persistence | `session-id-0455` | Placeholder/source relationship persistence | Persist slots as real panes with explicit source/slot metadata. Use stable slot pane ids and shell-owned activation ordinals. Restore placeholders first; attach only after source/child facts are verified. |
+| Implementation sequence | `session-id-0454` | Phasing and validation | Split all-active out. Implement swap, fork-to-pane, fixed-recent placeholders, and monitor-only/input-disabled child panes first; update control contract docs if new public seams are added. |
+
 ## Current Evidence Snapshot
 
 - `ZellijSampleTab.Panes` is the ordered list of pane records (`samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs:39`), and `CreateNextPane()` currently appends generated panes (`ZellijSampleTab.cs:57-64`).
@@ -72,6 +88,8 @@ Six read-only `investigate` review lanes were dispatched on 2026-06-05. They wer
 - Runtime fork posts `/session/{id}/fork` and returns an `OpenCodeSessionReference` through normalized runtime-action results (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:1765-1800`; parser at `OpenCodeRuntimeSession.ProtocolParsing.cs:417-437`).
 - Transcript `subtask` parts and child-session rows already become child-session references (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:746-789`; child list/merge routes under `OpenCodeRuntimeSession.cs:1895-1912` and `OpenCodeRuntimeSession.cs:9414-9433`).
 - Global `session.created/updated/deleted` events are currently catalog invalidation facts, not sufficient parent/source identity for safe automatic panel creation.
+- `OpenCodeSessionReference` rows do not carry active/running/done state, and session catalog `UpdatedAt` is not a child lifecycle signal. Attached sessions expose `OpenCodeSessionState`, but unopened child sessions do not.
+- `AllowUserInput=false` blocks prompt submission and several input affordances, but the existing control does not expose a public no-composer/monitor-only display mode and may still show Stop, approval/question, or action affordances.
 
 ## Current Plan
 
@@ -99,24 +117,34 @@ Handle `OpenCodeControl.SessionNavigationRequested` in `WirePaneControl(...)`.
 - Start the new pane through the existing host-managed pane startup path so `CreateRuntimeConfiguration(...)` supplies `ExistingSessionId`.
 - Fail closed on incompatible workspace/session metadata or startup failure, leaving the source pane unchanged and surfacing the normal sample-host failure status/dialog path.
 
-### Phase 3 - Source-Pane Subagent Panel Slots
+### Phase 3A - Fixed-Recent Source-Pane Subagent Slots
 
 Replace the earlier one-off "open this subagent in a panel" assumption with source-pane-owned subagent slots.
 
-- Add a sample-local notion of a source pane that owns one subagent panel policy. This is host-shell state, not a reusable control contract.
-- Candidate policy A: `FixedRecent(N)`. The user configures `N` subagent panels for a source pane. The host keeps those panels populated with the N most recently activated deterministic child/subagent sessions for that source. If four subagents have activated and `N = 3`, the panels show the three most recently activated sessions; older sessions are displaced from the reserved slots without deleting/killing the underlying runtime sessions.
-- Candidate policy B: `AllActive`. The host opens one subagent panel per currently active child/subagent session for the source pane. When a child/subagent session becomes inactive/done, the shell panel closes/removes itself while leaving the runtime session intact. This policy is implementation-blocked unless active/done facts are reliably available.
+- Add a sample-local `Subagent Panels` setting on a source pane. Plain meaning: the source pane has one mode selector such as `Off` or `Fixed recent N`; it is not multiple named policy objects or multiple independent subagent groups.
+- Implement `FixedRecent(N)` first. The host creates N stable source-owned slot panes. Empty slots render visible placeholders such as "Waiting for subagent" and do not start an `OpenCodeControl`.
 - Use deterministic `OpenCodeSessionReference` data only. Potential inputs are fork/child navigation requests, transcript `OpenCodeChildSessionMessagePart` rows, `Capabilities.ChildSessions`, and route-backed child-session refreshes. Catalog invalidation alone is not sufficient.
-- Define "activated" and "active" from runtime facts before implementation. Possible facts include creation/discovery order, child-session updated timestamps, session running state, or explicit activity events if the selected custom sidecar exposes them.
-- Source-pane-owned subagent panels should preserve exact workspace/session binding and use `ExistingSessionId`, just like fork panes.
-- Panels created by this policy are shell panels with a special relationship to the source pane; closing the source pane or disabling the policy should remove only the shell panels, not delete/archive/kill runtime sessions.
+- If the source `OpenCodeControl` cannot currently surface child-session reference changes to the host, add a small generic child-session output event/property on the reusable control rather than scraping internals.
+- Define fixed-recent "activation" as a shell-owned monotonic ordinal assigned when the host first observes a deterministic child/subagent session reference for that source pane/session. Do not use catalog `UpdatedAt`, global event ordering, title sort order, or inferred activity as recency.
+- Slot pane identity is the slot identity, not the child-session identity. Stable slot pane ids remain in layout; child assignments rotate through them as newer child sessions arrive.
+- Populated slot panes attach by `ExistingSessionId` with the source pane's effective workspace/session binding and agent/model metadata where available.
+- Subagent slot panes should use a monitor-only/no-composer control mode. If existing public APIs are insufficient, implement a small reusable mode that hides/disables prompt entry, model/agent changes, runtime actions, cancellation, and approval/question mutation while preserving transcript/status display.
+- Closing the source pane, resetting it, or disabling `Subagent Panels` follows normal pane close/reset semantics for the source and owned slot panes. This removes shell panes/reservations but does not add delete/archive/runtime-kill behavior beyond what normal pane close already does.
+
+### Phase 3B - All-Active Subagent Panels Deferred
+
+Keep `AllActive` as a later proof-gated follow-up.
+
+- Current normalized child references do not expose active/done state for unopened children.
+- A degraded behavior like "open on discovery, close when the attached child pane reaches Ready" must not be called true all-active unless explicitly accepted later.
+- Before implementation can claim all-active, prove reliable child active/done facts through current contracts/runtime or add a normalized runtime seam with current-RID sidecar validation.
 
 ### Phase 4 - UX And Accessibility Polish
 
 Add minimal UI affordances after data/routing tests cover the invariants.
 
 - Add obvious drag handles/drop targets for pane movement, with keyboard-accessible destination selection as the accessibility fallback.
-- Add source-pane menu/dialog affordances for subagent panel policy: off, fixed recent count, or all active.
+- Add source-pane menu/dialog affordances for `Subagent Panels`: off or fixed recent count in the first implementation; all-active can be shown only as disabled/future if not implemented.
 - Provide clear labels/tooltips/automation names; avoid global shortcuts that collide with `OpenCodeControl` composer and command-palette behavior.
 - Add status text for routing outcomes such as "Fork opened in Pane N" or "Child session already open in Pane N".
 - Keep before/after insertion, stack mutation, cross-tab movement, cross-workspace movement, and broader drag/drop polish as follow-up unless explicitly promoted.
@@ -126,31 +154,39 @@ Add minimal UI affordances after data/routing tests cover the invariants.
 - Default owner: Zellij SampleHost, not `OpenCodeControl`, unless a real reusable seam is missing.
 - Default movement: drag/drop-first same-tab pane swap, backed by internal list/object movement helpers.
 - Default fork target: a new sibling pane in the source pane's tab; focus an existing pane only when the target session is already bound. The user can then drag/drop the fork pane where desired.
-- Default subagent target: source-pane-owned reserved panels, not one-off manual opening as the primary concept.
+- Default subagent target: source-pane-owned fixed-recent reserved panels, not one-off manual opening as the primary concept.
+- Default subagent placeholders: visible, stable empty slots for the configured count.
+- Default subagent recency: shell-observed deterministic discovery order with a monotonic activation ordinal.
+- Default subagent control mode: monitor-only/no-composer; implement a reusable control seam if existing toggles cannot satisfy this.
+- Default source-pane lifecycle: follow normal pane close/reset/shutdown semantics and do not invent delete/archive/runtime-kill behavior.
 - Default session policy: preserve exact pane/session/workspace binding; fail closed rather than silently rebinding across workspaces.
 - Default automation policy: automatic population only inside explicitly configured source-pane subagent slots; no global fan-out from ambiguous background/catalog events.
 - Default close/delete policy: moving or closing a panel does not delete, kill, archive, or clean up runtime sessions.
 
 ## Human Decisions
 
-Resolved in discussion:
+Resolved/defaulted:
 
 - First-pass drag/drop destination model: same-tab pane swap only. Before/after insertion, stack mutation, and cross-tab/cross-workspace drag are follow-ups.
 - Fork placement: open a new pane for the fork, then let the operator drag/drop it where desired.
 - First-pass subagent concept: source-pane-owned subagent panel slots, with fixed-recent and all-active policies as the target model.
+- First-pass subagent implementation: fixed-recent only; all-active is deferred until active/done facts are proven.
+- `Subagent Panels` setting meaning: one source pane setting with mode/count, not multiple named groups.
+- Placeholder behavior: fixed-recent slots are visible placeholders before enough child/subagent sessions exist.
+- Source close/reset behavior: follow normal pane close/reset semantics for the source and owned slot panes; no new runtime delete/archive/kill policy.
+- No-prompt behavior: subagent panes should be monitor-only/no-composer; this is an implementation requirement, not a user decision to leave vague.
 
-Remaining decisions/gaps before implementation:
+Remaining human decisions:
 
-- Subagent slot ownership: decide whether each source pane can own only one subagent slot policy, or whether multiple named subagent groups can be attached to the same source pane. Recommended default: one policy per source pane.
-- Fixed recent slot count behavior: decide whether empty reserved slots are visible placeholders before enough subagents exist. Recommended default: yes for layout stability; empty slots show "waiting for subagent".
-- All-active close behavior: user preference currently points to closing panels as soon as the subagent is done; implementation still needs reliable done facts.
-- Existing-panel reuse: decide whether a fork/child/subagent session may replace an already-started non-subagent pane. Recommended default: no; only create managed subagent slots or focus an existing exact session.
-- Pre-fork destination choice: resolved default is no; open the fork in a new pane and let drag/drop handle placement.
+- None for the first implementation if all-active is deferred.
+- A human decision is needed only if all-active must ship in this first implementation despite missing active/done facts, or if a degraded approximation should be explicitly accepted and named as such.
 
 ## Gaps, Concerns, And Blockers
 
 - No implementation blockers for sample-local same-tab swap drag/drop or fork-to-new-pane routing were found.
-- Source-pane-owned subagent panel slots are blocked on defining and proving deterministic child/subagent activation and active/completed facts. Catalog invalidation alone is not enough.
+- Fixed-recent source-pane-owned subagent panel slots need an engineering seam for child-session reference changes if current control outputs are insufficient; this is not a human blocker.
+- Strict no-prompt subagent panes need an engineering seam for monitor-only/no-composer control behavior if current `AllowUserInput`/feature toggles are insufficient; this is not a human blocker.
+- All-active source-pane-owned subagent panel slots are blocked on proving deterministic active/completed facts. Catalog invalidation alone is not enough.
 - The read-only review did not initialize `upstream/opencode`; current sidecar/source behavior for any richer background-subagent events remains unverified.
 - No live current-RID custom-sidecar validation was run for this planning task. Later implementation must not claim new runtime/sidecar behavior without appropriate proof.
 - Manual visual validation is not run and should not be claimed unless an operator explicitly authorizes and accepts a named UI checkpoint.
@@ -174,11 +210,13 @@ Remaining decisions/gaps before implementation:
 
 ### Source-Pane Subagent Panel Slots
 
-- A source pane can enable fixed-count recent subagent slots or all-active subagent slots.
-- Fixed-count recent slots show the N most recently activated deterministic child/subagent sessions for the source pane, displacing older sessions from the reserved slots without deleting/killing them.
-- All-active slots show panels for active child/subagent sessions and remove shell panels after completion according to the chosen close/grace policy.
+- A source pane can enable fixed-count recent subagent slots for the first implementation.
+- Fixed-count recent slots show stable placeholders before enough child/subagent sessions exist.
+- Fixed-count recent slots show the N most recently discovered deterministic child/subagent sessions for the source pane by shell-owned activation ordinal, displacing older sessions from the reserved slots without deleting/killing them.
+- Populated subagent slots display attached child-session transcript/status in monitor-only/no-composer mode so the operator cannot prompt, retarget, cancel, approve, or run actions through the child panel.
 - Agent/model/title metadata is preserved where the existing contract exposes it.
 - No subagent slot is populated from catalog invalidation or ambiguous session-created events alone.
+- All-active slots are not claimed in first implementation unless reliable active/done facts are proven.
 
 ### UX/Accessibility
 
@@ -203,28 +241,33 @@ Remaining decisions/gaps before implementation:
   - stacked selection/focus after movement;
   - movement blocked in unsafe operation states;
   - fork navigation request creates/focuses a pane with `ExistingSessionId`;
-  - source-pane fixed-recent subagent slots assign the N most recently activated deterministic child sessions;
-  - source-pane all-active subagent slots add/remove shell panels from activity facts without deleting runtime sessions;
+  - source-pane fixed-recent subagent slots show placeholders before child sessions exist;
+  - source-pane fixed-recent subagent slots assign the N most recently discovered deterministic child sessions by shell activation ordinal;
+  - subagent slot controls are monitor-only/no-composer and do not expose prompt, cancel, approval/question, model/agent, or runtime-action mutation paths;
   - duplicate target session focuses existing pane or existing slot instead of duplicating binding.
+- If adding a public child-session output seam or monitor-only control mode, add focused `OpenCodeAvalonia.Controls.Tests` coverage and update `docs/reference/control-contract.md`.
 - Run exact/focused Zellij tests first, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` before handoff.
-- If `src/OpenCodeAvalonia.Controls` changes, also run exact controls tests covering child-session and fork `SessionNavigationRequested` behavior.
+- If `src/OpenCodeAvalonia.Controls` changes, also run exact controls tests covering child-session output, monitor-only mode, child-session navigation, and fork `SessionNavigationRequested` behavior.
 - If `src/OpenCodeAvalonia.Runtime` route parsing or sidecar behavior changes, run exact runtime tests and matching `Risk=RuntimeSidecar` validation where sidecar behavior is claimed.
 - Do not run DebugHost/Zellij GUI launch commands unless explicitly authorized for that exact manual/UI smoke.
 
 ## Likely Files For Implementation
 
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl*.cs` and `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`: only if needed for a generic child-session output seam or monitor-only/no-composer mode.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`: drag/drop handlers, movement helpers, event subscription, pane creation/focus/routing, subagent slot policy, status text, shell dirty/render calls.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs`: narrow pane insertion/reordering helpers if they improve clarity.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs`: only if needed for narrow routing metadata.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleShellState*.cs`: explicit subagent slot/source metadata, validation, export, and restore if slot policy persists.
 - `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`: headless/sample-host tests for pane movement and navigation routing.
 - `docs/architecture/current-state.md`: update only after implementation lands and changes current Zellij SampleHost truth.
-- `docs/reference/control-contract.md`: update only if public control/runtime behavior changes.
+- `docs/reference/control-contract.md`: update if public child-session output or monitor-only control behavior changes.
 
 ## Implementation Handoff Notes
 
 - Preserve the existing product boundary: the reusable control emits intent; the sample host owns shell routing.
 - Keep data-first shape: pane drag/drop should delegate to small list/state operations rather than embedding layout policy in pointer event handlers.
 - Do not add a shared sample orchestration project or broaden public contracts for sample-only convenience.
+- If public control seams are needed, keep them generic: child-session reference output and monitor-only interaction/display mode, not Zellij-specific subagent panel APIs.
 - Do not depend on experimental background-subagent environment behavior; current launch/security policy scrubs `OPENCODE_EXPERIMENTAL_*` state.
 - Keep route/event claims honest: source-level tests can prove routing logic, but new runtime/sidecar behavior needs current-RID custom-sidecar proof.
 
@@ -237,10 +280,12 @@ Remaining decisions/gaps before implementation:
 | 2026-06-05 | `@build` | Synthesized review findings into this plan. | Done | This plan file. |
 | 2026-06-05 | User + `@build` | Revised direction from command-first movement and one-off child open to drag/drop-first movement, fork-to-new-pane placement, and source-pane-owned subagent slot policies. | Done | Updated `Goal`, `Scope`, `Current Plan`, `Human Decisions`, and acceptance criteria. |
 | 2026-06-05 | User + `@build` | Locked first-pass drag/drop destination model to same-tab pane swap. | Done | Before/after insertion, stack mutation, and cross-tab/cross-workspace movement remain follow-ups. |
+| 2026-06-05 | `@build` | Ran six max-confidence read-only follow-up lanes to resolve subagent active/done, placeholders/read-only mode, source lifecycle, swap feasibility, state persistence, and implementation sequencing. | Done | Task ids listed in `Max-Confidence Follow-Up Review Lanes`. |
+| 2026-06-05 | `@build` | Resolved first-pass plan to same-tab pane swap, fork-to-new-pane, fixed-recent subagent slots with placeholders, child-session output seam if needed, and monitor-only/no-composer mode if needed; deferred all-active. | Done | Updated scope, phases, human decisions, blockers, acceptance criteria, validation, and likely files. |
 | 2026-06-05 | `@build` | Implementation started. | Not started | Planning-only user request; implementation requires a later explicit implementation prompt. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Subagent slot activation semantics | Implementing fixed-recent or all-active subagent panels safely | Decide what counts as activated and active/done if runtime facts are ambiguous | The current discussion has not selected a final semantic source, and source-only review did not prove sidecar child activity events | Proposed fallback is deterministic child-session discovery order for fixed recent; all-active remains blocked without active/done facts | Pending discussion | Open | Decide semantics, then prove available runtime facts before implementation claims all-active behavior |
+| All-active subagent panels | Claiming panels open only while child/subagent sessions are active and close when done | Reliable child/subagent active/done facts, or explicit acceptance of a degraded approximation | Current normalized child references do not expose active/done state for unopened children, and no live sidecar proof was run in planning | First implementation uses fixed-recent placeholders only; all-active is deferred | Not requested for first pass | Deferred/blocked for later | Prove or add normalized active/done facts before claiming all-active |
