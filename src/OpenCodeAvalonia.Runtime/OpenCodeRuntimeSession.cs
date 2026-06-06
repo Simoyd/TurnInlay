@@ -9413,24 +9413,142 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static IReadOnlyList<OpenCodeSessionReference> ExtractChildSessionReferences(IEnumerable<OpenCodeMessage> messages, string? parentSessionId = null)
     {
-        return messages
-            .SelectMany(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Select(part => part.Reference))
-            .Select(reference => string.IsNullOrWhiteSpace(reference.ParentSessionId) && !string.IsNullOrWhiteSpace(parentSessionId)
-                ? reference with { ParentSessionId = parentSessionId }
-                : reference)
-            .ToReadOnly();
+        var references = new List<OpenCodeSessionReference>();
+        foreach (var message in messages)
+        {
+            references.AddRange(message.Parts
+                .OfType<OpenCodeChildSessionMessagePart>()
+                .Select(part => string.IsNullOrWhiteSpace(part.Reference.ParentSessionId) && !string.IsNullOrWhiteSpace(parentSessionId)
+                    ? part.Reference with { ParentSessionId = parentSessionId }
+                    : part.Reference));
+
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (TryExtractTaskToolChildSessionReference(message, toolPart, parentSessionId, out var reference))
+                {
+                    references.Add(reference);
+                }
+            }
+        }
+
+        return references.ToReadOnly();
+    }
+
+    private static bool TryExtractTaskToolChildSessionReference(
+        OpenCodeMessage message,
+        OpenCodeToolMessagePart toolPart,
+        string? expectedParentSessionId,
+        out OpenCodeSessionReference reference)
+    {
+        reference = null!;
+        if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+            || !toolPart.Details.TryGetValue("metadata", out var metadataText)
+            || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return false;
+        }
+
+        using var metadataDocument = TryParseJsonObject(metadataText);
+        if (metadataDocument is null)
+        {
+            return false;
+        }
+
+        var metadata = metadataDocument.RootElement;
+        var sessionId = GetOptionalString(metadata, "sessionID") ?? GetOptionalString(metadata, "sessionId");
+        var parentSessionId = GetOptionalString(metadata, "parentSessionID")
+                              ?? GetOptionalString(metadata, "parentSessionId")
+                              ?? GetOptionalString(metadata, "parentID")
+                              ?? GetOptionalString(metadata, "parentId");
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(parentSessionId))
+        {
+            return false;
+        }
+
+        sessionId = sessionId.Trim();
+        parentSessionId = parentSessionId.Trim();
+        if (string.Equals(sessionId, parentSessionId, StringComparison.Ordinal)
+            || (!string.IsNullOrWhiteSpace(expectedParentSessionId)
+                && !string.Equals(parentSessionId, expectedParentSessionId.Trim(), StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        reference = new OpenCodeSessionReference(
+            sessionId,
+            parentSessionId,
+            NormalizeUpstreamSessionTitle(GetOptionalString(metadata, "title")),
+            GetOptionalString(metadata, "description") ?? GetOptionalString(metadata, "summary"),
+            GetOptionalString(metadata, "agent"),
+            ParseModel(metadata),
+            message.Id,
+            toolPart.CallId);
+        return true;
+    }
+
+    private static JsonDocument? TryParseJsonObject(string json)
+    {
+        try
+        {
+            var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return document;
+            }
+
+            document.Dispose();
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyList<OpenCodeSessionReference> MergeChildSessionReferences(
         IReadOnlyList<OpenCodeSessionReference> existing,
         IReadOnlyList<OpenCodeSessionReference> discovered)
     {
-        return existing
-            .Concat(discovered)
-            .Where(reference => !string.IsNullOrWhiteSpace(reference.SessionId))
-            .GroupBy(reference => reference.SessionId, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .ToReadOnly();
+        var merged = new Dictionary<string, OpenCodeSessionReference>(StringComparer.Ordinal);
+        foreach (var reference in existing.Concat(discovered))
+        {
+            if (string.IsNullOrWhiteSpace(reference.SessionId))
+            {
+                continue;
+            }
+
+            var sessionId = reference.SessionId.Trim();
+            if (!merged.TryGetValue(sessionId, out var current))
+            {
+                merged[sessionId] = string.Equals(reference.SessionId, sessionId, StringComparison.Ordinal)
+                    ? reference
+                    : reference with { SessionId = sessionId };
+                continue;
+            }
+
+            merged[sessionId] = MergeChildSessionReference(current, reference);
+        }
+
+        return merged.Values.ToReadOnly();
+    }
+
+    private static OpenCodeSessionReference MergeChildSessionReference(OpenCodeSessionReference current, OpenCodeSessionReference next)
+    {
+        return current with
+        {
+            ParentSessionId = SelectRicherString(current.ParentSessionId, next.ParentSessionId),
+            Title = SelectRicherString(current.Title, next.Title),
+            Description = SelectRicherString(current.Description, next.Description),
+            Agent = SelectRicherString(current.Agent, next.Agent),
+            Model = next.Model ?? current.Model,
+            SourceMessageId = SelectRicherString(current.SourceMessageId, next.SourceMessageId),
+            SourceToolCallId = SelectRicherString(current.SourceToolCallId, next.SourceToolCallId),
+        };
+    }
+
+    private static string? SelectRicherString(string? current, string? next)
+    {
+        return string.IsNullOrWhiteSpace(next) ? current : next.Trim();
     }
 
     private string? ResolveCurrentAgent(IReadOnlyList<OpenCodeAgentOption> agents, IReadOnlyList<OpenCodeMessage> messages)
@@ -9487,6 +9605,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
         var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
+        var visibleChildSessions = ExtractChildSessionReferences(visibleLiveMessages, SessionId);
         var currentModel = ResolveCurrentModelSelection(messages, Capabilities);
         var selected = currentModel is null
             ? null
@@ -9497,8 +9616,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
-            SupportsChildSessions = HasActiveSession && (visibleLiveMessages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
-            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(visibleLiveMessages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
+            SupportsChildSessions = HasActiveSession && (visibleChildSessions.Count > 0 || Capabilities.SupportsChildSessions),
+            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, visibleChildSessions) : Array.Empty<OpenCodeSessionReference>(),
             CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentModel?.Variant,

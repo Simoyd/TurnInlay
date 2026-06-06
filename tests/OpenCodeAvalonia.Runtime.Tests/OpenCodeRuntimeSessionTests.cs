@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Net;
@@ -153,6 +154,235 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
         Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
         Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+    }
+
+    [Fact]
+    public async Task RunningTaskToolMetadataPublishesLiveChildSessionReferenceBeforeChildrenRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var observedCapabilities = new ConcurrentQueue<IReadOnlyList<OpenCodeSessionReference>>();
+        session.Changed += (_, args) =>
+        {
+            if (args.Kind.HasFlag(OpenCodeSessionChangeKind.Capabilities))
+            {
+                observedCapabilities.Enqueue(session.Capabilities.ChildSessions);
+            }
+        };
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-live",
+                    parentSessionId = session.SessionId,
+                    title = "Live child",
+                    agent = "explore",
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(3));
+
+        var child = Assert.Single(session.Capabilities.ChildSessions.Where(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)));
+        Assert.Equal(session.SessionId, child.ParentSessionId);
+        Assert.Equal("Live child", child.Title);
+        Assert.Equal("explore", child.Agent);
+        Assert.Equal("opencode", child.Model?.ProviderId);
+        Assert.Equal("gpt-5-nano", child.Model?.ModelId);
+        Assert.Equal("msg-task", child.SourceMessageId);
+        Assert.Equal("call-task-live", child.SourceToolCallId);
+        Assert.Contains(observedCapabilities, items => items.Any(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+    }
+
+    [Fact]
+    public async Task RunningTaskToolMetadataUpdatesExistingChildSessionReferenceWithRicherFields()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-live",
+                    parentSessionId = session.SessionId,
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(3));
+        Assert.Null(session.Capabilities.ChildSessions.Single(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)).Title);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-live",
+                    parentSessionId = session.SessionId,
+                    title = "Richer live child",
+                    agent = "build",
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5.5",
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)
+                && string.Equals(reference.Title, "Richer live child", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(3));
+
+        var child = Assert.Single(session.Capabilities.ChildSessions.Where(reference => string.Equals(reference.SessionId, "child-live", StringComparison.Ordinal)));
+        Assert.Equal("Richer live child", child.Title);
+        Assert.Equal("build", child.Agent);
+        Assert.Equal("opencode", child.Model?.ProviderId);
+        Assert.Equal("gpt-5.5", child.Model?.ModelId);
+    }
+
+    [Fact]
+    public async Task RunningTaskToolMetadataWithMismatchedParentFailsClosed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-mismatch",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-mismatch",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = new
+                {
+                    sessionId = "child-mismatch",
+                    parentSessionId = "ses-other-parent",
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => string.Equals(part.CallId, "call-task-mismatch", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+
+        Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-mismatch", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunningTaskToolMetadataMalformedPayloadFailsClosed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-malformed",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-malformed",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+                metadata = "not-json-object",
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => string.Equals(part.CallId, "call-task-malformed", StringComparison.Ordinal))),
+            TimeSpan.FromSeconds(3));
+
+        Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-malformed", StringComparison.Ordinal));
+        Assert.Empty(session.Capabilities.ChildSessions);
     }
 
     [Fact]

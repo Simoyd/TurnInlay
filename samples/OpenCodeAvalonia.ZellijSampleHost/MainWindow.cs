@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.SampleHostCommon;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -38,6 +39,9 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
     private const double StackedPaneTabMaxWidth = 156;
+    private const int SubagentPanelsMinFixedRecentCount = 1;
+    private const int SubagentPanelsDefaultFixedRecentCount = 2;
+    private const int SubagentPanelsMaxFixedRecentCount = 12;
     private const int MaxConcurrentPaneShutdowns = 3;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
@@ -317,9 +321,13 @@ public sealed class MainWindow : Window
 
     internal void ObserveChildSessionsForTesting(string sourcePaneId, params OpenCodeSessionReference[] references) => ObserveSourcePaneChildSessions(FindPane(sourcePaneId), references);
 
+    internal Window CreateSubagentPanelsDialogForTesting(string sourcePaneId) => CreateSubagentPanelsDialog(FindPane(sourcePaneId));
+
     internal Func<PointerPressedEventArgs, IDataTransfer, DragDropEffects, Task<DragDropEffects>>? PaneDragDropForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
+
+    internal Func<Window, ZellijSamplePane, Task>? SubagentPanelsDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
 
@@ -739,9 +747,16 @@ public sealed class MainWindow : Window
 
     private async Task<bool> ConfigureFixedRecentSubagentPanelsAsync(ZellijSamplePane sourcePane, int count)
     {
-        if (count < 0)
+        if (count < 0 || count > SubagentPanelsMaxFixedRecentCount)
         {
             throw new ArgumentOutOfRangeException(nameof(count));
+        }
+
+        if (sourcePane.IsSubagentSlot)
+        {
+            _statusText = "Subagent Panels can only be configured from a source pane, not a monitor-only subagent slot.";
+            UpdatePaneButtons(sourcePane);
+            return false;
         }
 
         if (!TryFindPaneOwner(sourcePane, out var tab))
@@ -793,6 +808,7 @@ public sealed class MainWindow : Window
         _statusText = count == 0
             ? $"Subagent Panels disabled for {sourcePane.Title}."
             : $"Subagent Panels set to fixed recent {count} for {sourcePane.Title}.";
+        UpdatePaneButtons(sourcePane);
         MarkShellStateDirty("subagent panels changed", ShellStateSaveUrgency.Immediate);
         return true;
     }
@@ -3244,7 +3260,43 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(closeButton, $"Hold to close sample pane {pane.Title}");
         pane.CurrentCloseButton = closeButton;
         closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
-        pane.Control.ToolbarContent = closeButton;
+        if (pane.IsSubagentSlot)
+        {
+            pane.CurrentSubagentPanelsButton = null;
+            pane.Control.ToolbarContent = closeButton;
+        }
+        else
+        {
+            var subagentPanelsButton = new Button
+            {
+                Content = GetSubagentPanelsButtonText(pane),
+                IsEnabled = !pane.IsOperationInProgress && !IsWorkspaceRemovalPending(ownerTab),
+            };
+            subagentPanelsButton.Classes.Add("ghost");
+            subagentPanelsButton.Classes.Add("headerAction");
+            AutomationProperties.SetName(subagentPanelsButton, $"Subagent Panels for {pane.Title}");
+            AutomationProperties.SetHelpText(subagentPanelsButton, GetSubagentPanelsButtonHelpText(pane));
+            ToolTip.SetTip(subagentPanelsButton, GetSubagentPanelsButtonHelpText(pane));
+            subagentPanelsButton.Click += async (_, _) =>
+            {
+                DismissPaneSessionMenu(pane);
+                await ShowSubagentPanelsDialogAndApplyAsync(pane).ConfigureAwait(true);
+            };
+            pane.CurrentSubagentPanelsButton = subagentPanelsButton;
+            var toolbarActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    subagentPanelsButton,
+                    closeButton,
+                },
+            };
+            AutomationProperties.SetName(toolbarActions, $"Pane header actions for {pane.Title}");
+            pane.Control.ToolbarContent = toolbarActions;
+        }
         UpdatePaneToolbarDetail(ownerTab, pane);
 
         AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
@@ -4396,6 +4448,7 @@ public sealed class MainWindow : Window
     {
         var closeButton = pane.CurrentCloseButton;
         var workspaceButton = pane.CurrentWorkspaceButton;
+        var subagentPanelsButton = pane.CurrentSubagentPanelsButton;
         var resetWorkspaceButton = pane.CurrentResetWorkspaceButton;
         var hasOwner = TryFindPaneOwner(pane, out var ownerTab);
         var removalPending = hasOwner && IsWorkspaceRemovalPending(ownerTab);
@@ -4410,6 +4463,15 @@ public sealed class MainWindow : Window
         {
             workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
             workspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane);
+        }
+
+        if (subagentPanelsButton is not null)
+        {
+            subagentPanelsButton.Content = GetSubagentPanelsButtonText(pane);
+            subagentPanelsButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
+            subagentPanelsButton.IsVisible = !pane.IsSubagentSlot;
+            AutomationProperties.SetHelpText(subagentPanelsButton, GetSubagentPanelsButtonHelpText(pane));
+            ToolTip.SetTip(subagentPanelsButton, GetSubagentPanelsButtonHelpText(pane));
         }
 
         if (resetWorkspaceButton is not null)
@@ -4445,20 +4507,16 @@ public sealed class MainWindow : Window
 
         var workspaceButton = new Button
         {
-            Content = "Workspace / Panels...",
+            Content = "Workspace...",
             IsVisible = IsWorkspaceEditAffordanceVisible(pane),
             IsEnabled = !removalPending && !pane.IsOperationInProgress,
         };
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
-        if (!pane.IsSubagentSlot)
-        {
-            workspaceButton.ContextMenu = CreateSubagentPanelsContextMenu(pane);
-        }
 
-        AutomationProperties.SetName(workspaceButton, $"Workspace and Subagent Panels for {pane.Title}");
-        AutomationProperties.SetHelpText(workspaceButton, $"Click to change workspace target/path. Right-click for Subagent Panels. Current target/path: {pathText.Text}");
-        ToolTip.SetTip(workspaceButton, $"Click to change workspace target/path for {pane.Title}; right-click for Subagent Panels. Current: {pathText.Text}");
+        AutomationProperties.SetName(workspaceButton, $"Workspace for {pane.Title}");
+        AutomationProperties.SetHelpText(workspaceButton, $"Change workspace target/path. Current target/path: {pathText.Text}");
+        ToolTip.SetTip(workspaceButton, $"Change workspace target/path for {pane.Title}. Current: {pathText.Text}");
         workspaceButton.Click += async (_, _) =>
         {
             DismissPaneSessionMenu(pane);
@@ -4609,37 +4667,167 @@ public sealed class MainWindow : Window
         };
     }
 
-    private ContextMenu CreateSubagentPanelsContextMenu(ZellijSamplePane pane)
+    private static string GetSubagentPanelsButtonText(ZellijSamplePane pane)
     {
-        MenuItem CreateItem(string header, int count)
+        return pane.SubagentPanelsFixedRecentCount > 0
+            ? $"Subagents: {pane.SubagentPanelsFixedRecentCount.ToString(CultureInfo.InvariantCulture)}"
+            : "Subagents...";
+    }
+
+    private static string GetSubagentPanelsButtonHelpText(ZellijSamplePane pane)
+    {
+        return pane.SubagentPanelsFixedRecentCount > 0
+            ? $"Configure Subagent Panels for {pane.Title}. Fixed recent is currently {pane.SubagentPanelsFixedRecentCount.ToString(CultureInfo.InvariantCulture)}."
+            : $"Configure Subagent Panels for {pane.Title}. Currently off.";
+    }
+
+    private async Task ShowSubagentPanelsDialogAndApplyAsync(ZellijSamplePane pane)
+    {
+        var selectedCount = await ShowSubagentPanelsDialogAsync(pane).ConfigureAwait(true);
+        if (selectedCount is null)
         {
-            var item = new MenuItem
-            {
-                Header = header,
-                IsChecked = pane.SubagentPanelsFixedRecentCount == count,
-            };
-            item.Click += async (_, _) => await ConfigureFixedRecentSubagentPanelsAsync(pane, count).ConfigureAwait(true);
-            AutomationProperties.SetName(item, $"{header} for {pane.Title}");
-            return item;
+            return;
         }
 
-        var allActive = new MenuItem
+        await ConfigureFixedRecentSubagentPanelsAsync(pane, selectedCount.Value).ConfigureAwait(true);
+    }
+
+    private async Task<int?> ShowSubagentPanelsDialogAsync(ZellijSamplePane pane)
+    {
+        var dialog = CreateSubagentPanelsDialog(pane);
+        if (SubagentPanelsDialogOpenedForTesting is { } dialogOpened)
         {
-            Header = "All active (deferred)",
-            IsEnabled = false,
+            dialog.Opened += async (_, _) => await dialogOpened(dialog, pane).ConfigureAwait(true);
+        }
+
+        return await dialog.ShowDialog<int?>(this).ConfigureAwait(true);
+    }
+
+    private Window CreateSubagentPanelsDialog(ZellijSamplePane pane)
+    {
+        var startingCount = pane.SubagentPanelsFixedRecentCount > 0
+            ? Math.Clamp(pane.SubagentPanelsFixedRecentCount, SubagentPanelsMinFixedRecentCount, SubagentPanelsMaxFixedRecentCount)
+            : SubagentPanelsDefaultFixedRecentCount;
+        var offOption = new RadioButton
+        {
+            Content = "Off",
+            GroupName = "SubagentPanelsMode",
+            IsChecked = pane.SubagentPanelsFixedRecentCount <= 0,
         };
-        AutomationProperties.SetName(allActive, $"All active Subagent Panels deferred for {pane.Title}");
-        ToolTip.SetTip(allActive, "Deferred until reliable child active-turn start/finish facts are available.");
-        return new ContextMenu
+        AutomationProperties.SetName(offOption, $"Subagent Panels off for {pane.Title}");
+        var fixedRecentOption = new RadioButton
         {
-            ItemsSource = new[]
+            Content = "Fixed recent",
+            GroupName = "SubagentPanelsMode",
+            IsChecked = pane.SubagentPanelsFixedRecentCount > 0,
+        };
+        AutomationProperties.SetName(fixedRecentOption, $"Subagent Panels fixed recent for {pane.Title}");
+        var countSelector = new NumericUpDown
+        {
+            Minimum = SubagentPanelsMinFixedRecentCount,
+            Maximum = SubagentPanelsMaxFixedRecentCount,
+            Increment = 1,
+            Value = startingCount,
+            MinWidth = 96,
+            IsEnabled = fixedRecentOption.IsChecked == true,
+        };
+        AutomationProperties.SetName(countSelector, $"Fixed recent Subagent Panels count for {pane.Title}");
+        AutomationProperties.SetHelpText(countSelector, $"Choose a fixed recent count from {SubagentPanelsMinFixedRecentCount.ToString(CultureInfo.InvariantCulture)} to {SubagentPanelsMaxFixedRecentCount.ToString(CultureInfo.InvariantCulture)}.");
+        ToolTip.SetTip(countSelector, $"Fixed recent count ({SubagentPanelsMinFixedRecentCount.ToString(CultureInfo.InvariantCulture)}-{SubagentPanelsMaxFixedRecentCount.ToString(CultureInfo.InvariantCulture)})");
+        offOption.IsCheckedChanged += (_, _) => countSelector.IsEnabled = fixedRecentOption.IsChecked == true;
+        fixedRecentOption.IsCheckedChanged += (_, _) => countSelector.IsEnabled = fixedRecentOption.IsChecked == true;
+
+        var applyButton = new Button
+        {
+            Content = "Apply",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MinWidth = 76,
+        };
+        applyButton.Classes.Add("accent");
+        AutomationProperties.SetName(applyButton, $"Apply Subagent Panels settings for {pane.Title}");
+        var cancelButton = new Button
+        {
+            Content = "Cancel",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MinWidth = 76,
+        };
+        AutomationProperties.SetName(cancelButton, $"Cancel Subagent Panels settings for {pane.Title}");
+
+        var dialog = new Window
+        {
+            Title = $"Subagent Panels - {pane.Title}",
+            Width = 420,
+            Height = 300,
+            MinWidth = 360,
+            MinHeight = 260,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new Border
             {
-                CreateItem("Off", 0),
-                CreateItem("Fixed recent 2", 2),
-                CreateItem("Fixed recent 3", 3),
-                allActive,
+                Padding = new Thickness(18),
+                Child = new StackPanel
+                {
+                    Spacing = 12,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "Subagent Panels",
+                            FontSize = 18,
+                            FontWeight = FontWeight.SemiBold,
+                        },
+                        new TextBlock
+                        {
+                            Text = "Show monitor-only panes for the most recently discovered child sessions from this source pane.",
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                        offOption,
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 8,
+                            Children =
+                            {
+                                fixedRecentOption,
+                                countSelector,
+                            },
+                        },
+                        new TextBlock
+                        {
+                            Text = "All-active panels are unavailable until reliable child active-turn start/finish facts exist.",
+                            TextWrapping = TextWrapping.Wrap,
+                            Foreground = Brush.Parse("#B8C2D0"),
+                        },
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            Spacing = 8,
+                            Children =
+                            {
+                                cancelButton,
+                                applyButton,
+                            },
+                        },
+                    },
+                },
             },
         };
+        AutomationProperties.SetName(dialog, $"Subagent Panels settings for {pane.Title}");
+        applyButton.Click += (_, _) =>
+        {
+            var count = offOption.IsChecked == true
+                ? 0
+                : ClampSubagentPanelsCount(countSelector.Value, startingCount);
+            dialog.Close(count);
+        };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+        return dialog;
+    }
+
+    private static int ClampSubagentPanelsCount(decimal? value, int fallback)
+    {
+        var count = value is null ? fallback : (int)Math.Round(value.Value, MidpointRounding.AwayFromZero);
+        return Math.Clamp(count, SubagentPanelsMinFixedRecentCount, SubagentPanelsMaxFixedRecentCount);
     }
 
     private static bool CanResetPaneWorkspaceToTabDefault(ZellijSampleTab tab, ZellijSamplePane pane)
@@ -4840,6 +5028,13 @@ public sealed class MainWindow : Window
 
         if (TryBlockWorkspaceRemovalPending(ownerTab, $"Workspace change for {pane.Title}"))
         {
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return false;
+        }
+
+        if (pane.IsSubagentSlot)
+        {
+            _statusText = $"Workspace change for {pane.Title} is blocked because monitor-only subagent slots follow their source pane workspace and cannot be retargeted directly.";
             UpdatePaneToolbarDetail(ownerTab, pane);
             return false;
         }
@@ -6355,7 +6550,7 @@ public sealed class MainWindow : Window
 
     private static bool IsWorkspaceEditAffordanceVisible(ZellijSamplePane pane)
     {
-        return true;
+        return !pane.IsSubagentSlot;
     }
 
     private static bool HasPanePromptWorkspaceSwitchBlock(ZellijSamplePane pane)
@@ -6537,7 +6732,7 @@ public sealed class MainWindow : Window
                 string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
             {
                 PreferredModel = TryReadModelSelection(paneState.PreferredModel),
-                SubagentPanelsFixedRecentCount = Math.Max(0, paneState.SubagentPanelsFixedRecentCount),
+                SubagentPanelsFixedRecentCount = Math.Clamp(paneState.SubagentPanelsFixedRecentCount, 0, SubagentPanelsMaxFixedRecentCount),
                 SubagentSourcePaneId = string.IsNullOrWhiteSpace(paneState.SubagentSourcePaneId) ? null : paneState.SubagentSourcePaneId,
                 SubagentSlotIndex = paneState.SubagentSlotIndex,
                 SubagentSessionReference = paneState.SubagentSessionReference,

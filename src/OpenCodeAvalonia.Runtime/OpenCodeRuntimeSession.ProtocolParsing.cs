@@ -273,7 +273,11 @@ public sealed partial class OpenCodeRuntimeSession
 
         return new OpenCodeSessionReference(
             id,
-            GetOptionalString(item, "parentID") ?? GetOptionalString(item, "parentSessionID") ?? parentSessionId,
+            GetOptionalString(item, "parentID")
+            ?? GetOptionalString(item, "parentId")
+            ?? GetOptionalString(item, "parentSessionID")
+            ?? GetOptionalString(item, "parentSessionId")
+            ?? parentSessionId,
             NormalizeUpstreamSessionTitle(GetOptionalString(item, "title")),
             GetOptionalString(item, "description") ?? GetOptionalString(item, "summary"),
             GetOptionalString(item, "agent"),

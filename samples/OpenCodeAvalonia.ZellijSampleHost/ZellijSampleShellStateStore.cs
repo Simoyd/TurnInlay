@@ -326,6 +326,11 @@ internal static class ZellijSampleShellStateStore
                 SessionRunTarget = ReadSessionRunTarget(paneElement),
                 WorkspaceOverrideTarget = ReadWorkspaceTarget(paneElement, "workspaceOverrideTarget"),
                 SessionBinding = ReadSessionBinding(paneElement),
+                SubagentPanelsFixedRecentCount = TryReadOptionalInt32(paneElement, "subagentPanelsFixedRecentCount") ?? 0,
+                SubagentSourcePaneId = NormalizeOptionalString(TryReadOptionalString(paneElement, "subagentSourcePaneId")),
+                SubagentSlotIndex = TryReadOptionalInt32(paneElement, "subagentSlotIndex"),
+                SubagentSessionReference = ReadSubagentSessionReference(paneElement),
+                SubagentActivationOrdinal = TryReadOptionalInt64(paneElement, "subagentActivationOrdinal"),
             });
         }
 
@@ -440,6 +445,27 @@ internal static class ZellijSampleShellStateStore
             ReadAcquisitionKind(bindingElement, kind));
     }
 
+    private static OpenCodeSessionReference? ReadSubagentSessionReference(JsonElement element)
+    {
+        if (!element.TryGetProperty("subagentSessionReference", out var referenceElement)
+            || referenceElement.ValueKind != JsonValueKind.Object
+            || !TryReadString(referenceElement, "sessionId", out var sessionId)
+            || string.IsNullOrWhiteSpace(sessionId))
+        {
+            return null;
+        }
+
+        return new OpenCodeSessionReference(
+            sessionId.Trim(),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "parentSessionId")),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "title")),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "description")),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "agent")),
+            ReadModelSelection(referenceElement, "model"),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "sourceMessageId")),
+            NormalizeOptionalString(TryReadOptionalString(referenceElement, "sourceToolCallId")));
+    }
+
     private static OpenCodeRuntimeAcquisitionKind ReadAcquisitionKind(JsonElement element, ZellijSampleWorkspaceTargetKind targetKind)
     {
         if (element.TryGetProperty("acquisitionKind", out var property))
@@ -531,6 +557,20 @@ internal static class ZellijSampleShellStateStore
         return element.TryGetProperty(propertyName, out var property)
             && property.ValueKind == JsonValueKind.Number
             && property.TryGetInt32(out value);
+    }
+
+    private static int? TryReadOptionalInt32(JsonElement element, string propertyName)
+    {
+        return TryReadInt32(element, propertyName, out var value) ? value : null;
+    }
+
+    private static long? TryReadOptionalInt64(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var property)
+            && property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt64(out var value)
+            ? value
+            : null;
     }
 
     private static string? NormalizeOptionalString(string? value)

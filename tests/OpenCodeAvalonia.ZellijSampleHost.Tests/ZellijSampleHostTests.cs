@@ -5741,6 +5741,321 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task VisibleSubagentPanelsButtonOpensSettingsDialogAndAppliesCountFour()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentPanelsDialogOpenedForTesting = (dialog, pane) =>
+            {
+                Assert.Equal("Operator", pane.Title);
+                var fixedRecent = FindControl<RadioButton>(dialog, "Subagent Panels fixed recent for Operator");
+                var countSelector = FindControl<NumericUpDown>(dialog, "Fixed recent Subagent Panels count for Operator");
+                var allActiveNote = dialog.GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Single(block => block.Text?.Contains("All-active panels are unavailable", StringComparison.Ordinal) == true);
+
+                fixedRecent.IsChecked = true;
+                countSelector.Value = 4;
+                Assert.True(countSelector.IsEnabled);
+                Assert.Contains("reliable child active-turn", allActiveNote.Text, StringComparison.Ordinal);
+                FindButton(dialog, "Apply Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+
+            var subagentPanelsButton = FindButton(window, "Subagent Panels for Operator");
+            subagentPanelsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 4);
+
+            var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            Assert.Equal(4, slots.Length);
+            Assert.Equal("Subagents: 4", subagentPanelsButton.Content);
+            Assert.All(slots, slot => Assert.Null(slot.SubagentSessionReference));
+            Assert.Null(Assert.IsType<Button>(FindControl<Button>(Assert.IsType<Grid>(source.Control.ToolbarDetailContent), "Workspace for Operator")).ContextMenu);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubagentPanelsRejectOutOfRangeFixedRecentCountsWithoutCreatingSlots()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 13));
+
+            Assert.Equal(0, source.SubagentPanelsFixedRecentCount);
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            Assert.Equal("Subagents...", FindButton(window, "Subagent Panels for Operator").Content);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubagentPanelsDialogCancelLeavesSourceAndSlotsUnchanged()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 2));
+            var beforePaneIds = window.ActiveTab.Panes.Select(pane => pane.Id).ToArray();
+            window.SubagentPanelsDialogOpenedForTesting = (dialog, _) =>
+            {
+                FindControl<RadioButton>(dialog, "Subagent Panels off for Operator").IsChecked = true;
+                FindButton(dialog, "Cancel Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            source.CurrentSubagentPanelsButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+
+            Assert.Equal(2, source.SubagentPanelsFixedRecentCount);
+            Assert.Equal(beforePaneIds, window.ActiveTab.Panes.Select(pane => pane.Id).ToArray());
+            Assert.Equal(2, window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubagentPanelsDialogOffApplyClosesSlotsAndDisablesSource()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 2));
+            Assert.Equal(2, window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)));
+            window.SubagentPanelsDialogOpenedForTesting = (dialog, _) =>
+            {
+                FindControl<RadioButton>(dialog, "Subagent Panels off for Operator").IsChecked = true;
+                FindButton(dialog, "Apply Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            source.CurrentSubagentPanelsButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 0);
+
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            Assert.Equal("Subagents...", source.CurrentSubagentPanelsButton!.Content);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubagentPanelsDialogNullAndInvalidCountsFallbackOrClamp()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            window.SubagentPanelsDialogOpenedForTesting = (dialog, _) =>
+            {
+                FindControl<RadioButton>(dialog, "Subagent Panels fixed recent for Operator").IsChecked = true;
+                FindControl<NumericUpDown>(dialog, "Fixed recent Subagent Panels count for Operator").Value = null;
+                FindButton(dialog, "Apply Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            source.CurrentSubagentPanelsButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 2);
+
+            window.SubagentPanelsDialogOpenedForTesting = (dialog, _) =>
+            {
+                FindControl<RadioButton>(dialog, "Subagent Panels fixed recent for Operator").IsChecked = true;
+                FindControl<NumericUpDown>(dialog, "Fixed recent Subagent Panels count for Operator").Value = 99;
+                FindButton(dialog, "Apply Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            source.CurrentSubagentPanelsButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 12);
+
+            Assert.Equal(12, window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubagentSlotsHideWorkspaceAffordanceAndCannotBecomeSources()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 1));
+            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            StubPaneLifecycle(slot);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.True(slot.IsSubagentSlot);
+            Assert.False(slot.CurrentWorkspaceButton?.IsVisible ?? false);
+            Assert.False(slot.CurrentResetWorkspaceButton?.IsVisible ?? false);
+            Assert.Null(slot.CurrentSubagentPanelsButton);
+
+            Assert.False(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(slot.Id, 1));
+
+            Assert.Equal(0, slot.SubagentPanelsFixedRecentCount);
+            Assert.Contains("source pane", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, slot.Id, StringComparison.Ordinal));
+
+            Assert.False(await window.ChangePaneWorkspaceAsync(slot, ZellijSampleWorkspaceReference.Local(nextWorkspace.Path)));
+
+            Assert.True(slot.IsSubagentSlot);
+            Assert.Equal(source.Id, slot.SubagentSourcePaneId);
+            Assert.Null(slot.WorkspaceOverride);
+            Assert.Contains("subagent slots", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("cannot be retargeted", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PersistedSubagentSlotMetadataRestoresMonitorSlotAssignment()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "subagent-slot-roundtrip-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(first);
+            first.Show();
+            await WaitForRenderHydrationAsync(first);
+            var source = first.ActiveTab.Panes[0];
+            Assert.True(await first.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 1));
+            var childReference = new OpenCodeSessionReference(
+                "child-1",
+                null,
+                "Child One",
+                "subagent detail",
+                "agent-a",
+                new OpenCodeModelSelection("provider", "model-a", "variant-a"),
+                "msg-1",
+                "tool-1");
+
+            first.ObserveChildSessionsForTesting(source.Id, childReference);
+            var firstSlot = first.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            await WaitUntilAsync(() => string.Equals(firstSlot.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
+            first.SaveShellStateForTesting(statePath);
+            first.Close();
+
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var recoveredSource = recovered.ActiveTab.Panes.Single(pane => string.Equals(pane.Id, source.Id, StringComparison.Ordinal));
+            var recoveredSlot = recovered.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+
+            Assert.Equal(1, recoveredSource.SubagentPanelsFixedRecentCount);
+            Assert.True(recoveredSlot.IsSubagentSlot);
+            Assert.Equal(source.Id, recoveredSlot.SubagentSourcePaneId);
+            Assert.Equal(0, recoveredSlot.SubagentSlotIndex);
+            Assert.Equal("child-1", recoveredSlot.RestoredSessionId);
+            Assert.Equal("child-1", recoveredSlot.SubagentSessionReference!.SessionId);
+            Assert.Equal("Child One", recoveredSlot.SubagentSessionReference.Title);
+            Assert.Equal("subagent detail", recoveredSlot.SubagentSessionReference.Description);
+            Assert.Equal("agent-a", recoveredSlot.SubagentSessionReference.Agent);
+            Assert.Equal("provider", recoveredSlot.SubagentSessionReference.Model!.ProviderId);
+            Assert.Equal("model-a", recoveredSlot.SubagentSessionReference.Model.ModelId);
+            Assert.Equal("variant-a", recoveredSlot.SubagentSessionReference.Model.Variant);
+            Assert.Equal("msg-1", recoveredSlot.SubagentSessionReference.SourceMessageId);
+            Assert.Equal("tool-1", recoveredSlot.SubagentSessionReference.SourceToolCallId);
+            Assert.Equal(1, recoveredSlot.SubagentActivationOrdinal);
+            Assert.Equal(OpenCodeControlInteractionMode.Monitor, recoveredSlot.Control.InteractionMode);
+            Assert.False(recoveredSlot.Control.AllowUserInput);
+            Assert.Equal("agent-a", recoveredSlot.SessionRunTarget!.Agent);
+            Assert.Equal("model-a", recoveredSlot.SessionRunTarget.ModelId);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RestoredSubagentPanelsCountClampsToMaximum()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "subagent-count-clamp-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, null)
+                        {
+                            SubagentPanelsFixedRecentCount = 99,
+                        },
+                    ]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(() =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Equal(12, recovered.Tabs[0].Panes[0].SubagentPanelsFixedRecentCount);
+
+            recovered.Close();
+            return Task.FromResult(true);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FixedRecentSubagentPanelsReorderSequentialChildDiscoveryWithoutDuplicates()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -8247,7 +8562,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var resetWorkspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Reset workspace to tab default for Operator"));
-            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace and Subagent Panels for Operator"));
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace for Operator"));
+            var subagentPanelsButton = Assert.IsType<Button>(FindButton(window, "Subagent Panels for Operator"));
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
             var contextSize = pane.Control.FindControl<TextBlock>("ContextSizeTextBlock");
             var toolbarPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarPresenter");
@@ -8278,13 +8594,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(2, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
-            Assert.Equal("Workspace / Panels...", workspaceButton.Content);
-            Assert.Contains("Subagent Panels", AutomationProperties.GetHelpText(workspaceButton), StringComparison.Ordinal);
-            Assert.Contains("Subagent Panels", ToolTip.GetTip(workspaceButton)?.ToString(), StringComparison.Ordinal);
-            var subagentMenu = Assert.IsType<ContextMenu>(workspaceButton.ContextMenu);
-            var subagentItems = Assert.IsAssignableFrom<IEnumerable<MenuItem>>(subagentMenu.ItemsSource).ToArray();
-            Assert.Equal(new[] { "Off", "Fixed recent 2", "Fixed recent 3", "All active (deferred)" }, subagentItems.Select(item => item.Header as string).ToArray());
-            Assert.False(subagentItems.Single(item => string.Equals(item.Header as string, "All active (deferred)", StringComparison.Ordinal)).IsEnabled);
+            Assert.Equal("Workspace...", workspaceButton.Content);
+            Assert.Null(workspaceButton.ContextMenu);
+            Assert.DoesNotContain("Subagent Panels", AutomationProperties.GetHelpText(workspaceButton), StringComparison.Ordinal);
+            Assert.DoesNotContain("Subagent Panels", ToolTip.GetTip(workspaceButton)?.ToString(), StringComparison.Ordinal);
+            Assert.Contains("ghost", subagentPanelsButton.Classes);
+            Assert.Contains("headerAction", subagentPanelsButton.Classes);
+            Assert.Equal("Subagents...", subagentPanelsButton.Content);
+            Assert.Contains("Currently off", AutomationProperties.GetHelpText(subagentPanelsButton), StringComparison.Ordinal);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Height);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.MinHeight);
@@ -8299,6 +8616,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && ReferenceEquals(block, pathText));
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, workspaceButton));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, subagentPanelsButton));
 
             window.Close();
             return true;
@@ -8331,7 +8649,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => pane.Control.ToolbarDetailContent is Grid);
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
-            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace and Subagent Panels for Operator"));
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace for Operator"));
+            var subagentPanelsButton = FindButton(window, "Subagent Panels for Operator");
 
             Assert.Equal(expectedPath, pathText.Text);
             Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
@@ -8353,6 +8672,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.True(pathText.IsEffectivelyVisible);
             Assert.True(workspaceButton.IsEffectivelyVisible);
+            Assert.True(subagentPanelsButton.IsEffectivelyVisible);
             Assert.True(workspaceButton.IsEnabled);
             Assert.True(detailGrid.ClipToBounds);
             Assert.True(presenterWidth > 0);
@@ -8421,9 +8741,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var pane = window.Tabs[0].Panes[0];
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
+            var headerActions = Assert.IsType<StackPanel>(pane.Control.ToolbarContent);
 
             Assert.Equal(TimeSpan.FromMilliseconds(900), closeButton.HoldDuration);
-            Assert.Same(closeButton, pane.Control.ToolbarContent);
+            Assert.Equal("Pane header actions for Operator", AutomationProperties.GetName(headerActions));
+            Assert.Contains(headerActions.Children, child => ReferenceEquals(child, closeButton));
 
             closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
