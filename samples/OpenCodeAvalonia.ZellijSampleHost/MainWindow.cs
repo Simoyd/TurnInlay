@@ -853,6 +853,7 @@ public sealed class MainWindow : Window
         else if (mode == ZellijSampleSubagentPanelsMode.AllActive)
         {
             ObserveSourcePaneChildTaskLifecycles(sourcePane, currentLifecycleFacts);
+            ObserveSourcePaneAllActiveChildSessions(sourcePane, sourcePane.Control.ChildSessions);
         }
 
         RequestRender("subagent panels changed");
@@ -923,6 +924,12 @@ public sealed class MainWindow : Window
 
     private void ObserveSourcePaneChildSessions(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
     {
+        if (GetEffectiveSubagentPanelsMode(sourcePane) == ZellijSampleSubagentPanelsMode.AllActive)
+        {
+            ObserveSourcePaneAllActiveChildSessions(sourcePane, references);
+            return;
+        }
+
         if (sourcePane.SubagentPanelsMode != ZellijSampleSubagentPanelsMode.FixedRecent
             || sourcePane.SubagentPanelsFixedRecentCount <= 0
             || !TryFindPaneOwner(sourcePane, out var ownerTab))
@@ -960,6 +967,234 @@ public sealed class MainWindow : Window
             RequestRender("subagent slot assignment changed");
             MarkShellStateDirty("subagent slot assignment changed", ShellStateSaveUrgency.Immediate);
         }
+    }
+
+    private void ObserveSourcePaneAllActiveChildSessions(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
+    {
+        if (GetEffectiveSubagentPanelsMode(sourcePane) != ZellijSampleSubagentPanelsMode.AllActive
+            || !TryFindPaneOwner(sourcePane, out _))
+        {
+            return;
+        }
+
+        var currentLifecycleFacts = sourcePane.Control.ChildTaskLifecycles;
+        var inferredLifecycles = InferAllActiveChildTaskLifecyclesFromChildSessions(sourcePane, references);
+        if (currentLifecycleFacts.Count == 0 && inferredLifecycles.Count == 0 && !HasAllActiveSubagentStateForSource(sourcePane.Id))
+        {
+            return;
+        }
+
+        ObserveSourcePaneChildTaskLifecycles(sourcePane, MergeAllActiveLifecycleSnapshots(currentLifecycleFacts, inferredLifecycles));
+    }
+
+    private bool HasAllActiveSubagentStateForSource(string sourcePaneId)
+    {
+        return _activeAllActiveSubagentKeys.Any(key => IsAllActiveSubagentKeyForSource(sourcePaneId, key))
+            || _allActiveSubagentGraceTimers.Keys.Any(key => IsAllActiveSubagentKeyForSource(sourcePaneId, key));
+    }
+
+    private static IReadOnlyList<OpenCodeChildTaskLifecycle> MergeAllActiveLifecycleSnapshots(
+        IReadOnlyList<OpenCodeChildTaskLifecycle> currentLifecycleFacts,
+        IReadOnlyList<OpenCodeChildTaskLifecycle> inferredLifecycles)
+    {
+        if (inferredLifecycles.Count == 0)
+        {
+            return currentLifecycleFacts;
+        }
+
+        if (currentLifecycleFacts.Count == 0)
+        {
+            return inferredLifecycles;
+        }
+
+        var currentKeys = currentLifecycleFacts
+            .Select(static lifecycle => $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}")
+            .ToHashSet(StringComparer.Ordinal);
+        return currentLifecycleFacts
+            .Concat(inferredLifecycles.Where(lifecycle => !currentKeys.Contains($"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}")))
+            .ToArray();
+    }
+
+    private IReadOnlyList<OpenCodeChildTaskLifecycle> InferAllActiveChildTaskLifecyclesFromChildSessions(
+        ZellijSamplePane sourcePane,
+        IReadOnlyList<OpenCodeSessionReference> references)
+    {
+        var messages = sourcePane.Control.Session?.Messages ?? Array.Empty<OpenCodeMessage>();
+        if (messages.Count == 0 || references.Count == 0)
+        {
+            return Array.Empty<OpenCodeChildTaskLifecycle>();
+        }
+
+        var lifecycles = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                foreach (var reference in references)
+                {
+                    if (!TryInferAllActiveChildTaskLifecycle(sourcePane, message, toolPart, reference, out var lifecycle))
+                    {
+                        continue;
+                    }
+
+                    lifecycles[$"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}"] = lifecycle;
+                }
+            }
+        }
+
+        return lifecycles.Values.ToArray();
+    }
+
+    private static bool TryInferAllActiveChildTaskLifecycle(
+        ZellijSamplePane sourcePane,
+        OpenCodeMessage message,
+        OpenCodeToolMessagePart toolPart,
+        OpenCodeSessionReference reference,
+        out OpenCodeChildTaskLifecycle lifecycle)
+    {
+        lifecycle = null!;
+        if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(message.Id)
+            || string.IsNullOrWhiteSpace(toolPart.CallId)
+            || !IsDeterministicAllActiveChildReference(sourcePane, reference, message.Id, toolPart.CallId)
+            || !IsAllActiveTaskMetadataCompatible(toolPart, reference, sourcePane.Control.ActiveSessionId ?? sourcePane.RestoredSessionId))
+        {
+            return false;
+        }
+
+        var sourceMessageId = message.Id.Trim();
+        var toolCallId = toolPart.CallId.Trim();
+        var parentSessionId = reference.ParentSessionId!.Trim();
+        var childSession = reference with
+        {
+            SessionId = reference.SessionId.Trim(),
+            ParentSessionId = parentSessionId,
+            SourceMessageId = string.IsNullOrWhiteSpace(reference.SourceMessageId) ? sourceMessageId : reference.SourceMessageId.Trim(),
+            SourceToolCallId = toolCallId,
+        };
+        lifecycle = new OpenCodeChildTaskLifecycle(childSession, parentSessionId, sourceMessageId, toolCallId, toolPart.Status, message.CreatedAt);
+        return true;
+    }
+
+    private static bool IsDeterministicAllActiveChildReference(
+        ZellijSamplePane sourcePane,
+        OpenCodeSessionReference reference,
+        string sourceMessageId,
+        string toolCallId)
+    {
+        if (string.IsNullOrWhiteSpace(reference.SessionId)
+            || string.IsNullOrWhiteSpace(reference.ParentSessionId)
+            || string.IsNullOrWhiteSpace(reference.SourceToolCallId)
+            || !string.Equals(reference.SourceToolCallId.Trim(), toolCallId.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parentSessionId = reference.ParentSessionId.Trim();
+        if (string.Equals(reference.SessionId.Trim(), parentSessionId, StringComparison.Ordinal)
+            || (!string.Equals(parentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
+                && !string.Equals(parentSessionId, sourcePane.RestoredSessionId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(reference.SourceMessageId)
+            || string.Equals(reference.SourceMessageId.Trim(), sourceMessageId.Trim(), StringComparison.Ordinal);
+    }
+
+    private static bool IsAllActiveTaskMetadataCompatible(OpenCodeToolMessagePart toolPart, OpenCodeSessionReference reference, string? expectedParentSessionId)
+    {
+        if (!toolPart.Details.TryGetValue("metadata", out var metadataText) || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return true;
+        }
+
+        using var document = TryParseAllActiveTaskMetadata(metadataText);
+        if (document is null)
+        {
+            return false;
+        }
+
+        var metadata = document.RootElement;
+        if (IsAllActiveBackgroundTaskMetadata(metadata))
+        {
+            return false;
+        }
+
+        var metadataSessionId = GetAllActiveMetadataString(metadata, "sessionID") ?? GetAllActiveMetadataString(metadata, "sessionId");
+        if (!string.IsNullOrWhiteSpace(metadataSessionId)
+            && !string.Equals(metadataSessionId.Trim(), reference.SessionId.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var metadataParentSessionId = GetAllActiveMetadataString(metadata, "parentSessionID")
+                                      ?? GetAllActiveMetadataString(metadata, "parentSessionId")
+                                      ?? GetAllActiveMetadataString(metadata, "parentID")
+                                      ?? GetAllActiveMetadataString(metadata, "parentId");
+        if (!string.IsNullOrWhiteSpace(metadataParentSessionId))
+        {
+            var normalizedParent = metadataParentSessionId.Trim();
+            if ((!string.IsNullOrWhiteSpace(expectedParentSessionId)
+                    && !string.Equals(normalizedParent, expectedParentSessionId.Trim(), StringComparison.Ordinal))
+                || (!string.IsNullOrWhiteSpace(reference.ParentSessionId)
+                    && !string.Equals(normalizedParent, reference.ParentSessionId.Trim(), StringComparison.Ordinal)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static JsonDocument? TryParseAllActiveTaskMetadata(string metadataText)
+    {
+        try
+        {
+            var document = JsonDocument.Parse(metadataText);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return document;
+            }
+
+            document.Dispose();
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsAllActiveBackgroundTaskMetadata(JsonElement metadata)
+    {
+        return GetAllActiveMetadataBoolean(metadata, "background") == true
+            || GetAllActiveMetadataBoolean(metadata, "isBackground") == true
+            || GetAllActiveMetadataBoolean(metadata, "foreground") == false
+            || GetAllActiveMetadataBoolean(metadata, "isForeground") == false;
+    }
+
+    private static bool? GetAllActiveMetadataBoolean(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
+            _ => null,
+        };
+    }
+
+    private static string? GetAllActiveMetadataString(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
     }
 
     private void ObserveSourcePaneChildTaskLifecycles(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeChildTaskLifecycle> lifecycles)
@@ -6684,6 +6919,7 @@ public sealed class MainWindow : Window
                 MarkShellStateDirty($"session state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
 
+            ObserveSourcePaneAllActiveChildSessions(pane, pane.Control.ChildSessions);
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.ApprovalRequested += (_, args) =>

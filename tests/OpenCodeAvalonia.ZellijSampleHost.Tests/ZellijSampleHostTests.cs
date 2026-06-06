@@ -6191,6 +6191,124 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task AllActiveSubagentPanelsOpenFromChildSessionsAndActiveTaskWhenLifecycleFactsAreAbsent()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+
+            await WaitUntilAsync(() => source.Control.ChildSessions.Count == 1);
+            Assert.Empty(source.Control.ChildTaskLifecycles);
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+
+            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
+            Assert.True(slot.IsSubagentSlot);
+            Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+            Assert.Equal("tool-1", slot.SubagentSessionReference?.SourceToolCallId);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllActiveSubagentPanelsDoNotOpenFromChildSessionsWithoutActiveTaskAssociation()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions =
+                [
+                    new OpenCodeSessionReference("child-no-tool", "parent-1", "No tool", null, null, null, "msg-1", null),
+                    new OpenCodeSessionReference("child-other-parent", "parent-other", "Other parent", null, null, null, "msg-1", "tool-1"),
+                ],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+            await WaitUntilAsync(() => source.Control.ChildSessions.Count == 2);
+            await Task.Delay(50);
+
+            Assert.Empty(source.Control.ChildTaskLifecycles);
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllActiveSubagentPanelsDoNotOpenFromBackgroundTaskMetadataFallback()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+
+            var child = new OpenCodeSessionReference("child-background", "parent-1", "Background", null, null, null, "msg-1", "tool-1");
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running, "{\"background\":true}"));
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+            await WaitUntilAsync(() => source.Control.ChildSessions.Count == 1);
+            await Task.Delay(50);
+
+            Assert.Empty(source.Control.ChildTaskLifecycles);
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-background", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AllActiveSubagentPanelsReapplyKeepsRunningPaneIdempotently()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -9391,6 +9509,21 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         pane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
     }
 
+    private static OpenCodeMessage CreateAssistantTaskMessage(string messageId, string toolCallId, OpenCodeToolStatus status, string? metadata = null)
+    {
+        var details = string.IsNullOrWhiteSpace(metadata)
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string> { ["metadata"] = metadata };
+        return new OpenCodeMessage(
+            messageId,
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeToolMessagePart(toolCallId, "task", status, "Task", null, null) { Details = details }],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
     private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection model, string? agent = null)
     {
         return CreateCapabilities(model, [model], agent);
@@ -9791,7 +9924,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = Array.Empty<OpenCodeMessage>();
 
-        public IReadOnlyList<OpenCodeToolActivity> ToolActivities => Array.Empty<OpenCodeToolActivity>();
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; set; } = Array.Empty<OpenCodeChildTaskLifecycle>();
 
@@ -9799,13 +9932,32 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         public OpenCodeQuestionRequest? PendingQuestion => null;
 
-        public OpenCodeSessionCapabilities Capabilities => capabilities ?? OpenCodeSessionCapabilities.Empty;
+        public OpenCodeSessionCapabilities Capabilities { get; private set; } = capabilities ?? OpenCodeSessionCapabilities.Empty;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
         public void RaiseChanged(OpenCodeSessionChangeKind kind)
         {
             Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
+        }
+
+        public void SetMessages(params OpenCodeMessage[] messages)
+        {
+            Messages = messages;
+            ToolActivities = messages
+                .SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(part => new OpenCodeToolActivity(
+                    part.CallId,
+                    part.ToolName,
+                    part.Status,
+                    part.Title,
+                    part.Summary ?? part.ErrorText,
+                    message.CreatedAt)))
+                .ToArray();
+        }
+
+        public void SetCapabilities(OpenCodeSessionCapabilities nextCapabilities)
+        {
+            Capabilities = nextCapabilities;
         }
 
         public void SetState(OpenCodeSessionState state, string statusText)

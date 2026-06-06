@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: review-found all-active stale-snapshot repair validated for local handoff.
+- Phase: user-reported all-active live child-session fallback repair in implementation/validation.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and stale all-active fail-closed repair; live current-RID sidecar proof remains outside this lane.
-- Next action: coordinator review/closeout decision after local handoff; no push/merge/cleanup is authorized in this lane.
+- Current confidence: high for the corrected UX direction, fixed-recent ordering model, stale all-active fail-closed repair, and deterministic child-session plus active-task all-active fallback; live current-RID sidecar proof remains outside this lane.
+- Next action: run focused validation and commit the targeted follow-up locally; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
@@ -198,6 +198,10 @@ When implementation is explicitly requested:
 - [x] Implemented the review-found stale all-active active-key reconciliation against the full current supported lifecycle snapshot, added explicit empty/unsupported snapshot and `Error` grace tests, and made `ChildTaskLifecycles` snapshots defensively read-only.
 - [x] Ran focused stale all-active/control lifecycle validation and `git diff --check`; initial non-serial focused Zellij test attempt hit the known transient Controls `.pdb` output-file lock, and the serial focused reruns passed.
 - [x] Pre-commit review found the changed-file scope safe for a local follow-up handoff commit; the final response records the resulting commit hash.
+- [x] User reported the remaining live all-active symptom: all-active mode was applied, child sessions were visible, Active tools showed `task Running`, but `ChildTaskLifecycles` was empty/missing/too strict and no monitor panes opened.
+- [x] Implemented a targeted fail-closed repair: runtime child task lifecycle facts now infer from deterministic child-session references plus matching foreground parent `task` tool evidence when task metadata is absent/delayed, and Zellij all-active also observes deterministic child sessions plus current active task evidence without opening from child sessions alone.
+- [x] Added focused runtime and Zellij tests for the user symptom and negative background/missing-association cases; focused runtime/Zellij validation, all Zellij all-active tests, runtime task-tool tests, `git diff --check`, and changed-file conflict-marker scan passed.
+- [x] Ran the serial fast suite; non-Zellij projects passed, Zellij suite had four render-hydration timeouts that passed on exact serial rerun and are recorded as transient validation noise rather than accepted failures.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -210,3 +214,5 @@ When implementation is explicitly requested:
 | Review-found all-active/lifecycle issues | Repaired and committed | Commit `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` passed automated validation but was not accepted by review | Follow-up fix narrows to replay/idempotence, stable lifecycle change detection, grace idempotence, docs, and focused tests | This implementation lane |
 | Review-found stale all-active active keys | Repaired/validated | Commit `7d62bfe13e184c010861cfc9aecd5dfee70c0681` left active all-active keys stale after empty/unsupported snapshots | This follow-up reconciles active keys against the current supported lifecycle snapshot and fails closed for missing/unsupported running facts | This implementation lane |
 | Initial focused Zellij validation attempt | Resolved | First focused non-serial test attempt hit the existing transient Controls `.pdb` output-file lock | Serial focused reruns passed after the lock cleared | This implementation lane |
+| Live all-active child-session/task fallback proof | Source/headless only in this lane | User's screenshot path needs live artifact/manual proof for final UI acceptance, but agent GUI launch and current-RID sidecar proof are out of scope | Runtime/control/sample tests cover deterministic source facts; manual GUI/live sidecar proof remains not run unless separately authorized | Operator/coordinator |
+| Serial fast-suite Zellij hydration timeouts | Resolved by exact rerun | Four unrelated Zellij headless tests timed out in `WaitForRenderHydrationAsync` during the aggregate fast-suite run | Exact serial rerun of the four timed-out tests passed; report aggregate fast suite as failed with successful exact rerun evidence | This implementation lane |

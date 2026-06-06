@@ -268,6 +268,108 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RunningTaskToolWithoutMetadataInfersLifecycleFromDeterministicChildReference()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new
+            {
+                id = "child-live",
+                parentSessionId = server.SessionId,
+                title = "Live child",
+                messageID = "msg-task",
+                callID = "call-task-live",
+            },
+        });
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Capabilities.ChildSessions.Any(reference => reference.SessionId == "child-live"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Running subagent",
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 1, TimeSpan.FromSeconds(3));
+
+        var lifecycle = Assert.Single(session.ChildTaskLifecycles);
+        Assert.Equal("child-live", lifecycle.ChildSession.SessionId);
+        Assert.Equal(session.SessionId, lifecycle.ParentSessionId);
+        Assert.Equal("msg-task", lifecycle.SourceMessageId);
+        Assert.Equal("call-task-live", lifecycle.ToolCallId);
+        Assert.Equal(OpenCodeToolStatus.Running, lifecycle.Status);
+    }
+
+    [Fact]
+    public async Task BackgroundTaskMetadataBlocksLifecycleInferenceFromChildReference()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new
+            {
+                id = "child-background",
+                parentSessionId = server.SessionId,
+                messageID = "msg-task",
+                callID = "call-task-background",
+            },
+        });
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Capabilities.ChildSessions.Any(reference => reference.SessionId == "child-background"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-background",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-background",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Background subagent",
+                },
+                metadata = new
+                {
+                    background = true,
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => part.CallId == "call-task-background")),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Empty(session.ChildTaskLifecycles);
+    }
+
+    [Fact]
     public async Task RunningTaskToolMetadataUpdatesExistingChildSessionReferenceWithRicherFields()
     {
         using var server = new FakeOpenCodeServer();

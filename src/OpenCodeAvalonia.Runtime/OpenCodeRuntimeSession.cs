@@ -403,7 +403,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
 
-    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => ExtractChildTaskLifecycles(Messages, SessionId);
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => ExtractChildTaskLifecycles(Messages, SessionId, Capabilities.ChildSessions);
 
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
@@ -9437,24 +9437,51 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return references.ToReadOnly();
     }
 
-    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ExtractChildTaskLifecycles(IEnumerable<OpenCodeMessage> messages, string? parentSessionId = null)
+    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ExtractChildTaskLifecycles(
+        IEnumerable<OpenCodeMessage> messages,
+        string? parentSessionId = null,
+        IReadOnlyList<OpenCodeSessionReference>? childSessions = null)
     {
         var facts = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
-        foreach (var message in messages)
+        var messagesSnapshot = messages as IReadOnlyList<OpenCodeMessage> ?? messages.ToArray();
+        foreach (var message in messagesSnapshot)
         {
             foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
             {
-                if (!TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
+                if (TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
                 {
-                    continue;
+                    var key = CreateChildTaskLifecycleKey(lifecycle);
+                    facts[key] = lifecycle;
                 }
+            }
+        }
 
-                var key = $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}";
-                facts[key] = lifecycle;
+        if (childSessions is not null)
+        {
+            foreach (var message in messagesSnapshot)
+            {
+                foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+                {
+                    foreach (var childSession in childSessions)
+                    {
+                        if (!TryInferTaskToolChildLifecycle(message, toolPart, parentSessionId, childSession, out var lifecycle))
+                        {
+                            continue;
+                        }
+
+                        var key = CreateChildTaskLifecycleKey(lifecycle);
+                        facts.TryAdd(key, lifecycle);
+                    }
+                }
             }
         }
 
         return facts.Values.ToReadOnly();
+    }
+
+    private static string CreateChildTaskLifecycleKey(OpenCodeChildTaskLifecycle lifecycle)
+    {
+        return $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}";
     }
 
     private static bool TryExtractTaskToolChildLifecycle(
@@ -9525,6 +9552,128 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             toolCallId,
             toolPart.Status,
             message.CreatedAt);
+        return true;
+    }
+
+    private static bool TryInferTaskToolChildLifecycle(
+        OpenCodeMessage message,
+        OpenCodeToolMessagePart toolPart,
+        string? expectedParentSessionId,
+        OpenCodeSessionReference childSession,
+        out OpenCodeChildTaskLifecycle lifecycle)
+    {
+        lifecycle = null!;
+        if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var sourceMessageId = string.IsNullOrWhiteSpace(message.Id) ? null : message.Id.Trim();
+        var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId.Trim();
+        if (string.IsNullOrWhiteSpace(sourceMessageId) || string.IsNullOrWhiteSpace(toolCallId))
+        {
+            return false;
+        }
+
+        if (!IsTaskToolMetadataCompatibleWithChild(toolPart, childSession, expectedParentSessionId))
+        {
+            return false;
+        }
+
+        if (!IsDeterministicTaskToolChildReference(childSession, expectedParentSessionId, sourceMessageId, toolCallId))
+        {
+            return false;
+        }
+
+        var parentSessionId = childSession.ParentSessionId!.Trim();
+        var normalizedChildSession = childSession with
+        {
+            SessionId = childSession.SessionId.Trim(),
+            ParentSessionId = parentSessionId,
+            SourceMessageId = string.IsNullOrWhiteSpace(childSession.SourceMessageId) ? sourceMessageId : childSession.SourceMessageId.Trim(),
+            SourceToolCallId = toolCallId,
+        };
+        lifecycle = new OpenCodeChildTaskLifecycle(
+            normalizedChildSession,
+            parentSessionId,
+            sourceMessageId,
+            toolCallId,
+            toolPart.Status,
+            message.CreatedAt);
+        return true;
+    }
+
+    private static bool IsDeterministicTaskToolChildReference(
+        OpenCodeSessionReference childSession,
+        string? expectedParentSessionId,
+        string sourceMessageId,
+        string toolCallId)
+    {
+        if (string.IsNullOrWhiteSpace(childSession.SessionId)
+            || string.IsNullOrWhiteSpace(childSession.ParentSessionId)
+            || string.IsNullOrWhiteSpace(childSession.SourceToolCallId)
+            || !string.Equals(childSession.SourceToolCallId.Trim(), toolCallId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parentSessionId = childSession.ParentSessionId.Trim();
+        if (string.Equals(childSession.SessionId.Trim(), parentSessionId, StringComparison.Ordinal)
+            || (!string.IsNullOrWhiteSpace(expectedParentSessionId)
+                && !string.Equals(parentSessionId, expectedParentSessionId.Trim(), StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(childSession.SourceMessageId)
+            || string.Equals(childSession.SourceMessageId.Trim(), sourceMessageId, StringComparison.Ordinal);
+    }
+
+    private static bool IsTaskToolMetadataCompatibleWithChild(
+        OpenCodeToolMessagePart toolPart,
+        OpenCodeSessionReference childSession,
+        string? expectedParentSessionId)
+    {
+        if (!toolPart.Details.TryGetValue("metadata", out var metadataText) || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return true;
+        }
+
+        using var metadataDocument = TryParseJsonObject(metadataText);
+        if (metadataDocument is null)
+        {
+            return false;
+        }
+
+        var metadata = metadataDocument.RootElement;
+        if (IsBackgroundTaskMetadata(metadata))
+        {
+            return false;
+        }
+
+        var metadataSessionId = GetOptionalString(metadata, "sessionID") ?? GetOptionalString(metadata, "sessionId");
+        if (!string.IsNullOrWhiteSpace(metadataSessionId)
+            && !string.Equals(metadataSessionId.Trim(), childSession.SessionId?.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var metadataParentSessionId = GetOptionalString(metadata, "parentSessionID")
+                                      ?? GetOptionalString(metadata, "parentSessionId")
+                                      ?? GetOptionalString(metadata, "parentID")
+                                      ?? GetOptionalString(metadata, "parentId");
+        if (!string.IsNullOrWhiteSpace(metadataParentSessionId))
+        {
+            var normalizedMetadataParent = metadataParentSessionId.Trim();
+            if ((!string.IsNullOrWhiteSpace(expectedParentSessionId)
+                    && !string.Equals(normalizedMetadataParent, expectedParentSessionId.Trim(), StringComparison.Ordinal))
+                || (!string.IsNullOrWhiteSpace(childSession.ParentSessionId)
+                    && !string.Equals(normalizedMetadataParent, childSession.ParentSessionId.Trim(), StringComparison.Ordinal)))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
