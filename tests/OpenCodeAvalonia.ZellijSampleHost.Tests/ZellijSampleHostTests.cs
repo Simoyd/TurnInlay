@@ -5523,13 +5523,69 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(1, dragDropCalls);
             window.MouseUp(CenterOf(sessionMenuButton, window), MouseButton.Left, RawInputModifiers.None);
 
-            headerSurface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift });
             var moveMenu = Assert.IsType<ContextMenu>(headerSurface.ContextMenu);
+            headerSurface.Focus();
+            Assert.True(headerSurface.IsFocused);
+            var staleFocusLossDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(staleFocusLossDown);
+            Assert.True(staleFocusLossDown.Handled);
+            sessionMenuButton.Focus();
+            Assert.True(sessionMenuButton.IsFocused);
+            var staleFocusLossUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(staleFocusLossUp);
+            Assert.False(staleFocusLossUp.Handled);
+            await Task.Delay(50);
+            Assert.False(moveMenu.IsOpen);
+
+            var staleMismatchedDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(staleMismatchedDown);
+            Assert.True(staleMismatchedDown.Handled);
+            var mismatchedDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A };
+            headerSurface.RaiseEvent(mismatchedDown);
+            Assert.False(mismatchedDown.Handled);
+            var staleMismatchedUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(staleMismatchedUp);
+            Assert.False(staleMismatchedUp.Handled);
+            await Task.Delay(50);
+            Assert.False(moveMenu.IsOpen);
+
+            var shiftF10Down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(shiftF10Down);
+            Assert.True(shiftF10Down.Handled);
+            Assert.False(moveMenu.IsOpen);
+
+            var shiftF10Up = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F10, KeyModifiers = KeyModifiers.Shift };
+            headerSurface.RaiseEvent(shiftF10Up);
+            Assert.True(shiftF10Up.Handled);
+            await WaitUntilAsync(() => moveMenu.IsOpen);
             Assert.True(moveMenu.IsOpen);
             var moveItems = Assert.IsAssignableFrom<IEnumerable<MenuItem>>(moveMenu.ItemsSource).ToArray();
             var swapWithReviewer = moveItems.Single(item => string.Equals(AutomationProperties.GetName(item), "Swap Operator with Reviewer", StringComparison.Ordinal));
             Assert.Equal("Swap with Reviewer", swapWithReviewer.Header);
             Assert.True(swapWithReviewer.IsEnabled);
+            moveMenu.Close();
+            await WaitUntilAsync(() => !moveMenu.IsOpen);
+
+            var appsDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps };
+            headerSurface.RaiseEvent(appsDown);
+            Assert.True(appsDown.Handled);
+            Assert.False(moveMenu.IsOpen);
+
+            var appsUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Apps };
+            headerSurface.RaiseEvent(appsUp);
+            Assert.True(appsUp.Handled);
+            await WaitUntilAsync(() => moveMenu.IsOpen);
+            moveMenu.Close();
+            await WaitUntilAsync(() => !moveMenu.IsOpen);
+
+            var directContextRequest = new ContextRequestedEventArgs
+            {
+                RoutedEvent = InputElement.ContextRequestedEvent,
+                Source = headerSurface,
+            };
+            headerSurface.RaiseEvent(directContextRequest);
+            Assert.True(directContextRequest.Handled);
+            await WaitUntilAsync(() => moveMenu.IsOpen);
 
             swapWithReviewer.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await WaitForRenderHydrationAsync(window);

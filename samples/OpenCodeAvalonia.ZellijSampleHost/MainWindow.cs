@@ -4533,16 +4533,40 @@ public sealed class MainWindow : Window
 
         headerSurface.SetValue(PaneDragSurfaceConfiguredProperty, true);
         headerSurface.AddHandler(InputElement.PointerPressedEvent, (_, e) => OnPaneHeaderDragSurfacePointerPressed(pane, e), RoutingStrategies.Tunnel, handledEventsToo: true);
+        Key? pendingContextMenuKey = null;
+        headerSurface.LostFocus += (_, _) => pendingContextMenuKey = null;
         headerSurface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Apps && (e.Key != Key.F10 || !e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+            if (!IsPaneHeaderContextMenuKeyDown(e))
             {
+                pendingContextMenuKey = null;
                 return;
             }
 
-            headerSurface.ContextMenu?.Open(headerSurface);
+            pendingContextMenuKey = e.Key;
             e.Handled = true;
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        headerSurface.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (pendingContextMenuKey != e.Key)
+            {
+                pendingContextMenuKey = null;
+                return;
+            }
+
+            pendingContextMenuKey = null;
+            headerSurface.RaiseEvent(new ContextRequestedEventArgs
+            {
+                RoutedEvent = InputElement.ContextRequestedEvent,
+                Source = headerSurface,
+            });
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private static bool IsPaneHeaderContextMenuKeyDown(KeyEventArgs e)
+    {
+        return e.Key == Key.Apps || (e.Key == Key.F10 && e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
     private ContextMenu CreatePaneMoveContextMenu(ZellijSampleTab tab, ZellijSamplePane sourcePane)
