@@ -86,6 +86,10 @@ public sealed record ZellijSampleShellPaneState(
 
     public int SubagentPanelsFixedRecentCount { get; init; }
 
+    public ZellijSampleSubagentPanelsMode SubagentPanelsMode { get; init; }
+
+    public IReadOnlyList<ZellijSampleSubagentActivationState> SubagentActivationRegistry { get; init; } = Array.Empty<ZellijSampleSubagentActivationState>();
+
     public string? SubagentSourcePaneId { get; init; }
 
     public int? SubagentSlotIndex { get; init; }
@@ -94,3 +98,5 @@ public sealed record ZellijSampleShellPaneState(
 
     public long? SubagentActivationOrdinal { get; init; }
 }
+
+public sealed record ZellijSampleSubagentActivationState(OpenCodeSessionReference Reference, long ActivationOrdinal);

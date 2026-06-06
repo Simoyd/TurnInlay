@@ -327,6 +327,8 @@ internal static class ZellijSampleShellStateStore
                 WorkspaceOverrideTarget = ReadWorkspaceTarget(paneElement, "workspaceOverrideTarget"),
                 SessionBinding = ReadSessionBinding(paneElement),
                 SubagentPanelsFixedRecentCount = TryReadOptionalInt32(paneElement, "subagentPanelsFixedRecentCount") ?? 0,
+                SubagentPanelsMode = ReadSubagentPanelsMode(paneElement),
+                SubagentActivationRegistry = ReadSubagentActivationRegistry(paneElement),
                 SubagentSourcePaneId = NormalizeOptionalString(TryReadOptionalString(paneElement, "subagentSourcePaneId")),
                 SubagentSlotIndex = TryReadOptionalInt32(paneElement, "subagentSlotIndex"),
                 SubagentSessionReference = ReadSubagentSessionReference(paneElement),
@@ -336,6 +338,55 @@ internal static class ZellijSampleShellStateStore
 
         panes = results;
         return true;
+    }
+
+    private static ZellijSampleSubagentPanelsMode ReadSubagentPanelsMode(JsonElement paneElement)
+    {
+        if (paneElement.TryGetProperty("subagentPanelsMode", out var modeElement)
+            && modeElement.ValueKind == JsonValueKind.Number
+            && modeElement.TryGetInt32(out var numeric)
+            && Enum.IsDefined(typeof(ZellijSampleSubagentPanelsMode), numeric))
+        {
+            return (ZellijSampleSubagentPanelsMode)numeric;
+        }
+
+        var raw = TryReadOptionalString(paneElement, "subagentPanelsMode");
+        if (Enum.TryParse<ZellijSampleSubagentPanelsMode>(raw, ignoreCase: true, out var parsed))
+        {
+            return parsed;
+        }
+
+        return (TryReadOptionalInt32(paneElement, "subagentPanelsFixedRecentCount") ?? 0) > 0
+            ? ZellijSampleSubagentPanelsMode.FixedRecent
+            : ZellijSampleSubagentPanelsMode.Off;
+    }
+
+    private static IReadOnlyList<ZellijSampleSubagentActivationState> ReadSubagentActivationRegistry(JsonElement paneElement)
+    {
+        if (!paneElement.TryGetProperty("subagentActivationRegistry", out var registryElement)
+            || registryElement.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<ZellijSampleSubagentActivationState>();
+        }
+
+        var results = new List<ZellijSampleSubagentActivationState>();
+        foreach (var item in registryElement.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("reference", out var referenceElement))
+            {
+                continue;
+            }
+
+            var reference = ReadSessionReferenceObject(referenceElement);
+            var ordinal = TryReadOptionalInt64(item, "activationOrdinal");
+            if (reference is not null && ordinal is not null)
+            {
+                results.Add(new ZellijSampleSubagentActivationState(reference, ordinal.Value));
+            }
+        }
+
+        return results;
     }
 
     private static bool TryReadSelectedStackedPaneIds(JsonElement tabElement, out IReadOnlyDictionary<string, string> selectedStackedPaneIds)
@@ -448,8 +499,17 @@ internal static class ZellijSampleShellStateStore
     private static OpenCodeSessionReference? ReadSubagentSessionReference(JsonElement element)
     {
         if (!element.TryGetProperty("subagentSessionReference", out var referenceElement)
-            || referenceElement.ValueKind != JsonValueKind.Object
-            || !TryReadString(referenceElement, "sessionId", out var sessionId)
+            || referenceElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return ReadSessionReferenceObject(referenceElement);
+    }
+
+    private static OpenCodeSessionReference? ReadSessionReferenceObject(JsonElement referenceElement)
+    {
+        if (!TryReadString(referenceElement, "sessionId", out var sessionId)
             || string.IsNullOrWhiteSpace(sessionId))
         {
             return null;

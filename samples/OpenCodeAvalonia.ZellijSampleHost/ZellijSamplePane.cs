@@ -24,6 +24,15 @@ internal enum ZellijSamplePaneOperationKind
     Shutdown,
 }
 
+public enum ZellijSampleSubagentPanelsMode
+{
+    Off,
+    FixedRecent,
+    AllActive,
+}
+
+public sealed record ZellijSampleSubagentActivation(OpenCodeSessionReference Reference, long ActivationOrdinal);
+
 public sealed class ZellijSamplePane
 {
     private static readonly Thickness ThinPaneChromePadding = new(0);
@@ -99,6 +108,10 @@ public sealed class ZellijSamplePane
     public string? RestoredSessionId { get; set; }
 
     public int SubagentPanelsFixedRecentCount { get; set; }
+
+    public ZellijSampleSubagentPanelsMode SubagentPanelsMode { get; set; }
+
+    public Dictionary<string, ZellijSampleSubagentActivation> SubagentActivationRegistry { get; } = new(StringComparer.Ordinal);
 
     public string? SubagentSourcePaneId { get; set; }
 

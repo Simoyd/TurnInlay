@@ -50,6 +50,7 @@ internal sealed record OpenCodeVariantPickerItem(string DisplayName, string? Var
 internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 {
     private const string DefaultTitleText = "OpenCode";
+    private const int MaxVisibleChildSessionsInMenu = 6;
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
@@ -79,11 +80,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showFileMentions;
     private bool _showShellCommands;
     private bool _showChildSessions;
+    private bool _showChildSessionOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
+    private string _childSessionOverflowText = string.Empty;
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -116,6 +119,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeCommandOption> AvailableCommands { get; } = new();
 
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
+
+    public ObservableCollection<OpenCodeSessionReference> VisibleChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
@@ -454,6 +459,18 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         get => _showChildSessions;
         private set => SetField(ref _showChildSessions, value);
+    }
+
+    public bool ShowChildSessionOverflow
+    {
+        get => _showChildSessionOverflow;
+        private set => SetField(ref _showChildSessionOverflow, value);
+    }
+
+    public string ChildSessionOverflowText
+    {
+        get => _childSessionOverflowText;
+        private set => SetField(ref _childSessionOverflowText, value);
     }
 
     public bool ShowRuntimeActions
@@ -1687,6 +1704,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(MentionableAgents, mentionableAgents);
         SyncCollection(AvailableCommands, commands);
         SyncCollection(ChildSessions, childSessions);
+        SyncCollection(VisibleChildSessions, childSessions.Take(MaxVisibleChildSessionsInMenu).ToArray());
         SyncCollection(RuntimeActions, runtimeActions);
         SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
             ? AvailablePrimaryAgents.FirstOrDefault()
@@ -1699,6 +1717,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
         ShowChildSessions = toggles.ShowChildSessions && session.Capabilities.SupportsChildSessions && ChildSessions.Count > 0;
+        var hiddenChildSessionCount = Math.Max(0, ChildSessions.Count - VisibleChildSessions.Count);
+        ShowChildSessionOverflow = ShowChildSessions && hiddenChildSessionCount > 0;
+        ChildSessionOverflowText = hiddenChildSessionCount == 0
+            ? string.Empty
+            : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;

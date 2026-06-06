@@ -28,6 +28,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession,
     IOpenCodeSessionCatalogSession,
+    IOpenCodeChildTaskLifecycleSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
@@ -401,6 +402,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public IReadOnlyList<OpenCodeMessage> Messages { get; private set; }
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
+
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => ExtractChildTaskLifecycles(Messages, SessionId);
 
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
@@ -9424,9 +9427,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
             {
-                if (TryExtractTaskToolChildSessionReference(message, toolPart, parentSessionId, out var reference))
+                if (TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
                 {
-                    references.Add(reference);
+                    references.Add(lifecycle.ChildSession);
                 }
             }
         }
@@ -9434,13 +9437,33 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return references.ToReadOnly();
     }
 
-    private static bool TryExtractTaskToolChildSessionReference(
+    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ExtractChildTaskLifecycles(IEnumerable<OpenCodeMessage> messages, string? parentSessionId = null)
+    {
+        var facts = new Dictionary<string, OpenCodeChildTaskLifecycle>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (!TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
+                {
+                    continue;
+                }
+
+                var key = $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}";
+                facts[key] = lifecycle;
+            }
+        }
+
+        return facts.Values.ToReadOnly();
+    }
+
+    private static bool TryExtractTaskToolChildLifecycle(
         OpenCodeMessage message,
         OpenCodeToolMessagePart toolPart,
         string? expectedParentSessionId,
-        out OpenCodeSessionReference reference)
+        out OpenCodeChildTaskLifecycle lifecycle)
     {
-        reference = null!;
+        lifecycle = null!;
         if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
             || !toolPart.Details.TryGetValue("metadata", out var metadataText)
             || string.IsNullOrWhiteSpace(metadataText))
@@ -9455,6 +9478,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var metadata = metadataDocument.RootElement;
+        if (IsBackgroundTaskMetadata(metadata))
+        {
+            return false;
+        }
+
         var sessionId = GetOptionalString(metadata, "sessionID") ?? GetOptionalString(metadata, "sessionId");
         var parentSessionId = GetOptionalString(metadata, "parentSessionID")
                               ?? GetOptionalString(metadata, "parentSessionId")
@@ -9474,16 +9502,54 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        reference = new OpenCodeSessionReference(
+        var sourceMessageId = string.IsNullOrWhiteSpace(message.Id) ? null : message.Id;
+        var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId;
+        if (string.IsNullOrWhiteSpace(sourceMessageId) || string.IsNullOrWhiteSpace(toolCallId))
+        {
+            return false;
+        }
+
+        var reference = new OpenCodeSessionReference(
             sessionId,
             parentSessionId,
             NormalizeUpstreamSessionTitle(GetOptionalString(metadata, "title")),
             GetOptionalString(metadata, "description") ?? GetOptionalString(metadata, "summary"),
             GetOptionalString(metadata, "agent"),
             ParseModel(metadata),
-            message.Id,
-            toolPart.CallId);
+            sourceMessageId,
+            toolCallId);
+        lifecycle = new OpenCodeChildTaskLifecycle(
+            reference,
+            parentSessionId,
+            sourceMessageId,
+            toolCallId,
+            toolPart.Status,
+            DateTimeOffset.UtcNow);
         return true;
+    }
+
+    private static bool IsBackgroundTaskMetadata(JsonElement metadata)
+    {
+        return TryGetOptionalBoolean(metadata, "background") == true
+            || TryGetOptionalBoolean(metadata, "isBackground") == true
+            || TryGetOptionalBoolean(metadata, "foreground") == false
+            || TryGetOptionalBoolean(metadata, "isForeground") == false;
+    }
+
+    private static bool? TryGetOptionalBoolean(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
+            _ => null,
+        };
     }
 
     private static JsonDocument? TryParseJsonObject(string json)

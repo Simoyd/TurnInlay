@@ -80,6 +80,16 @@ public partial class OpenCodeControl
         public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; }
     }
 
+    public sealed class OpenCodeChildTaskLifecyclesChangedEventArgs : EventArgs
+    {
+        public OpenCodeChildTaskLifecyclesChangedEventArgs(IReadOnlyList<OpenCodeChildTaskLifecycle> childTaskLifecycles)
+        {
+            ChildTaskLifecycles = childTaskLifecycles;
+        }
+
+        public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; }
+    }
+
     public sealed class OpenCodeErrorRaisedEventArgs : EventArgs
     {
         public OpenCodeErrorRaisedEventArgs(string message)

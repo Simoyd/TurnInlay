@@ -282,6 +282,19 @@ public sealed record OpenCodeSessionReference(
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? SessionId : Title.Trim();
 }
 
+public sealed record OpenCodeChildTaskLifecycle(
+    OpenCodeSessionReference ChildSession,
+    string ParentSessionId,
+    string SourceMessageId,
+    string ToolCallId,
+    OpenCodeToolStatus Status,
+    DateTimeOffset Timestamp)
+{
+    public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
+
+    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+}
+
 public sealed record OpenCodeSessionNavigationRequest(
     OpenCodeSessionReference Target,
     OpenCodeSessionNavigationDirection Direction,
@@ -1017,6 +1030,12 @@ public interface IOpenCodeSessionCatalogSession
     Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(
         string sessionId,
         CancellationToken cancellationToken = default);
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeChildTaskLifecycleSession
+{
+    IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; }
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

@@ -80,6 +80,7 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeApprovalRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeChildSessionsChangedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeChildTaskLifecyclesChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeErrorRaisedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeExternalOpenRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
@@ -288,6 +289,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.WorkspacePath))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ChildSessions))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ChildTaskLifecycles))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
@@ -318,6 +320,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ApprovalRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildSessionsChanged))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildTaskLifecyclesChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
@@ -384,6 +387,55 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("agent-b", latest.Agent);
             Assert.Equal("model-b", latest.Model!.ModelId);
             Assert.Equal("New", Assert.Single(control.ChildSessions).Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChildTaskLifecyclesChangedPublishesGenericTaskFacts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", new OpenCodeModelSelection("provider", "model"), "msg-1", "tool-1");
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var observed = new List<IReadOnlyList<OpenCodeChildTaskLifecycle>>();
+            control.ChildTaskLifecyclesChanged += (_, args) => observed.Add(args.ChildTaskLifecycles);
+
+            session.ChildTaskLifecycles = [lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var published = Assert.Single(observed.Where(items => items.Count == 1));
+            Assert.Same(lifecycle, Assert.Single(published));
+            Assert.Equal(["child-1"], control.ChildTaskLifecycles.Select(item => item.ChildSession.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionMenuBoundsChildSessionNavigationAndShowsOverflowSummary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = Enumerable.Range(1, 8)
+                    .Select(index => new OpenCodeSessionReference($"child-{index}", "parent-1", $"Child {index}", null, null, null, $"msg-{index}", $"tool-{index}"))
+                    .ToArray(),
+            };
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal(8, viewModel.ChildSessions.Count);
+            Assert.Equal(6, viewModel.VisibleChildSessions.Count);
+            Assert.True(viewModel.ShowChildSessionOverflow);
+            Assert.Equal("+2 more child sessions", viewModel.ChildSessionOverflowText);
             return true;
         }, CancellationToken.None);
     }

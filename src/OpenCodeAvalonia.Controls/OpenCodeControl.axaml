@@ -99,10 +99,10 @@
 
                           <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowChildSessions}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Child sessions" />
-                            <ItemsControl x:Name="ChildSessionItems"
-                                          IsVisible="{Binding ShowChildSessions}"
-                                          ItemsSource="{Binding ChildSessions}"
-                                          automation:AutomationProperties.Name="Child session navigation">
+                             <ItemsControl x:Name="ChildSessionItems"
+                                           IsVisible="{Binding ShowChildSessions}"
+                                           ItemsSource="{Binding VisibleChildSessions}"
+                                           automation:AutomationProperties.Name="Child session navigation">
                               <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                   <WrapPanel Orientation="Horizontal" />
@@ -112,9 +112,14 @@
                                 <DataTemplate x:DataType="core:OpenCodeSessionReference">
                                   <Button Classes="ocaChrome ghost headerAction" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
                                 </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                          </StackPanel>
+                               </ItemsControl.ItemTemplate>
+                             </ItemsControl>
+                            <TextBlock FontSize="11"
+                                       Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                                       Text="{Binding ChildSessionOverflowText}"
+                                       IsVisible="{Binding ShowChildSessionOverflow}"
+                                       automation:AutomationProperties.Name="Child session overflow summary" />
+                           </StackPanel>
 
                           <Border x:Name="TaskProgressPanel"
                                   Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"

@@ -1,180 +1,204 @@
-# Subagent Panels Menu And Live Child Discovery Follow-Up Plan
+# Subagent Panels Session Menu, Ordering, And All-Active Plan
 
 ## Status
 
-- Phase: focused needs-fix repair implemented after review/validation; subagent slot persistence, direct slot workspace-retarget guard, failing slot guard test, and stale plan wording are repaired in this lane, with validation evidence updated below.
+- Phase: implementation in progress on corrected Session-menu UX; prior local implementation on this branch is not accepted as the target UX because it added a visible pane-header `Subagents...` button instead of redesigning the normal Session menu.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the UI direction because the visible header-button/settings-dialog path is implemented with headless tests; medium-high for the live-update runtime fix because focused fake-server/source tests prove deterministic `task` metadata publication and richer same-session updates, while live current-RID sidecar proof remains blocked/not run.
-- Next action: coordinator-owned review, broader/final validation, and local task-branch commit/handoff if this repair is accepted; this focused lane intentionally did not run live sidecar proof, GUI smoke, commit, push, merge, or cleanup.
+- Current confidence: high for the corrected UX direction and fixed-recent ordering model; medium-high for all-active using parent `task` tool status, pending a narrow runtime/control lifecycle seam and live current-RID sidecar proof.
+- Next action: finish validation/handoff for the corrected implementation; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
-Fix the current Zellij SampleHost `Subagent Panels` experience so operators can discover/configure it from a visible per-pane affordance and watch spawned subagent panels attach/live-update as soon as upstream exposes deterministic task child-session metadata.
+Replace the rejected Subagent Panels follow-up with a professional, menu-centered design that:
+
+- keeps pane chrome dense by removing the wide pane-header `Subagents...` button;
+- puts Subagent Panels configuration in the normal `OpenCodeControl` Session menu;
+- cleans up the Session menu so it does not look like raw debug output or grow without bound;
+- keeps fixed-recent panels ordered newest-left and stable when the same subagent finishes or richens metadata;
+- implements all-active panels from parent `task` tool running/finished state with a 10-second post-finish grace period where feasible.
 
 ## Scope
 
-- Sample-local Zellij SampleHost UX under `samples/OpenCodeAvalonia.ZellijSampleHost` and focused tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`.
-- Runtime/control child-session normalization only where needed to expose deterministic upstream `task` tool metadata as existing `OpenCodeSessionReference`/`ChildSessions` facts.
-- Preserve the already-landed fixed-recent source-pane slot concept and monitor-only child pane attach path.
-- Keep changes within the control-first boundary: reusable runtime/control seams belong under `src/`; sample pane/menu composition stays under the Zellij sample.
+- Zellij SampleHost menu composition and pane/subagent policy under `samples/OpenCodeAvalonia.ZellijSampleHost`.
+- Reusable `OpenCodeControl` Session menu polish only when generic: bounded/clean child-session display, host menu/detail slot behavior, and generic child-task lifecycle output if needed.
+- Runtime/control normalization of deterministic task-tool metadata and task status only as generic child-session facts, not Zellij-specific APIs.
+- Focused tests under runtime, controls, and Zellij sample-host test projects.
+- Durable docs/plan updates for changed current truth and public contracts.
 
 ## Out Of Scope
 
-- No broadening beyond the reported review/validation repairs and directly necessary tests/docs.
-- No all-active mode implementation or implication; all-active remains unavailable pending reliable active-turn start/finish facts for child sessions.
-- No provider/account UI, archive/reopen, destructive delete/kill/retention, embedded editor/browser/viewer/terminal panes, or sample orchestration layer.
-- No GUI/app launch, sidecar setup, push, merge, cleanup, or protected-root feature edits.
+- No broad ADE shell, sample orchestration layer, embedded editor/browser/viewer/terminal panes, provider/account UI, archive/reopen, or destructive delete/kill/retention behavior.
+- No global fan-out from ambiguous catalog invalidation or `UpdatedAt` ordering.
+- No all-active behavior for background subagents whose parent `task` tool can complete while child work continues, unless a separate reliable lifecycle fact is proven.
+- No claim of live current-RID sidecar behavior without current-RID custom sidecar proof.
+- No agent-run GUI/app launch unless explicitly authorized for that exact smoke.
 
-## Authority And Inputs
+## Authority Inputs
 
-- `AGENTS.md`: WSL task-worktree flow, product/sample boundary, plan/ledger requirements, validation reporting, and no agent-run GUI smoke by default.
-- `plans/README.md`: plan routing and plan-file conventions.
-- `docs/architecture/current-state.md`: current Zellij SampleHost state and explicit note that source-owned fixed-recent Subagent Panels are landed while all-active remains unavailable.
-- `plans/2026-06-05-panel-fork-subagent-panels-plan.md`: predecessor implementation record for pane movement, fork-to-panel, monitor-only child panes, and fixed-recent source-owned slots.
-- User-provided read-only UX precedent verdict for this task.
-- User-provided read-only technical verdict for task-tool metadata/live child discovery.
+- `AGENTS.md`: product boundary, worktree flow, validation, no agent GUI launch by default, and live sidecar proof requirements.
+- `docs/architecture/current-state.md`: current product truth; must be corrected after implementation because the local branch currently records the rejected header-button direction.
+- `docs/reference/control-contract.md`: reusable control slots and public child/session seams.
+- `plans/2026-06-05-panel-fork-subagent-panels-plan.md`: predecessor fixed-recent/monitor-slot implementation record.
+- User decisions in this conversation:
+  - the wide pane-header `Subagents...` button is rejected;
+  - Subagent Panels belongs in the normal Session menu;
+  - fixed-recent order must be newest-left, second-newest second, third-newest third;
+  - same-session finish/richer metadata must not trigger another slot reload/reorder;
+  - parent `task` tool running/finished status is acceptable as the active signal for foreground all-active subagents.
 
-## Investigation Findings
+## Max-Confidence Review Lanes
 
-### Current UX Problem
+| Lane | Task id | Lens | Material finding |
+| --- | --- | --- | --- |
+| UX/accessibility precedent | `session-id-0453` | Session-menu redesign and visible affordance precedent | Remove header button; put Subagent Panels inline in Session menu; bound/clean child-session display; no human decision needed. |
+| Runtime all-active facts | `session-id-0452` | Parent task status, child mapping, 10-second grace | All-active is feasible for foreground task-tool subagents if a narrow runtime/control lifecycle seam maps child ref to parent task status; fail closed for background/ambiguous cases. |
+| Fixed-recent ordering/flicker | `session-id-0451` | Ordering registry, slot identity, same-session finish/rich metadata | Current slot-only activation memory can reclassify older displaced children as newest; keep source-owned activation history outside visible slots. |
+| Menu integration/product boundary | `session-id-0450` | Architecture fit for normal Session menu | Use existing generic `ToolbarDetailContent` Session-menu host slot; do not add Zellij-specific reusable-control API; no architecture blocker. |
+| Validation and proof | `session-id-0449` | Acceptance criteria, sidecar/manual proof | Need focused menu/order/no-flicker/all-active tests, fast suite, and live current-RID sidecar proof before live artifact claims. |
 
-- Current Subagent Panels configuration is hidden behind right-click on a combined `Workspace and Subagent Panels` pane button.
-- Existing tests confirm the current menu shape exposes hard-coded `Fixed recent 2` and `Fixed recent 3` options plus a confusing disabled all-active option.
-- Combining workspace editing and Subagent Panels in one button/context path makes the feature hard to discover and hard to operate by keyboard.
+## Corrected Plan
 
-### UI Affordance Precedent Brief
+### Phase 1 - Remove Rejected Pane Chrome
 
-- Use a separate visible per-pane `Subagents...` button in the existing pane header action slot, near the close button.
-- Add no extra row and preserve current pane/header density.
-- Left-click and keyboard activation open a small settings flyout/dialog; remove the right-click-only path and stop combining Subagent Panels with Workspace.
-- Flyout/dialog contents: header `Subagent Panels`, short explanation, `Off` / `Fixed recent`, bounded Avalonia `NumericUpDown` count, Apply/Cancel, and a static note that all-active is unavailable pending reliable active-turn facts.
-- Suggested fixed-recent count bounds: `1..12`.
-- Do not guess new iconography, Unicode glyphs, emoji, or new chrome outside the existing header action slot.
+- Remove the sample-host `Subagents...` / `Subagents: N` button from `OpenCodeControl.ToolbarContent`.
+- Keep the always-visible pane header action slot compact: close button and existing essential pane actions only.
+- Preserve pane title/session chrome density; no extra rows, no new glyph/icon, no broad button in parent pane chrome.
 
-### Current Live-Update Problem
+### Phase 2 - Professional Session Menu Redesign
 
-- Subagent panels currently attach late because fixed-recent slots receive deterministic child references only after child sessions are represented by existing child-session rows or refreshed `/children` facts.
-- The user goal is to watch subagents working live, so the source pane must surface child-session references while upstream still emits the running task tool part.
+- Use the normal Session menu as the single entry point for session/pane settings.
+- Keep Subagent Panels sample-local by rendering the Zellij UI through the existing generic host detail/menu slot (`ToolbarDetailContent`) or an equally generic host menu slot if implementation proves the current detail slot too constrained.
+- The menu content should be compact and text-first:
+  - `Workspace` section: current workspace, `Change workspace...`, reset-to-tab-default if applicable, concise disabled reason.
+  - `Subagent Panels` section: current mode summary, `Off`, `Fixed recent`, numeric count `1..12`, `All active`, concise status/help.
+  - `Child sessions` section: bounded/collapsed professional list or summary, not an unbounded raw button list. Prefer showing a small recent count/list with overflow text, and avoid raw session ids unless no title exists.
+- Avoid right-click-only interactions. Every action must be left-click and keyboard reachable.
+- Avoid modal dialogs unless implementation proves inline menu controls are impractical. The default is inline Session menu controls with Apply for count/mode changes.
 
-### Technical Root-Cause Hypothesis
+### Phase 3 - Fixed-Recent Ordering And No-Flicker State Machine
 
-- Upstream `task` tool execution creates a child session early and emits `sessionId`/`parentSessionId` metadata on the running `task` tool part through `message.part.updated`.
-- OpenCodeAvalonia currently treats generic tool metadata mainly as display/detail data and extracts child references from normalized child-session message parts or `/children` refresh.
-- Therefore the sample's existing `ChildSessionsChanged`/slot-attach path likely receives child references only after the subagent has progressed far enough to become a child row or route refresh result.
+- Maintain a source-pane-owned activation registry keyed by child session id, separate from currently visible slot panes.
+- Assign activation ordinal exactly once when a deterministic child/task reference is first observed for that source pane.
+- Sort fixed-recent slots by descending activation ordinal, so slot 1/leftmost is newest.
+- Do not assign a new ordinal when the same session later appears from `/children`, a completed transcript row, richer task metadata, or restored state.
+- If an older child was displaced from visible slots, seeing it again must not re-promote it as newest.
+- Same-session metadata/status updates may update title/agent/model/status in place, but must not clear the slot, restart the pane, show a placeholder/loading spinner, or move the pane.
+- When a genuinely new child appears and the fixed count is full, shifting panes is expected once: newest left, previous entries shift right, oldest visible falls out.
 
-### Minimal Honest Runtime Direction
+### Phase 4 - All-Active Foreground Task Panels
 
-- Normalize `tool == "task"` part metadata containing deterministic `sessionId` and compatible `parentSessionId` into `OpenCodeSessionCapabilities.ChildSessions` as soon as the metadata appears.
-- Preserve existing child-session reference semantics: `OpenCodeSessionReference.SessionId` is required; parent/session/source message/tool identifiers should be populated when known; ambiguous/missing metadata must fail closed.
-- Raise the existing child-session change path so the sample can attach fixed-recent slots by `ExistingSessionId` immediately.
-- Once attached, rely on existing runtime/control streaming for that child session; still validate instead of claiming live sidecar proof from source reasoning alone.
+- Add or reuse a narrow generic runtime/control read model for child task lifecycle facts. The sample must not scrape visual controls or Zellij-specific internals.
+- The lifecycle fact should identify:
+  - child `OpenCodeSessionReference` / child session id;
+  - parent source session id;
+  - source message id and tool call id where available;
+  - task status (`Pending`/`Running` active; `Completed`/`Error` finished);
+  - enough ordering identity to avoid duplicate panels.
+- All-active semantics for foreground task-tool subagents:
+  - open/show panel when mapped parent `task` tool is pending/running;
+  - when task completes/errors, start a 10-second grace timer;
+  - cancel the timer if the same child/tool becomes active again during grace;
+  - when grace expires, remove only the shell panel/reservation; do not delete, kill, archive, or clean runtime sessions.
+- Fail closed when mapping is missing, parent id mismatches, task tool id is absent, tool is not `task`, metadata is malformed, or background-task semantics do not match parent task lifecycle.
 
-## Implementation Phases
+### Phase 5 - Docs, Tests, And Handoff
 
-### Phase 1 - UX Revamp
+- Update docs/current-state and control contract if public generic child-task lifecycle output changes.
+- Update this plan ledger during implementation, but do not preserve the rejected header-button design as current truth.
+- Commit locally on the task branch after validation in the later implementation turn.
 
-- Add a distinct visible `Subagents...` pane-header button in the existing action slot, near close, without adding rows or loosening density.
-- Keep Workspace target/path editing on its own existing path; remove Subagent Panels from Workspace/help/tooltips/context behavior.
-- Implement a small settings flyout/dialog with `Off`, `Fixed recent`, bounded count `1..12`, Apply, Cancel, and an explanatory all-active-unavailable note.
-- Preserve current fixed-recent state when opening the settings surface; Cancel must leave state unchanged.
+## Defaults And Decisions Made
 
-### Phase 2 - Live Child Discovery
+- Use parent `task` tool status as the active signal for foreground all-active panels.
+- Keep all-active fail-closed for background/ambiguous child work.
+- Keep Subagent Panels policy sample-local; reusable control changes must be generic menu/lifecycle seams only.
+- Use text-first menu controls; no robot/bot/emoji/panel glyphs and no broad header chrome.
+- Use count bounds `1..12` unless implementation exposes a concrete density/performance reason to lower the maximum.
+- Use source-owned first-observed activation ordinal as the only fixed-recent ordering source.
 
-- Locate the protocol path that applies `message.part.updated` and parses tool parts.
-- Add focused parsing/normalization for upstream `task` tool metadata with `sessionId`/`parentSessionId`.
-- Merge discovered task child references into current capabilities/child-session references without duplicating existing `/children` or child-row references.
-- Trigger existing `ChildSessionsChanged`/sample observation so fixed-recent slots attach immediately by `ExistingSessionId`.
+## Human Decisions
 
-### Phase 3 - Focused Tests
+None.
 
-- Update/add Zellij SampleHost tests for the visible `Subagents...` button and settings behavior.
-- Add runtime/control tests proving `task` metadata from a running part becomes a child-session capability and raises the existing child-session notification path.
-- Add sample tests proving a fixed count such as `4` is selectable and produces four fixed-recent slots/placeholders.
+No product choice remains blocked on you for the conservative implementation path. Optional later authorizations are validation-only: manual GUI smoke/visual acceptance and live current-RID sidecar proof if you want those claims proven before merge.
 
-### Phase 4 - Validation And Handoff
+## Gaps, Concerns, And Blockers
 
-- Run docs-only checks for this plan/index if only docs changed.
-- For implementation, run focused tests first, then the fast suite or risk-targeted tests required by touched runtime/control/sample areas.
-- Do not launch GUI/app smoke unless explicitly authorized; record manual UI validation as not run or blocked when applicable.
-- Commit completed implementation work locally on the task branch after validation in the implementation lane.
+- Existing local commit `3a0e467d432a961cbc479f67272b91ce3e96173e` does not match this corrected plan; it should be revised, not pushed as-is.
+- Live sidecar proof remains blocked unless a current-RID custom sidecar artifact is available and the operator authorizes the proof route.
+- If implementation of all-active requires a broad public contract rather than a narrow generic lifecycle fact, stop and reassess before widening API.
+- Manual visual validation remains operator-owned and is not run by default.
 
 ## Acceptance Criteria
 
-- A visible per-pane `Subagents...` button exists in the pane header action slot and can be activated without opening the Workspace menu.
-- Subagent Panels configuration no longer requires right-click and no longer hides under `Workspace / Panels...`.
-- The settings surface supports `Off` and `Fixed recent` with a bounded numeric count, including a tested value of at least `4`.
-- Invalid/out-of-range counts fail closed or clamp according to an explicit tested rule; they must not create unstable pane counts.
-- All-active is shown only as explanatory unavailable text, not as a selectable action or promised capability.
-- The UI remains dense at narrow widths: no extra header row, no new broad chrome, and no layout-affordance drift outside the existing pane header slot.
-- Runtime/control normalize deterministic running `task` tool metadata into child-session facts early enough for the sample's existing fixed-recent slot path to attach by `ExistingSessionId` before the subagent finishes.
-- Duplicate child references from task metadata, child rows, and `/children` refresh are de-duplicated by session identity.
-- Later valid task metadata for the same child session can richen title/agent/model instead of being blocked by first-writer-wins dedupe.
-- Ambiguous task metadata does not populate a subagent slot.
-- Source-owned monitor-only subagent slots do not expose workspace retargeting and cannot be configured as Subagent Panels sources.
-- Changes remain sample-local except for the reusable runtime/control child-session fact seam; no sample orchestration layer is added.
+- No visible pane-header `Subagents...` / `Subagents: N` button remains.
+- The normal Session menu contains a compact, professional Subagent Panels section with left-click and keyboard operation.
+- The Session menu no longer grows unbounded with raw child-session/debug rows; child sessions are summarized, bounded, or otherwise professionally presented.
+- Fixed-recent supports a numeric count beyond hard-coded 2/3, with `4` covered by tests.
+- Fixed-recent newest child is always leftmost; second newest is second; third newest is third.
+- Same-session finish/completed metadata does not reorder slots, restart child panes, clear to placeholders, or cause additional loading flicker.
+- Previously displaced older children do not reappear as newest when later seen in `/children` or completed transcript refreshes.
+- All-active foreground task panels open while mapped parent `task` tools are pending/running, remain for 10 seconds after completed/error, cancel grace on renewed activity, and remove only shell panels after grace.
+- Ambiguous/malformed task metadata and background/unsupported lifecycle cases fail closed.
+- Changes stay inside sample UI/policy plus generic reusable runtime/control seams where needed; no sample orchestration layer is introduced.
 
-## Validation Plan
+## Validation Strategy
 
-### Setup-Lane Validation
+- Focused Zellij headless tests:
+  - Session menu contains Subagent Panels controls and no header `Subagents` chrome.
+  - Keyboard/left-click path works; no right-click requirement.
+  - Count `4` and boundary counts behave correctly.
+  - Child-session list is bounded/professional.
+  - Newest-left ordering for live arrivals.
+  - Same-session completion/rich metadata causes no pane restart/reorder/placeholder frame.
+  - Displaced older child refresh does not regain newest ordinal.
+  - Persist/restore keeps activation registry and slot assignments stable.
+  - All-active open, 10-second grace, cancellation, and shell-only removal using fake/injected timer.
+- Focused runtime/control tests:
+  - Running task metadata publishes child reference and task lifecycle fact.
+  - Completed/error task updates lifecycle without duplicating/reordering child refs.
+  - Missing/mismatched parent/tool/session metadata fails closed.
+  - Public generic lifecycle event/property updates correctly if a new seam is added.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after focused tests pass.
+- Run matching `Risk=RuntimeSidecar`/live current-RID custom sidecar proof before claiming live artifact behavior; otherwise report sidecar proof as blocked/not run.
+- Do not run DebugHost/Zellij SampleHost GUI smoke unless explicitly authorized; report manual visual validation as not run if skipped.
+- Use `git diff --check` and conflict-marker scan before handoff.
 
-- `git diff --check`.
-- Conflict-marker scan over edited Markdown in `plans/`.
-- Targeted stale-wording scan for accidental sample-orchestration or sidecar claims.
-- Product build/tests: not applicable for this setup lane because product code/tests are untouched.
+## Implementation Handoff
 
-### Implementation-Lane Validation Expectations
+When implementation is explicitly requested:
 
-- Focused `OpenCodeAvalonia.ZellijSampleHost.Tests` for visible button, no right-click requirement, settings count `4`, out-of-range behavior, all-active explanatory non-action, density/narrow-width behavior, and sample-local boundary.
-- Focused runtime/control tests for task metadata child-session normalization and `ChildSessionsChanged` propagation.
-- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after implementation unless a narrower repo-approved validation route is explicitly justified and recorded.
-- Run matching `Risk=<area>` tests if runtime sidecar/event behavior or live sidecar claims are changed.
-- Manual GUI validation remains operator-owned and must be reported as `not run` unless explicitly authorized and checkpointed.
+1. Start from this existing task worktree/branch unless the coordinator deliberately creates a replacement branch.
+2. Revise the existing local branch rather than pushing the current rejected UX commit as-is.
+3. Remove the header Subagents button first to restore chrome density.
+4. Move Subagent Panels controls into the Session menu via generic host detail/menu content.
+5. Fix fixed-recent activation registry/order/no-flicker before adding all-active.
+6. Add all-active from parent task lifecycle with a fake/injected timer for deterministic tests.
+7. Update docs and tests with the final behavior and proof limits.
 
-## Flat Done Ledger
+## Lifecycle Ledger
 
-- [x] Read `AGENTS.md`, `plans/README.md`, and `docs/architecture/current-state.md` before setup work.
-- [x] Loaded and followed the `worktree-flow` skill for task-worktree creation.
-- [x] Created exclusive WSL task worktree from fetched `origin/dev`.
-- [x] Created this repo-conventional active plan with findings, scope, acceptance criteria, validation expectations, flat done ledger, and manual blocker ledger.
-- [x] Updated `plans/README.md` routing for this active follow-up plan.
-- [x] Implement UX revamp.
-- [x] Implement live task-metadata child discovery.
-- [x] Add focused product/sample/runtime tests.
-- [x] Run focused implementation validation.
-- [x] Repair review issues for subagent-slot source/workspace guards, richer runtime child metadata merging, dialog coverage, and header close-button test expectations.
-- [x] Repair needs-fix review issues for persisted subagent slot JSON reader support, direct slot workspace-retarget fail-closed guard, slot guard test null handling, and stale plan status.
-- [ ] Run broader final validation/fast suite after repair.
-- [ ] Commit implementation work locally on the task branch.
-
-## Implementation Validation Evidence
-
-- [x] `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~RunningTaskToolMetadata"` — passed, 2 tests.
-- [x] Initial parallel Zellij focused test attempt hit a transient `OpenCodeAvalonia.Core.pdb` file-write conflict while the runtime test build was still using the same obj output; rerun sequentially.
-- [x] `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~SubagentPanels|FullyQualifiedName~PaneToolbarDetail"` — passed, 7 tests.
-- [x] `git diff --check` — passed.
-- [x] Repair runtime rerun: `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~RunningTaskToolMetadata|FullyQualifiedName~MalformedPayload"` — passed, 4 tests.
-- [x] Repair Zellij first rerun: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~SubagentPanels|FullyQualifiedName~PaneToolbarDetail|FullyQualifiedName~HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose" -m:1` — failed, 4/12 failed from new test assumptions around transient dialog/button lookup and shell-state safe-reader coverage.
-- [x] Repair Zellij final rerun: same command — passed, 12 tests.
-- [x] Repair `git diff --check` — passed.
-- [x] Needs-fix exact rerun: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~SubagentSlotsHideWorkspaceAffordanceAndCannotBecomeSources" -m:1` — passed, 1 test.
-- [x] Needs-fix persistence rerun: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~PersistedSubagentSlotMetadataRestoresMonitorSlotAssignment" -m:1` — passed, 1 test.
-- [x] Needs-fix focused Zellij rerun: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~SubagentPanels|FullyQualifiedName~PaneToolbarDetail|FullyQualifiedName~HoldToClose" -m:1` — passed, 15 tests.
-- [x] Needs-fix `git diff --check` — passed.
-- [ ] `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` — not run after repair in this focused lane; final validation remains coordinator-owned if not rerun here.
+- [x] Created task worktree and initial plan for subagent panels menu/live update follow-up.
+- [x] Implemented first attempt on branch `ai/subagent-panels-live-menu` and committed `3a0e467d432a961cbc479f67272b91ce3e96173e`.
+- [x] User rejected the first-attempt UX because it added a wide pane-header Subagents button and did not redesign the Session menu.
+- [x] User clarified fixed-recent ordering/no-flicker and parent-task-status all-active expectations.
+- [x] Ran max-confidence read-only review with five investigate/xhigh lenses.
+- [x] Synthesized corrected plan and recorded that no human decisions remain for conservative implementation.
+- [x] Implemented corrected Session menu placement by removing pane-header `Subagents...` chrome/dialog path and rendering compact Workspace/Subagent Panels controls through `ToolbarDetailContent`.
+- [x] Implemented source-owned fixed-recent activation registry with newest-left ordering, displaced-child no-repromotion, and same-session metadata update stability.
+- [x] Implemented generic child task lifecycle facts plus sample-local all-active foreground task panels with injected/testable 10-second grace and fail-closed metadata rules.
+- [x] Updated current-state/control-contract docs for the corrected menu, activation registry, all-active lifecycle seam, and proof limits.
+- [x] Ran focused validation for changed Zellij/control behavior; initial solution build attempt failed on an output-file lock rather than a compile error.
+- [x] Reran serial solution build and serial fast suite successfully after the transient output-file lock cleared; `git diff --check` passed.
+- [x] Commit corrected implementation locally for handoff.
+- [ ] Commit corrected implementation locally.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Impact | Bypass/Decision | Owner/Next Action |
 | --- | --- | --- | --- | --- |
-| Manual GUI validation | Not run for setup lane | Visual affordance/density acceptance cannot be claimed from this plan-only work | Automated/headless tests may cover structure; manual smoke remains operator-owned unless explicitly authorized | Implementation coordinator records checkpoint or reports not run |
-| All-active subagent panels | Blocked/deferred | Cannot implement/select all-active without reliable active-turn facts for child sessions | Show explanatory unavailable text only; do not create degraded all-active behavior | Future runtime/control proof task if promoted |
-| Live sidecar proof | Blocked/not run | Source/fake-server tests do not prove live current-RID sidecar behavior; reported environment has no `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, no app-local/dev sidecar artifact, and uninitialized `upstream/opencode` | Claim is limited to normalized source-tested runtime behavior; live artifact proof remains a later/manual lane | Final validation/operator if promoted |
-| Upstream task metadata exact shape | Source-tested deterministic shape implemented | Parser accepts `sessionId`/`sessionID` plus matching `parentSessionId`/`parentSessionID`/parent id forms; actual upstream variation could still require adjustment | Fail closed on missing/ambiguous/mismatched metadata; focused tests pin supported shape | Final validation/review lane |
-
-## Risks
-
-- The exact upstream `task` metadata shape may vary by event/part schema; tests must pin the supported shape and reject ambiguous variants.
-- Early child-session discovery can create duplicate references unless task metadata, child rows, and `/children` refresh are merged by stable session id.
-- A visible `Subagents...` button can crowd the pane header; implementation must preserve the existing action-slot density and narrow-width behavior.
-- Live child panels may attach quickly but still need runtime/control streaming proof for the attached child session before making live-user-facing claims.
+| Manual GUI validation | Not run | Human visual acceptance of the redesigned Session menu cannot be claimed | Headless structure tests can prove layout contracts; operator can authorize GUI smoke later | Operator/coordinator |
+| Live current-RID sidecar proof | Blocked/not run | Source/fake-server tests cannot prove real artifact event timing | Implementation may proceed with source/headless proof but must report live proof as blocked until artifact is available | Operator/coordinator |
+| First-attempt local commit | Revised in working tree | Existing branch commit contains rejected header-button UX | Corrected implementation removes the rejected UX; do not treat `3a0e467...` alone as accepted behavior | Implementation coordinator |
+| Initial solution build | Resolved | First full build attempt hit an output-file lock | Serial solution build and serial fast suite subsequently passed | Implementation coordinator |

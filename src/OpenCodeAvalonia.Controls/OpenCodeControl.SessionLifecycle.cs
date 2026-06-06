@@ -286,6 +286,7 @@ public partial class OpenCodeControl
             _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
+            PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
             ApplyPropertyState();
             return;
         }
@@ -296,6 +297,16 @@ public partial class OpenCodeControl
         {
             PublishChildSessionsIfChanged(activeSession.Capabilities.ChildSessions, force: false);
         }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            PublishChildTaskLifecyclesIfChanged(
+                activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
+                    ? lifecycleSession.ChildTaskLifecycles
+                    : Array.Empty<OpenCodeChildTaskLifecycle>(),
+                force: false);
+        }
+
         ApplyPropertyState();
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -474,6 +485,7 @@ public partial class OpenCodeControl
         _lastPublishedApprovalRequestId = null;
         _lastPublishedQuestionRequestId = null;
         _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
+        _lastPublishedChildTaskLifecycles = Array.Empty<OpenCodeChildTaskLifecycle>();
     }
 
     private OpenCodeFeatureToggles EffectiveFeatureToggles()
@@ -513,6 +525,31 @@ public partial class OpenCodeControl
     }
 
     private static bool ChildSessionListsEqual(IReadOnlyList<OpenCodeSessionReference> left, IReadOnlyList<OpenCodeSessionReference> right)
+    {
+        return left.Count == right.Count
+            && left.Zip(right).All(pair => Equals(pair.First, pair.Second));
+    }
+
+    private void PublishChildTaskLifecyclesIfChanged(IReadOnlyList<OpenCodeChildTaskLifecycle> childTaskLifecycles, bool force)
+    {
+        var normalized = childTaskLifecycles
+            .Where(static lifecycle => !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+                && !string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
+                && !string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
+                && !string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
+            .GroupBy(static lifecycle => $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}", StringComparer.Ordinal)
+            .Select(static group => group.Last())
+            .ToArray();
+        if (!force && ChildTaskLifecycleListsEqual(_lastPublishedChildTaskLifecycles, normalized))
+        {
+            return;
+        }
+
+        _lastPublishedChildTaskLifecycles = normalized;
+        RaiseOnUiThread(ChildTaskLifecyclesChanged, new OpenCodeChildTaskLifecyclesChangedEventArgs(normalized));
+    }
+
+    private static bool ChildTaskLifecycleListsEqual(IReadOnlyList<OpenCodeChildTaskLifecycle> left, IReadOnlyList<OpenCodeChildTaskLifecycle> right)
     {
         return left.Count == right.Count
             && left.Zip(right).All(pair => Equals(pair.First, pair.Second));

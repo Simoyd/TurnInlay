@@ -244,6 +244,7 @@ public partial class OpenCodeControl : UserControl
     private string? _lastPublishedApprovalRequestId;
     private string? _lastPublishedQuestionRequestId;
     private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
+    private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.Empty<OpenCodeChildTaskLifecycle>();
     private OpenCodeSessionState _lastPublishedState;
     private string? _lastPublishedStatusText;
     private string? _lastRaisedErrorText;
@@ -409,6 +410,8 @@ public partial class OpenCodeControl : UserControl
     public event EventHandler<OpenCodeSessionNavigationRequestedEventArgs>? SessionNavigationRequested;
 
     public event EventHandler<OpenCodeChildSessionsChangedEventArgs>? ChildSessionsChanged;
+
+    public event EventHandler<OpenCodeChildTaskLifecyclesChangedEventArgs>? ChildTaskLifecyclesChanged;
 
     public event EventHandler<OpenCodeErrorRaisedEventArgs>? ErrorRaised;
 
@@ -1203,6 +1206,8 @@ public partial class OpenCodeControl : UserControl
     public string? ActiveSessionId => string.IsNullOrWhiteSpace(_activeSession?.SessionId) ? null : _activeSession.SessionId;
 
     public IReadOnlyList<OpenCodeSessionReference> ChildSessions => _viewModel.ChildSessions.ToArray();
+
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => _lastPublishedChildTaskLifecycles;
 
     private bool IsInteractive => InteractionMode == OpenCodeControlInteractionMode.Interactive;
 
