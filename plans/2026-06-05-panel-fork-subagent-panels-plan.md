@@ -4,8 +4,8 @@
 
 - Phase: active brainstorming; implementation has not started.
 - Last updated: 2026-06-05.
-- Current confidence: high for sample-local fork-to-new-pane routing through existing contracts; medium for drag/drop-first panel movement because UI/input proof is required; exploratory for source-pane-owned subagent panel slots until child/subagent activation/completion facts are proven.
-- Next action: continue UX/product discussion for drag/drop semantics and source-pane-owned subagent panel slot behavior before implementation.
+- Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; medium for source-pane-owned fixed-recent subagent slots; blocked for all-active subagent slots until child/subagent active/done facts are proven.
+- Next action: finish planning around remaining subagent activity-fact gaps, then proceed to implementation only after a separate implementation prompt.
 - Plan owner/worktree: `ai/panel-fork-subagents-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`.
 
 ## Goal
@@ -22,7 +22,7 @@ Enable the Zellij SampleHost to support practical panel movement and to route fo
 - Reuse the existing `OpenCodeControl.SessionNavigationRequested` event and `OpenCodeRuntimeConfiguration.ExistingSessionId` attach path.
 - Treat panel movement as drag/drop movement of existing `ZellijSamplePane` objects, not recreating controls or retargeting runtime sessions.
 - Treat fork panel routing as automatic new-pane creation from deterministic `OpenCodeSessionReference` data.
-- Explore source-pane-owned subagent panel slots with two candidate policies: fixed count of most-recently activated subagent sessions, and all-active subagent panels that appear while active and close when inactive.
+- Plan source-pane-owned subagent panel slots with two candidate policies: fixed count of most-recently activated subagent sessions, and all-active subagent panels that appear while active and close when inactive.
 - Add or adjust `src/` contracts/runtime/control only if implementation proves the existing reusable seam is insufficient.
 
 ## Out Of Scope
@@ -41,6 +41,7 @@ Enable the Zellij SampleHost to support practical panel movement and to route fo
 - `docs/architecture/current-state.md`: current product truth, Zellij SampleHost status, exact persisted pane/session binding limits, and current validation posture.
 - `docs/reference/control-contract.md`: `OpenCodeControl` owns one active session; host apps own tabs/panes/navigation; `SessionNavigationRequested` is the existing child/fork session handoff event.
 - 2026-06-05 user discussion update: drag/drop should be the primary panel movement UX; fork should open a new pane that the user can later drag/drop; subagent panels should be source-pane-owned slots populated by recent or active subagent sessions, not necessarily direct one-off "open this subagent" commands.
+- 2026-06-05 follow-up user decision: first-pass drag/drop should be same-tab pane swap, not before/after insertion, because insertion would reflow panes away from the exact visible target the operator dropped on.
 - `plans/README.md`: dated plan conventions, flat ledger requirement, and `Manual Blocker And Bypass Ledger` requirement.
 - `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`: required ledger shape.
 - `docs/playbooks/docs-maintenance.md` and `docs/playbooks/test-selection.md`: docs-only and implementation validation routes.
@@ -76,10 +77,10 @@ Six read-only `investigate` review lanes were dispatched on 2026-06-05. They wer
 
 ### Phase 1 - Drag/Drop Panel Movement Foundation
 
-Implement sample-local drag/drop movement over existing `ZellijSamplePane` instances.
+Implement sample-local same-tab swap drag/drop over existing `ZellijSamplePane` instances.
 
-- Add small internal movement helpers near the owning sample host logic, not a shared orchestration layer. These helpers should be shaped around drag/drop placements such as before, after, swap, or drop-into-stack rather than command-only "earlier/later" semantics.
-- Start with same-tab drag/drop placement unless discussion promotes cross-tab movement. Preserve object identity, control instance, session state, draft, `RestoredSessionId`, `RestoredSessionBinding`, `SessionRunTarget`, operation state, and pane ID.
+- Add small internal movement helpers near the owning sample host logic, not a shared orchestration layer. First-pass helpers should swap two pane positions in `tab.Panes` rather than insert before/after the target.
+- Start with same-tab drag/drop swap only. Preserve object identity, control instance, session state, draft, `RestoredSessionId`, `RestoredSessionBinding`, `SessionRunTarget`, operation state, and pane ID.
 - Make the primary visible UX pointer drag/drop. Any keyboard accessibility fallback should model the same destination-picking concept, not become the main workflow.
 - Block movement while the shell is shutting down, a workspace removal is pending, or the source pane is in an operation state where the existing add/close/reset guards would make relocation unsafe.
 - Preserve stacked-pane selection intentionally: after movement, select/focus the moved pane in any resulting stack.
@@ -104,7 +105,7 @@ Replace the earlier one-off "open this subagent in a panel" assumption with sour
 
 - Add a sample-local notion of a source pane that owns one subagent panel policy. This is host-shell state, not a reusable control contract.
 - Candidate policy A: `FixedRecent(N)`. The user configures `N` subagent panels for a source pane. The host keeps those panels populated with the N most recently activated deterministic child/subagent sessions for that source. If four subagents have activated and `N = 3`, the panels show the three most recently activated sessions; older sessions are displaced from the reserved slots without deleting/killing the underlying runtime sessions.
-- Candidate policy B: `AllActive`. The host opens one subagent panel per currently active child/subagent session for the source pane. When a child/subagent session becomes inactive/done, the shell panel closes/removes itself while leaving the runtime session intact.
+- Candidate policy B: `AllActive`. The host opens one subagent panel per currently active child/subagent session for the source pane. When a child/subagent session becomes inactive/done, the shell panel closes/removes itself while leaving the runtime session intact. This policy is implementation-blocked unless active/done facts are reliably available.
 - Use deterministic `OpenCodeSessionReference` data only. Potential inputs are fork/child navigation requests, transcript `OpenCodeChildSessionMessagePart` rows, `Capabilities.ChildSessions`, and route-backed child-session refreshes. Catalog invalidation alone is not sufficient.
 - Define "activated" and "active" from runtime facts before implementation. Possible facts include creation/discovery order, child-session updated timestamps, session running state, or explicit activity events if the selected custom sidecar exposes them.
 - Source-pane-owned subagent panels should preserve exact workspace/session binding and use `ExistingSessionId`, just like fork panes.
@@ -118,12 +119,12 @@ Add minimal UI affordances after data/routing tests cover the invariants.
 - Add source-pane menu/dialog affordances for subagent panel policy: off, fixed recent count, or all active.
 - Provide clear labels/tooltips/automation names; avoid global shortcuts that collide with `OpenCodeControl` composer and command-palette behavior.
 - Add status text for routing outcomes such as "Fork opened in Pane N" or "Child session already open in Pane N".
-- Keep broad cross-workspace placement and drag/drop polish as follow-up unless explicitly promoted.
+- Keep before/after insertion, stack mutation, cross-tab movement, cross-workspace movement, and broader drag/drop polish as follow-up unless explicitly promoted.
 
 ## Defaults And Decisions Made
 
 - Default owner: Zellij SampleHost, not `OpenCodeControl`, unless a real reusable seam is missing.
-- Default movement: drag/drop-first same-tab pane placement, backed by internal list/object movement helpers.
+- Default movement: drag/drop-first same-tab pane swap, backed by internal list/object movement helpers.
 - Default fork target: a new sibling pane in the source pane's tab; focus an existing pane only when the target session is already bound. The user can then drag/drop the fork pane where desired.
 - Default subagent target: source-pane-owned reserved panels, not one-off manual opening as the primary concept.
 - Default session policy: preserve exact pane/session/workspace binding; fail closed rather than silently rebinding across workspaces.
@@ -132,21 +133,23 @@ Add minimal UI affordances after data/routing tests cover the invariants.
 
 ## Human Decisions
 
-The earlier conservative implementation had none, but the revised subagent-panel model needs product/UX decisions before implementation.
+Resolved in discussion:
 
-Open decisions for discussion:
+- First-pass drag/drop destination model: same-tab pane swap only. Before/after insertion, stack mutation, and cross-tab/cross-workspace drag are follow-ups.
+- Fork placement: open a new pane for the fork, then let the operator drag/drop it where desired.
+- First-pass subagent concept: source-pane-owned subagent panel slots, with fixed-recent and all-active policies as the target model.
 
-- Drag/drop destination model: decide whether first pass supports only same-tab reorder/swap, same-tab stack placement, or cross-tab/cross-workspace drag. Recommended default: same-tab reorder/swap first, with stack placement if it matches existing Zellij layout behavior cleanly.
+Remaining decisions/gaps before implementation:
+
 - Subagent slot ownership: decide whether each source pane can own only one subagent slot policy, or whether multiple named subagent groups can be attached to the same source pane. Recommended default: one policy per source pane.
 - Fixed recent slot count behavior: decide whether empty reserved slots are visible placeholders before enough subagents exist. Recommended default: yes for layout stability; empty slots show "waiting for subagent".
-- All-active close behavior: decide whether completed subagent panels disappear immediately or after a short grace/review period. Recommended default: short grace or "completed until next layout refresh" may be less jarring than instant close.
+- All-active close behavior: user preference currently points to closing panels as soon as the subagent is done; implementation still needs reliable done facts.
 - Existing-panel reuse: decide whether a fork/child/subagent session may replace an already-started non-subagent pane. Recommended default: no; only create managed subagent slots or focus an existing exact session.
-- Cross-workspace/cross-tab movement: decide whether first-pass panel movement should cross workspace tabs. Recommended default: no; preserve source-tab/source-workspace behavior first.
-- Pre-fork destination choice: decide whether a target panel must be chosen before executing fork. Recommended default: no; open the fork in a new pane and let drag/drop handle placement.
+- Pre-fork destination choice: resolved default is no; open the fork in a new pane and let drag/drop handle placement.
 
 ## Gaps, Concerns, And Blockers
 
-- No implementation blockers for sample-local drag/drop panel movement or fork-to-new-pane routing were found.
+- No implementation blockers for sample-local same-tab swap drag/drop or fork-to-new-pane routing were found.
 - Source-pane-owned subagent panel slots are blocked on defining and proving deterministic child/subagent activation and active/completed facts. Catalog invalidation alone is not enough.
 - The read-only review did not initialize `upstream/opencode`; current sidecar/source behavior for any richer background-subagent events remains unverified.
 - No live current-RID custom-sidecar validation was run for this planning task. Later implementation must not claim new runtime/sidecar behavior without appropriate proof.
@@ -156,7 +159,7 @@ Open decisions for discussion:
 
 ### Drag/Drop Panel Movement
 
-- Dragging a pane changes its layout slot assignment by changing tab pane order or stack membership according to the chosen destination model.
+- Dragging one pane onto another same-tab pane swaps their positions in `tab.Panes`, changing their resolved layout slots without inserting/pushing intermediate panes.
 - The moved pane keeps the same `pane.Id`, `OpenCodeControl`, active/restored session identity, run target, draft, and persistence binding.
 - The source/session pane remains selected or focused after movement, including in stacked layouts.
 - Shell state persists the moved order and restores it without a schema change.
@@ -195,7 +198,7 @@ Open decisions for discussion:
 ### Later Implementation Validation
 
 - Add focused `OpenCodeAvalonia.ZellijSampleHost.Tests` coverage for:
-  - drag/drop placement model preserving IDs/control/session state;
+  - same-tab drag/drop swap preserving IDs/control/session state;
   - persistence/recovery of reordered panes;
   - stacked selection/focus after movement;
   - movement blocked in unsafe operation states;
@@ -232,7 +235,8 @@ Open decisions for discussion:
 | 2026-06-05 | `@build` | Loaded required workflow/planning/Avalonia context and created task worktree from `origin/dev`. | Done | Worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`, branch `ai/panel-fork-subagents-plan`. |
 | 2026-06-05 | `@build` | Dispatched six read-only investigate lanes with distinct lenses. | Done | Task ids listed in `Read-Only Review Lanes`. |
 | 2026-06-05 | `@build` | Synthesized review findings into this plan. | Done | This plan file. |
-| 2026-06-05 | User + `@build` | Revised direction from command-first movement and one-off child open to drag/drop-first movement, fork-to-new-pane placement, and source-pane-owned subagent slot policies. | In discussion | Updated `Goal`, `Scope`, `Current Plan`, `Human Decisions`, and acceptance criteria. |
+| 2026-06-05 | User + `@build` | Revised direction from command-first movement and one-off child open to drag/drop-first movement, fork-to-new-pane placement, and source-pane-owned subagent slot policies. | Done | Updated `Goal`, `Scope`, `Current Plan`, `Human Decisions`, and acceptance criteria. |
+| 2026-06-05 | User + `@build` | Locked first-pass drag/drop destination model to same-tab pane swap. | Done | Before/after insertion, stack mutation, and cross-tab/cross-workspace movement remain follow-ups. |
 | 2026-06-05 | `@build` | Implementation started. | Not started | Planning-only user request; implementation requires a later explicit implementation prompt. |
 
 ## Manual Blocker And Bypass Ledger
@@ -240,4 +244,3 @@ Open decisions for discussion:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Subagent slot activation semantics | Implementing fixed-recent or all-active subagent panels safely | Decide what counts as activated and active/done if runtime facts are ambiguous | The current discussion has not selected a final semantic source, and source-only review did not prove sidecar child activity events | Proposed fallback is deterministic child-session discovery order for fixed recent; all-active remains blocked without active/done facts | Pending discussion | Open | Decide semantics, then prove available runtime facts before implementation claims all-active behavior |
-| Drag/drop movement breadth | Avoiding a too-small or too-broad first drag/drop UX | Decide first-pass destination model: same-tab reorder/swap, stack placement, or cross-tab/cross-workspace | The desired end-state is drag/drop, but first-pass destination breadth is still a UX/product choice | Recommended fallback is same-tab reorder/swap first, with stack placement only if cleanly supported by existing layout state | Pending discussion | Open | Choose first-pass drag/drop breadth before implementation |
