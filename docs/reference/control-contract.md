@@ -77,7 +77,7 @@ Current public control outputs on `OpenCodeControl`:
 - `ActiveSessionId`, which is `null` while the built-in runtime is initialized but no upstream conversation exists, and becomes non-null after the runtime creates or attaches an active session. Hosts should treat it as correlation/status data for the current control instance, not as a control-owned session router.
 - `CurrentRunTarget`, a read-only snapshot of the active session's current `OpenCodeRunTarget` when capabilities expose a current provider/model/variant, plus the current primary agent when available. On the built-in runtime path, exact-session restore hydrates this current target from explicit host/user preference first, then latest valid restored/live message metadata, then current capabilities, then provider default fallback. Stale message metadata is not exposed as an executable target. It is policy-neutral current-control state for host UI affordances; hosts remain responsible for workspace, tab, or future-pane default policy built from it.
 - `ChildSessions`, a read-only snapshot of deterministic child-session references exposed by the active session's capabilities. Hosts can use this as a routing/catalog signal without scraping internal transcript view models.
-- `ChildTaskLifecycles`, a read-only snapshot of generic foreground child task lifecycle facts when the active session implements `IOpenCodeChildTaskLifecycleSession`. Each fact maps a child `OpenCodeSessionReference` to the parent session id, source message id, tool call id, and `OpenCodeToolStatus`. Hosts can use it to show/retire shell-owned monitor panes, but must fail closed for missing ids, parent/tool mismatches, non-task tools, background/ambiguous metadata, or catalog/update timestamps.
+- `ChildTaskLifecycles`, a defensively copied read-only snapshot of generic foreground child task lifecycle facts when the active session implements `IOpenCodeChildTaskLifecycleSession`. Each fact maps a child `OpenCodeSessionReference` to the parent session id, source message id, tool call id, and `OpenCodeToolStatus`. Hosts can use it to show/retire shell-owned monitor panes, but must fail closed for missing ids, parent/tool mismatches, non-task tools, background/ambiguous metadata, stale/missing lifecycle snapshots, or catalog/update timestamps.
 - `HasRecordedUserMessage`, a read-only indicator that becomes true only after the active transcript contains an actual recorded user message and returns false when the active conversation is cleared
 
 Current public control methods:
@@ -118,7 +118,7 @@ Current public control events:
 - `ExternalOpenRequested`
 - `SessionNavigationRequested`, raised when a child-session or fork affordance asks the host to navigate to another session; the control does not switch sessions by itself
 - `ChildSessionsChanged`, raised when the active session's deterministic child-session reference list changes
-- `ChildTaskLifecyclesChanged`, raised when the active session's foreground child task lifecycle fact list changes, ignoring observation timestamp-only churn
+- `ChildTaskLifecyclesChanged`, raised with a defensively copied read-only snapshot when the active session's foreground child task lifecycle fact list changes, ignoring observation timestamp-only churn
 - `ErrorRaised`
 
 Current event behavior notes:

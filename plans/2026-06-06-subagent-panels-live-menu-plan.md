@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: review-found all-active/lifecycle repair committed for local handoff.
+- Phase: review-found all-active stale-snapshot repair validated for local handoff.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
-- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and committed all-active repair; live current-RID sidecar proof remains outside this lane.
-- Next action: coordinator review/closeout decision; no push/merge/cleanup is authorized in this lane.
+- Current confidence: high for the corrected UX direction, fixed-recent ordering model, and stale all-active fail-closed repair; live current-RID sidecar proof remains outside this lane.
+- Next action: coordinator review/closeout decision after local handoff; no push/merge/cleanup is authorized in this lane.
 
 ## Goal
 
@@ -195,6 +195,9 @@ When implementation is explicitly requested:
 - [x] Independent review marked that commit needs-fix for all-active idempotence/replay, lifecycle timestamp churn, repeated finished grace reset, and missing focused tests/docs.
 - [x] Implemented and validated the all-active/lifecycle stability follow-up with focused Zellij/control/runtime tests, serial fast-suite attempt plus exact rerun for the one transient runtime failure, and `git diff --check`.
 - [x] Committed the all-active/lifecycle stability follow-up locally as `7d62bfe13e184c010861cfc9aecd5dfee70c0681` (`Fix all-active subagent lifecycle stability`).
+- [x] Implemented the review-found stale all-active active-key reconciliation against the full current supported lifecycle snapshot, added explicit empty/unsupported snapshot and `Error` grace tests, and made `ChildTaskLifecycles` snapshots defensively read-only.
+- [x] Ran focused stale all-active/control lifecycle validation and `git diff --check`; initial non-serial focused Zellij test attempt hit the known transient Controls `.pdb` output-file lock, and the serial focused reruns passed.
+- [x] Pre-commit review found the changed-file scope safe for a local follow-up handoff commit; the final response records the resulting commit hash.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -205,3 +208,5 @@ When implementation is explicitly requested:
 | First-attempt local commit | Revised in working tree | Existing branch commit contains rejected header-button UX | Corrected implementation removes the rejected UX; do not treat `3a0e467...` alone as accepted behavior | Implementation coordinator |
 | Initial solution build | Resolved | First full build attempt hit an output-file lock | Serial solution build and serial fast suite subsequently passed | Implementation coordinator |
 | Review-found all-active/lifecycle issues | Repaired and committed | Commit `15d1091533b2a0b4ec83ebc46f73ad01c4c88690` passed automated validation but was not accepted by review | Follow-up fix narrows to replay/idempotence, stable lifecycle change detection, grace idempotence, docs, and focused tests | This implementation lane |
+| Review-found stale all-active active keys | Repaired/validated | Commit `7d62bfe13e184c010861cfc9aecd5dfee70c0681` left active all-active keys stale after empty/unsupported snapshots | This follow-up reconciles active keys against the current supported lifecycle snapshot and fails closed for missing/unsupported running facts | This implementation lane |
+| Initial focused Zellij validation attempt | Resolved | First focused non-serial test attempt hit the existing transient Controls `.pdb` output-file lock | Serial focused reruns passed after the lock cleared | This implementation lane |

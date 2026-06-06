@@ -84,7 +84,7 @@ public partial class OpenCodeControl
     {
         public OpenCodeChildTaskLifecyclesChangedEventArgs(IReadOnlyList<OpenCodeChildTaskLifecycle> childTaskLifecycles)
         {
-            ChildTaskLifecycles = childTaskLifecycles;
+            ChildTaskLifecycles = Array.AsReadOnly(childTaskLifecycles?.ToArray() ?? Array.Empty<OpenCodeChildTaskLifecycle>());
         }
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; }

@@ -485,7 +485,7 @@ public partial class OpenCodeControl
         _lastPublishedApprovalRequestId = null;
         _lastPublishedQuestionRequestId = null;
         _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
-        _lastPublishedChildTaskLifecycles = Array.Empty<OpenCodeChildTaskLifecycle>();
+        _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
     }
 
     private OpenCodeFeatureToggles EffectiveFeatureToggles()
@@ -545,8 +545,8 @@ public partial class OpenCodeControl
             return;
         }
 
-        _lastPublishedChildTaskLifecycles = normalized;
-        RaiseOnUiThread(ChildTaskLifecyclesChanged, new OpenCodeChildTaskLifecyclesChangedEventArgs(normalized));
+        _lastPublishedChildTaskLifecycles = Array.AsReadOnly(normalized);
+        RaiseOnUiThread(ChildTaskLifecyclesChanged, new OpenCodeChildTaskLifecyclesChangedEventArgs(_lastPublishedChildTaskLifecycles));
     }
 
     private static bool ChildTaskLifecycleListsEqual(IReadOnlyList<OpenCodeChildTaskLifecycle> left, IReadOnlyList<OpenCodeChildTaskLifecycle> right)

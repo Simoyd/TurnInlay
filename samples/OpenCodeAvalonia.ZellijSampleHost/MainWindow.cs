@@ -970,7 +970,12 @@ public sealed class MainWindow : Window
             return;
         }
 
-        foreach (var lifecycle in lifecycles.Where(lifecycle => IsSupportedAllActiveLifecycle(sourcePane, lifecycle)))
+        var supportedLifecycles = lifecycles
+            .Where(lifecycle => IsSupportedAllActiveLifecycle(sourcePane, lifecycle))
+            .ToArray();
+        ReconcileAllActiveSubagentState(sourcePane, supportedLifecycles);
+
+        foreach (var lifecycle in supportedLifecycles)
         {
             if (lifecycle.IsActive)
             {
@@ -986,6 +991,28 @@ public sealed class MainWindow : Window
             {
                 _activeAllActiveSubagentKeys.Remove(CreateAllActiveSubagentKey(sourcePane, lifecycle));
                 StartAllActiveGraceTimer(sourcePane, lifecycle);
+            }
+        }
+    }
+
+    private void ReconcileAllActiveSubagentState(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeChildTaskLifecycle> supportedLifecycles)
+    {
+        var activeSnapshotKeys = supportedLifecycles
+            .Where(lifecycle => lifecycle.IsActive)
+            .Select(lifecycle => CreateAllActiveSubagentKey(sourcePane, lifecycle))
+            .ToHashSet(StringComparer.Ordinal);
+        var finishedSnapshotKeys = supportedLifecycles
+            .Where(lifecycle => lifecycle.IsFinished)
+            .Select(lifecycle => CreateAllActiveSubagentKey(sourcePane, lifecycle))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var key in _activeAllActiveSubagentKeys
+            .Where(key => IsAllActiveSubagentKeyForSource(sourcePane.Id, key) && !activeSnapshotKeys.Contains(key))
+            .ToArray())
+        {
+            _activeAllActiveSubagentKeys.Remove(key);
+            if (!finishedSnapshotKeys.Contains(key) && !_allActiveSubagentGraceTimers.ContainsKey(key))
+            {
+                CloseStaleAllActiveSubagentSlot(sourcePane, key);
             }
         }
     }
@@ -1057,6 +1084,29 @@ public sealed class MainWindow : Window
         CancelAllActiveGraceTimer(key);
     }
 
+    private void CloseStaleAllActiveSubagentSlot(ZellijSamplePane sourcePane, string key)
+    {
+        CancelAllActiveGraceTimer(key);
+        var staleSlots = FindSubagentSlots(sourcePane)
+            .Where(slot => string.Equals(CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId), key, StringComparison.Ordinal))
+            .ToArray();
+        if (staleSlots.Length == 0)
+        {
+            return;
+        }
+
+        _ = CloseStaleAllActiveSubagentSlotsAsync(sourcePane, staleSlots);
+    }
+
+    private async Task CloseStaleAllActiveSubagentSlotsAsync(ZellijSamplePane sourcePane, IReadOnlyList<ZellijSamplePane> staleSlots)
+    {
+        if (await CloseSubagentSlotsAsync(sourcePane, staleSlots, "All-active Subagent Panels reconciliation").ConfigureAwait(true))
+        {
+            RequestRender("all-active subagent panel stale lifecycle removed");
+            MarkShellStateDirty("all-active subagent panel stale lifecycle removed", ShellStateSaveUrgency.Immediate);
+        }
+    }
+
     private async Task CloseAllActiveSubagentPaneAfterGraceAsync(string sourcePaneId, string childSessionId, string toolCallId, string key, CancellationTokenSource cts)
     {
         try
@@ -1068,6 +1118,11 @@ public sealed class MainWindow : Window
             }
 
             cts.Dispose();
+            if (_activeAllActiveSubagentKeys.Contains(key))
+            {
+                return;
+            }
+
             if (!TryFindPaneById(sourcePaneId, out var sourcePane))
             {
                 return;
@@ -1125,6 +1180,11 @@ public sealed class MainWindow : Window
     private static string CreateAllActiveSubagentKey(string sourcePaneId, string? childSessionId, string? toolCallId)
     {
         return $"{sourcePaneId}\u001f{childSessionId}\u001f{toolCallId}";
+    }
+
+    private static bool IsAllActiveSubagentKeyForSource(string sourcePaneId, string key)
+    {
+        return key.StartsWith($"{sourcePaneId}\u001f", StringComparison.Ordinal);
     }
 
     private void ApplyFixedRecentSubagentAssignments(ZellijSamplePane sourcePane)

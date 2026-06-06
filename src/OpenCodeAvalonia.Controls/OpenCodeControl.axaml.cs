@@ -244,7 +244,7 @@ public partial class OpenCodeControl : UserControl
     private string? _lastPublishedApprovalRequestId;
     private string? _lastPublishedQuestionRequestId;
     private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
-    private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.Empty<OpenCodeChildTaskLifecycle>();
+    private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
     private OpenCodeSessionState _lastPublishedState;
     private string? _lastPublishedStatusText;
     private string? _lastRaisedErrorText;

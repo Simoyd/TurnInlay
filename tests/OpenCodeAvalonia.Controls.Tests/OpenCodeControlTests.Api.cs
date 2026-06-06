@@ -441,6 +441,41 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ChildTaskLifecyclesChangedPublishesDefensiveReadOnlySnapshots()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", new OpenCodeModelSelection("provider", "model"), "msg-1", "tool-1");
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            IReadOnlyList<OpenCodeChildTaskLifecycle>? eventSnapshot = null;
+            control.ChildTaskLifecyclesChanged += (_, args) => eventSnapshot = args.ChildTaskLifecycles;
+
+            session.ChildTaskLifecycles = [lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var propertySnapshot = control.ChildTaskLifecycles;
+            Assert.NotNull(eventSnapshot);
+            Assert.IsNotType<OpenCodeChildTaskLifecycle[]>(propertySnapshot);
+            Assert.IsNotType<OpenCodeChildTaskLifecycle[]>(eventSnapshot!);
+            Assert.True(Assert.IsAssignableFrom<IList<OpenCodeChildTaskLifecycle>>(propertySnapshot).IsReadOnly);
+            Assert.True(Assert.IsAssignableFrom<IList<OpenCodeChildTaskLifecycle>>(eventSnapshot!).IsReadOnly);
+
+            var source = new[] { lifecycle };
+            var args = new OpenCodeControl.OpenCodeChildTaskLifecyclesChangedEventArgs(source);
+            source[0] = lifecycle with
+            {
+                ChildSession = child with { SessionId = "mutated-child" },
+            };
+
+            Assert.Equal("child-1", Assert.Single(args.ChildTaskLifecycles).ChildSession.SessionId);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SessionMenuBoundsChildSessionNavigationAndShowsOverflowSummary()
     {
         await _session.Dispatch(async () =>
