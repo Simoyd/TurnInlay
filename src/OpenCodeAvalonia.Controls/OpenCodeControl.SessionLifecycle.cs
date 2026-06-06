@@ -94,8 +94,9 @@ public partial class OpenCodeControl
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
+        PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
         ResetTranscriptInteractionState();
 
@@ -282,14 +283,19 @@ public partial class OpenCodeControl
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
+            PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             ApplyPropertyState();
             return;
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+        _viewModel.SyncFromSession(activeSession, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, HeaderTitle);
         UpdateRecordedUserMessageState(activeSession.Messages);
+        if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            PublishChildSessionsIfChanged(activeSession.Capabilities.ChildSessions, force: false);
+        }
         ApplyPropertyState();
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -467,6 +473,49 @@ public partial class OpenCodeControl
         _lastRaisedErrorText = null;
         _lastPublishedApprovalRequestId = null;
         _lastPublishedQuestionRequestId = null;
+        _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
+    }
+
+    private OpenCodeFeatureToggles EffectiveFeatureToggles()
+    {
+        if (IsInteractive)
+        {
+            return FeatureToggles;
+        }
+
+        return FeatureToggles with
+        {
+            ShowAgentPicker = false,
+            ShowModelPicker = false,
+            ShowVariantPicker = false,
+            ShowSlashCommands = false,
+            ShowAgentMentions = false,
+            ShowFileMentions = false,
+            ShowShellCommands = false,
+            ShowRuntimeActions = false,
+        };
+    }
+
+    private void PublishChildSessionsIfChanged(IReadOnlyList<OpenCodeSessionReference> childSessions, bool force)
+    {
+        var normalized = childSessions
+            .Where(static session => !string.IsNullOrWhiteSpace(session.SessionId))
+            .GroupBy(static session => session.SessionId, StringComparer.Ordinal)
+            .Select(static group => group.First())
+            .ToArray();
+        if (!force && ChildSessionListsEqual(_lastPublishedChildSessions, normalized))
+        {
+            return;
+        }
+
+        _lastPublishedChildSessions = normalized;
+        RaiseOnUiThread(ChildSessionsChanged, new OpenCodeChildSessionsChangedEventArgs(normalized));
+    }
+
+    private static bool ChildSessionListsEqual(IReadOnlyList<OpenCodeSessionReference> left, IReadOnlyList<OpenCodeSessionReference> right)
+    {
+        return left.Count == right.Count
+            && left.Zip(right).All(pair => string.Equals(pair.First.SessionId, pair.Second.SessionId, StringComparison.Ordinal));
     }
 
     private void ResetHostBridgeAwaitState()

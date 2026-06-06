@@ -107,6 +107,8 @@ public sealed class MainWindow : Window
     private bool _allowUnlockedSaveFailureForInvalidPath;
     private ZellijSampleShellStateLock? _shellStateLock;
     private string? _lastInteractedPaneId;
+    private string? _dragSourcePaneId;
+    private long _nextSubagentActivationOrdinal = 1;
     private string _primaryWorkspaceId = string.Empty;
     private int _nextWorkspaceOrdinal;
     private readonly Dictionary<ZellijSampleCatalogTargetKey, ZellijSampleTargetModelCatalogState> _modelCatalogs = new();
@@ -198,6 +200,12 @@ public sealed class MainWindow : Window
         };
         _nextWorkspaceOrdinal = Math.Max(_tabs.Count + 1, restoredState?.NextWorkspaceOrdinal ?? 0);
         _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
+        _nextSubagentActivationOrdinal = _seededPanes
+            .Select(pane => pane.SubagentActivationOrdinal)
+            .Where(ordinal => ordinal is not null)
+            .Select(ordinal => ordinal!.Value)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
         {
             WirePaneControl(pane);
@@ -299,6 +307,12 @@ public sealed class MainWindow : Window
     internal ZellijSampleModelCatalog ModelCatalogForTesting => GetCatalogState(GetPrimaryWorkspace()?.Workspace ?? ZellijSampleWorkspaceReference.Local(_settings.WorkspacePath)).Catalog;
 
     internal ZellijSampleModelCatalog GetModelCatalogForTesting(ZellijSampleWorkspaceReference workspace) => GetCatalogState(workspace).Catalog;
+
+    internal bool SwapPanesForTesting(string sourcePaneId, string targetPaneId) => TrySwapPanesInActiveTab(sourcePaneId, targetPaneId, fromDragDrop: false);
+
+    internal bool ConfigureFixedRecentSubagentPanelsForTesting(string sourcePaneId, int count) => ConfigureFixedRecentSubagentPanels(FindPane(sourcePaneId), count);
+
+    internal void ObserveChildSessionsForTesting(string sourcePaneId, params OpenCodeSessionReference[] references) => ObserveSourcePaneChildSessions(FindPane(sourcePaneId), references);
 
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
@@ -509,6 +523,364 @@ public sealed class MainWindow : Window
         MarkShellStateDirty("pane added", ShellStateSaveUrgency.Immediate);
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
+    }
+
+    private ZellijSamplePane AddAttachedPaneToTab(ZellijSampleTab tab, ZellijSamplePane sourcePane, OpenCodeSessionReference target, string reason)
+    {
+        var pane = tab.CreateNextPane();
+        pane.RestoredSessionId = target.SessionId;
+        pane.SessionRunTarget = ToRunTargetState(target);
+        pane.RestoredSessionBinding = CreateSessionBindingForWorkspace(GetEffectiveWorkspaceReference(tab, sourcePane));
+        WirePaneControl(pane);
+        var sourceIndex = tab.Panes.IndexOf(sourcePane);
+        tab.Panes.Insert(sourceIndex < 0 ? tab.Panes.Count : sourceIndex + 1, pane);
+        var previewArrangement = ArrangeTab(tab);
+        TrySelectPaneInAnyStack(tab, pane.Id, previewArrangement.Root);
+        _activeTabIndex = _tabs.IndexOf(tab);
+        RequestRender(reason, new FocusRestoreTarget(FocusRestoreTargetKind.PaneControl, tab.Id, pane.Id));
+        MarkShellStateDirty(reason, ShellStateSaveUrgency.Immediate);
+        _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
+        return pane;
+    }
+
+    private bool TrySwapPanesInActiveTab(string sourcePaneId, string targetPaneId, bool fromDragDrop)
+    {
+        if (string.Equals(sourcePaneId, targetPaneId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var tab = ActiveTab;
+        if (TryBlockShutdownStarted("Move pane") || TryBlockWorkspaceRemovalPending(tab, "Move pane"))
+        {
+            return false;
+        }
+
+        var sourceIndex = tab.Panes.FindIndex(pane => string.Equals(pane.Id, sourcePaneId, StringComparison.Ordinal));
+        var targetIndex = tab.Panes.FindIndex(pane => string.Equals(pane.Id, targetPaneId, StringComparison.Ordinal));
+        if (sourceIndex < 0 || targetIndex < 0)
+        {
+            _statusText = "Move blocked because both panes must be visible in the active workspace.";
+            return false;
+        }
+
+        var sourcePane = tab.Panes[sourceIndex];
+        var targetPane = tab.Panes[targetIndex];
+        if (sourcePane.IsOperationInProgress || targetPane.IsOperationInProgress)
+        {
+            _statusText = $"Move blocked because {sourcePane.Title} or {targetPane.Title} has an operation in progress.";
+            return false;
+        }
+
+        if (!CurrentArrangement.VisiblePanes.Any(assignment => string.Equals(assignment.Pane.Id, sourcePaneId, StringComparison.Ordinal))
+            || !CurrentArrangement.VisiblePanes.Any(assignment => string.Equals(assignment.Pane.Id, targetPaneId, StringComparison.Ordinal)))
+        {
+            _statusText = "Move blocked because hidden panes are not movable in the first drag/drop slice.";
+            return false;
+        }
+
+        tab.Panes[sourceIndex] = targetPane;
+        tab.Panes[targetIndex] = sourcePane;
+        var previewArrangement = ArrangeTab(tab);
+        TrySelectPaneInAnyStack(tab, sourcePane.Id, previewArrangement.Root);
+        RequestRender(fromDragDrop ? "pane drag/drop swap" : "pane swap", new FocusRestoreTarget(FocusRestoreTargetKind.PaneControl, tab.Id, sourcePane.Id));
+        _statusText = $"Moved {sourcePane.Title} by swapping with {targetPane.Title}.";
+        MarkShellStateDirty("pane order changed", ShellStateSaveUrgency.Immediate);
+        return true;
+    }
+
+    private void OnPaneDragHandlePointerPressed(ZellijSamplePane pane, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _dragSourcePaneId = pane.Id;
+        MarkPaneAsSourceCandidate(pane);
+    }
+
+    private void OnPaneDragOver(ZellijSamplePane pane, DragEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_dragSourcePaneId) || string.Equals(_dragSourcePaneId, pane.Id, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        e.DragEffects = DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void OnPaneDrop(ZellijSamplePane pane, DragEventArgs e)
+    {
+        var sourcePaneId = _dragSourcePaneId;
+        _dragSourcePaneId = null;
+        if (string.IsNullOrWhiteSpace(sourcePaneId))
+        {
+            return;
+        }
+
+        e.Handled = TrySwapPanesInActiveTab(sourcePaneId, pane.Id, fromDragDrop: true);
+    }
+
+    private void RouteSessionNavigationRequest(ZellijSamplePane sourcePane, OpenCodeSessionNavigationRequest request)
+    {
+        var target = request.Target;
+        if (string.IsNullOrWhiteSpace(target.SessionId))
+        {
+            _statusText = "Session navigation blocked because the target session id is missing.";
+            return;
+        }
+
+        ObserveSourcePaneChildSessions(sourcePane, [target]);
+        if (TryFocusExistingSessionPane(target.SessionId, out var focusedPane))
+        {
+            _statusText = $"Focused existing pane {focusedPane.Title} for session {target.SessionId}.";
+            return;
+        }
+
+        if (!TryFindPaneOwner(sourcePane, out var tab))
+        {
+            _statusText = "Session navigation blocked because the source pane is no longer open.";
+            return;
+        }
+
+        if (TryBlockShutdownStarted("Open session pane") || TryBlockWorkspaceRemovalPending(tab, "Open session pane"))
+        {
+            return;
+        }
+
+        var pane = AddAttachedPaneToTab(tab, sourcePane, target, "session navigation pane added");
+        _statusText = $"Opened {target.DisplayTitle} in {pane.Title}.";
+    }
+
+    private bool TryFocusExistingSessionPane(string sessionId, out ZellijSamplePane pane)
+    {
+        foreach (var tab in _tabs)
+        {
+            pane = tab.Panes.FirstOrDefault(candidate => IsPaneBoundToSession(candidate, sessionId))!;
+            if (pane is null)
+            {
+                continue;
+            }
+
+            _activeTabIndex = _tabs.IndexOf(tab);
+            var arrangement = ArrangeTab(tab);
+            TrySelectPaneInAnyStack(tab, pane.Id, arrangement.Root);
+            RequestRender("existing session pane focused", new FocusRestoreTarget(FocusRestoreTargetKind.PaneControl, tab.Id, pane.Id));
+            return true;
+        }
+
+        pane = null!;
+        return false;
+    }
+
+    private static bool IsPaneBoundToSession(ZellijSamplePane pane, string sessionId)
+    {
+        return string.Equals(pane.Control.ActiveSessionId, sessionId, StringComparison.Ordinal)
+            || string.Equals(pane.RestoredSessionId, sessionId, StringComparison.Ordinal)
+            || string.Equals(pane.SubagentSessionReference?.SessionId, sessionId, StringComparison.Ordinal);
+    }
+
+    private static ZellijSampleRunTargetState? ToRunTargetState(OpenCodeSessionReference reference)
+    {
+        return reference.Model is null
+            ? null
+            : new ZellijSampleRunTargetState(reference.Model.ProviderId, reference.Model.ModelId, reference.Model.Variant, string.IsNullOrWhiteSpace(reference.Agent) ? null : reference.Agent);
+    }
+
+    private bool ConfigureFixedRecentSubagentPanels(ZellijSamplePane sourcePane, int count)
+    {
+        if (count < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count));
+        }
+
+        if (!TryFindPaneOwner(sourcePane, out var tab))
+        {
+            _statusText = "Subagent Panels blocked because the source pane is no longer open.";
+            return false;
+        }
+
+        if (TryBlockShutdownStarted("Subagent Panels") || TryBlockWorkspaceRemovalPending(tab, "Subagent Panels"))
+        {
+            return false;
+        }
+
+        sourcePane.SubagentPanelsFixedRecentCount = count;
+        var existingSlots = tab.Panes
+            .Where(pane => string.Equals(pane.SubagentSourcePaneId, sourcePane.Id, StringComparison.Ordinal))
+            .OrderBy(pane => pane.SubagentSlotIndex ?? int.MaxValue)
+            .ToArray();
+        foreach (var staleSlot in existingSlots.Where(slot => (slot.SubagentSlotIndex ?? int.MaxValue) >= count).ToArray())
+        {
+            tab.Panes.Remove(staleSlot);
+            _mountedPaneControls.Remove(staleSlot.Id);
+            _paneSlotHosts.Remove(staleSlot.Id);
+        }
+
+        var insertIndex = tab.Panes.IndexOf(sourcePane) + 1;
+        for (var slotIndex = 0; slotIndex < count; slotIndex++)
+        {
+            var slot = existingSlots.FirstOrDefault(pane => pane.SubagentSlotIndex == slotIndex);
+            if (slot is null)
+            {
+                slot = CreateSubagentSlotPane(tab, sourcePane, slotIndex);
+                WirePaneControl(slot);
+            }
+
+            tab.Panes.Remove(slot);
+            tab.Panes.Insert(Math.Min(insertIndex + slotIndex, tab.Panes.Count), slot);
+        }
+
+        ApplyFixedRecentSubagentAssignments(sourcePane);
+        RequestRender("subagent panels changed");
+        _statusText = count == 0
+            ? $"Subagent Panels disabled for {sourcePane.Title}."
+            : $"Subagent Panels set to fixed recent {count} for {sourcePane.Title}.";
+        MarkShellStateDirty("subagent panels changed", ShellStateSaveUrgency.Immediate);
+        return true;
+    }
+
+    private static ZellijSamplePane CreateSubagentSlotPane(ZellijSampleTab tab, ZellijSamplePane sourcePane, int slotIndex)
+    {
+        return new ZellijSamplePane($"{sourcePane.Id}-subagent-slot-{slotIndex + 1}", $"Subagent {slotIndex + 1}")
+        {
+            SubagentSourcePaneId = sourcePane.Id,
+            SubagentSlotIndex = slotIndex,
+            WorkspaceOverrideReference = sourcePane.WorkspaceOverrideReference,
+            WorkspaceOverride = sourcePane.WorkspaceOverride,
+            PreferredModel = tab.WorkspaceDefaultModel,
+        };
+    }
+
+    private void ObserveSourcePaneChildSessions(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
+    {
+        if (sourcePane.SubagentPanelsFixedRecentCount <= 0 || !TryFindPaneOwner(sourcePane, out var ownerTab))
+        {
+            return;
+        }
+
+        var changed = false;
+        var slots = FindSubagentSlots(sourcePane).ToArray();
+        var known = slots
+            .Where(slot => slot.SubagentSessionReference is not null && slot.SubagentActivationOrdinal is not null)
+            .ToDictionary(slot => slot.SubagentSessionReference!.SessionId, StringComparer.Ordinal);
+        foreach (var reference in references.Where(reference => IsDeterministicChildReference(sourcePane, reference)))
+        {
+            if (known.ContainsKey(reference.SessionId))
+            {
+                continue;
+            }
+
+            var emptySlot = slots.FirstOrDefault(slot => slot.SubagentSessionReference is null);
+            var targetSlot = emptySlot ?? slots.OrderBy(slot => slot.SubagentActivationOrdinal ?? long.MaxValue).FirstOrDefault();
+            if (targetSlot is null)
+            {
+                continue;
+            }
+
+            AssignSubagentSlot(sourcePane, targetSlot, reference, _nextSubagentActivationOrdinal++);
+            known[reference.SessionId] = targetSlot;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            ApplyFixedRecentSubagentAssignments(sourcePane);
+            foreach (var slot in FindSubagentSlots(sourcePane).Where(slot => slot.SubagentSessionReference is not null && !slot.IsStarted && !slot.IsOperationInProgress))
+            {
+                _ = StartAddedPaneAsync(ownerTab, slot, _defaultStartupCts.Token);
+            }
+
+            RequestRender("subagent slot assignment changed");
+            MarkShellStateDirty("subagent slot assignment changed", ShellStateSaveUrgency.Immediate);
+        }
+    }
+
+    private void ApplyFixedRecentSubagentAssignments(ZellijSamplePane sourcePane)
+    {
+        var slots = FindSubagentSlots(sourcePane).ToArray();
+        if (slots.Length == 0)
+        {
+            return;
+        }
+
+        var assignments = slots
+            .Where(slot => slot.SubagentSessionReference is not null && slot.SubagentActivationOrdinal is not null)
+            .OrderByDescending(slot => slot.SubagentActivationOrdinal)
+            .Take(sourcePane.SubagentPanelsFixedRecentCount)
+            .OrderByDescending(slot => slot.SubagentActivationOrdinal)
+            .ToArray();
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var slot = slots[i];
+            var assigned = i < assignments.Length ? assignments[i] : null;
+            if (assigned is null)
+            {
+                ClearSubagentSlot(slot);
+            }
+            else if (!ReferenceEquals(slot, assigned))
+            {
+                AssignSubagentSlot(sourcePane, slot, assigned.SubagentSessionReference!, assigned.SubagentActivationOrdinal!.Value);
+                ClearSubagentSlot(assigned);
+            }
+
+            ConfigureSubagentSlotControl(slot);
+        }
+    }
+
+    private IEnumerable<ZellijSamplePane> FindSubagentSlots(ZellijSamplePane sourcePane)
+    {
+        return _tabs.SelectMany(tab => tab.Panes)
+            .Where(pane => string.Equals(pane.SubagentSourcePaneId, sourcePane.Id, StringComparison.Ordinal))
+            .OrderBy(pane => pane.SubagentSlotIndex ?? int.MaxValue);
+    }
+
+    private static bool IsDeterministicChildReference(ZellijSamplePane sourcePane, OpenCodeSessionReference reference)
+    {
+        return !string.IsNullOrWhiteSpace(reference.SessionId)
+            && (string.IsNullOrWhiteSpace(reference.ParentSessionId)
+                || string.Equals(reference.ParentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
+                || string.Equals(reference.ParentSessionId, sourcePane.RestoredSessionId, StringComparison.Ordinal));
+    }
+
+    private static void AssignSubagentSlot(ZellijSamplePane sourcePane, ZellijSamplePane slot, OpenCodeSessionReference reference, long activationOrdinal)
+    {
+        slot.SubagentSourcePaneId = sourcePane.Id;
+        slot.SubagentSessionReference = reference;
+        slot.SubagentActivationOrdinal = activationOrdinal;
+        slot.RestoredSessionId = reference.SessionId;
+        slot.SessionRunTarget = ToRunTargetState(reference);
+        slot.RestoredSessionBinding = sourcePane.RestoredSessionBinding;
+        slot.Control.HeaderTitle = $"{slot.Title} - {reference.DisplayTitle}";
+    }
+
+    private static void ClearSubagentSlot(ZellijSamplePane slot)
+    {
+        slot.SubagentSessionReference = null;
+        slot.SubagentActivationOrdinal = null;
+        slot.RestoredSessionId = null;
+        slot.SessionRunTarget = null;
+        slot.RestoredSessionBinding = null;
+        slot.IsStarted = false;
+        slot.StartupFailed = false;
+        slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
+        slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+    }
+
+    private static void ConfigureSubagentSlotControl(ZellijSamplePane slot)
+    {
+        slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+        slot.Control.AllowUserInput = false;
+        slot.Control.FeatureToggles = slot.Control.FeatureToggles with
+        {
+            ShowAgentPicker = false,
+            ShowModelPicker = false,
+            ShowVariantPicker = false,
+            ShowSlashCommands = false,
+            ShowRuntimeActions = false,
+        };
     }
 
     internal ZellijSampleTab? AddWorkspace(string title, string workspacePath)
@@ -2346,6 +2718,11 @@ public sealed class MainWindow : Window
 
     private bool ShouldKeepPanePlaceholder(ZellijSamplePane pane)
     {
+        if (pane.IsSubagentSlot && pane.SubagentSessionReference is null)
+        {
+            return true;
+        }
+
         if (!pane.IsOperationInProgress)
         {
             return TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab);
@@ -2445,6 +2822,12 @@ public sealed class MainWindow : Window
                 ZellijSamplePaneOperationKind.Shutdown => "Shutting down before sample host close; controls are disabled until the operation finishes.",
                 _ => "Pane operation pending; controls are disabled until the operation finishes.",
             };
+            return AppendPaneActivityStatus(pane, status);
+        }
+
+        if (pane.IsSubagentSlot && pane.SubagentSessionReference is null)
+        {
+            status = "Waiting for subagent. This source-owned slot attaches only after the source pane observes a deterministic child session reference.";
             return AppendPaneActivityStatus(pane, status);
         }
 
@@ -2762,6 +3145,14 @@ public sealed class MainWindow : Window
     {
         pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane, assignment);
         pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ResolvePaneHeaderTitle(pane, assignment)}";
+        if (pane.IsSubagentSlot)
+        {
+            ConfigureSubagentSlotControl(pane);
+            pane.Control.HeaderTitle = pane.SubagentSessionReference is null
+                ? ResolvePaneHeaderTitle(pane, assignment)
+                : $"{ResolvePaneHeaderTitle(pane, assignment)} - {pane.SubagentSessionReference.DisplayTitle}";
+        }
+
         if (!force && (pane.IsStarted || pane.IsOperationInProgress))
         {
             return;
@@ -3907,6 +4298,21 @@ public sealed class MainWindow : Window
     private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)
     {
         var removalPending = IsWorkspaceRemovalPending(tab);
+        var dragHandle = new Button
+        {
+            Content = "⇅",
+            IsEnabled = !removalPending && !pane.IsOperationInProgress,
+            MinWidth = 24,
+            Padding = new Thickness(0),
+        };
+        dragHandle.Classes.Add("ghost");
+        dragHandle.Classes.Add("headerAction");
+        AutomationProperties.SetName(dragHandle, $"Drag pane {pane.Title}");
+        AutomationProperties.SetHelpText(dragHandle, "Drag this pane onto another visible pane in the same workspace to swap their positions.");
+        ToolTip.SetTip(dragHandle, $"Drag {pane.Title} onto another pane to swap positions.");
+        dragHandle.AddHandler(InputElement.PointerPressedEvent, (_, e) => OnPaneDragHandlePointerPressed(pane, e), RoutingStrategies.Bubble);
+        pane.Control.HeaderContent = dragHandle;
+
         var pathText = new TextBlock
         {
             Text = GetPaneWorkspaceStatusText(tab, pane),
@@ -3929,6 +4335,11 @@ public sealed class MainWindow : Window
         };
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
+        if (!pane.IsSubagentSlot)
+        {
+            workspaceButton.ContextMenu = CreateSubagentPanelsContextMenu(pane);
+        }
+
         AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
         AutomationProperties.SetHelpText(workspaceButton, $"Current target/path: {pathText.Text}");
         ToolTip.SetTip(workspaceButton, $"Change workspace target/path for {pane.Title}. Current: {pathText.Text}");
@@ -3981,6 +4392,39 @@ public sealed class MainWindow : Window
         Grid.SetColumn(workspaceButton, 2);
         AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
         pane.Control.ToolbarDetailContent = toolbarDetail;
+    }
+
+    private ContextMenu CreateSubagentPanelsContextMenu(ZellijSamplePane pane)
+    {
+        MenuItem CreateItem(string header, int count)
+        {
+            var item = new MenuItem
+            {
+                Header = header,
+                IsChecked = pane.SubagentPanelsFixedRecentCount == count,
+            };
+            item.Click += (_, _) => ConfigureFixedRecentSubagentPanels(pane, count);
+            AutomationProperties.SetName(item, $"{header} for {pane.Title}");
+            return item;
+        }
+
+        var allActive = new MenuItem
+        {
+            Header = "All active (deferred)",
+            IsEnabled = false,
+        };
+        AutomationProperties.SetName(allActive, $"All active Subagent Panels deferred for {pane.Title}");
+        ToolTip.SetTip(allActive, "Deferred until reliable child active-turn start/finish facts are available.");
+        return new ContextMenu
+        {
+            ItemsSource = new[]
+            {
+                CreateItem("Off", 0),
+                CreateItem("Fixed recent 2", 2),
+                CreateItem("Fixed recent 3", 3),
+                allActive,
+            },
+        };
     }
 
     private static bool CanResetPaneWorkspaceToTabDefault(ZellijSampleTab tab, ZellijSamplePane pane)
@@ -5535,6 +5979,9 @@ public sealed class MainWindow : Window
     private void WirePaneControl(ZellijSamplePane pane)
     {
         ConfigurePanePersistence(pane);
+        DragDrop.SetAllowDrop(pane.Control, true);
+        pane.Control.AddHandler(DragDrop.DragOverEvent, (_, e) => OnPaneDragOver(pane, e), RoutingStrategies.Bubble);
+        pane.Control.AddHandler(DragDrop.DropEvent, (_, e) => OnPaneDrop(pane, e), RoutingStrategies.Bubble);
         pane.Control.AddHandler(InputElement.PointerPressedEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.AddHandler(InputElement.KeyDownEvent, (_, _) => MarkPaneAsSourceCandidate(pane), RoutingStrategies.Tunnel, handledEventsToo: true);
         pane.Control.StartupRequested += async (_, _) =>
@@ -5575,6 +6022,8 @@ public sealed class MainWindow : Window
 
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
+        pane.Control.SessionNavigationRequested += (_, args) => RouteSessionNavigationRequest(pane, args.Request);
+        pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         pane.Control.SessionStateChanged += (_, args) =>
         {
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
@@ -5863,6 +6312,11 @@ public sealed class MainWindow : Window
                 string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
             {
                 PreferredModel = TryReadModelSelection(paneState.PreferredModel),
+                SubagentPanelsFixedRecentCount = Math.Max(0, paneState.SubagentPanelsFixedRecentCount),
+                SubagentSourcePaneId = string.IsNullOrWhiteSpace(paneState.SubagentSourcePaneId) ? null : paneState.SubagentSourcePaneId,
+                SubagentSlotIndex = paneState.SubagentSlotIndex,
+                SubagentSessionReference = paneState.SubagentSessionReference,
+                SubagentActivationOrdinal = paneState.SubagentActivationOrdinal,
                 WorkspaceOverrideReference = string.IsNullOrWhiteSpace(paneState.WorkspaceOverride)
                     ? null
                     : CreateWorkspaceReferenceFromState(paneState.WorkspaceOverride, paneState.WorkspaceOverrideTarget),
@@ -5880,6 +6334,10 @@ public sealed class MainWindow : Window
                 pane.RestoredSessionBinding = keepSession
                     ? CreateSessionBindingForWorkspace(effectiveWorkspace)
                     : null;
+                if (pane.IsSubagentSlot)
+                {
+                    ConfigureSubagentSlotControl(pane);
+                }
 
                 return pane;
             }).ToArray();
@@ -5940,6 +6398,11 @@ public sealed class MainWindow : Window
                         SessionRunTarget = sessionRunTarget,
                         WorkspaceOverrideTarget = pane.WorkspaceOverrideReference?.ToState(),
                         SessionBinding = sessionBinding,
+                        SubagentPanelsFixedRecentCount = pane.SubagentPanelsFixedRecentCount,
+                        SubagentSourcePaneId = pane.SubagentSourcePaneId,
+                        SubagentSlotIndex = pane.SubagentSlotIndex,
+                        SubagentSessionReference = pane.SubagentSessionReference,
+                        SubagentActivationOrdinal = pane.SubagentActivationOrdinal,
                     };
                 }).ToArray())
             {

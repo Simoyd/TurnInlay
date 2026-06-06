@@ -83,4 +83,14 @@ public sealed record ZellijSampleShellPaneState(
     public ZellijSampleWorkspaceTargetState? WorkspaceOverrideTarget { get; init; }
 
     public ZellijSampleSessionBindingState? SessionBinding { get; init; }
+
+    public int SubagentPanelsFixedRecentCount { get; init; }
+
+    public string? SubagentSourcePaneId { get; init; }
+
+    public int? SubagentSlotIndex { get; init; }
+
+    public OpenCodeSessionReference? SubagentSessionReference { get; init; }
+
+    public long? SubagentActivationOrdinal { get; init; }
 }

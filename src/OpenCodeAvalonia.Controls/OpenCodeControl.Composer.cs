@@ -285,6 +285,7 @@ public partial class OpenCodeControl
     {
         try
         {
+            EnsureInteractiveOperation("Approval response");
             EnsureSession();
             var request = _activeSession!.PendingApproval;
             if (request is null)
@@ -306,6 +307,7 @@ public partial class OpenCodeControl
     {
         try
         {
+            EnsureInteractiveOperation("Question response");
             EnsureSession();
             var response = _viewModel.BuildQuestionResponse();
             if (response is null)
@@ -325,6 +327,7 @@ public partial class OpenCodeControl
     {
         try
         {
+            EnsureInteractiveOperation("Question rejection");
             EnsureSession();
             var request = _activeSession!.PendingQuestion;
             if (request is null)

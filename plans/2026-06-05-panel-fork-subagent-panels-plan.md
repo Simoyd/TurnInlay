@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-first-implementation handoff; implementation has not started.
+- Phase: first implementation slice in progress; swap movement, fork-to-panel routing, fixed-recent Subagent Panels, and reusable monitor/child-output seams are implemented in the task worktree pending full validation/handoff.
 - Last updated: 2026-06-05.
 - Current confidence: high for sample-local fork-to-new-pane routing and same-tab swap drag/drop through existing shell state; high for fixed-recent subagent slots if a small child-session output seam and monitor-only control mode are implemented; medium/proof-gated for all-active subagent slots now that active-turn semantics are defined.
-- Next action: implementation can proceed for swap drag/drop, fork-to-pane, fixed-recent subagent slots, and proof-gated all-active semantics after a separate implementation prompt.
+- Next action: finish validation, fix any in-scope failures, then coordinator/handoff can review and commit; all-active remains deferred until reliable active-turn facts are available.
 - Plan owner/worktree: `ai/panel-fork-subagents-plan` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-panel-fork-subagents-plan`.
 
 ## Goal
@@ -290,10 +290,16 @@ Remaining human decisions:
 | 2026-06-05 | `@build` | Ran six max-confidence read-only follow-up lanes to resolve subagent active/done, placeholders/read-only mode, source lifecycle, swap feasibility, state persistence, and implementation sequencing. | Done | Task ids listed in `Max-Confidence Follow-Up Review Lanes`. |
 | 2026-06-05 | `@build` | Resolved first-pass plan to same-tab pane swap, fork-to-new-pane, fixed-recent subagent slots with placeholders, child-session output seam if needed, and monitor-only/no-composer mode if needed; deferred all-active. | Done | Updated scope, phases, human decisions, blockers, acceptance criteria, validation, and likely files. |
 | 2026-06-05 | User + `@build` | Defined all-active subagent panel semantics as active turn in progress plus 10-second post-finish grace. | Done | Updated scope, phase 3B, human decisions, blockers, acceptance criteria, and validation. |
-| 2026-06-05 | `@build` | Implementation started. | Not started | Planning-only user request; implementation requires a later explicit implementation prompt. |
+| 2026-06-05 | `@build` | Implementation started. | Done | User requested first implementation slice in assigned task worktree/branch. |
+| 2026-06-05 | `@build` | Added generic reusable control seams for child-session output and monitor-only interaction mode. | Done | `OpenCodeControl.ChildSessionsChanged`, `OpenCodeControl.ChildSessions`, and `OpenCodeControl.InteractionMode=Monitor`; focused controls tests added. |
+| 2026-06-05 | `@build` | Implemented same-tab pane swap movement preserving pane/control/session identity. | Done | `MainWindow.TrySwapPanesInActiveTab(...)` swaps existing `ZellijSamplePane` objects and marks shell state dirty; focused Zellij test added. |
+| 2026-06-05 | `@build` | Implemented fork/child navigation routing to existing or new sibling panes through `ExistingSessionId`. | Done | `WirePaneControl(...)` handles `SessionNavigationRequested`; focused Zellij test added. |
+| 2026-06-05 | `@build` | Implemented source-pane fixed-recent Subagent Panels with stable placeholder slots and monitor-only attachments. | Done | `ZellijSamplePane`/shell-state subagent metadata, placeholder rendering, deterministic child observation, and focused Zellij test added. |
+| 2026-06-05 | `@build` | Evaluated all-active implementation proof. | Deferred | Current facts do not prove active-turn start/finish for unopened children without fake catalog/update timing; all-active remains disabled/deferred. |
+| 2026-06-05 | `@build` | Ran focused and fast validation. | Done | Focused controls seam tests passed; focused Zellij routing tests passed; failed Zellij toolbar regressions were fixed and exact rerun passed; one unrelated runtime fast-suite failure passed on exact rerun; final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed; `git diff --check` passed; unresolved-conflict scan passed. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| All-active subagent panels | Claiming panels open only while child/subagent turns are active, plus 10-second post-finish grace | Reliable child/subagent active-turn start/finish facts, or explicit acceptance of a degraded approximation | Current normalized child references do not expose active/done state for unopened children, and no live sidecar proof was run in planning | Implement only if attached child session/runtime facts prove active-turn semantics; otherwise leave all-active unavailable/deferred | User defined target semantics; proof still required | Proof-gated | Prove or add normalized active-turn facts before claiming all-active |
+| All-active subagent panels | Claiming panels open only while child/subagent turns are active, plus 10-second post-finish grace | Reliable child/subagent active-turn start/finish facts, or explicit acceptance of a degraded approximation | Current normalized child references do not expose active/done state for unopened children; attached child panes can report their own state only after the shell already opened them, which is not enough to decide discovery-time active membership without faking from catalog/update timing | No degraded fallback used; `All active (deferred)` is disabled in the Subagent Panels menu and fixed-recent remains the implemented policy | User defined target semantics; no degraded approximation accepted | Deferred/blocked | Prove or add normalized active-turn facts before claiming all-active |

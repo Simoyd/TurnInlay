@@ -98,6 +98,18 @@ public sealed class ZellijSamplePane
 
     public string? RestoredSessionId { get; set; }
 
+    public int SubagentPanelsFixedRecentCount { get; set; }
+
+    public string? SubagentSourcePaneId { get; set; }
+
+    public int? SubagentSlotIndex { get; set; }
+
+    public OpenCodeSessionReference? SubagentSessionReference { get; set; }
+
+    public long? SubagentActivationOrdinal { get; set; }
+
+    public bool IsSubagentSlot => !string.IsNullOrWhiteSpace(SubagentSourcePaneId) && SubagentSlotIndex is not null;
+
     internal Button? CurrentCloseButton { get; set; }
 
     internal Button? CurrentWorkspaceButton { get; set; }

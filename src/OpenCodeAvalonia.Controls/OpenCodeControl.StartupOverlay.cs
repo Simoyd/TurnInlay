@@ -12,18 +12,19 @@ public partial class OpenCodeControl
 {
     private void ApplyPropertyState()
     {
-        _composerTextBox.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
+        var allowsOperatorInput = AllowsOperatorInput;
+        _composerTextBox.IsEnabled = allowsOperatorInput && _viewModel.HasNoPendingInteraction;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _toolbarPresenter.Content = ToolbarContent;
         ApplyToolbarDetailContent(ToolbarDetailContent);
-        _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
-        _agentPicker.IsEnabled = AllowUserInput;
-        _runTargetButton.IsEnabled = AllowUserInput;
-        _providerPicker.IsEnabled = AllowUserInput;
-        _modelPicker.IsEnabled = AllowUserInput;
-        _variantPicker.IsEnabled = AllowUserInput;
-        _cancelButton.IsEnabled = _viewModel.CanCancel;
+        _attachButton.IsEnabled = allowsOperatorInput && _viewModel.HasNoPendingInteraction;
+        _agentPicker.IsEnabled = allowsOperatorInput;
+        _runTargetButton.IsEnabled = allowsOperatorInput;
+        _providerPicker.IsEnabled = allowsOperatorInput;
+        _modelPicker.IsEnabled = allowsOperatorInput;
+        _variantPicker.IsEnabled = allowsOperatorInput;
+        _cancelButton.IsEnabled = IsInteractive && _viewModel.CanCancel;
         _submitButton.IsEnabled = CanSubmitCurrentDraft() && _viewModel.HasNoPendingInteraction;
         _suppressSelectionEvents = true;
         try
@@ -92,7 +93,7 @@ public partial class OpenCodeControl
             return true;
         }
 
-        if (StartupMode != OpenCodeControlStartupMode.Automatic || !AllowUserInput || _shutdownCts.IsCancellationRequested)
+        if (StartupMode != OpenCodeControlStartupMode.Automatic || !AllowsOperatorInput || _shutdownCts.IsCancellationRequested)
         {
             return false;
         }

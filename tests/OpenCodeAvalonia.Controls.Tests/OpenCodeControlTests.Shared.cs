@@ -125,6 +125,11 @@ console.log("markdown");
         {
         }
 
+        public static FakeSession CreateReady(string sessionId = "ses-test")
+        {
+            return new FakeSession { SessionId = sessionId };
+        }
+
         public string SessionId { get; private set; } = "ses-test";
 
         public string? Title { get; private set; }

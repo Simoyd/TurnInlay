@@ -5453,6 +5453,124 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task SameTabPaneSwapPreservesPaneControlAndSessionIdentity()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var first = window.ActiveTab.Panes[0];
+            var second = window.ActiveTab.Panes[1];
+            var firstControl = first.Control;
+            first.RestoredSessionId = "ses-first";
+            first.SessionRunTarget = new ZellijSampleRunTargetState("provider", "model", null, "agent");
+
+            Assert.True(window.SwapPanesForTesting(first.Id, second.Id));
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Same(second, window.ActiveTab.Panes[0]);
+            Assert.Same(first, window.ActiveTab.Panes[1]);
+            Assert.Same(firstControl, first.Control);
+            Assert.Equal("ses-first", first.RestoredSessionId);
+            Assert.Equal("agent", first.SessionRunTarget!.Agent);
+            Assert.Equal(new[] { second.Id, first.Id }, window.ExportShellStateForTesting().Tabs[0].Panes.Take(2).Select(pane => pane.Id).ToArray());
+            Assert.Contains("swapping", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionNavigationRequestCreatesAttachedSiblingOrFocusesExistingPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionBinding = new ZellijSampleSessionBindingState(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, null, Path.GetFullPath(workspace.Path));
+            var target = new OpenCodeSessionReference("fork-1", source.RestoredSessionId, "Fork 1", null, "fork-agent", new OpenCodeModelSelection("fork-provider", "fork-model"), "msg-1", null);
+
+            RaiseSessionNavigationRequested(source.Control, target);
+            var forkPane = window.ActiveTab.Panes.Single(pane => string.Equals(pane.RestoredSessionId, "fork-1", StringComparison.Ordinal));
+            StubPaneLifecycle(forkPane);
+            await WaitUntilAsync(() => forkPane.IsStarted);
+
+            Assert.Equal("fork-agent", forkPane.SessionRunTarget!.Agent);
+            Assert.Equal("fork-provider", forkPane.SessionRunTarget.ProviderId);
+            Assert.Equal("fork-model", forkPane.SessionRunTarget.ModelId);
+            Assert.Equal("fork-1", forkPane.Control.RuntimeConfiguration!.ExistingSessionId);
+            var paneCount = window.ActiveTab.Panes.Count;
+
+            RaiseSessionNavigationRequested(source.Control, target);
+
+            Assert.Equal(paneCount, window.ActiveTab.Panes.Count);
+            Assert.Contains("Focused existing pane", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FixedRecentSubagentPanelsKeepStablePlaceholderSlotsAndAttachRecentChildrenAsMonitorOnly()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+
+            Assert.True(window.ConfigureFixedRecentSubagentPanelsForTesting(source.Id, 2));
+            var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            Assert.Equal(2, slots.Length);
+            Assert.All(slots, slot =>
+            {
+                StubPaneLifecycle(slot);
+                Assert.Null(slot.SubagentSessionReference);
+                Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+            });
+            await WaitForRenderHydrationAsync(window);
+            Assert.Contains(slots[0].Id, window.PlaceholderPaneIdsForTesting);
+            Assert.Contains("Waiting for subagent", FindControl<TextBlock>(window, $"Pane placeholder status for {slots[0].Title}").Text, StringComparison.Ordinal);
+
+            var child1 = new OpenCodeSessionReference("child-1", null, "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", null);
+            var child2 = new OpenCodeSessionReference("child-2", null, "Child Two", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", null);
+            var child3 = new OpenCodeSessionReference("child-3", null, "Child Three", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", null);
+
+            window.ObserveChildSessionsForTesting(source.Id, child1, child2, child3);
+            await WaitUntilAsync(() => slots.All(slot => slot.IsStarted));
+
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.Control.RuntimeConfiguration!.ExistingSessionId).ToArray());
+            Assert.All(slots, slot =>
+            {
+                Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+                Assert.False(slot.Control.AllowUserInput);
+                Assert.False(slot.Control.FeatureToggles.ShowRuntimeActions);
+                Assert.False(slot.Control.FeatureToggles.ShowAgentPicker);
+            });
+            Assert.Equal(slots.Select(slot => slot.Id).ToArray(), window.ExportShellStateForTesting().Tabs[0].Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).Select(pane => pane.Id).ToArray());
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AddPaneAutoStartFailureDoesNotAdvertiseCenterRetryWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -7989,6 +8107,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     private static Button FindButton(Control root, string automationName)
     {
         return FindControl<Button>(root, automationName);
+    }
+
+    private static void RaiseSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionReference target)
+    {
+        var handler = Assert.IsType<EventHandler<OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs>>(typeof(OpenCodeControl)
+            .GetField("SessionNavigationRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(control));
+        handler.Invoke(
+            control,
+            new OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(target, OpenCodeSessionNavigationDirection.Specific, "test")));
     }
 
     private static void InvokeWorkspaceMenuItem(Window window, string workspaceTitle, string header)

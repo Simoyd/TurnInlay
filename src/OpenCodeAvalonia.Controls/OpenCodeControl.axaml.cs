@@ -78,6 +78,13 @@ public partial class OpenCodeControl : UserControl
             (control, value) => control.AllowUserInput = value,
             true);
 
+    public static readonly DirectProperty<OpenCodeControl, OpenCodeControlInteractionMode> InteractionModeProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodeControlInteractionMode>(
+            nameof(InteractionMode),
+            control => control.InteractionMode,
+            (control, value) => control.InteractionMode = value,
+            OpenCodeControlInteractionMode.Interactive);
+
     public static readonly DirectProperty<OpenCodeControl, bool> HasRecordedUserMessageProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
             nameof(HasRecordedUserMessage),
@@ -189,6 +196,7 @@ public partial class OpenCodeControl : UserControl
     private string? _storageRoot;
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
+    private OpenCodeControlInteractionMode _interactionMode = OpenCodeControlInteractionMode.Interactive;
     private bool _hasRecordedUserMessage;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private string? _headerTitle;
@@ -234,6 +242,7 @@ public partial class OpenCodeControl : UserControl
     private string? _handledQuestionRequestId;
     private string? _lastPublishedApprovalRequestId;
     private string? _lastPublishedQuestionRequestId;
+    private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
     private OpenCodeSessionState _lastPublishedState;
     private string? _lastPublishedStatusText;
     private string? _lastRaisedErrorText;
@@ -397,6 +406,8 @@ public partial class OpenCodeControl : UserControl
 
     public event EventHandler<OpenCodeSessionNavigationRequestedEventArgs>? SessionNavigationRequested;
 
+    public event EventHandler<OpenCodeChildSessionsChangedEventArgs>? ChildSessionsChanged;
+
     public event EventHandler<OpenCodeErrorRaisedEventArgs>? ErrorRaised;
 
     public OpenCodeRuntimeConfiguration? RuntimeConfiguration
@@ -475,6 +486,16 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(AllowUserInputProperty, ref _allowUserInput, value);
             QueueSyncFromSession(OpenCodeControlSyncScope.State);
+        }
+    }
+
+    public OpenCodeControlInteractionMode InteractionMode
+    {
+        get => _interactionMode;
+        set
+        {
+            SetAndRaise(InteractionModeProperty, ref _interactionMode, value);
+            QueueSyncFromSession(OpenCodeControlSyncScope.State | OpenCodeControlSyncScope.Capabilities);
         }
     }
 
@@ -804,6 +825,7 @@ public partial class OpenCodeControl : UserControl
         await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
         await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         var activeSession = EnsureSession();
+        EnsureInteractiveOperation("Prompt submission");
         if (!AllowUserInput)
         {
             throw new InvalidOperationException("Prompt submission is not allowed while user input is disabled.");
@@ -851,6 +873,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         var activeSession = EnsureSession();
+        EnsureInteractiveOperation("Active-run follow-up");
         if (!AllowUserInput)
         {
             throw new InvalidOperationException("Active-run follow-up is not allowed while user input is disabled.");
@@ -890,6 +913,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         var activeSession = EnsureSession();
+        EnsureInteractiveOperation("Context staging");
         if (activeSession is not IOpenCodeStagedContextSession stagedContextSession)
         {
             throw new NotSupportedException("The active session does not support staged provider-only context.");
@@ -912,6 +936,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         var activeSession = EnsureSession();
+        EnsureInteractiveOperation("Visible context append");
         if (activeSession is not IOpenCodeVisibleContextSession visibleContextSession)
         {
             throw new NotSupportedException("The active session does not support visible context history append.");
@@ -942,6 +967,7 @@ public partial class OpenCodeControl : UserControl
 
     public async Task CancelCurrentRunAsync(CancellationToken cancellationToken = default)
     {
+        EnsureInteractiveOperation("Cancellation");
         var activeSession = EnsureSession();
         await activeSession.CancelAsync(cancellationToken).ConfigureAwait(false);
         await RaiseOnUiThreadAsync(CancelRequested, EventArgs.Empty).ConfigureAwait(false);
@@ -949,6 +975,7 @@ public partial class OpenCodeControl : UserControl
 
     public async Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
     {
+        EnsureInteractiveOperation("Retry");
         EnsureSession();
         await _activeSession!.RetryLastTurnAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -960,18 +987,21 @@ public partial class OpenCodeControl : UserControl
 
     public async Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
     {
+        EnsureInteractiveOperation("Model selection");
         EnsureSession();
         await _activeSession!.SetModelAsync(selection, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
     {
+        EnsureInteractiveOperation("Variant selection");
         EnsureSession();
         await _activeSession!.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
     {
+        EnsureInteractiveOperation("Agent selection");
         EnsureSession();
         if (_activeSession is not IOpenCodeAgentSession agentSession)
         {
@@ -984,6 +1014,7 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        EnsureInteractiveOperation("Command execution");
         await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
         await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
@@ -1021,6 +1052,7 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        EnsureInteractiveOperation("Shell command execution");
         await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
         await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
@@ -1040,6 +1072,7 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionInvocation invocation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(invocation);
+        EnsureInteractiveOperation("Runtime action execution");
         await EnsureAutomaticStartupAsync(cancellationToken).ConfigureAwait(false);
         await EnsureAutomaticWorkspacePathValidForSubmitAsync(cancellationToken).ConfigureAwait(false);
         EnsureSession();
@@ -1157,6 +1190,20 @@ public partial class OpenCodeControl : UserControl
     }
 
     public string? ActiveSessionId => string.IsNullOrWhiteSpace(_activeSession?.SessionId) ? null : _activeSession.SessionId;
+
+    public IReadOnlyList<OpenCodeSessionReference> ChildSessions => _viewModel.ChildSessions.ToArray();
+
+    private bool IsInteractive => InteractionMode == OpenCodeControlInteractionMode.Interactive;
+
+    private bool AllowsOperatorInput => IsInteractive && AllowUserInput;
+
+    private void EnsureInteractiveOperation(string operationName)
+    {
+        if (!IsInteractive)
+        {
+            throw new InvalidOperationException($"{operationName} is not allowed while the control is in monitor interaction mode.");
+        }
+    }
 
     private static OpenCodeRunTarget? CreateCurrentRunTarget(OpenCodeSessionCapabilities? capabilities)
     {

@@ -70,6 +70,16 @@ public partial class OpenCodeControl
         public OpenCodeSessionNavigationRequest Request { get; }
     }
 
+    public sealed class OpenCodeChildSessionsChangedEventArgs : EventArgs
+    {
+        public OpenCodeChildSessionsChangedEventArgs(IReadOnlyList<OpenCodeSessionReference> childSessions)
+        {
+            ChildSessions = childSessions;
+        }
+
+        public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; }
+    }
+
     public sealed class OpenCodeErrorRaisedEventArgs : EventArgs
     {
         public OpenCodeErrorRaisedEventArgs(string message)

@@ -79,11 +79,13 @@ public sealed partial class OpenCodeControlTests
             [
                 "OpenCodeAvalonia.Controls.OpenCodeControl",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeApprovalRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeChildSessionsChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeErrorRaisedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeExternalOpenRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControlInteractionMode",
                 "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
                 "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
             ],
@@ -162,6 +164,7 @@ public sealed partial class OpenCodeControlTests
                 nameof(OpenCodeControl.HeaderContentProperty),
                 nameof(OpenCodeControl.HeaderTitleProperty),
                 nameof(OpenCodeControl.HostBridgeProperty),
+                nameof(OpenCodeControl.InteractionModeProperty),
                 nameof(OpenCodeControl.PersistenceOptionsProperty),
                 nameof(OpenCodeControl.PlaceholderTextProperty),
                 nameof(OpenCodeControl.RoutePendingRequestsToHostBridgeProperty),
@@ -199,7 +202,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(control.StorageRoot);
             Assert.Equal(OpenCodePersistenceOptions.Disabled, control.PersistenceOptions);
             Assert.True(control.AllowUserInput);
+            Assert.Equal(OpenCodeControlInteractionMode.Interactive, control.InteractionMode);
             Assert.False(control.HasRecordedUserMessage);
+            Assert.Empty(control.ChildSessions);
             Assert.Equal("Ask about your code, paste files/images, or attach context", control.PlaceholderText);
             Assert.Null(control.HeaderTitle);
             Assert.Null(control.HeaderContent);
@@ -266,6 +271,7 @@ public sealed partial class OpenCodeControlTests
         [
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.InteractionMode))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HasRecordedUserMessage))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
@@ -281,6 +287,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StartupMode))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.WorkspacePath))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ChildSessions))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
@@ -310,6 +317,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.MessageInvoked))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ApprovalRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildSessionsChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
@@ -317,5 +325,53 @@ public sealed partial class OpenCodeControlTests
         {
             Assert.Null(member.GetCustomAttribute<EditorBrowsableAttribute>());
         }
+    }
+
+    [Fact]
+    public async Task ChildSessionsChangedPublishesDeterministicControlOutput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", new OpenCodeModelSelection("provider", "model"), "msg-1", null);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var observed = new List<IReadOnlyList<OpenCodeSessionReference>>();
+            control.ChildSessionsChanged += (_, args) => observed.Add(args.ChildSessions);
+
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child],
+            };
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await Task.Delay(50);
+
+            var published = Assert.Single(observed.Where(items => items.Count == 1));
+            Assert.Same(child, Assert.Single(published));
+            Assert.Equal(["child-1"], control.ChildSessions.Select(reference => reference.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorInteractionModeBlocksOperatorMutationMethods()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("ses-monitor");
+            var control = new OpenCodeControl
+            {
+                Session = session,
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+            };
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("blocked"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => control.CancelCurrentRunAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => control.SetModelAsync(new OpenCodeModelSelection("p", "m")));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork));
+            Assert.Equal(0, session.SubmitAsyncCallCount);
+            Assert.Equal(0, session.CancelAsyncCallCount);
+            return true;
+        }, CancellationToken.None);
     }
 }
