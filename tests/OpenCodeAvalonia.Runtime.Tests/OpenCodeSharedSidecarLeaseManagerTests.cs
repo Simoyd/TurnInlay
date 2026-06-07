@@ -737,7 +737,11 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
             OpenCodeRuntimeTargetKind.WslDistro,
             distro,
             StreamDiagnosticsEnabled: false,
-            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+            ManagedWslStateScope: new OpenCodeManagedWslStateScope(
+                OpenCodeManagedWslStateScope.CurrentLayoutVersion,
+                "source-dev",
+                new string('A', 64)));
     }
 
     private static OpenCodeSidecarLeaseKey CreateLeaseKey(OpenCodeSidecarLeaseRequest request)

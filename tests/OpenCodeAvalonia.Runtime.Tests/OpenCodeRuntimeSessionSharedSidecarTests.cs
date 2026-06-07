@@ -82,27 +82,37 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     [Fact]
     public async Task ManagedWslRuntimeUsesTargetPathHeaderAndTargetLeaseIdentity()
     {
-        using var server = new MultiSessionOpenCodeServer();
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        server.SetSessionInfo("ses-wsl", "/home/operator/repo");
-        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        var managedWslStorage = CreateManagedWslEnvironmentStorageRoot();
+        try
         {
-            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
-            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
-            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
-            CreateSessionOnStart = false,
-        });
+            using var server = new MultiSessionOpenCodeServer();
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+            server.SetSessionInfo("ses-wsl", "/home/operator/repo");
+            await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+                CreateSessionOnStart = false,
+            }, managedWslStorage.StorageRoot);
 
-        await session.InitializeAsync();
+            await session.InitializeAsync();
 
-        var request = Assert.Single(leaseProvider.Requests);
-        Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, request.AcquisitionKind);
-        Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, request.TargetKind);
-        Assert.Equal("Ubuntu", request.TargetAuthority);
-        Assert.Equal("/home/operator/repo", request.NormalizedWorkspacePath);
-        Assert.Contains("/home/operator/repo", server.WorkspaceHeaders);
-        Assert.DoesNotContain(@"\\wsl.localhost\Ubuntu\home\operator\repo", server.WorkspaceHeaders);
-        Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, session.AcquisitionKind);
+            var request = Assert.Single(leaseProvider.Requests);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, request.AcquisitionKind);
+            Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, request.TargetKind);
+            Assert.Equal("Ubuntu", request.TargetAuthority);
+            Assert.Equal("/home/operator/repo", request.NormalizedWorkspacePath);
+            Assert.NotNull(request.ManagedWslStateScope);
+            Assert.Equal(OpenCodeManagedWslStateScope.CurrentLayoutVersion, request.ManagedWslStateScope!.LayoutVersion);
+            Assert.Contains("/home/operator/repo", server.WorkspaceHeaders);
+            Assert.DoesNotContain(@"\\wsl.localhost\Ubuntu\home\operator\repo", server.WorkspaceHeaders);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, session.AcquisitionKind);
+        }
+        finally
+        {
+            Directory.Delete(managedWslStorage.EnvironmentRoot, recursive: true);
+        }
     }
 
     [Fact]
@@ -2221,38 +2231,46 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     [Fact]
     public async Task ManagedWslGlobalEventRunnerLossFailsClosedWithoutReconnectOrPerSessionFallback()
     {
-        using var server = new MultiSessionOpenCodeServer();
-        var runnerRunning = 1;
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
+        var managedWslStorage = CreateManagedWslEnvironmentStorageRoot();
+        try
         {
-            IsRunning = () => Volatile.Read(ref runnerRunning) == 1,
-        };
-        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            using var server = new MultiSessionOpenCodeServer();
+            var runnerRunning = 1;
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
+            {
+                IsRunning = () => Volatile.Read(ref runnerRunning) == 1,
+            };
+            await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
+                AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
+                CreateSessionOnStart = true,
+            }, managedWslStorage.StorageRoot);
+
+            await session.InitializeAsync();
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+            Volatile.Write(ref runnerRunning, 0);
+            server.CloseGlobalEventStreams();
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "global-hub"
+                    && entry.Action == "endpoint-liveness-failed"
+                    && entry.ReceiveState == "fail-closed"),
+                TimeSpan.FromSeconds(3));
+            await Task.Delay(TimeSpan.FromMilliseconds(2200));
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("runner loss should fail closed"));
+
+            Assert.Contains("managed OpenCode sidecar process exited after readiness", failure.Message, StringComparison.Ordinal);
+            Assert.Equal(1, server.GlobalEventRequestPaths.Count);
+            Assert.Empty(server.EventRequestPaths);
+        }
+        finally
         {
-            WorkspacePath = @"\\wsl.localhost\Ubuntu\home\operator\repo",
-            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
-            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/operator/repo"),
-            CreateSessionOnStart = true,
-        });
-
-        await session.InitializeAsync();
-        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
-
-        Volatile.Write(ref runnerRunning, 0);
-        server.CloseGlobalEventStreams();
-
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
-                entry.Kind == "global-hub"
-                && entry.Action == "endpoint-liveness-failed"
-                && entry.ReceiveState == "fail-closed"),
-            TimeSpan.FromSeconds(3));
-        await Task.Delay(TimeSpan.FromMilliseconds(2200));
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("runner loss should fail closed"));
-
-        Assert.Contains("managed OpenCode sidecar process exited after readiness", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(1, server.GlobalEventRequestPaths.Count);
-        Assert.Empty(server.EventRequestPaths);
+            Directory.Delete(managedWslStorage.EnvironmentRoot, recursive: true);
+        }
     }
 
     [Theory]
@@ -2349,6 +2367,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var path = Path.Combine(Path.GetTempPath(), $"opencode-avalonia-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private static (string EnvironmentRoot, string StorageRoot) CreateManagedWslEnvironmentStorageRoot()
+    {
+        var environmentRoot = CreateTemporaryDirectory();
+        File.WriteAllText(
+            Path.Combine(environmentRoot, "environment-metadata.json"),
+            "{\"schemaVersion\":1,\"installId\":\"source-dev\"}");
+        var storageRoot = Path.Combine(environmentRoot, "runtime-storage");
+        Directory.CreateDirectory(storageRoot);
+        return (environmentRoot, storageRoot);
     }
 
     private static string GetSessionAutosaveDirectory(string storageRoot, string workspacePath, string sessionId)

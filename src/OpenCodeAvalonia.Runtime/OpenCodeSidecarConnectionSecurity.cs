@@ -55,7 +55,11 @@ internal static class OpenCodeSidecarConnectionSecurity
     private static readonly string[] UnsupportedInheritedEnvironmentKeys =
     [
         "OPENCODE_AUTO_SHARE",
+        OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable,
         OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable,
+        OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable,
+        OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable,
+        OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable,
         "OPENCODE_CONFIG_DIR",
         "OPENCODE_DB",
         "OPENCODE_EXPERIMENTAL",

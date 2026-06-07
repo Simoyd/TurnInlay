@@ -320,7 +320,40 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static string? ResolveSidecarEnvironmentRoot(string? storageRoot, OpenCodeRuntimeAcquisitionKind acquisitionKind)
     {
         if (acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+            || acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
             || string.IsNullOrWhiteSpace(storageRoot))
+        {
+            return null;
+        }
+
+        var environmentRoot = ResolveVersionedEnvironmentRoot(storageRoot);
+        return environmentRoot is null ? null : Path.Combine(environmentRoot, "sidecar-state");
+    }
+
+    private static OpenCodeManagedWslStateScope? ResolveManagedWslStateScope(string? storageRoot, OpenCodeRuntimeAcquisitionKind acquisitionKind)
+    {
+        if (acquisitionKind != OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            return null;
+        }
+
+        var environmentRoot = ResolveVersionedEnvironmentRoot(storageRoot)
+            ?? throw new InvalidOperationException(
+                "Managed WSL acquisition requires a versioned OpenCodeAvalonia environment storage root with environment-metadata.json so mutable sidecar state can be isolated under the WSL user's native Linux state directory.");
+        var labelSource = TryReadEnvironmentInstallId(environmentRoot);
+        if (string.IsNullOrWhiteSpace(labelSource))
+        {
+            labelSource = Path.GetFileName(environmentRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        }
+
+        var label = CreateSafeManagedWslStateLabel(labelSource);
+        var rootHash = ComputeManagedWslEnvironmentRootHash(environmentRoot);
+        return new OpenCodeManagedWslStateScope(OpenCodeManagedWslStateScope.CurrentLayoutVersion, label, rootHash);
+    }
+
+    private static string? ResolveVersionedEnvironmentRoot(string? storageRoot)
+    {
+        if (string.IsNullOrWhiteSpace(storageRoot))
         {
             return null;
         }
@@ -333,7 +366,71 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        return Path.Combine(environmentRoot, "sidecar-state");
+        return environmentRoot;
+    }
+
+    private static string? TryReadEnvironmentInstallId(string environmentRoot)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(environmentRoot, "environment-metadata.json")));
+            if (document.RootElement.TryGetProperty("installId", out var installId)
+                && installId.ValueKind == JsonValueKind.String)
+            {
+                return installId.GetString();
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private static string CreateSafeManagedWslStateLabel(string? value)
+    {
+        var source = string.IsNullOrWhiteSpace(value) ? "environment" : value.Trim();
+        var builder = new StringBuilder(source.Length);
+        var previousWasSeparator = false;
+        foreach (var character in source)
+        {
+            if (char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-')
+            {
+                builder.Append(char.ToLowerInvariant(character));
+                previousWasSeparator = false;
+                continue;
+            }
+
+            if (!previousWasSeparator)
+            {
+                builder.Append('-');
+                previousWasSeparator = true;
+            }
+        }
+
+        var label = builder.ToString().Trim('.', '-', '_');
+        if (label.Length == 0 || label is "." or "..")
+        {
+            return "environment";
+        }
+
+        return label.Length <= 96 ? label : label[..96].Trim('.', '-', '_');
+    }
+
+    private static string ComputeManagedWslEnvironmentRootHash(string environmentRoot)
+    {
+        var normalized = Path.GetFullPath(environmentRoot)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (OperatingSystem.IsWindows())
+        {
+            normalized = normalized.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+            if (normalized.Length >= 2 && normalized[1] == ':')
+            {
+                normalized = char.ToUpperInvariant(normalized[0]) + normalized[1..];
+            }
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
     private static OpenCodeRuntimeAcquisitionKind ResolveAcquisitionKind(OpenCodeRuntimeConfiguration configuration)
@@ -528,7 +625,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _executionTarget.Authority,
                             OpenCodeRuntimeStreamDiagnostics.IsEnabled(),
                             OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
-                            ResolveSidecarEnvironmentRoot(_storageRoot, _acquisitionKind)),
+                            ResolveSidecarEnvironmentRoot(_storageRoot, _acquisitionKind),
+                            ResolveManagedWslStateScope(_storageRoot, _acquisitionKind)),
                         cancellationToken).ConfigureAwait(false);
                     var endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                         _serverLease.Endpoint,

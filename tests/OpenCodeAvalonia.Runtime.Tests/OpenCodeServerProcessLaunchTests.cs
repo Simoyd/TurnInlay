@@ -121,6 +121,44 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void ManagedWslLeaseKeyIncludesStateScopeWithoutPathNormalizingWindowsStorage()
+    {
+        var scopeA = CreateManagedWslStateScope("source-dev", new string('A', 64));
+        var scopeB = CreateManagedWslStateScope("source-dev", new string('B', 64));
+        var requestA = new OpenCodeSidecarLeaseRequest(
+            "/repo",
+            "127.0.0.1",
+            0,
+            PureMode: false,
+            OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            OpenCodeRuntimeTargetKind.WslDistro,
+            "Ubuntu-24.04",
+            ManagedWslStateScope: scopeA,
+            SidecarEnvironmentRoot: @"C:\Users\operator\AppData\Local\OpenCodeAvalonia\source-dev\sidecar-state");
+        var requestB = requestA with { ManagedWslStateScope = scopeB };
+
+        var keyA = OpenCodeSidecarLeaseKeyFactory.Create(
+            requestA,
+            "/tmp/opencode",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+        var keyB = OpenCodeSidecarLeaseKeyFactory.Create(
+            requestB,
+            "/tmp/opencode",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+        Assert.NotEqual(keyA, keyB);
+        Assert.Equal(string.Empty, keyA.SidecarEnvironmentRoot);
+        Assert.Equal(scopeA.Identity, keyA.ManagedWslStateScope);
+        Assert.Equal(scopeB.Identity, keyB.ManagedWslStateScope);
+        Assert.Equal(scopeA.Identity, keyA.TargetBucket.ManagedWslStateScope);
+        Assert.Equal(scopeB.Identity, keyB.TargetBucket.ManagedWslStateScope);
+    }
+
+    [Fact]
     public void LeaseKeyFingerprintIncludesInheritedMutableSidecarStateRoots()
     {
         var originalConfigHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
@@ -230,7 +268,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 pureMode: true,
                 credentials,
                 streamDiagnosticsEnabled: true,
-                wslExecutablePath: "wsl.exe");
+                wslExecutablePath: "wsl.exe",
+                managedWslStateScope: CreateManagedWslStateScope());
 
             Assert.Contains("--distribution", launch.StartInfo.ArgumentList);
             Assert.Contains("Ubuntu", launch.StartInfo.ArgumentList);
@@ -271,10 +310,10 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void ManagedWslLaunchExportsEnvironmentRootForWslPathTranslation()
+    public void ManagedWslLaunchExportsStateScopeWithoutHostPathTranslation()
     {
         var root = Path.Combine(Path.GetTempPath(), "oca-wsl-runtime-test-" + Guid.NewGuid().ToString("N"));
-        var sidecarEnvironmentRoot = Path.Combine(root, "sidecar-state");
+        var scope = CreateManagedWslStateScope("source-dev", new string('C', 64));
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
         try
         {
@@ -288,18 +327,19 @@ public sealed class OpenCodeServerProcessLaunchTests
                 credentials,
                 streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe",
-                sidecarEnvironmentRoot: sidecarEnvironmentRoot);
+                managedWslStateScope: scope);
 
-            Assert.Equal(sidecarEnvironmentRoot, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
-            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "/up", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
-            Assert.DoesNotContain(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "/up", launch.StartInfo.Environment.Keys);
+            Assert.Equal(scope.LayoutVersion, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable]);
+            Assert.Equal(scope.EnvironmentLabel, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable]);
+            Assert.Equal(scope.EnvironmentRootHash, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable]);
+            Assert.False(launch.StartInfo.Environment.ContainsKey(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable));
+            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.DoesNotContain("/up", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.DoesNotContain(launch.StartInfo.Environment.Keys, static key => key.Contains('/', StringComparison.Ordinal));
             Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
+            Assert.False(Directory.Exists(Path.Combine(root, "sidecar-state")));
         }
         finally
         {
@@ -358,7 +398,8 @@ public sealed class OpenCodeServerProcessLaunchTests
             pureMode: false,
             credentials,
             streamDiagnosticsEnabled: false,
-            wslExecutablePath: "wsl.exe");
+            wslExecutablePath: "wsl.exe",
+            managedWslStateScope: CreateManagedWslStateScope());
 
         var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-lc") + 1;
         Assert.Equal(request.Port.ToString(), launch.StartInfo.ArgumentList[scriptIndex + 4]);
@@ -387,6 +428,26 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void ManagedWslRunnerLaunchRejectsMissingStateScopeAtBoundary()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+                "Ubuntu-24.04",
+                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "managed WSL test sidecar",
+                "127.0.0.1",
+                18080,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false,
+                wslExecutablePath: "wsl.exe"));
+
+        Assert.Contains("requires a versioned state scope", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ManagedWslRunnerScriptContainsTargetedReadinessAndCleanupShape()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
@@ -400,7 +461,8 @@ public sealed class OpenCodeServerProcessLaunchTests
             pureMode: true,
             credentials,
             streamDiagnosticsEnabled: true,
-            wslExecutablePath: "wsl.exe");
+            wslExecutablePath: "wsl.exe",
+            managedWslStateScope: CreateManagedWslStateScope());
 
         var script = launch.StartInfo.ArgumentList[launch.StartInfo.ArgumentList.IndexOf("-lc") + 1];
         Assert.StartsWith("set -eu\n", script, StringComparison.Ordinal);
@@ -451,9 +513,20 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
-        Assert.Contains("converted_sidecar_environment_root=$(wslpath -u \"$sidecar_environment_root\" 2>/dev/null || true)", script, StringComparison.Ordinal);
-        Assert.Contains("Managed WSL runner environment root must be an absolute Linux path or convertible to one with wslpath.", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("Managed WSL runner environment root must be an absolute Linux path.'", script, StringComparison.Ordinal);
+        Assert.Contains("state_layout_version=${" + OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencode-avalonia/managed-wsl/$state_layout_version/environments/$state_environment_label/$state_environment_root_hash/sidecar-state", script, StringComparison.Ordinal);
+        Assert.Contains("command -v realpath", script, StringComparison.Ordinal);
+        Assert.Contains("command -v stat", script, StringComparison.Ordinal);
+        Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_environment_root\" 'managed WSL state root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_home\" 'managed WSL HOME root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_config_root\" 'managed WSL config root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_data_root\" 'managed WSL data root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_cache_root\" 'managed WSL cache root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_state_root\" 'managed WSL state child root'", script, StringComparison.Ordinal);
+        Assert.Contains("Managed WSL runner refuses to place mutable state under /mnt or DrvFs.", script, StringComparison.Ordinal);
+        Assert.Contains("Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems.", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("wslpath", script, StringComparison.Ordinal);
         Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
@@ -484,7 +557,8 @@ public sealed class OpenCodeServerProcessLaunchTests
         {
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
             var sidecarEnvPath = Path.Combine(root, "sidecar.env");
-            var sidecarEnvironmentRoot = Path.Combine(root, "sidecar-state");
+            var scope = CreateManagedWslStateScope("source-dev", new string('D', 64));
+            var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
             var sidecar = Path.Combine(root, "fake-opencode.sh");
             await WriteExecutableShellScriptAsync(sidecar,
                 "#!/bin/sh\n" +
@@ -506,7 +580,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "trap 'exit 0' TERM\n" +
                 "while :; do sleep 1; done\n");
 
-            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId, sidecarEnvironmentRoot, sidecarEnvPath);
+            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId, managedWslStateScope: scope, sidecarEnvPath: sidecarEnvPath);
             sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
             await WaitUntilAsync(() => File.Exists(sidecarEnvPath), TimeSpan.FromSeconds(5));
 
@@ -545,7 +619,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public async Task ManagedWslRunnerShellConvertsWindowsEnvironmentRootWithWslpath()
+    public async Task ManagedWslRunnerShellIgnoresLegacyWindowsEnvironmentRootAndUsesNativeStateRoot()
     {
         if (!CanRunLinuxShellProcessGroupTests())
         {
@@ -560,24 +634,10 @@ public sealed class OpenCodeServerProcessLaunchTests
         {
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
             var sidecarEnvPath = Path.Combine(root, "sidecar.env");
-            var wslpathArgsPath = Path.Combine(root, "wslpath.args");
-            var fakeBin = Path.Combine(root, "fake-bin");
-            Directory.CreateDirectory(fakeBin);
-            var fakeWslpath = Path.Combine(fakeBin, "wslpath");
             var windowsRoot = "C:\\Users\\operator\\AppData\\Local\\OpenCode Avalonia\\source-dev\\runtime-storage\\sidecar-state";
-            var convertedRoot = Path.Combine(root, "converted sidecar-state");
+            var scope = CreateManagedWslStateScope("source-dev", new string('E', 64));
+            var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
             var sidecar = Path.Combine(root, "fake-opencode.sh");
-            await WriteExecutableShellScriptAsync(fakeWslpath,
-                "#!/bin/sh\n" +
-                "{\n" +
-                "printf 'argc=%s\\n' \"$#\"\n" +
-                "printf 'arg1=%s\\n' \"${1-}\"\n" +
-                "printf 'arg2=%s\\n' \"${2-}\"\n" +
-                "} > \"$OCA_FAKE_WSLPATH_ARGS\"\n" +
-                "[ \"$#\" = \"2\" ] || exit 4\n" +
-                "[ \"$1\" = \"-u\" ] || exit 5\n" +
-                "[ \"$2\" = \"$OCA_EXPECTED_WINDOWS_ROOT\" ] || exit 6\n" +
-                "printf '%s\\n' \"$OCA_CONVERTED_ENV_ROOT\"\n");
             await WriteExecutableShellScriptAsync(sidecar,
                 "#!/bin/sh\n" +
                 "{\n" +
@@ -590,6 +650,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
                 "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
                 "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "printf '" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
@@ -601,43 +662,35 @@ public sealed class OpenCodeServerProcessLaunchTests
                 sidecar,
                 sidecarPidPath,
                 launchId,
-                windowsRoot,
-                sidecarEnvPath,
-                fakeBin,
-                new Dictionary<string, string>(StringComparer.Ordinal)
+                managedWslStateScope: scope,
+                sidecarEnvPath: sidecarEnvPath,
+                additionalEnvironment: new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["OCA_FAKE_WSLPATH_ARGS"] = wslpathArgsPath,
-                    ["OCA_EXPECTED_WINDOWS_ROOT"] = windowsRoot,
-                    ["OCA_CONVERTED_ENV_ROOT"] = convertedRoot,
+                    [OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable] = windowsRoot,
                 });
             sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
             await WaitUntilAsync(() => File.Exists(sidecarEnvPath), TimeSpan.FromSeconds(5));
-            await WaitUntilAsync(() => File.Exists(wslpathArgsPath), TimeSpan.FromSeconds(5));
-
-            var wslpathArgs = File.ReadAllLines(wslpathArgsPath)
-                .Select(static line => line.Split('=', 2))
-                .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
-            Assert.Equal("2", wslpathArgs["argc"]);
-            Assert.Equal("-u", wslpathArgs["arg1"]);
-            Assert.Equal(windowsRoot, wslpathArgs["arg2"]);
 
             var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
                 .Select(static line => line.Split('=', 2))
                 .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
-            Assert.Equal(Path.Combine(convertedRoot, "home"), sidecarEnv["HOME"]);
-            Assert.Equal(Path.Combine(convertedRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
-            Assert.Equal(Path.Combine(convertedRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
-            Assert.Equal(Path.Combine(convertedRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
-            Assert.Equal(Path.Combine(convertedRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
-            Assert.Equal(Path.Combine(convertedRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
-            Assert.Equal(Path.Combine(convertedRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
-            Assert.Equal(Path.Combine(convertedRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
-            Assert.Equal(convertedRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
-            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "home")));
-            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "config")));
-            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "data")));
-            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "cache")));
-            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "state")));
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(sidecarEnvironmentRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
+            Assert.DoesNotContain("/mnt/c", sidecarEnv["OPENCODE_DB"], StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(windowsRoot, sidecarEnv["OPENCODE_DB"], StringComparison.Ordinal);
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
         }
         finally
         {
@@ -654,7 +707,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public async Task ManagedWslRunnerShellFailsClosedWhenEnvironmentRootCannotBeConverted()
+    public async Task ManagedWslRunnerShellFailsClosedWhenStateScopeIsMissing()
     {
         if (!CanRunLinuxShellProcessGroupTests())
         {
@@ -662,15 +715,10 @@ public sealed class OpenCodeServerProcessLaunchTests
         }
 
         var root = CreateTemporaryDirectory();
-        const string launchId = "oca-envroot-wslpath-fail";
+        const string launchId = "oca-state-scope-missing";
         try
         {
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
-            var fakeBin = Path.Combine(root, "fake-bin");
-            Directory.CreateDirectory(fakeBin);
-            await WriteExecutableShellScriptAsync(Path.Combine(fakeBin, "wslpath"),
-                "#!/bin/sh\n" +
-                "printf '%s\\n' 'relative/not-absolute'\n");
             var sidecar = Path.Combine(root, "fake-opencode.sh");
             await WriteExecutableShellScriptAsync(sidecar,
                 "#!/bin/sh\n" +
@@ -682,13 +730,132 @@ public sealed class OpenCodeServerProcessLaunchTests
                 sidecar,
                 sidecarPidPath,
                 launchId,
-                "C:\\Users\\operator\\OpenCode Avalonia\\sidecar-state",
-                pathPrefix: fakeBin);
+                includeManagedWslStateScope: false);
             await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.NotEqual(0, runner.ExitCode);
             var stderr = await runner.StandardError.ReadToEndAsync();
-            Assert.Contains("Managed WSL runner environment root must be an absolute Linux path or convertible to one with wslpath.", stderr, StringComparison.Ordinal);
+            Assert.Contains("Managed WSL runner requires a supported state layout version.", stderr, StringComparison.Ordinal);
+            Assert.False(File.Exists(sidecarPidPath));
+        }
+        finally
+        {
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellFailsClosedWhenNativeStateBasisIsDrvFsMount()
+    {
+        if (!CanRunLinuxShellProcessGroupTests())
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        const string launchId = "oca-state-home-mnt";
+        try
+        {
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "while :; do sleep 1; done\n");
+
+            using var runner = StartGeneratedRunner(
+                root,
+                sidecar,
+                sidecarPidPath,
+                launchId,
+                homeRoot: "/mnt/c/Users/operator");
+            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotEqual(0, runner.ExitCode);
+            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
+            Assert.False(File.Exists(sidecarPidPath));
+        }
+        finally
+        {
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellFailsClosedWhenExistingStateAncestorResolvesUnderMnt()
+    {
+        if (!CanRunLinuxShellProcessGroupTests() || !Directory.Exists("/mnt"))
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        const string launchId = "oca-state-ancestor-mnt";
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(root, ".local"), "/mnt");
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "while :; do sleep 1; done\n");
+
+            using var runner = StartGeneratedRunner(
+                root,
+                sidecar,
+                sidecarPidPath,
+                launchId);
+            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotEqual(0, runner.ExitCode);
+            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
+            Assert.False(File.Exists(sidecarPidPath));
+        }
+        finally
+        {
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellFailsClosedWhenExportedChildRootResolvesUnderMnt()
+    {
+        if (!CanRunLinuxShellProcessGroupTests() || !Directory.Exists("/mnt"))
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        const string launchId = "oca-state-child-mnt";
+        try
+        {
+            var scope = CreateManagedWslStateScope("source-dev", new string('F', 64));
+            var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
+            Directory.CreateDirectory(sidecarEnvironmentRoot);
+            var mntTarget = Directory.Exists("/mnt/c") ? "/mnt/c" : "/mnt";
+            Directory.CreateSymbolicLink(Path.Combine(sidecarEnvironmentRoot, "config"), mntTarget);
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "while :; do sleep 1; done\n");
+
+            using var runner = StartGeneratedRunner(
+                root,
+                sidecar,
+                sidecarPidPath,
+                launchId,
+                managedWslStateScope: scope);
+            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotEqual(0, runner.ExitCode);
+            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
+            Assert.Contains("managed WSL config root", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
         }
         finally
@@ -810,7 +977,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 pureMode: false,
                 credentials,
                 streamDiagnosticsEnabled: false,
-                wslExecutablePath);
+                wslExecutablePath,
+                CreateManagedWslStateScope());
 
             runner = OpenCodeManagedSidecarProcessLauncher.Start(launch.StartInfo, launch.Description);
             var ready = await WaitForRunnerReadyLineAsync(runner.StandardOutput, TimeSpan.FromSeconds(20)).ConfigureAwait(false);
@@ -852,7 +1020,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 pureMode: false,
                 credentials,
                 streamDiagnosticsEnabled: false,
-                wslExecutablePath: "wsl.exe");
+                wslExecutablePath: "wsl.exe",
+                managedWslStateScope: CreateManagedWslStateScope());
 
             Assert.True(
                 OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMilliseconds
@@ -1123,6 +1292,31 @@ public sealed class OpenCodeServerProcessLaunchTests
             : "/opencode-test/opencode";
     }
 
+    private static OpenCodeManagedWslStateScope CreateManagedWslStateScope(
+        string environmentLabel = "source-dev",
+        string? environmentRootHash = null)
+    {
+        return new OpenCodeManagedWslStateScope(
+            OpenCodeManagedWslStateScope.CurrentLayoutVersion,
+            environmentLabel,
+            environmentRootHash ?? new string('A', 64));
+    }
+
+    private static string GetExpectedManagedWslStateRoot(string homeRoot, OpenCodeManagedWslStateScope scope)
+    {
+        return Path.Combine(
+            homeRoot,
+            ".local",
+            "state",
+            "opencode-avalonia",
+            "managed-wsl",
+            scope.LayoutVersion,
+            "environments",
+            scope.EnvironmentLabel,
+            scope.EnvironmentRootHash,
+            "sidecar-state");
+    }
+
     private static OpenCodeSidecarLaunch CreateFakeServerLaunch(Uri reportedEndpoint, int expectedPort)
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
@@ -1232,6 +1426,8 @@ public sealed class OpenCodeServerProcessLaunchTests
             && Directory.Exists("/proc")
             && File.Exists("/bin/sh")
             && File.Exists("/bin/sleep")
+            && ResolveUtilityPath("realpath") is not null
+            && ResolveUtilityPath("stat") is not null
             && ResolveSetsidPath() is not null;
     }
 
@@ -1405,10 +1601,12 @@ public sealed class OpenCodeServerProcessLaunchTests
         string sidecarPath,
         string sidecarPidPath,
         string launchId,
-        string? sidecarEnvironmentRoot = null,
+        OpenCodeManagedWslStateScope? managedWslStateScope = null,
         string? sidecarEnvPath = null,
         string? pathPrefix = null,
-        IReadOnlyDictionary<string, string>? additionalEnvironment = null)
+        IReadOnlyDictionary<string, string>? additionalEnvironment = null,
+        string? homeRoot = null,
+        bool includeManagedWslStateScope = true)
     {
         var setsidPath = ResolveSetsidPath() ?? throw new InvalidOperationException("setsid is required for this Linux shell test.");
         var startInfo = new ProcessStartInfo
@@ -1422,12 +1620,16 @@ public sealed class OpenCodeServerProcessLaunchTests
         };
         startInfo.Environment["XDG_RUNTIME_DIR"] = runtimeRoot;
         startInfo.Environment["OCA_FAKE_PID_FILE"] = sidecarPidPath;
+        startInfo.Environment["HOME"] = homeRoot ?? runtimeRoot;
         startInfo.Environment["PATH"] = string.IsNullOrWhiteSpace(pathPrefix)
             ? "/usr/bin:/bin"
             : pathPrefix + ":/usr/bin:/bin";
-        if (!string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        if (includeManagedWslStateScope)
         {
-            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable] = sidecarEnvironmentRoot;
+            var scope = managedWslStateScope ?? CreateManagedWslStateScope();
+            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable] = scope.LayoutVersion;
+            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable] = scope.EnvironmentLabel;
+            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable] = scope.EnvironmentRootHash;
         }
 
         if (!string.IsNullOrWhiteSpace(sidecarEnvPath))
@@ -1483,6 +1685,18 @@ public sealed class OpenCodeServerProcessLaunchTests
             : File.Exists("/bin/setsid")
                 ? "/bin/setsid"
                 : null;
+    }
+
+    private static string? ResolveUtilityPath(string executableName)
+    {
+        var usrBinPath = Path.Combine("/usr/bin", executableName);
+        if (File.Exists(usrBinPath))
+        {
+            return usrBinPath;
+        }
+
+        var binPath = Path.Combine("/bin", executableName);
+        return File.Exists(binPath) ? binPath : null;
     }
 
     private static async Task<int> WaitForPidFileAsync(string path, TimeSpan timeout)

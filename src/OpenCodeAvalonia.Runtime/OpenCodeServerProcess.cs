@@ -213,7 +213,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled,
         string? wslExecutablePath = null,
-        string? sidecarEnvironmentRoot = null)
+        OpenCodeManagedWslStateScope? managedWslStateScope = null)
     {
         return OpenCodeManagedWslRunnerSupervisor.CreateLaunch(
             distro,
@@ -225,7 +225,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             credentials,
             streamDiagnosticsEnabled,
             wslExecutablePath,
-            sidecarEnvironmentRoot);
+            managedWslStateScope);
     }
 
     private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
@@ -233,6 +233,12 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         CancellationToken cancellationToken)
     {
         var launchRequest = ResolveManagedWslPortIfNeeded(request);
+        if (launchRequest.ManagedWslStateScope is null)
+        {
+            throw new InvalidOperationException(
+                "Managed WSL sidecar provisioning requires a versioned state scope before resolving or installing the Linux sidecar; refusing to fall back to the distro user's default OpenCode config/state.");
+        }
+
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
             request.TargetAuthority,
@@ -246,7 +252,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             launchRequest.PureMode,
             credentials,
             launchRequest.StreamDiagnosticsEnabled,
-            sidecarEnvironmentRoot: launchRequest.SidecarEnvironmentRoot);
+            managedWslStateScope: launchRequest.ManagedWslStateScope);
 
         return new OpenCodeSidecarLaunch(
             launch.StartInfo,

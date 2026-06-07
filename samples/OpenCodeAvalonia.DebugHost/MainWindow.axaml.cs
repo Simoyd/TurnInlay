@@ -262,7 +262,19 @@ public partial class MainWindow : Window
 
         string? storageRoot = null;
         var persistenceOptions = OpenCodePersistenceOptions.Disabled;
-        if (AutosaveEnabled)
+        if (acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            try
+            {
+                storageRoot = EnsureManagedWslDebugEnvironmentStorageRoot(StorageRoot);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = $"Managed WSL storage root is invalid: {ex.Message}";
+                return false;
+            }
+        }
+        else if (AutosaveEnabled)
         {
             try
             {
@@ -274,7 +286,10 @@ public partial class MainWindow : Window
                 errorMessage = $"Storage root is invalid: {ex.Message}";
                 return false;
             }
+        }
 
+        if (AutosaveEnabled)
+        {
             persistenceOptions = new OpenCodePersistenceOptions
             {
                 Enabled = true,
@@ -1079,6 +1094,37 @@ public partial class MainWindow : Window
         }
 
         return Path.GetFullPath(path);
+    }
+
+    private static string EnsureManagedWslDebugEnvironmentStorageRoot(string configuredStorageRoot)
+    {
+        var candidateStorageRoot = NormalizePath(configuredStorageRoot);
+        var candidateEnvironmentRoot = Directory.GetParent(candidateStorageRoot)?.FullName;
+        if (!string.IsNullOrWhiteSpace(candidateEnvironmentRoot)
+            && File.Exists(Path.Combine(candidateEnvironmentRoot, "environment-metadata.json")))
+        {
+            Directory.CreateDirectory(candidateStorageRoot);
+            return candidateStorageRoot;
+        }
+
+        var environmentRoot = Path.Combine(candidateStorageRoot, "source-dev");
+        Directory.CreateDirectory(environmentRoot);
+        var metadata = new
+        {
+            schemaVersion = 1,
+            profile = "SourceDev",
+            environmentRootKind = "source-dev",
+            installId = "source-dev",
+            appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "unknown",
+            validationCaveats = "DebugHost source/dev profile; not a packaged release artifact",
+            lastObservedUtc = DateTimeOffset.UtcNow,
+        };
+        File.WriteAllText(
+            Path.Combine(environmentRoot, "environment-metadata.json"),
+            JsonSerializer.Serialize(metadata, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
+        var storageRoot = Path.Combine(environmentRoot, "runtime-storage");
+        Directory.CreateDirectory(storageRoot);
+        return storageRoot;
     }
 
     private static string TrimForLog(string text)

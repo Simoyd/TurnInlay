@@ -27,12 +27,24 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     string? TargetAuthority = null,
     bool StreamDiagnosticsEnabled = false,
     string StreamDiagnosticsSchemaMarker = OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
-    string? SidecarEnvironmentRoot = null);
+    string? SidecarEnvironmentRoot = null,
+    OpenCodeManagedWslStateScope? ManagedWslStateScope = null);
+
+internal sealed record OpenCodeManagedWslStateScope(
+    string LayoutVersion,
+    string EnvironmentLabel,
+    string EnvironmentRootHash)
+{
+    public const string CurrentLayoutVersion = "v1";
+
+    public string Identity => string.Join(':', LayoutVersion, EnvironmentLabel, EnvironmentRootHash);
+}
 
 internal sealed record OpenCodeSidecarTargetLeaseBucket(
     OpenCodeRuntimeAcquisitionKind AcquisitionKind,
     OpenCodeRuntimeTargetKind TargetKind,
-    string TargetAuthority);
+    string TargetAuthority,
+    string ManagedWslStateScope = "");
 
 internal sealed record OpenCodeSidecarLeaseKey(
     OpenCodeSidecarTargetLeaseBucket TargetBucket,
@@ -46,7 +58,8 @@ internal sealed record OpenCodeSidecarLeaseKey(
     bool StreamDiagnosticsEnabled,
     string StreamDiagnosticsSchemaMarker,
     string LaunchEnvironmentFingerprint,
-    string SidecarEnvironmentRoot = "");
+    string SidecarEnvironmentRoot = "",
+    string ManagedWslStateScope = "");
 
 internal sealed record OpenCodeSidecarLaunchResolutionKey(
     OpenCodeSidecarTargetLeaseBucket TargetBucket,
@@ -58,7 +71,8 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string DevSourceWorkspacePath,
     string RuntimeAssetRoot,
     string LaunchEnvironmentFingerprint,
-    string SidecarEnvironmentRoot = "");
+    string SidecarEnvironmentRoot = "",
+    string ManagedWslStateScope = "");
 
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
@@ -636,7 +650,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             devSourceEnabled ? normalizedWorkspacePath : string.Empty,
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
             OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
-            NormalizeSidecarEnvironmentRoot(request.SidecarEnvironmentRoot));
+            NormalizeSidecarEnvironmentRoot(request),
+            NormalizeManagedWslStateScope(request.ManagedWslStateScope));
     }
 
     internal static OpenCodeSidecarTargetLeaseBucket CreateTargetBucket(OpenCodeSidecarLeaseRequest request)
@@ -644,7 +659,10 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         return new OpenCodeSidecarTargetLeaseBucket(
             request.AcquisitionKind,
             request.TargetKind,
-            string.IsNullOrWhiteSpace(request.TargetAuthority) ? string.Empty : request.TargetAuthority.Trim());
+            string.IsNullOrWhiteSpace(request.TargetAuthority) ? string.Empty : request.TargetAuthority.Trim(),
+            request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                ? NormalizeManagedWslStateScope(request.ManagedWslStateScope)
+                : string.Empty);
     }
 
     private static bool IsDevSourceLaunchEnabled()
@@ -655,12 +673,29 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
                || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static string NormalizeSidecarEnvironmentRoot(OpenCodeSidecarLeaseRequest request)
+    {
+        if (request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+        {
+            return string.Empty;
+        }
+
+        return NormalizeSidecarEnvironmentRoot(request.SidecarEnvironmentRoot);
+    }
+
     internal static string NormalizeSidecarEnvironmentRoot(string? sidecarEnvironmentRoot)
     {
         return string.IsNullOrWhiteSpace(sidecarEnvironmentRoot)
             ? string.Empty
             : Path.GetFullPath(sidecarEnvironmentRoot)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    internal static string NormalizeManagedWslStateScope(OpenCodeManagedWslStateScope? stateScope)
+    {
+        return stateScope is null
+            ? string.Empty
+            : stateScope.Identity;
     }
 
     private sealed class LaunchResolutionEntry(OpenCodeSidecarLaunchResolutionKey key)
@@ -869,7 +904,8 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             request.StreamDiagnosticsEnabled,
             request.StreamDiagnosticsSchemaMarker,
             CreateLaunchEnvironmentFingerprint(),
-            OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request.SidecarEnvironmentRoot));
+            OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request),
+            OpenCodeSharedSidecarLeaseManager.NormalizeManagedWslStateScope(request.ManagedWslStateScope));
     }
 
     internal static string CreateLaunchEnvironmentFingerprint()
