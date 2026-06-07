@@ -236,7 +236,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         if (launchRequest.ManagedWslStateScope is null)
         {
             throw new InvalidOperationException(
-                "Managed WSL sidecar provisioning requires a versioned state scope before resolving or installing the Linux sidecar; refusing to fall back to the distro user's default OpenCode config/state.");
+                "Managed WSL sidecar provisioning requires a state label before resolving or installing the Linux sidecar; refusing to fall back to the distro user's default OpenCode config/state.");
         }
 
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();

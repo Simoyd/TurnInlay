@@ -121,10 +121,10 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void ManagedWslLeaseKeyIncludesStateScopeWithoutPathNormalizingWindowsStorage()
+    public void ManagedWslLeaseKeyIncludesStateLabelWithoutPathNormalizingWindowsStorage()
     {
-        var scopeA = CreateManagedWslStateScope("source-dev", new string('A', 64));
-        var scopeB = CreateManagedWslStateScope("source-dev", new string('B', 64));
+        var scopeA = CreateManagedWslStateScope("source-dev");
+        var scopeB = CreateManagedWslStateScope("main");
         var requestA = new OpenCodeSidecarLeaseRequest(
             "/repo",
             "127.0.0.1",
@@ -313,7 +313,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     public void ManagedWslLaunchExportsStateScopeWithoutHostPathTranslation()
     {
         var root = Path.Combine(Path.GetTempPath(), "oca-wsl-runtime-test-" + Guid.NewGuid().ToString("N"));
-        var scope = CreateManagedWslStateScope("source-dev", new string('C', 64));
+        var scope = CreateManagedWslStateScope("source-dev");
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
         try
         {
@@ -329,13 +329,11 @@ public sealed class OpenCodeServerProcessLaunchTests
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: scope);
 
-            Assert.Equal(scope.LayoutVersion, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable]);
             Assert.Equal(scope.EnvironmentLabel, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable]);
-            Assert.Equal(scope.EnvironmentRootHash, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable]);
             Assert.False(launch.StartInfo.Environment.ContainsKey(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable));
-            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
-            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.DoesNotContain("OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.DoesNotContain("OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.DoesNotContain("/up", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.DoesNotContain(launch.StartInfo.Environment.Keys, static key => key.Contains('/', StringComparison.Ordinal));
             Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
@@ -428,7 +426,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void ManagedWslRunnerLaunchRejectsMissingStateScopeAtBoundary()
+    public void ManagedWslRunnerLaunchRejectsMissingStateLabelAtBoundary()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
 
@@ -444,7 +442,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe"));
 
-        Assert.Contains("requires a versioned state scope", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("requires a state label", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -513,8 +511,11 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
-        Assert.Contains("state_layout_version=${" + OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
-        Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencode-avalonia/managed-wsl/$state_layout_version/environments/$state_environment_label/$state_environment_root_hash/sidecar-state", script, StringComparison.Ordinal);
+        Assert.Contains("state_environment_label=${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencode-avalonia/$state_environment_label/sidecar-state", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("state_layout_version", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("state_environment_root_hash", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("managed-wsl/$state_layout_version", script, StringComparison.Ordinal);
         Assert.Contains("command -v realpath", script, StringComparison.Ordinal);
         Assert.Contains("command -v stat", script, StringComparison.Ordinal);
         Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", script, StringComparison.Ordinal);
@@ -557,7 +558,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         {
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
             var sidecarEnvPath = Path.Combine(root, "sidecar.env");
-            var scope = CreateManagedWslStateScope("source-dev", new string('D', 64));
+            var scope = CreateManagedWslStateScope("source-dev");
             var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
             var sidecar = Path.Combine(root, "fake-opencode.sh");
             await WriteExecutableShellScriptAsync(sidecar,
@@ -635,7 +636,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             var sidecarPidPath = Path.Combine(root, "sidecar.pid");
             var sidecarEnvPath = Path.Combine(root, "sidecar.env");
             var windowsRoot = "C:\\Users\\operator\\AppData\\Local\\OpenCode Avalonia\\source-dev\\runtime-storage\\sidecar-state";
-            var scope = CreateManagedWslStateScope("source-dev", new string('E', 64));
+            var scope = CreateManagedWslStateScope("source-dev");
             var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
             var sidecar = Path.Combine(root, "fake-opencode.sh");
             await WriteExecutableShellScriptAsync(sidecar,
@@ -735,7 +736,7 @@ public sealed class OpenCodeServerProcessLaunchTests
 
             Assert.NotEqual(0, runner.ExitCode);
             var stderr = await runner.StandardError.ReadToEndAsync();
-            Assert.Contains("Managed WSL runner requires a supported state layout version.", stderr, StringComparison.Ordinal);
+            Assert.Contains("Managed WSL runner state environment label is invalid.", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
         }
         finally
@@ -832,7 +833,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         const string launchId = "oca-state-child-mnt";
         try
         {
-            var scope = CreateManagedWslStateScope("source-dev", new string('F', 64));
+            var scope = CreateManagedWslStateScope("source-dev");
             var sidecarEnvironmentRoot = GetExpectedManagedWslStateRoot(root, scope);
             Directory.CreateDirectory(sidecarEnvironmentRoot);
             var mntTarget = Directory.Exists("/mnt/c") ? "/mnt/c" : "/mnt";
@@ -1293,13 +1294,9 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     private static OpenCodeManagedWslStateScope CreateManagedWslStateScope(
-        string environmentLabel = "source-dev",
-        string? environmentRootHash = null)
+        string environmentLabel = "source-dev")
     {
-        return new OpenCodeManagedWslStateScope(
-            OpenCodeManagedWslStateScope.CurrentLayoutVersion,
-            environmentLabel,
-            environmentRootHash ?? new string('A', 64));
+        return new OpenCodeManagedWslStateScope(environmentLabel);
     }
 
     private static string GetExpectedManagedWslStateRoot(string homeRoot, OpenCodeManagedWslStateScope scope)
@@ -1309,11 +1306,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             ".local",
             "state",
             "opencode-avalonia",
-            "managed-wsl",
-            scope.LayoutVersion,
-            "environments",
             scope.EnvironmentLabel,
-            scope.EnvironmentRootHash,
             "sidecar-state");
     }
 
@@ -1627,9 +1620,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         if (includeManagedWslStateScope)
         {
             var scope = managedWslStateScope ?? CreateManagedWslStateScope();
-            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateLayoutVersionEnvironmentVariable] = scope.LayoutVersion;
             startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable] = scope.EnvironmentLabel;
-            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentRootHashEnvironmentVariable] = scope.EnvironmentRootHash;
         }
 
         if (!string.IsNullOrWhiteSpace(sidecarEnvPath))

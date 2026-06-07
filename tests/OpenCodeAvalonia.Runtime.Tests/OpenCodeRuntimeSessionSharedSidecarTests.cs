@@ -104,7 +104,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             Assert.Equal("Ubuntu", request.TargetAuthority);
             Assert.Equal("/home/operator/repo", request.NormalizedWorkspacePath);
             Assert.NotNull(request.ManagedWslStateScope);
-            Assert.Equal(OpenCodeManagedWslStateScope.CurrentLayoutVersion, request.ManagedWslStateScope!.LayoutVersion);
+            Assert.Equal("source-dev", request.ManagedWslStateScope!.EnvironmentLabel);
             Assert.Contains("/home/operator/repo", server.WorkspaceHeaders);
             Assert.DoesNotContain(@"\\wsl.localhost\Ubuntu\home\operator\repo", server.WorkspaceHeaders);
             Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, session.AcquisitionKind);

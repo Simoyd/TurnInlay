@@ -10,9 +10,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
     internal const string ChildOutputPrefix = "__OCA_MANAGED_WSL_CHILD__";
     internal const string ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS";
     internal const string SidecarEnvironmentRootEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT";
-    internal const string StateLayoutVersionEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION";
     internal const string StateEnvironmentLabelEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL";
-    internal const string StateEnvironmentRootHashEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH";
     internal const int RunnerTerminateThenKillBudgetMilliseconds = 5000;
     internal const int RunnerTerminatePollIntervalMilliseconds = 100;
     internal const int RunnerTerminatePollCount = RunnerTerminateThenKillBudgetMilliseconds / RunnerTerminatePollIntervalMilliseconds;
@@ -92,25 +90,18 @@ internal static class OpenCodeManagedWslRunnerSupervisor
     {
         if (managedWslStateScope is null)
         {
-            throw new InvalidOperationException("Managed WSL runner launch requires a versioned state scope; refusing to fall back to the distro user's default OpenCode config/state.");
+            throw new InvalidOperationException("Managed WSL runner launch requires a state label; refusing to fall back to the distro user's default OpenCode config/state.");
         }
 
-        if (!string.Equals(managedWslStateScope.LayoutVersion, OpenCodeManagedWslStateScope.CurrentLayoutVersion, StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(managedWslStateScope.EnvironmentLabel)
+        if (string.IsNullOrWhiteSpace(managedWslStateScope.EnvironmentLabel)
             || managedWslStateScope.EnvironmentLabel is "." or ".."
-            || managedWslStateScope.EnvironmentLabel.Any(static character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-'))
-            || managedWslStateScope.EnvironmentRootHash.Length != 64
-            || managedWslStateScope.EnvironmentRootHash.Any(static character => !Uri.IsHexDigit(character)))
+            || managedWslStateScope.EnvironmentLabel.Any(static character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-')))
         {
             throw new InvalidOperationException("Managed WSL runner launch received an invalid state scope identity.");
         }
 
-        startInfo.Environment[StateLayoutVersionEnvironmentVariable] = managedWslStateScope.LayoutVersion;
         startInfo.Environment[StateEnvironmentLabelEnvironmentVariable] = managedWslStateScope.EnvironmentLabel;
-        startInfo.Environment[StateEnvironmentRootHashEnvironmentVariable] = managedWslStateScope.EnvironmentRootHash;
-        OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, StateLayoutVersionEnvironmentVariable);
         OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, StateEnvironmentLabelEnvironmentVariable);
-        OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, StateEnvironmentRootHashEnvironmentVariable);
     }
 
     internal static bool TryParseReadiness(string line, out Uri endpoint)
@@ -180,13 +171,8 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "case \"$diagnostics\" in 0|1) ;; *) fail 'Managed WSL runner diagnostics flag is invalid.' ;; esac",
             "case \"$launch_id\" in oca-[A-Za-z0-9]*) ;; *) fail 'Managed WSL runner launch id is invalid.' ;; esac",
             "umask 077",
-            "state_layout_version=${" + StateLayoutVersionEnvironmentVariable + ":-}",
             "state_environment_label=${" + StateEnvironmentLabelEnvironmentVariable + ":-}",
-            "state_environment_root_hash=${" + StateEnvironmentRootHashEnvironmentVariable + ":-}",
-            "[ \"$state_layout_version\" = '" + OpenCodeManagedWslStateScope.CurrentLayoutVersion + "' ] || fail 'Managed WSL runner requires a supported state layout version.'",
             "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'Managed WSL runner state environment label is invalid.' ;; esac",
-            "[ ${#state_environment_root_hash} -eq 64 ] || fail 'Managed WSL runner state environment root hash is invalid.'",
-            "case \"$state_environment_root_hash\" in *[!0-9A-Fa-f]*) fail 'Managed WSL runner state environment root hash is invalid.' ;; esac",
             "command -v realpath >/dev/null 2>&1 || fail 'Managed WSL runner requires realpath to validate native Linux state storage.'",
             "command -v stat >/dev/null 2>&1 || fail 'Managed WSL runner requires stat to validate native Linux state storage.'",
             "verify_native_state_path() { state_path=$1; state_description=$2; [ -d \"$state_path\" ] || fail \"Managed WSL runner requires $state_description to name an existing native Linux directory.\"; resolved_state_path=$(realpath \"$state_path\" 2>/dev/null) || fail \"Managed WSL runner could not resolve $state_description.\"; [ -n \"$resolved_state_path\" ] || fail \"Managed WSL runner could not resolve $state_description.\"; case \"$resolved_state_path\" in /mnt|/mnt/*) fail \"Managed WSL runner refuses to place mutable state under /mnt or DrvFs. Path: $state_description.\" ;; esac; state_path_fs=$(stat -f -c %T \"$resolved_state_path\" 2>/dev/null) || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; [ -n \"$state_path_fs\" ] || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; case \"$state_path_fs\" in drvfs|9p) fail \"Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems. Path: $state_description.\" ;; esac; }",
@@ -196,7 +182,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "case \"$native_home\" in /*) ;; *) fail 'Managed WSL runner requires HOME to be an absolute native Linux path.' ;; esac",
             "case \"$native_home\" in /mnt|/mnt/*) fail 'Managed WSL runner refuses to place mutable state under /mnt or DrvFs.' ;; esac",
             "verify_native_state_path \"$native_home\" 'HOME'",
-            "sidecar_environment_root=$native_home/.local/state/opencode-avalonia/managed-wsl/$state_layout_version/environments/$state_environment_label/$state_environment_root_hash/sidecar-state",
+            "sidecar_environment_root=$native_home/.local/state/opencode-avalonia/$state_environment_label/sidecar-state",
             "case \"$sidecar_environment_root\" in /mnt|/mnt/*) fail 'Managed WSL runner refuses to place mutable state under /mnt or DrvFs.' ;; esac",
             "verify_existing_state_ancestors \"$sidecar_environment_root\"",
             "sidecar_config_root=$sidecar_environment_root/config",

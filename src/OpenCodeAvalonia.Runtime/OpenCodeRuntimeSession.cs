@@ -347,8 +347,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var label = CreateSafeManagedWslStateLabel(labelSource);
-        var rootHash = ComputeManagedWslEnvironmentRootHash(environmentRoot);
-        return new OpenCodeManagedWslStateScope(OpenCodeManagedWslStateScope.CurrentLayoutVersion, label, rootHash);
+        return new OpenCodeManagedWslStateScope(label);
     }
 
     private static string? ResolveVersionedEnvironmentRoot(string? storageRoot)
@@ -415,22 +414,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return label.Length <= 96 ? label : label[..96].Trim('.', '-', '_');
-    }
-
-    private static string ComputeManagedWslEnvironmentRootHash(string environmentRoot)
-    {
-        var normalized = Path.GetFullPath(environmentRoot)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (OperatingSystem.IsWindows())
-        {
-            normalized = normalized.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
-            if (normalized.Length >= 2 && normalized[1] == ':')
-            {
-                normalized = char.ToUpperInvariant(normalized[0]) + normalized[1..];
-            }
-        }
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
     private static OpenCodeRuntimeAcquisitionKind ResolveAcquisitionKind(OpenCodeRuntimeConfiguration configuration)

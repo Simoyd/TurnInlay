@@ -31,13 +31,9 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     OpenCodeManagedWslStateScope? ManagedWslStateScope = null);
 
 internal sealed record OpenCodeManagedWslStateScope(
-    string LayoutVersion,
-    string EnvironmentLabel,
-    string EnvironmentRootHash)
+    string EnvironmentLabel)
 {
-    public const string CurrentLayoutVersion = "v1";
-
-    public string Identity => string.Join(':', LayoutVersion, EnvironmentLabel, EnvironmentRootHash);
+    public string Identity => EnvironmentLabel;
 }
 
 internal sealed record OpenCodeSidecarTargetLeaseBucket(
