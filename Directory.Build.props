@@ -1,7 +1,11 @@
 <Project>
+  <PropertyGroup>
+    <OpenCodeAvaloniaPackageVersion>0.1.0-preview.1</OpenCodeAvaloniaPackageVersion>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
     <IsPackable>true</IsPackable>
-    <PackageVersion>0.1.0-preview.1</PackageVersion>
+    <PackageVersion>$(OpenCodeAvaloniaPackageVersion)</PackageVersion>
     <Authors>OpenCodeAvalonia contributors</Authors>
     <Company>OpenCodeAvalonia contributors</Company>
     <Description>Control-first OpenCode-backed ADE framework foundation for Avalonia/.NET hosts.</Description>

@@ -26,7 +26,8 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     OpenCodeRuntimeTargetKind TargetKind = OpenCodeRuntimeTargetKind.CurrentProcess,
     string? TargetAuthority = null,
     bool StreamDiagnosticsEnabled = false,
-    string StreamDiagnosticsSchemaMarker = OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+    string StreamDiagnosticsSchemaMarker = OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+    string? SidecarEnvironmentRoot = null);
 
 internal sealed record OpenCodeSidecarTargetLeaseBucket(
     OpenCodeRuntimeAcquisitionKind AcquisitionKind,
@@ -44,7 +45,8 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string ExpectedForkSourceCommit,
     bool StreamDiagnosticsEnabled,
     string StreamDiagnosticsSchemaMarker,
-    string LaunchEnvironmentFingerprint);
+    string LaunchEnvironmentFingerprint,
+    string SidecarEnvironmentRoot = "");
 
 internal sealed record OpenCodeSidecarLaunchResolutionKey(
     OpenCodeSidecarTargetLeaseBucket TargetBucket,
@@ -55,7 +57,8 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string StreamDiagnosticsSchemaMarker,
     string DevSourceWorkspacePath,
     string RuntimeAssetRoot,
-    string LaunchEnvironmentFingerprint);
+    string LaunchEnvironmentFingerprint,
+    string SidecarEnvironmentRoot = "");
 
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
@@ -632,7 +635,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             request.StreamDiagnosticsSchemaMarker,
             devSourceEnabled ? normalizedWorkspacePath : string.Empty,
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
-            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint());
+            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
+            NormalizeSidecarEnvironmentRoot(request.SidecarEnvironmentRoot));
     }
 
     internal static OpenCodeSidecarTargetLeaseBucket CreateTargetBucket(OpenCodeSidecarLeaseRequest request)
@@ -649,6 +653,14 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         return string.Equals(value, "1", StringComparison.Ordinal)
                || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
                || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string NormalizeSidecarEnvironmentRoot(string? sidecarEnvironmentRoot)
+    {
+        return string.IsNullOrWhiteSpace(sidecarEnvironmentRoot)
+            ? string.Empty
+            : Path.GetFullPath(sidecarEnvironmentRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
     private sealed class LaunchResolutionEntry(OpenCodeSidecarLaunchResolutionKey key)
@@ -810,6 +822,8 @@ internal static class OpenCodeSidecarLeaseKeyFactory
         "OPENCODE_AUTH_CONTENT",
         "OPENCODE_CONFIG",
         "OPENCODE_CONFIG_CONTENT",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_DB",
         "OPENCODE_DISABLE_AUTOCOMPACT",
         "OPENCODE_DISABLE_CLAUDE_CODE",
         "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",
@@ -826,8 +840,13 @@ internal static class OpenCodeSidecarLeaseKeyFactory
         "OPENCODE_ENABLE_QUESTION_TOOL",
         "OPENCODE_MODELS_PATH",
         "OPENCODE_MODELS_URL",
+        "OPENCODE_PLUGIN_META_FILE",
         "OPENCODE_SKIP_MIGRATIONS",
         "OPENCODE_WEBSEARCH_PROVIDER",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
         OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName,
     ];
 
@@ -849,7 +868,8 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             expectedForkSourceCommit,
             request.StreamDiagnosticsEnabled,
             request.StreamDiagnosticsSchemaMarker,
-            CreateLaunchEnvironmentFingerprint());
+            CreateLaunchEnvironmentFingerprint(),
+            OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request.SidecarEnvironmentRoot));
     }
 
     internal static string CreateLaunchEnvironmentFingerprint()

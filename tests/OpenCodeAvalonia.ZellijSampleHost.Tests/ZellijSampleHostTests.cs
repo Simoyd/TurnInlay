@@ -53,13 +53,94 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var flagged = ZellijSampleHostSettings.FromArgs(["C:\\ignored", "--workspace", "C:\\sample-b", "--shell-state", "C:\\state.json", "--recover-shell-state"], "C:\\current", appData.Path);
 
         Assert.Equal("C:\\sample-a", positional.WorkspacePath);
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "ZellijSampleHost", "shell-state.json"), positional.ShellStatePath);
+        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "source-dev", "shell-state.json"), positional.ShellStatePath);
+        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "source-dev"), positional.EnvironmentRoot);
+        Assert.Equal(ZellijSampleHostPackageProfile.SourceDev, positional.PackageProfile);
         Assert.True(positional.RecoverShellState);
         Assert.True(positional.IsDefaultShellStatePath);
         Assert.Equal("C:\\sample-b", flagged.WorkspacePath);
         Assert.Equal("C:\\state.json", flagged.ShellStatePath);
         Assert.True(flagged.RecoverShellState);
         Assert.False(flagged.IsDefaultShellStatePath);
+    }
+
+    [Fact]
+    public void SettingsUsePackageMarkerInstallIdForReleaseEnvironmentRoot()
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        var manifest = new ZellijSampleHostPackageManifest(
+            ZellijSampleHostPackageManifest.CurrentSchemaVersion,
+            "main",
+            "0.1.0-preview.1",
+            "abcdef1234567890",
+            "local-alpha",
+            "win-x64",
+            "1.15.10-avalonia.20260524.1");
+        ZellijSampleHostPackageManifest.Write(Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName), manifest);
+
+        var settings = ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path);
+
+        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main"), settings.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main", "shell-state.json"), settings.ShellStatePath);
+        Assert.True(settings.IsDefaultShellStatePath);
+        Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);
+        Assert.Equal("main", settings.PackageManifest?.InstallId);
+    }
+
+    [Fact]
+    public void SettingsKeepExplicitShellStateOverrideAuthoritativeWithPackageMarker()
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        var overridePath = Path.Combine(appData.Path, "explicit", "shell-state.json");
+        ZellijSampleHostPackageManifest.Write(
+            Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            new ZellijSampleHostPackageManifest(
+                ZellijSampleHostPackageManifest.CurrentSchemaVersion,
+                string.Empty,
+                "0.1.0-preview.1",
+                "abcdef1234567890",
+                "local-alpha",
+                "win-x64",
+                "unproven"));
+
+        var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", overridePath], "C:\\current", appData.Path, appBase.Path);
+
+        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main"), settings.EnvironmentRoot);
+        Assert.Equal(overridePath, settings.ShellStatePath);
+        Assert.False(settings.IsDefaultShellStatePath);
+        Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);
+    }
+
+    [Fact]
+    public void ReleasePackageRejectsAmbientDevSidecarOverrides()
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        ZellijSampleHostPackageManifest.Write(
+            Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            new ZellijSampleHostPackageManifest(
+                ZellijSampleHostPackageManifest.CurrentSchemaVersion,
+                "main",
+                "0.1.0-preview.1",
+                "abcdef1234567890",
+                "local-alpha",
+                "win-x64",
+                "1.15.10-avalonia.20260524.1"));
+        var original = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", "/tmp/dev-sidecar");
+
+            var exception = Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path));
+            Assert.Contains("rejects ambient development sidecar overrides", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", original);
+        }
     }
 
     [Fact]
@@ -386,6 +467,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Null(freshState.Tabs[0].Panes[0].ExistingSessionId);
             Assert.Equal(startupDefault, freshState.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(startupDefault, freshState.Tabs[0].Panes[0].PreferredModel);
+            Assert.True(File.Exists(Path.Combine(stateRoot, ZellijSampleHostEnvironmentMetadata.FileName)));
+            Assert.False(File.Exists(Path.Combine(backupRoot, ZellijSampleHostEnvironmentMetadata.FileName)));
             return true;
         }, CancellationToken.None);
     }

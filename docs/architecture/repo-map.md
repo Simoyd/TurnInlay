@@ -24,7 +24,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/playbooks/` | Repeatable operating procedures, including the write-mode C# LSP broker route |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
+| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, local/manual alpha portable Zellij SampleHost packaging for PowerShell-capable and WSL/Linux validation routes, guarded agent workflow phases, and merge-closeout recovery |
 | `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, and write-mode C# LSP broker |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |

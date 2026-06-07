@@ -13,6 +13,7 @@ internal static class ZellijSampleShellStateStore
     private static readonly HashSet<string> ReservedDefaultStateBackupDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         "corruption",
+        ZellijSampleHostEnvironmentMetadata.FileName,
         "reset",
     };
 
@@ -38,6 +39,17 @@ internal static class ZellijSampleShellStateStore
             return ZellijSampleShellStateStartupResult.FatalResult(
                 "Zellij SampleHost shell state startup failed",
                 $"Default shell-state directory could not be created or validated. Shell state was not loaded or overwritten. {stateRootError}");
+        }
+
+        try
+        {
+            ZellijSampleHostEnvironmentMetadata.WriteIfEnvironmentRootOwned(settings, DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return ZellijSampleShellStateStartupResult.FatalResult(
+                "Zellij SampleHost environment metadata startup failed",
+                $"Environment metadata could not be written. Shell state was not loaded or overwritten. {ex.Message}");
         }
 
         if (settings.ResetShellState)

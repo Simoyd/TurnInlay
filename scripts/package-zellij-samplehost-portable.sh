@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime_identifier="win-x64"
+configuration="Release"
+install_id="main"
+channel="local-alpha"
+allow_dev_overrides="false"
+skip_publish="false"
+
+usage() {
+  cat <<'USAGE'
+Usage: bash scripts/package-zellij-samplehost-portable.sh [options]
+
+Creates a local/manual alpha portable ZIP for the non-packable Zellij SampleHost from WSL/Linux.
+This route publishes a win-x64 self-contained loose folder, writes package notes/manifests/checksums,
+and zips the folder. It does not stage Windows current-RID sidecars from WSL; resulting artifacts are
+dev-snapshot/local-sidecar-dependent unless a separate Windows/PowerShell-capable route stages sidecars.
+
+Options:
+  --runtime-identifier <rid>  Runtime identifier. Only win-x64 is supported in this alpha slice.
+  --configuration <config>    Build configuration. Default: Release.
+  --install-id <id>           Package marker install id. Default: main.
+  --channel <channel>         Package marker channel. Default: local-alpha.
+  --allow-dev-overrides       Mark the package marker as dev-override/dev-snapshot capable.
+  --skip-publish              Reuse the current artifacts/portable-zellij/publish/<rid> folder.
+  -h, --help                  Show this help.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --runtime-identifier)
+      runtime_identifier="${2:?--runtime-identifier requires a value}"
+      shift 2
+      ;;
+    --configuration)
+      configuration="${2:?--configuration requires a value}"
+      shift 2
+      ;;
+    --install-id)
+      install_id="${2:?--install-id requires a value}"
+      shift 2
+      ;;
+    --channel)
+      channel="${2:?--channel requires a value}"
+      shift 2
+      ;;
+    --allow-dev-overrides)
+      allow_dev_overrides="true"
+      shift
+      ;;
+    --skip-publish)
+      skip_publish="true"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ "$runtime_identifier" != "win-x64" ]; then
+  printf 'This local/manual alpha portable packaging route supports only win-x64.\n' >&2
+  exit 2
+fi
+
+if ! [[ "$install_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+  printf 'Install id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$\n' >&2
+  exit 2
+fi
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+project="$repo_root/samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
+artifacts_root="$repo_root/artifacts/portable-zellij"
+publish_root="$artifacts_root/publish/$runtime_identifier"
+mkdir -p "$artifacts_root"
+
+app_version="$(python3 - "$repo_root/Directory.Build.props" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+value = None
+for group in root.findall('PropertyGroup'):
+    node = group.find('OpenCodeAvaloniaPackageVersion')
+    if node is not None and node.text and node.text.strip():
+        value = node.text.strip()
+        break
+print(value or '0.1.0-preview.1')
+PY
+)"
+commit="$(git -C "$repo_root" rev-parse HEAD)"
+short_commit="$(git -C "$repo_root" rev-parse --short=12 HEAD)"
+dirty="false"
+if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
+  dirty="true"
+fi
+
+artifact_kind="local-alpha"
+if [ "$dirty" = "true" ] || [ "$allow_dev_overrides" = "true" ]; then
+  artifact_kind="dev-snapshot"
+fi
+
+zip_name="OpenCodeAvalonia.ZellijSampleHost-$app_version-$runtime_identifier-$artifact_kind-$short_commit.zip"
+zip_path="$artifacts_root/$zip_name"
+
+validate_required_app_files() {
+  local missing="false"
+  local required=(
+    "OpenCodeAvalonia.ZellijSampleHost.exe"
+    "OpenCodeAvalonia.ZellijSampleHost.dll"
+    "OpenCodeAvalonia.ZellijSampleHost.deps.json"
+    "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json"
+  )
+  for name in "${required[@]}"; do
+    if [ ! -f "$publish_root/$name" ]; then
+      printf 'Publish folder is missing required app file: %s\n' "$publish_root/$name" >&2
+      missing="true"
+    fi
+  done
+  if [ "$missing" = "true" ]; then
+    exit 2
+  fi
+}
+
+if [ "$skip_publish" != "true" ]; then
+  rm -rf "$publish_root"
+  mkdir -p "$publish_root"
+  dotnet restore "$project" \
+    -r "$runtime_identifier" \
+    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
+    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
+  dotnet clean "$project" \
+    -c "$configuration" \
+    -r "$runtime_identifier" \
+    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
+    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -p:DebugType=none \
+    -p:DebugSymbols=false
+  dotnet publish "$project" \
+    -c "$configuration" \
+    -r "$runtime_identifier" \
+    --self-contained true \
+    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
+    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -p:DebugType=none \
+    -p:DebugSymbols=false \
+    -p:EmbedUntrackedSources=false \
+    -p:EnableSourceLink=false \
+    -p:PublishRepositoryUrl=false \
+    -o "$publish_root"
+else
+  if [ ! -d "$publish_root" ]; then
+    printf 'Skip-publish requested, but publish folder does not exist: %s\n' "$publish_root" >&2
+    exit 2
+  fi
+fi
+validate_required_app_files
+
+python3 - "$publish_root" <<'PY'
+import os
+import sys
+
+publish_root = sys.argv[1]
+for current, directories, files in os.walk(publish_root):
+    directories.sort()
+    for name in files:
+        if name.lower().endswith('.pdb'):
+            os.remove(os.path.join(current, name))
+PY
+
+python3 - "$publish_root/opencodeavalonia-package.json" "$install_id" "$app_version" "$commit" "$channel" "$runtime_identifier" "$allow_dev_overrides" <<'PY'
+import json
+import sys
+path, install_id, app_version, commit, channel, rid, allow_dev = sys.argv[1:]
+manifest = {
+    'schemaVersion': 1,
+    'installId': install_id,
+    'appVersion': app_version,
+    'commit': commit,
+    'channel': channel,
+    'runtimeIdentifier': rid,
+    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and opencode-runtime/linux-x64 when separately staged',
+    'allowDevOverrides': allow_dev == 'true',
+    'validationCaveats': 'WSL local/manual alpha artifact; Windows current-RID sidecar not staged by this script; CI not run by this script; checksums are corruption evidence, not signing or attestation',
+}
+with open(path, 'w', encoding='utf-8') as handle:
+    json.dump(manifest, handle, indent=2)
+    handle.write('\n')
+PY
+
+cp "$repo_root/LICENSE" "$publish_root/LICENSE"
+cp "$repo_root/NOTICE" "$publish_root/NOTICE"
+
+cat > "$publish_root/README-PORTABLE.md" <<README
+# OpenCodeAvalonia Zellij SampleHost Portable Package
+
+Local/manual alpha portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
+
+- App version: $app_version
+- Commit: $commit
+- Dirty source at package time: $dirty
+- RID: $runtime_identifier
+- Install id: $install_id
+- Channel: $channel
+- Mutable state root on launch: %LOCALAPPDATA%/OpenCodeAvalonia/$install_id/
+- Source/dev mutable state root: %LOCALAPPDATA%/OpenCodeAvalonia/source-dev/
+- CI: not run by this script
+
+Direct EXE launch reads \`opencodeavalonia-package.json\` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
+
+This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must keep the existing \`opencode-runtime/linux-x64/\` layout.
+
+Checksums in \`SHA256SUMS.txt\` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
+README
+
+python3 - "$publish_root" "$repo_root" <<'PY'
+import os
+import sys
+
+publish_root, repo_root = sys.argv[1:]
+forbidden_components = {'.git', 'obj', 'artifacts', 'runtime-storage', 'autosaves', 'snapshots'}
+forbidden_files = {'shell-state.json'}
+content_needles = [
+    repo_root.encode('utf-8'),
+    repo_root.replace(os.sep, '/').encode('utf-8'),
+    b'/home/operator/source/repos',
+]
+owned_debug_needles = [b'/obj/Release/', b'\\obj\\Release\\', b'.pdb']
+violations = []
+
+for current, directories, files in os.walk(publish_root):
+    directories.sort()
+    files.sort()
+    rel_dir = os.path.relpath(current, publish_root)
+    dir_parts = [] if rel_dir == '.' else rel_dir.replace(os.sep, '/').split('/')
+    for part in dir_parts:
+        if part in forbidden_components:
+            violations.append(f'forbidden directory component: {rel_dir}')
+    for name in files:
+        full = os.path.join(current, name)
+        rel = os.path.relpath(full, publish_root).replace(os.sep, '/')
+        parts = rel.split('/')
+        if any(part in forbidden_components for part in parts[:-1]):
+            violations.append(f'forbidden file location: {rel}')
+        if name in forbidden_files or name.endswith('.pdb'):
+            violations.append(f'forbidden file: {rel}')
+        file_size = os.path.getsize(full)
+        if file_size <= 100_000_000:
+            try:
+                with open(full, 'rb') as handle:
+                    raw_content = handle.read()
+            except OSError as exc:
+                violations.append(f'could not scan package file {rel}: {exc}')
+                continue
+            if any(needle and needle in raw_content for needle in content_needles):
+                violations.append(f'source checkout path leakage in {rel}')
+            is_owned_binary = rel.startswith('OpenCodeAvalonia.') and rel.lower().endswith('.dll')
+            if is_owned_binary and (b'RSDS' in raw_content or any(needle in raw_content for needle in owned_debug_needles)):
+                violations.append(f'embedded PDB debug path in {rel}')
+
+if violations:
+    for violation in violations:
+        print(violation, file=sys.stderr)
+    raise SystemExit('Package leak scan failed.')
+PY
+
+python3 - "$publish_root" "$zip_path" "$zip_name" "$artifacts_root/SHA256SUMS-$runtime_identifier.txt" <<'PY'
+import hashlib
+import os
+import sys
+import zipfile
+
+publish_root, zip_path, zip_name, zip_sums_path = sys.argv[1:]
+entries = []
+for current, directories, files in os.walk(publish_root):
+    directories.sort()
+    for name in sorted(files):
+        full = os.path.join(current, name)
+        rel = os.path.relpath(full, publish_root).replace(os.sep, '/')
+        if rel == 'SHA256SUMS.txt':
+            continue
+        with open(full, 'rb') as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        entries.append((rel, digest))
+
+with open(os.path.join(publish_root, 'SHA256SUMS.txt'), 'w', encoding='ascii', newline='\n') as handle:
+    for rel, digest in entries:
+        handle.write(f'{digest}  {rel}\n')
+
+if os.path.exists(zip_path):
+    os.remove(zip_path)
+with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    for current, directories, files in os.walk(publish_root):
+        directories.sort()
+        for name in sorted(files):
+            full = os.path.join(current, name)
+            rel = os.path.relpath(full, publish_root).replace(os.sep, '/')
+            archive.write(full, rel)
+
+with open(zip_path, 'rb') as handle:
+    zip_digest = hashlib.sha256(handle.read()).hexdigest()
+with open(zip_sums_path, 'w', encoding='ascii', newline='\n') as handle:
+    handle.write(f'{zip_digest}  {zip_name}\n')
+PY
+
+printf 'Portable package: %s\n' "$zip_path"
+printf 'Publish folder: %s\n' "$publish_root"
+printf 'Package marker: %s\n' "$publish_root/opencodeavalonia-package.json"

@@ -81,7 +81,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 request.Port,
                 request.PureMode,
                 credentials,
-                request.StreamDiagnosticsEnabled);
+                request.StreamDiagnosticsEnabled,
+                request.SidecarEnvironmentRoot);
             return new OpenCodeSidecarLaunch(
                 supportedLaunch.StartInfo,
                 supportedLaunch.Description,
@@ -119,7 +120,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 ex);
         }
 
-        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode, credentials, request.StreamDiagnosticsEnabled);
+        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode, credentials, request.StreamDiagnosticsEnabled, request.SidecarEnvironmentRoot);
         if (upstreamLaunch is not null)
         {
             return new OpenCodeSidecarLaunch(
@@ -181,11 +182,13 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled)
+        bool streamDiagnosticsEnabled,
+        string? sidecarEnvironmentRoot = null)
     {
         var startInfo = CreateCommonStartInfo(executablePath, ResolveNeutralSidecarStartupDirectory());
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
         ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
+        ApplySidecarStateEnvironment(startInfo, sidecarEnvironmentRoot);
         startInfo.ArgumentList.Add("serve");
         startInfo.ArgumentList.Add("--hostname");
         startInfo.ArgumentList.Add(hostname);
@@ -550,7 +553,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled)
+        bool streamDiagnosticsEnabled,
+        string? sidecarEnvironmentRoot)
     {
         var upstreamRoot = ResolveUpstreamRoot(workingDirectory);
         if (upstreamRoot is null)
@@ -574,6 +578,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var startInfo = CreateCommonStartInfo(bunPath, upstreamRoot);
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
         ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
+        ApplySidecarStateEnvironment(startInfo, sidecarEnvironmentRoot);
         startInfo.ArgumentList.Add("run");
         startInfo.ArgumentList.Add("--cwd");
         startInfo.ArgumentList.Add("packages/opencode");
@@ -612,6 +617,33 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         {
             startInfo.Environment.Remove(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
         }
+    }
+
+    internal static void ApplySidecarStateEnvironment(ProcessStartInfo startInfo, string? sidecarEnvironmentRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        {
+            return;
+        }
+
+        var root = Path.GetFullPath(sidecarEnvironmentRoot);
+        var configRoot = Path.Combine(root, "config");
+        var dataRoot = Path.Combine(root, "data");
+        var cacheRoot = Path.Combine(root, "cache");
+        var stateRoot = Path.Combine(root, "state");
+        Directory.CreateDirectory(configRoot);
+        Directory.CreateDirectory(dataRoot);
+        Directory.CreateDirectory(cacheRoot);
+        Directory.CreateDirectory(stateRoot);
+
+        startInfo.Environment["XDG_CONFIG_HOME"] = configRoot;
+        startInfo.Environment["XDG_DATA_HOME"] = dataRoot;
+        startInfo.Environment["XDG_CACHE_HOME"] = cacheRoot;
+        startInfo.Environment["XDG_STATE_HOME"] = stateRoot;
+        startInfo.Environment["OPENCODE_CONFIG_DIR"] = configRoot;
+        startInfo.Environment["OPENCODE_DB"] = Path.Combine(dataRoot, "opencode.db");
+        startInfo.Environment["OPENCODE_PLUGIN_META_FILE"] = Path.Combine(stateRoot, "plugin-meta.json");
+        startInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = root;
     }
 
     private static string CreateLaunchLabel()

@@ -53,6 +53,164 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void BinaryLaunchUsesEnvironmentRootOwnedSidecarConfigDataCacheStateAndPluginMetadata()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "oca-runtime-test-" + Guid.NewGuid().ToString("N"));
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        try
+        {
+            var launch = OpenCodeServerProcess.CreateBinaryLaunch(
+                CreateFakeExecutablePath(),
+                "fake sidecar",
+                "127.0.0.1",
+                0,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false,
+                Path.Combine(root, "sidecar-state"));
+
+            Assert.Equal(Path.Combine(root, "sidecar-state", "config"), launch.StartInfo.Environment["XDG_CONFIG_HOME"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "data"), launch.StartInfo.Environment["XDG_DATA_HOME"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "cache"), launch.StartInfo.Environment["XDG_CACHE_HOME"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "state"), launch.StartInfo.Environment["XDG_STATE_HOME"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "config"), launch.StartInfo.Environment["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "data", "opencode.db"), launch.StartInfo.Environment["OPENCODE_DB"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state", "state", "plugin-meta.json"), launch.StartInfo.Environment["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(Path.Combine(root, "sidecar-state"), launch.StartInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "config")));
+            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "data")));
+            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "cache")));
+            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "state")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void LeaseKeyIncludesSidecarEnvironmentRootSoProfilesDoNotShareProcess()
+    {
+        var requestA = new OpenCodeSidecarLeaseRequest(
+            "/repo",
+            "127.0.0.1",
+            0,
+            PureMode: false,
+            SidecarEnvironmentRoot: Path.Combine(Path.GetTempPath(), "oca-env-a"));
+        var requestB = requestA with { SidecarEnvironmentRoot = Path.Combine(Path.GetTempPath(), "oca-env-b") };
+
+        var keyA = OpenCodeSidecarLeaseKeyFactory.Create(
+            requestA,
+            "/tmp/opencode",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+        var keyB = OpenCodeSidecarLeaseKeyFactory.Create(
+            requestB,
+            "/tmp/opencode",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+        Assert.NotEqual(keyA, keyB);
+        Assert.EndsWith("oca-env-a", keyA.SidecarEnvironmentRoot, StringComparison.Ordinal);
+        Assert.EndsWith("oca-env-b", keyB.SidecarEnvironmentRoot, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LeaseKeyFingerprintIncludesInheritedMutableSidecarStateRoots()
+    {
+        var originalConfigHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        var originalDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var originalCacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        var originalStateHome = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+        var originalPluginMetaFile = Environment.GetEnvironmentVariable("OPENCODE_PLUGIN_META_FILE");
+        try
+        {
+            var request = new OpenCodeSidecarLeaseRequest(
+                "/repo",
+                "127.0.0.1",
+                0,
+                PureMode: false);
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", "/tmp/oca-xdg-a/config");
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", "/tmp/oca-xdg-a/data");
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", "/tmp/oca-xdg-a/cache");
+            Environment.SetEnvironmentVariable("XDG_STATE_HOME", "/tmp/oca-xdg-a/state");
+            Environment.SetEnvironmentVariable("OPENCODE_PLUGIN_META_FILE", "/tmp/oca-xdg-a/state/plugin-meta.json");
+            var keyA = OpenCodeSidecarLeaseKeyFactory.Create(
+                request,
+                "/tmp/opencode",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev,
+                OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", "/tmp/oca-xdg-b/config");
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", "/tmp/oca-xdg-b/data");
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", "/tmp/oca-xdg-b/cache");
+            Environment.SetEnvironmentVariable("XDG_STATE_HOME", "/tmp/oca-xdg-b/state");
+            Environment.SetEnvironmentVariable("OPENCODE_PLUGIN_META_FILE", "/tmp/oca-xdg-b/state/plugin-meta.json");
+            var keyB = OpenCodeSidecarLeaseKeyFactory.Create(
+                request,
+                "/tmp/opencode",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev,
+                OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+            Assert.NotEqual(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
+            Assert.NotEqual(keyA, keyB);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", originalConfigHome);
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", originalDataHome);
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", originalCacheHome);
+            Environment.SetEnvironmentVariable("XDG_STATE_HOME", originalStateHome);
+            Environment.SetEnvironmentVariable("OPENCODE_PLUGIN_META_FILE", originalPluginMetaFile);
+        }
+    }
+
+    [Theory]
+    [InlineData("XDG_STATE_HOME", "/tmp/oca-state-a", "/tmp/oca-state-b")]
+    [InlineData("OPENCODE_PLUGIN_META_FILE", "/tmp/oca-plugin-a/plugin-meta.json", "/tmp/oca-plugin-b/plugin-meta.json")]
+    public void LeaseKeyFingerprintIncludesInheritedStateAndPluginMetadataRoots(string variable, string valueA, string valueB)
+    {
+        var original = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            var request = new OpenCodeSidecarLeaseRequest(
+                "/repo",
+                "127.0.0.1",
+                0,
+                PureMode: false);
+            Environment.SetEnvironmentVariable(variable, valueA);
+            var keyA = OpenCodeSidecarLeaseKeyFactory.Create(
+                request,
+                "/tmp/opencode",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev,
+                OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+            Environment.SetEnvironmentVariable(variable, valueB);
+            var keyB = OpenCodeSidecarLeaseKeyFactory.Create(
+                request,
+                "/tmp/opencode",
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev,
+                OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+            Assert.NotEqual(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
+            Assert.NotEqual(keyA, keyB);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, original);
+        }
+    }
+
+    [Fact]
     public void ManagedWslLaunchUsesRunnerSupervisorAndDoesNotPutSecretsOnCommandLine()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");

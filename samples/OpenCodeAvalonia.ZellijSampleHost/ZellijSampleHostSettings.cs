@@ -7,8 +7,13 @@ public sealed record ZellijSampleHostSettings(
     bool ShellStateEnabled = true,
     bool ResetShellState = false,
     bool IsDefaultShellStatePath = false,
+    string? EnvironmentRoot = null,
+    ZellijSampleHostPackageProfile PackageProfile = ZellijSampleHostPackageProfile.SourceDev,
+    ZellijSampleHostPackageManifest? PackageManifest = null,
     string? StartupErrorMessage = null)
 {
+    internal const string SourceDevInstallId = "source-dev";
+
     public static ZellijSampleHostSettings CreateDefault()
     {
         return FromArgs(Array.Empty<string>());
@@ -21,12 +26,25 @@ public sealed record ZellijSampleHostSettings(
 
     internal static ZellijSampleHostSettings FromArgs(IReadOnlyList<string> args, string defaultWorkspacePath, string? localAppDataRoot)
     {
+        return FromArgs(args, defaultWorkspacePath, localAppDataRoot, null);
+    }
+
+    internal static ZellijSampleHostSettings FromArgs(
+        IReadOnlyList<string> args,
+        string defaultWorkspacePath,
+        string? localAppDataRoot,
+        string? appBaseDirectory)
+    {
+        var environment = ResolveEnvironment(localAppDataRoot, appBaseDirectory);
         var settings = new ZellijSampleHostSettings(
             defaultWorkspacePath,
-            ResolveDefaultShellStatePath(localAppDataRoot),
+            Path.Combine(environment.EnvironmentRoot, "shell-state.json"),
             RecoverShellState: true,
             ShellStateEnabled: true,
-            IsDefaultShellStatePath: true);
+            IsDefaultShellStatePath: true,
+            EnvironmentRoot: environment.EnvironmentRoot,
+            PackageProfile: environment.Profile,
+            PackageManifest: environment.Manifest);
         var workspaceSet = false;
         for (var i = 0; i < args.Count; i++)
         {
@@ -116,6 +134,11 @@ public sealed record ZellijSampleHostSettings(
 
     internal static string ResolveDefaultShellStatePath(string? localAppDataRoot)
     {
+        return Path.Combine(ResolveEnvironment(localAppDataRoot, null).EnvironmentRoot, "shell-state.json");
+    }
+
+    internal static ZellijSampleHostEnvironment ResolveEnvironment(string? localAppDataRoot, string? appBaseDirectory)
+    {
         var root = localAppDataRoot is null
             ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
             : localAppDataRoot;
@@ -124,7 +147,46 @@ public sealed record ZellijSampleHostSettings(
             throw new InvalidOperationException("Local app-data directory could not be resolved for Zellij SampleHost shell state.");
         }
 
-        return Path.Combine(root, "OpenCodeAvalonia", "ZellijSampleHost", "shell-state.json");
+        var marker = ZellijSampleHostPackageManifest.TryLoadFromAppBase(appBaseDirectory);
+        if (marker.HasInvalidMarker)
+        {
+            throw new InvalidOperationException(marker.ErrorMessage ?? "The Zellij SampleHost package marker is invalid.");
+        }
+
+        if (marker.Manifest is { } manifest)
+        {
+            RejectReleaseAmbientDevOverridesUnlessAllowed(manifest);
+            return new ZellijSampleHostEnvironment(
+                Path.Combine(root, "OpenCodeAvalonia", manifest.InstallId),
+                manifest.AllowDevOverrides ? ZellijSampleHostPackageProfile.DevSnapshotPackage : ZellijSampleHostPackageProfile.ReleasePackage,
+                manifest);
+        }
+
+        return new ZellijSampleHostEnvironment(
+            Path.Combine(root, "OpenCodeAvalonia", SourceDevInstallId),
+            ZellijSampleHostPackageProfile.SourceDev,
+            null);
+    }
+
+    private static void RejectReleaseAmbientDevOverridesUnlessAllowed(ZellijSampleHostPackageManifest manifest)
+    {
+        if (manifest.AllowDevOverrides)
+        {
+            return;
+        }
+
+        var blocked = ZellijSampleHostPackageManifest.ReleaseBlockedDevOverrideEnvironmentVariables
+            .Where(static key => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key)))
+            .ToArray();
+        if (blocked.Length == 0)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            "Packaged Zellij SampleHost release profile rejects ambient development sidecar overrides. "
+            + "Clear these variables or build a dev-snapshot package that explicitly allows them: "
+            + string.Join(", ", blocked));
     }
 
     private static bool IsWindowsDirectoryFallback(string currentDirectory)
@@ -144,3 +206,15 @@ public sealed record ZellijSampleHostSettings(
         return args[++index];
     }
 }
+
+public enum ZellijSampleHostPackageProfile
+{
+    SourceDev,
+    ReleasePackage,
+    DevSnapshotPackage,
+}
+
+public sealed record ZellijSampleHostEnvironment(
+    string EnvironmentRoot,
+    ZellijSampleHostPackageProfile Profile,
+    ZellijSampleHostPackageManifest? Manifest);

@@ -317,6 +317,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         Capabilities = OpenCodeSessionCapabilities.Empty;
     }
 
+    private static string? ResolveSidecarEnvironmentRoot(string? storageRoot, OpenCodeRuntimeAcquisitionKind acquisitionKind)
+    {
+        if (acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+            || string.IsNullOrWhiteSpace(storageRoot))
+        {
+            return null;
+        }
+
+        var storageDirectory = new DirectoryInfo(Path.GetFullPath(storageRoot));
+        var environmentRoot = storageDirectory.Parent?.FullName;
+        if (string.IsNullOrWhiteSpace(environmentRoot)
+            || !File.Exists(Path.Combine(environmentRoot, "environment-metadata.json")))
+        {
+            return null;
+        }
+
+        return Path.Combine(environmentRoot, "sidecar-state");
+    }
+
     private static OpenCodeRuntimeAcquisitionKind ResolveAcquisitionKind(OpenCodeRuntimeConfiguration configuration)
     {
         if (configuration.ServerEndpoint is not null)
@@ -508,7 +527,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _executionTarget.Kind,
                             _executionTarget.Authority,
                             OpenCodeRuntimeStreamDiagnostics.IsEnabled(),
-                            OpenCodeRuntimeStreamDiagnostics.SchemaMarker),
+                            OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+                            ResolveSidecarEnvironmentRoot(_storageRoot, _acquisitionKind)),
                         cancellationToken).ConfigureAwait(false);
                     var endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                         _serverLease.Endpoint,
