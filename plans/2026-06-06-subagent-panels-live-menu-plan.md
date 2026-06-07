@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: fixed-recent replay/start follow-up validated; local commit pending.
+- Phase: fixed-recent replay/start follow-up validated and locally committed as `d9439f8`.
 - Last updated: 2026-06-06.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-panels-live-menu` on `ai/subagent-panels-live-menu`.
 - Current confidence: high for the corrected UX direction, fixed-recent ordering model including replay of already-known child-session snapshots on apply, stale all-active fail-closed repair, deterministic child-session plus active-task all-active fallback, and the narrow ambiguity guard design; live current-RID sidecar proof remains outside this lane.
@@ -210,6 +210,7 @@ When implementation is explicitly requested:
 - [x] Implemented the fixed-recent replay/start repair: source panes cache the last control-published child-session snapshot regardless of current subagent panel mode, fixed-recent apply hydrates the activation registry from that snapshot before assignment, and assigned unstarted monitor slots reuse the same guarded startup path as later child events.
 - [x] Added focused fixed-recent direct-configure and Session-menu Apply regressions for already-known child sessions, using child titles that would expose display-sorted menu ordering as the wrong recency source.
 - [x] Validated the fixed-recent replay/start repair with the new focused tests, broader focused fixed-recent/all-active Zellij tests, the full fast suite, `git diff --check`, and changed-file conflict-marker scan.
+- [x] Committed the fixed-recent replay/start repair locally as `d9439f8ccff3422d61de47fc8c6467394da22e29` (`Fix fixed-recent subagent replay startup`).
 
 ## Manual Blocker And Bypass Ledger
 
