@@ -570,15 +570,19 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     public async Task ManagedWslCatalogBootstrapFailureUsesFailStopRuntimeStatus()
     {
         using var workspace = TemporaryDirectory.Create();
+        using var appData = TemporaryDirectory.Create();
+        var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
+        var expectedStorageRoot = Path.Combine(settings.EnvironmentRoot!, "runtime-storage");
         await _session.Dispatch(async () =>
         {
             var catalogLoadAttempts = 0;
             var startAttempts = 0;
-            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path))
+            var window = new MainWindow(settings)
             {
-                ModelCatalogLoaderForTesting = (configuration, _) =>
+                ModelCatalogLoaderWithStorageForTesting = (configuration, storageRoot, _) =>
                 {
                     catalogLoadAttempts++;
+                    Assert.Equal(expectedStorageRoot, storageRoot);
                     Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, configuration.AcquisitionKind);
                     Assert.Null(configuration.ServerEndpoint);
                     Assert.Null(configuration.ServerWorkspacePath);
@@ -617,6 +621,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("built-in OpenCode sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains($"Pane storage root: {expectedStorageRoot}", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Desired/effective catalog acquisition: ManagedWsl", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Desired/effective catalog authority: Ubuntu", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Desired/effective catalog server path: /home/operator/repo", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            Assert.Contains("Previously applied runtime configuration", pane.LastStartupErrorDetails, StringComparison.Ordinal);
             Assert.DoesNotContain("Runtime external endpoint URL", pane.LastStartupErrorDetails, StringComparison.Ordinal);
 
             var startupRequested = Assert.IsType<EventHandler>(typeof(OpenCodeControl)
@@ -629,6 +638,85 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(0, startAttempts);
             Assert.True(pane.StartupFailed);
             Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManagedWslCatalogFailureDoesNotBlockLocalCurrentRidPanes()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var appData = TemporaryDirectory.Create();
+        var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
+
+        await _session.Dispatch(async () =>
+        {
+            var startAttempts = new List<string>();
+            var loadCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
+                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "Ubuntu-24.04",
+                @"\\wsl.localhost\Ubuntu-24.04\home\operator\repo",
+                "/home/operator/repo",
+                null,
+                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+            var window = new MainWindow(settings)
+            {
+                ModelCatalogLoaderWithStorageForTesting = (configuration, storageRoot, _) =>
+                {
+                    Assert.Equal(Path.Combine(settings.EnvironmentRoot!, "runtime-storage"), storageRoot);
+                    var key = configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                        ? configuration.ExecutionTarget?.Authority ?? "managed-wsl"
+                        : "local";
+                    loadCounts[key] = loadCounts.GetValueOrDefault(key) + 1;
+                    if (configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
+                    {
+                        throw new InvalidOperationException(
+                            "Managed WSL catalog bootstrap failed.",
+                            new InvalidOperationException("Missing environment-metadata.json under the versioned storage root."));
+                    }
+
+                    return Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("provider", "local-model")));
+                },
+            };
+            window.Tabs[1].Workspace = managedWslWorkspace;
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+            {
+                startAttempts.Add(pane.Id);
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(1, loadCounts["local"]);
+            Assert.Equal(1, loadCounts["Ubuntu-24.04"]);
+            Assert.All(window.Tabs[0].Panes, pane => Assert.True(pane.IsStarted));
+            Assert.All(window.Tabs[1].Panes, pane =>
+            {
+                Assert.False(pane.IsStarted);
+                Assert.True(pane.StartupFailed);
+                Assert.Equal(ZellijSampleStartupFailureKind.ConfigurationBlocked, pane.StartupFailureKind);
+                Assert.Contains("Desired/effective catalog acquisition: ManagedWsl", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("Desired/effective catalog authority: Ubuntu-24.04", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("Desired/effective catalog server path: /home/operator/repo", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("Managed WSL catalog bootstrap failed", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("environment-metadata.json", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("versioned storage root", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+                Assert.Contains("Previously applied runtime configuration", pane.LastStartupErrorDetails, StringComparison.Ordinal);
+            });
+            Assert.Equal(window.Tabs[0].Panes.Select(pane => pane.Id), startAttempts);
+            Assert.Equal(ZellijSampleModelCatalogStatus.Loaded, window.GetModelCatalogForTesting(ZellijSampleWorkspaceReference.Local(workspace.Path)).Status);
+            Assert.Equal(ZellijSampleModelCatalogStatus.Failed, window.GetModelCatalogForTesting(managedWslWorkspace).Status);
+            Assert.Contains("Workspace B", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("failed before applying runtime configuration", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Managed WSL catalog bootstrap failed", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("environment-metadata.json", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("versioned storage root", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("host runtime configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
 
             window.Close();
             return true;

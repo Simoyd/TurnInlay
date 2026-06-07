@@ -125,15 +125,16 @@ internal static class ZellijSampleModelCatalogLoader
 {
     public static async Task<ZellijSampleModelCatalog> LoadAsync(
         ZellijSampleWorkspaceReference workspace,
-        Func<OpenCodeRuntimeConfiguration, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
+        string? storageRoot,
+        Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
         CancellationToken cancellationToken)
     {
         var configuration = CreateCatalogBootstrapConfiguration(workspace);
         try
         {
             var capabilities = capabilityLoader is null
-                ? await LoadCapabilitiesFromRuntimeAsync(configuration, cancellationToken).ConfigureAwait(false)
-                : await capabilityLoader(configuration, cancellationToken).ConfigureAwait(false);
+                ? await LoadCapabilitiesFromRuntimeAsync(configuration, storageRoot, cancellationToken).ConfigureAwait(false)
+                : await capabilityLoader(configuration, storageRoot, cancellationToken).ConfigureAwait(false);
             return ZellijSampleModelCatalog.FromCapabilities(capabilities);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -145,10 +146,10 @@ internal static class ZellijSampleModelCatalogLoader
 
             if (IsBuiltInSidecarStartupFailure(ex))
             {
-                return ZellijSampleModelCatalog.BuiltInSidecarStartupFailed(ex.Message);
+                return ZellijSampleModelCatalog.BuiltInSidecarStartupFailed(CreateExceptionMessage(ex));
             }
 
-            return ZellijSampleModelCatalog.Failed(ex.Message);
+            return ZellijSampleModelCatalog.Failed(CreateExceptionMessage(ex));
         }
     }
 
@@ -160,7 +161,7 @@ internal static class ZellijSampleModelCatalogLoader
             "Check the external OpenCode server endpoint/path, then try startup again.",
             $"Runtime external endpoint URL: {configuration.ServerEndpoint}.",
             $"Runtime external server path: {configuration.ServerWorkspacePath ?? "(none)"}.",
-            $"Message: {exception.Message}");
+            $"Message: {CreateExceptionMessage(exception)}");
     }
 
     private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(ZellijSampleWorkspaceReference workspace) => new()
@@ -181,17 +182,54 @@ internal static class ZellijSampleModelCatalogLoader
 
     private static async Task<OpenCodeSessionCapabilities> LoadCapabilitiesFromRuntimeAsync(
         OpenCodeRuntimeConfiguration configuration,
+        string? storageRoot,
         CancellationToken cancellationToken)
     {
-        await using var session = new OpenCodeRuntimeSession(configuration, null, OpenCodePersistenceOptions.Disabled);
+        await using var session = new OpenCodeRuntimeSession(configuration, storageRoot, OpenCodePersistenceOptions.Disabled);
         await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
         return session.Capabilities;
     }
 
     private static bool IsBuiltInSidecarStartupFailure(Exception exception)
     {
-        return exception.GetType().FullName == "OpenCodeAvalonia.Runtime.OpenCodeBuiltInSidecarStartupException"
-            || exception.Message.Contains("Built-in OpenCode sidecar", StringComparison.OrdinalIgnoreCase)
-            || exception.Message.Contains("Further built-in sidecar startup attempts are disabled", StringComparison.OrdinalIgnoreCase);
+        return EnumerateExceptionChain(exception).Any(static current =>
+            current.GetType().FullName == "OpenCodeAvalonia.Runtime.OpenCodeBuiltInSidecarStartupException"
+            || current.Message.Contains("Built-in OpenCode sidecar", StringComparison.OrdinalIgnoreCase)
+            || current.Message.Contains("Further built-in sidecar startup attempts are disabled", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string CreateExceptionMessage(Exception exception)
+    {
+        var messages = EnumerateExceptionChain(exception)
+            .Select(static current => current.Message)
+            .Where(static message => !string.IsNullOrWhiteSpace(message))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return messages.Length == 0 ? exception.GetType().Name : string.Join(" Inner failure: ", messages);
+    }
+
+    private static IEnumerable<Exception> EnumerateExceptionChain(Exception exception)
+    {
+        yield return exception;
+        if (exception is AggregateException aggregateException)
+        {
+            foreach (var inner in aggregateException.Flatten().InnerExceptions)
+            {
+                foreach (var current in EnumerateExceptionChain(inner))
+                {
+                    yield return current;
+                }
+            }
+
+            yield break;
+        }
+
+        if (exception.InnerException is not null)
+        {
+            foreach (var current in EnumerateExceptionChain(exception.InnerException))
+            {
+                yield return current;
+            }
+        }
     }
 }

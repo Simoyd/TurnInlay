@@ -152,6 +152,8 @@ public sealed class MainWindow : Window
 
     private sealed record WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind Kind, OpenCodeRuntimeAcquisitionKind AcquisitionKind);
 
+    private sealed record CatalogResolutionFailureContext(ZellijSampleWorkspaceReference Workspace, ZellijSampleModelCatalog Catalog);
+
     private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
 
     internal sealed record RenderPlaceholderCommitContext(long Generation, string Reason);
@@ -321,6 +323,8 @@ public sealed class MainWindow : Window
     internal Func<Window, ZellijSampleTab, Task>? WorkspaceDefaultModelDialogOpenedForTesting { get; set; }
 
     internal Func<OpenCodeRuntimeConfiguration, CancellationToken, Task<OpenCodeSessionCapabilities>>? ModelCatalogLoaderForTesting { get; set; }
+
+    internal Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? ModelCatalogLoaderWithStorageForTesting { get; set; }
 
     internal Func<TimeSpan, CancellationToken, Task> AllActiveSubagentPanelGraceDelayForTesting { get; set; } = Task.Delay;
 
@@ -4090,6 +4094,18 @@ public sealed class MainWindow : Window
             or ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed;
     }
 
+    private Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? CreateModelCatalogCapabilityLoaderForTesting()
+    {
+        if (ModelCatalogLoaderWithStorageForTesting is { } loaderWithStorage)
+        {
+            return loaderWithStorage;
+        }
+
+        return ModelCatalogLoaderForTesting is { } loader
+            ? (configuration, _, cancellationToken) => loader(configuration, cancellationToken)
+            : null;
+    }
+
     private async Task<ZellijSampleModelCatalog> EnsureModelCatalogAsync(
         ZellijSampleWorkspaceReference workspace,
         bool forceRefresh,
@@ -4121,7 +4137,8 @@ public sealed class MainWindow : Window
         _statusText = $"Loading model catalog for {normalizedWorkspace.TargetLabel}...";
         var loadTask = ZellijSampleModelCatalogLoader.LoadAsync(
             normalizedWorkspace,
-            ModelCatalogLoaderForTesting,
+            _paneStorageRoot,
+            CreateModelCatalogCapabilityLoaderForTesting(),
             cancellationToken);
         state.LoadTask = loadTask;
         try
@@ -4165,7 +4182,7 @@ public sealed class MainWindow : Window
 
         if (catalog.Status == ZellijSampleModelCatalogStatus.Failed)
         {
-            _statusText = $"Could not load the model catalog for {state.TargetLabel}. Retry after checking provider configuration.";
+            _statusText = $"Could not load the model catalog for {state.TargetLabel}. {FormatCatalogFailureReason(catalog)} {CreateCatalogFailureRetryGuidance(catalog)}";
             return;
         }
 
@@ -4228,6 +4245,29 @@ public sealed class MainWindow : Window
         }
 
         return catalog.ResolveStartupDefault(out usedFirstRowFallback);
+    }
+
+    private static string FormatCatalogFailureReason(ZellijSampleModelCatalog catalog)
+    {
+        return string.IsNullOrWhiteSpace(catalog.ErrorMessage)
+            ? "No catalog failure reason was reported."
+            : $"Catalog failure reason: {catalog.ErrorMessage}";
+    }
+
+    private static string CreateCatalogFailureRetryGuidance(ZellijSampleModelCatalog catalog)
+    {
+        return IsHostRuntimeCatalogFailure(catalog.ErrorMessage)
+            ? "Retry after checking catalog failure details and host runtime configuration."
+            : "Retry after checking catalog failure details, provider configuration, and host runtime configuration.";
+    }
+
+    private static bool IsHostRuntimeCatalogFailure(string? errorMessage)
+    {
+        return !string.IsNullOrWhiteSpace(errorMessage)
+            && (errorMessage.Contains("Managed WSL", StringComparison.OrdinalIgnoreCase)
+                || errorMessage.Contains("storage root", StringComparison.OrdinalIgnoreCase)
+                || errorMessage.Contains("environment-metadata", StringComparison.OrdinalIgnoreCase)
+                || errorMessage.Contains("runtime configuration", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<bool> ResolveFreshPaneModelAsync(
@@ -4333,7 +4373,7 @@ public sealed class MainWindow : Window
             ZellijSampleModelCatalogStatus.Empty => $"Start blocked for {ownerTab.Title} because OpenCode did not report any provider/model options for {state.TargetLabel}. Retry after checking provider configuration.",
             ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Start blocked for {ownerTab.Title} because built-in OpenCode sidecar startup failed while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
             ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed => $"Start blocked for {ownerTab.Title} because the external OpenCode server model catalog failed to load for {state.TargetLabel}. {state.Catalog.ErrorMessage}",
-            ZellijSampleModelCatalogStatus.Failed => $"Start blocked for {ownerTab.Title} because the {state.TargetLabel} model catalog failed to load. Retry after checking provider configuration.",
+            ZellijSampleModelCatalogStatus.Failed => $"Start blocked for {ownerTab.Title} because model catalog resolution for {state.TargetLabel} failed before applying runtime configuration. {FormatCatalogFailureReason(state.Catalog)} {CreateCatalogFailureRetryGuidance(state.Catalog)}",
             _ => $"Start blocked for {ownerTab.Title} until a catalog-backed workspace default model is selected for {state.TargetLabel}.",
         };
     }
@@ -4453,20 +4493,22 @@ public sealed class MainWindow : Window
         {
             if (runtimeStartupFailedPanes.Length > 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasRuntimeStartupFailed(result.Pane)))
             {
-                _statusText = $"Default pane startup blocked {runtimeStartupFailedPanes.Length} pane(s) after built-in sidecar catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
+                var firstBlocked = blockedFreshPanes[0];
+                _statusText = $"Default pane startup blocked {runtimeStartupFailedPanes.Length} pane(s) after built-in sidecar catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(firstBlocked.OwnerTab, GetEffectiveWorkspaceReference(firstBlocked.OwnerTab, firstBlocked.Pane))}";
                 return;
             }
 
             if (externalRuntimeStartupFailedPanes.Length > 0 && runtimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasExternalRuntimeStartupFailed(result.Pane)))
             {
-                _statusText = $"Default pane startup blocked {externalRuntimeStartupFailedPanes.Length} pane(s) after external OpenCode server catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)}";
+                var firstBlocked = blockedFreshPanes[0];
+                _statusText = $"Default pane startup blocked {externalRuntimeStartupFailedPanes.Length} pane(s) after external OpenCode server catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(firstBlocked.OwnerTab, GetEffectiveWorkspaceReference(firstBlocked.OwnerTab, firstBlocked.Pane))}";
                 return;
             }
 
             if (runtimeStartupFailedPanes.Length == 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length > 0)
             {
                 var blockReason = blockedFreshPanes.Count > 0
-                    ? CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab)
+                    ? CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab, GetEffectiveWorkspaceReference(blockedFreshPanes[0].OwnerTab, blockedFreshPanes[0].Pane))
                     : "Check workspace paths and pane configuration before starting again.";
                 _statusText = $"Default pane startup blocked {configurationBlockedPanes.Length} pane(s) until configuration is resolved. {blockReason}";
                 return;
@@ -4648,7 +4690,11 @@ public sealed class MainWindow : Window
             details));
     }
 
-    private string CreateStartupFailureDetails(ZellijSamplePane pane, Exception? exception, string? message = null)
+    private string CreateStartupFailureDetails(
+        ZellijSamplePane pane,
+        Exception? exception,
+        string? message = null,
+        CatalogResolutionFailureContext? catalogResolution = null)
     {
         var configuration = pane.Control.RuntimeConfiguration;
         var builder = new StringBuilder();
@@ -4661,6 +4707,12 @@ public sealed class MainWindow : Window
 
         builder.AppendLine($"Pane workspace override: {pane.WorkspaceOverride ?? "(none)"}");
         builder.AppendLine($"Applied workspace path: {pane.AppliedWorkspacePath ?? "(none)"}");
+        if (catalogResolution is not null)
+        {
+            AppendCatalogResolutionDetails(builder, catalogResolution.Workspace, catalogResolution.Catalog);
+            builder.AppendLine("Previously applied runtime configuration (if any; catalog resolution failed before applying the desired runtime configuration):");
+        }
+
         builder.AppendLine($"App base path: {AppContext.BaseDirectory}");
         builder.AppendLine($"Pane storage root: {_paneStorageRoot ?? "(disabled)"}");
         if (configuration is not null)
@@ -4699,6 +4751,24 @@ public sealed class MainWindow : Window
         }
 
         return builder.ToString();
+    }
+
+    private static void AppendCatalogResolutionDetails(
+        StringBuilder builder,
+        ZellijSampleWorkspaceReference workspace,
+        ZellijSampleModelCatalog catalog)
+    {
+        var normalizedWorkspace = NormalizeWorkspaceReference(workspace);
+        builder.AppendLine("Catalog resolution target used before runtime configuration was applied:");
+        builder.AppendLine($"Desired/effective catalog target label: {normalizedWorkspace.TargetLabel}");
+        builder.AppendLine($"Desired/effective catalog acquisition: {normalizedWorkspace.AcquisitionKind}");
+        builder.AppendLine($"Desired/effective catalog target kind: {normalizedWorkspace.TargetKind}");
+        builder.AppendLine($"Desired/effective catalog authority: {normalizedWorkspace.Authority ?? "(none)"}");
+        builder.AppendLine($"Desired/effective catalog display path: {normalizedWorkspace.DisplayPath}");
+        builder.AppendLine($"Desired/effective catalog server path: {normalizedWorkspace.ServerPath}");
+        builder.AppendLine($"Desired/effective catalog server endpoint: {normalizedWorkspace.ServerEndpoint?.ToString() ?? "(none)"}");
+        builder.AppendLine($"Catalog status: {catalog.Status}");
+        builder.AppendLine($"Catalog failure reason: {catalog.ErrorMessage ?? "(none)"}");
     }
 
     private static string FormatModelSelection(OpenCodeModelSelection? selection)
@@ -7101,34 +7171,36 @@ public sealed class MainWindow : Window
         return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed;
     }
 
-    private void MarkPaneConfigurationBlocked(ZellijSamplePane pane, string? message)
-    {
-        MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ConfigurationBlocked, message);
-    }
-
     private void MarkPaneCatalogBootstrapBlocked(ZellijSamplePane pane, ZellijSampleModelCatalog catalog, string? message)
     {
+        var catalogResolution = TryFindPaneOwner(pane, out var ownerTab)
+            ? new CatalogResolutionFailureContext(NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ownerTab, pane)), catalog)
+            : null;
         if (catalog.Status == ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed)
         {
-            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.RuntimeStartupFailed, message);
+            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.RuntimeStartupFailed, message, catalogResolution);
             return;
         }
 
         if (catalog.Status == ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
         {
-            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, message);
+            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, message, catalogResolution);
             return;
         }
 
-        MarkPaneConfigurationBlocked(pane, message);
+        MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ConfigurationBlocked, message, catalogResolution);
     }
 
-    private void MarkPaneStartupFailed(ZellijSamplePane pane, ZellijSampleStartupFailureKind kind, string? message)
+    private void MarkPaneStartupFailed(
+        ZellijSamplePane pane,
+        ZellijSampleStartupFailureKind kind,
+        string? message,
+        CatalogResolutionFailureContext? catalogResolution = null)
     {
         pane.IsStarted = false;
         pane.StartupFailed = true;
         pane.StartupFailureKind = kind;
-        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, message);
+        pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, message, catalogResolution);
     }
 
     private void MarkPaneRuntimeStartupFailed(ZellijSamplePane pane, Exception exception)
