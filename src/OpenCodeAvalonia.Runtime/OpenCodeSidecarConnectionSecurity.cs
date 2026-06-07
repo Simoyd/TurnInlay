@@ -169,24 +169,31 @@ internal static class OpenCodeSidecarConnectionSecurity
         startInfo.Environment[UsernameEnvironmentVariable] = credentials.Username;
         startInfo.Environment[PasswordEnvironmentVariable] = credentials.Password;
         startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
-        AppendWslEnvironmentExport(startInfo, UsernameEnvironmentVariable);
-        AppendWslEnvironmentExport(startInfo, PasswordEnvironmentVariable);
-        AppendWslEnvironmentExport(startInfo, DisableWorkspaceRoutingEnvironmentVariable);
+        AppendWslEnvironmentExport(startInfo, UsernameEnvironmentVariable, "u");
+        AppendWslEnvironmentExport(startInfo, PasswordEnvironmentVariable, "u");
+        AppendWslEnvironmentExport(startInfo, DisableWorkspaceRoutingEnvironmentVariable, "u");
     }
 
     public static void ExportWslEnvironmentVariable(ProcessStartInfo startInfo, string variableName)
     {
         ArgumentNullException.ThrowIfNull(startInfo);
         ArgumentException.ThrowIfNullOrWhiteSpace(variableName);
-        AppendWslEnvironmentExport(startInfo, variableName);
+        AppendWslEnvironmentExport(startInfo, variableName, "u");
     }
 
-    private static void AppendWslEnvironmentExport(ProcessStartInfo startInfo, string variableName)
+    public static void ExportWslPathEnvironmentVariable(ProcessStartInfo startInfo, string variableName)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentException.ThrowIfNullOrWhiteSpace(variableName);
+        AppendWslEnvironmentExport(startInfo, variableName, "up");
+    }
+
+    private static void AppendWslEnvironmentExport(ProcessStartInfo startInfo, string variableName, string flags)
     {
         var existing = startInfo.Environment.TryGetValue("WSLENV", out var current)
             ? current ?? string.Empty
             : string.Empty;
-        var entry = variableName + "/u";
+        var entry = variableName + "/" + flags;
         var entries = existing.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (entries.Any(item => string.Equals(item, entry, StringComparison.Ordinal)))
         {

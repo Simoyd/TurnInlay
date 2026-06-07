@@ -9,6 +9,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
     internal const string ReadyMarker = "__OCA_MANAGED_WSL_READY__";
     internal const string ChildOutputPrefix = "__OCA_MANAGED_WSL_CHILD__";
     internal const string ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS";
+    internal const string SidecarEnvironmentRootEnvironmentVariable = "OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT";
     internal const int RunnerTerminateThenKillBudgetMilliseconds = 5000;
     internal const int RunnerTerminatePollIntervalMilliseconds = 100;
     internal const int RunnerTerminatePollCount = RunnerTerminateThenKillBudgetMilliseconds / RunnerTerminatePollIntervalMilliseconds;
@@ -23,7 +24,8 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled,
-        string? wslExecutablePath = null)
+        string? wslExecutablePath = null,
+        string? sidecarEnvironmentRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(distro);
         ArgumentException.ThrowIfNullOrWhiteSpace(linuxExecutablePath);
@@ -55,6 +57,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
 
         OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, credentials);
         startInfo.Environment[ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable] = ParentGracefulShutdownTimeoutMilliseconds.ToString();
+        ApplyManagedWslSidecarStateEnvironment(startInfo, sidecarEnvironmentRoot);
         if (streamDiagnosticsEnabled)
         {
             startInfo.Environment[OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName] = "1";
@@ -80,6 +83,24 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         startInfo.ArgumentList.Add(launchId);
 
         return (startInfo, description + " via managed WSL runner/supervisor");
+    }
+
+    private static void ApplyManagedWslSidecarStateEnvironment(ProcessStartInfo startInfo, string? sidecarEnvironmentRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        {
+            return;
+        }
+
+        var root = Path.GetFullPath(sidecarEnvironmentRoot);
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(Path.Combine(root, "config"));
+        Directory.CreateDirectory(Path.Combine(root, "data"));
+        Directory.CreateDirectory(Path.Combine(root, "cache"));
+        Directory.CreateDirectory(Path.Combine(root, "state"));
+        Directory.CreateDirectory(Path.Combine(root, "home"));
+        startInfo.Environment[SidecarEnvironmentRootEnvironmentVariable] = root;
+        OpenCodeSidecarConnectionSecurity.ExportWslPathEnvironmentVariable(startInfo, SidecarEnvironmentRootEnvironmentVariable);
     }
 
     internal static bool TryParseReadiness(string line, out Uri endpoint)
@@ -148,8 +169,29 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "case \"$pure\" in 0|1) ;; *) fail 'Managed WSL runner pure flag is invalid.' ;; esac",
             "case \"$diagnostics\" in 0|1) ;; *) fail 'Managed WSL runner diagnostics flag is invalid.' ;; esac",
             "case \"$launch_id\" in oca-[A-Za-z0-9]*) ;; *) fail 'Managed WSL runner launch id is invalid.' ;; esac",
-            "runtime_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/opencode-avalonia/managed-wsl-runner",
             "umask 077",
+            "sidecar_environment_root=${" + SidecarEnvironmentRootEnvironmentVariable + ":-}",
+            "if [ -n \"$sidecar_environment_root\" ]; then",
+            "case \"$sidecar_environment_root\" in /*) ;; *) fail 'Managed WSL runner environment root must be an absolute Linux path.' ;; esac",
+            "sidecar_config_root=$sidecar_environment_root/config",
+            "sidecar_data_root=$sidecar_environment_root/data",
+            "sidecar_cache_root=$sidecar_environment_root/cache",
+            "sidecar_state_root=$sidecar_environment_root/state",
+            "sidecar_home=$sidecar_environment_root/home",
+            "mkdir -p \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_home\"",
+            "chmod 700 \"$sidecar_environment_root\" \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_home\" 2>/dev/null || true",
+            "export HOME=\"$sidecar_home\"",
+            "export XDG_CONFIG_HOME=\"$sidecar_config_root\"",
+            "export XDG_DATA_HOME=\"$sidecar_data_root\"",
+            "export XDG_CACHE_HOME=\"$sidecar_cache_root\"",
+            "export XDG_STATE_HOME=\"$sidecar_state_root\"",
+            "export OPENCODE_CONFIG_DIR=\"$sidecar_config_root\"",
+            "export OPENCODE_DB=\"$sidecar_data_root/opencode.db\"",
+            "export OPENCODE_PLUGIN_META_FILE=\"$sidecar_state_root/plugin-meta.json\"",
+            "export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"",
+            "unset OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID OPENCODE_PURE OPENCODE_PERMISSION",
+            "fi",
+            "runtime_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/opencode-avalonia/managed-wsl-runner",
             "mkdir -p \"$runtime_root\"",
             "exec 3<&0",
             "metadata=$runtime_root/$launch_id.metadata",

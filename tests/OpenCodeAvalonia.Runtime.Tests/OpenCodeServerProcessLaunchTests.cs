@@ -271,6 +271,44 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void ManagedWslLaunchExportsEnvironmentRootForWslPathTranslation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "oca-wsl-runtime-test-" + Guid.NewGuid().ToString("N"));
+        var sidecarEnvironmentRoot = Path.Combine(root, "sidecar-state");
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        try
+        {
+            var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
+                "Ubuntu-24.04",
+                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "managed WSL test sidecar",
+                "127.0.0.1",
+                18080,
+                pureMode: false,
+                credentials,
+                streamDiagnosticsEnabled: false,
+                wslExecutablePath: "wsl.exe",
+                sidecarEnvironmentRoot: sidecarEnvironmentRoot);
+
+            Assert.Equal(sidecarEnvironmentRoot, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
+            Assert.Contains(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "/up", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void ManagedWslRuntimePortZeroResolvesToConcreteNonDefaultPortBeforeLaunch()
     {
         var request = new OpenCodeSidecarLeaseRequest(
@@ -423,6 +461,82 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.DoesNotContain("pkill opencode", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(credentials.Password, script, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.ToString(), script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellAppliesIsolatedSidecarEnvironmentRoot()
+    {
+        if (!CanRunLinuxShellProcessGroupTests())
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        Process? runner = null;
+        int? sidecarPid = null;
+        const string launchId = "oca-envroot";
+        try
+        {
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecarEnvPath = Path.Combine(root, "sidecar.env");
+            var sidecarEnvironmentRoot = Path.Combine(root, "sidecar-state");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "{\n" +
+                "printf 'HOME=%s\\n' \"${HOME-__unset__}\"\n" +
+                "printf 'XDG_CONFIG_HOME=%s\\n' \"${XDG_CONFIG_HOME-__unset__}\"\n" +
+                "printf 'XDG_DATA_HOME=%s\\n' \"${XDG_DATA_HOME-__unset__}\"\n" +
+                "printf 'XDG_CACHE_HOME=%s\\n' \"${XDG_CACHE_HOME-__unset__}\"\n" +
+                "printf 'XDG_STATE_HOME=%s\\n' \"${XDG_STATE_HOME-__unset__}\"\n" +
+                "printf 'OPENCODE_CONFIG_DIR=%s\\n' \"${OPENCODE_CONFIG_DIR-__unset__}\"\n" +
+                "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
+                "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
+                "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "printf 'OPENCODE_CONFIG=%s\\n' \"${OPENCODE_CONFIG-__unset__}\"\n" +
+                "printf 'OPENCODE_CONFIG_CONTENT=%s\\n' \"${OPENCODE_CONFIG_CONTENT-__unset__}\"\n" +
+                "} > \"$OCA_FAKE_ENV_FILE\"\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "trap 'exit 0' TERM\n" +
+                "while :; do sleep 1; done\n");
+
+            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId, sidecarEnvironmentRoot, sidecarEnvPath);
+            sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => File.Exists(sidecarEnvPath), TimeSpan.FromSeconds(5));
+
+            var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
+                .Select(static line => line.Split('=', 2))
+                .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(sidecarEnvironmentRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG_CONTENT"]);
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
+        }
+        finally
+        {
+            await DisposeGeneratedRunnerBestEffortAsync(runner, runner?.Id);
+            if (sidecarPid is { } trackedSidecarPid)
+            {
+                KillLinuxProcessGroup(trackedSidecarPid, SigTerm);
+                await WaitUntilBestEffortAsync(() => !HasLiveProcessInGroup(trackedSidecarPid), TimeSpan.FromSeconds(2));
+                KillLinuxProcessGroup(trackedSidecarPid, SigKill);
+            }
+
+            DeleteDirectoryBestEffort(root);
+        }
     }
 
     [Fact]
@@ -1128,7 +1242,13 @@ public sealed class OpenCodeServerProcessLaunchTests
 
     private sealed record LiveWslFakeSidecarRoot(string RootPath, string SidecarPath, string PidPath);
 
-    private static Process StartGeneratedRunner(string runtimeRoot, string sidecarPath, string sidecarPidPath, string launchId)
+    private static Process StartGeneratedRunner(
+        string runtimeRoot,
+        string sidecarPath,
+        string sidecarPidPath,
+        string launchId,
+        string? sidecarEnvironmentRoot = null,
+        string? sidecarEnvPath = null)
     {
         var setsidPath = ResolveSetsidPath() ?? throw new InvalidOperationException("setsid is required for this Linux shell test.");
         var startInfo = new ProcessStartInfo
@@ -1143,6 +1263,18 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.Environment["XDG_RUNTIME_DIR"] = runtimeRoot;
         startInfo.Environment["OCA_FAKE_PID_FILE"] = sidecarPidPath;
         startInfo.Environment["PATH"] = "/usr/bin:/bin";
+        if (!string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        {
+            startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable] = sidecarEnvironmentRoot;
+        }
+
+        if (!string.IsNullOrWhiteSpace(sidecarEnvPath))
+        {
+            startInfo.Environment["OCA_FAKE_ENV_FILE"] = sidecarEnvPath;
+            startInfo.Environment["OPENCODE_CONFIG"] = "/tmp/inherited-opencode.json";
+            startInfo.Environment["OPENCODE_CONFIG_CONTENT"] = "{\"provider\":{}}";
+        }
+
         startInfo.ArgumentList.Add("/bin/sh");
         startInfo.ArgumentList.Add("-lc");
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.CreateRunnerScript());

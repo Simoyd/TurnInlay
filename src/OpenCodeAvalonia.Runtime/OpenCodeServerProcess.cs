@@ -212,7 +212,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled,
-        string? wslExecutablePath = null)
+        string? wslExecutablePath = null,
+        string? sidecarEnvironmentRoot = null)
     {
         return OpenCodeManagedWslRunnerSupervisor.CreateLaunch(
             distro,
@@ -223,7 +224,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             pureMode,
             credentials,
             streamDiagnosticsEnabled,
-            wslExecutablePath);
+            wslExecutablePath,
+            sidecarEnvironmentRoot);
     }
 
     private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
@@ -243,7 +245,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             launchRequest.Port,
             launchRequest.PureMode,
             credentials,
-            launchRequest.StreamDiagnosticsEnabled);
+            launchRequest.StreamDiagnosticsEnabled,
+            sidecarEnvironmentRoot: launchRequest.SidecarEnvironmentRoot);
 
         return new OpenCodeSidecarLaunch(
             launch.StartInfo,
