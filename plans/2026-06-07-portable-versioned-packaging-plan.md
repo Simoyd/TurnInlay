@@ -70,7 +70,7 @@ Provide a simple versioned release/dev operating model so the operator can:
 
 - A packaged direct-EXE launch must select a release profile without wrapper-only hidden arguments. Prefer a package marker/manifest next to the EXE that tells `ZellijSampleHostSettings` it is running as a packaged release/demo artifact.
 - Use LocalAppData for mutable state, not the source checkout, current directory, temp build output, or extracted app directory by default. Recommended shape: `%LOCALAPPDATA%/OpenCodeAvalonia/ZellijSampleHost/profiles/<channel>/<install-id>/shell-state.json`, with `runtime-storage` below the same profile root.
-- Use channel plus install/path identity as the primary profile key. Record package/app version and commit in metadata, but do not make version the only key unless a schema break requires it; this lets an operator keep a stable release environment when updating in place while separate extracted folders remain isolated.
+- Use a simple root shape rather than a deep app/channel/profile taxonomy: `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/` for the packaged release environment and `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/` for source/dev runs. Record package/app version, commit, channel, and selected sidecar identity in metadata under that root, but do not make version the directory key unless a schema break requires a new root.
 - Keep existing operator overrides authoritative: `--shell-state`, `--no-shell-state`, `--reset-shell-state`, `--recover-shell-state`, and `--no-recover-shell-state`. Consider a later `--state-root <dir>` only if logs/diagnostics also move under the same root.
 - Source launchers should remain dev routes and either keep the existing source-run default or explicitly identify a `source-dev` profile. They must not silently use the packaged release profile unless the operator points both to the same state path.
 - Existing shell-state locking remains the right same-profile concurrency guard: one writer per profile; separate profiles/channels/install ids can run concurrently.
@@ -81,7 +81,7 @@ Provide a simple versioned release/dev operating model so the operator can:
 - The portable ZIP must explicitly stage the Windows current-RID sidecar into an existing app-local resolver layout, or the notes must plainly label the artifact as requiring an intentional dev/local override. `dotnet publish` alone should not be assumed to include the Windows sidecar because current ensure behavior is Debug-source-launch oriented.
 - Reuse the existing managed WSL asset layout (`opencode-runtime/linux-x64`) and runtime provisioner. Do not invent a second WSL package layout or sidecar negotiation path.
 - Immutable WSL sidecar installs may remain content-addressed by sidecar version, fork commit, RID, archive hash, and executable hash. Mutable release/dev runtime state and processes still need profile/target separation.
-- Implementation must explicitly address upstream OpenCode sidecar mutable state. Isolating only SampleHost shell state and OpenCodeAvalonia runtime storage may still allow release/dev runs to share upstream sidecar DB/cache/session state. Prefer runtime-owned per-profile sidecar data roots when supported by upstream/XDG-compatible mechanisms; if that is not implemented, package notes must narrow the claim.
+- Implementation must explicitly address upstream OpenCode sidecar mutable state and configuration. Standalone OpenCode, the packaged release environment, and the source-dev environment are three separate owners and should not silently share one OpenCode config/data root. The intended default is one pinned sidecar identity per OpenCodeAvalonia environment root: the release root has its bundled release sidecar, `source-dev` has the current dev sidecar, and standalone OpenCode keeps its own auto-updated config/state outside OpenCodeAvalonia. If the sidecar identity recorded in an OpenCodeAvalonia environment root no longer matches, startup should fail closed, quarantine/reset, or run an explicit migration path rather than letting multiple sidecar versions reuse the same mutable config implicitly.
 - Release/profile process sharing must not be defeated by ambient dev overrides. `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH`, and `OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT` should either be rejected/ignored for a release profile or treated as an explicit override mode that changes profile/provenance wording.
 - Workspace edits, Git index state, generated files inside the chosen workspace, and two agents editing the same checkout remain workspace/Git coordination problems. Packaging can isolate app/runtime state; it cannot safely make one checkout concurrently editable by multiple agents.
 
@@ -100,9 +100,9 @@ Recommended implementation order:
 
 1. **Sample-local release profile resolver**
    - Add a package marker/manifest detection path in `samples/OpenCodeAvalonia.ZellijSampleHost`, likely near `ZellijSampleHostSettings`.
-   - Direct packaged EXE launch should select a release profile root under LocalAppData without requiring `--shell-state`.
+   - Direct packaged EXE launch should select `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/` without requiring `--shell-state`.
    - Source/dev launch defaults and explicit state overrides must keep current behavior unless intentionally set.
-   - Add focused tests for source default path, release marker path, explicit overrides, reset/recovery flags, lock behavior, and derived `runtime-storage` path.
+   - Add focused tests for source-dev default path, release marker/install-id path, explicit overrides, reset/recovery flags, lock behavior, and derived `runtime-storage` path.
 2. **Version and artifact metadata**
    - Add a narrow shared version/manifest source so product version, app package version, commit, sidecar identity, RID, channel, and build cleanliness are visible in package notes/manifest.
    - Keep product NuGet metadata compatible with current package scope.
@@ -142,8 +142,9 @@ Online sources consulted by lanes included Microsoft .NET deployment/publish/ver
 - Keep current-RID-only first packaging claims.
 - Keep source launchers as dev conveniences, not release architecture.
 - Keep sidecar support 1:1 version-locked to the repo-selected custom sidecar identity.
-- Isolate release/dev state at a LocalAppData profile root keyed by channel/install identity; do not try to prevent intentional workspace edits when both environments target the same repo path.
+- Isolate release/dev state with simple LocalAppData roots: `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/` for release packages and `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/` for source/dev runs; do not try to prevent intentional workspace edits when both environments target the same repo path.
 - Use package marker/manifest detection for direct packaged EXE release profile selection.
+- Keep OpenCode sidecar config/data owned by each OpenCodeAvalonia environment root, not shared with standalone auto-updating OpenCode.
 - Stage current-RID sidecar assets app-locally when proven; otherwise label the ZIP as local/dev-sidecar-dependent.
 - Add checksums and manifest/notes, but do not claim signing, attestation, CI-backed release, or public sidecar availability unless those proofs exist.
 
@@ -161,7 +162,7 @@ Conditional future decisions only if scope changes:
 
 - Need implement and test direct-EXE packaged profile detection; wrappers alone are insufficient.
 - Need stage the Windows current-RID sidecar or generate honest local/dev override notes; current Debug-oriented sidecar ensure behavior should not be assumed for Release publish.
-- Need explicitly isolate or narrow claims around upstream OpenCode sidecar mutable state, not just OpenCodeAvalonia shell/runtime state.
+- Need explicitly isolate or narrow claims around upstream OpenCode sidecar mutable config/data state, not just OpenCodeAvalonia shell/runtime state.
 - Need ensure a packaged direct-EXE launch can distinguish release profile from source/dev profile without relying on wrapper-only arguments.
 - Need avoid changing product package claims while adding app/demo artifact packaging.
 - Need build from clean committed source before calling an artifact release/alpha; dirty builds should be `dev-snapshot` only.
@@ -187,7 +188,7 @@ Planning/docs validation for this task:
 
 Implementation validation for a later task:
 
-- Focused settings/profile tests for packaged vs source/default shell-state selection.
+- Focused settings/profile tests for packaged install-id vs `source-dev` shell-state selection.
 - Version/manifest tests or source assertions for app package metadata.
 - Publish/ZIP artifact creation and file-tree inspection, preferably from a clean committed source state.
 - Product pack smoke proving sample hosts remain non-product packages.
@@ -209,7 +210,7 @@ Implementation validation for a later task:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Extracted release package GUI proof | Confidence that direct EXE launch works outside the source checkout and targets WSL repo without state collision | Operator-run Windows GUI smoke from an extracted folder | Agents must not launch GUI apps without explicit authorization and cannot observe the operator desktop by default | Do automated artifact/source checks first; record manual proof as blocked/not run until delegated | User requested the capability, not manual launch in this turn | Pending | Plan validation route; request/record manual proof during implementation closeout. |
 | Current-RID sidecar release asset provenance | Honest package notes and support claims | Published/fetchable release asset provenance, or explicit dev/local sidecar caveat | Agent cannot create public release assets/signing/provenance without release workflow authorization | Allow alpha portable ZIP with dev/local sidecar caveat if release asset unavailable | Existing release-readiness docs allow alpha caveat | Open | Choose conservative packaging notes during implementation. |
-| Upstream sidecar mutable-state separation | Release/dev runs could share OpenCode sidecar DB/cache/session state even when SampleHost shell state is isolated | Runtime implementation or narrowed package claim | Planning agents cannot prove runtime behavior without code changes and live artifact validation | Prefer profile-owned sidecar data roots; otherwise state that only OCA shell/runtime state is isolated | Not yet decided by implementation | Open | Audit runtime/upstream state roots during implementation. |
+| Upstream sidecar config/data separation | Release/dev/standalone OpenCode could share mutable OpenCode config, DB, cache, or session state across different sidecar versions | Runtime implementation or narrowed package claim | Planning agents cannot prove runtime behavior without code changes and live artifact validation | Use OpenCodeAvalonia-owned config/data roots under `<install-id>/` and `source-dev/`; do not share standalone OpenCode state implicitly | User clarified the intended model on 2026-06-07 | Open | Audit runtime/upstream config/data roots during implementation. |
 | Public release-grade provenance | Avoid overclaiming stable/public release quality | Human release workflow decision if publishing publicly | Agent cannot authorize public release, signing, attestation, SBOM, or release asset publication | Local/manual alpha ZIP with checksums and caveats only | No public release request in this turn | Clear for local alpha; blocked for public release | Keep public-release items out of current implementation unless promoted. |
 | Workspace-level edit conflicts | Release/dev apps both targeting the same repo path can conflict on workspace files | Repo worktree/agent coordination | App packaging cannot prevent two agents from editing the same checkout | Isolate app state; keep normal task-worktree discipline for repo edits | Repo policy already requires task worktrees | Clear as caveat | Include in package notes and validation checklist. |
 
@@ -220,3 +221,4 @@ Implementation validation for a later task:
 - 2026-06-07: Started this plan artifact before online investigation lanes.
 - 2026-06-07: Ran five read-only online investigation lanes and synthesized the defaults above. No subagent mutated repo state.
 - 2026-06-07: Ran docs-only validation: `git diff --check`, conflict-marker scan, and targeted stale-wording scan; product build/tests not applicable.
+- 2026-06-07: User clarified the preferred folder model: use simple `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/` and `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/` roots, with one intended sidecar identity per environment root and standalone auto-updating OpenCode kept separate.
