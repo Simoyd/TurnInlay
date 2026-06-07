@@ -172,7 +172,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "umask 077",
             "sidecar_environment_root=${" + SidecarEnvironmentRootEnvironmentVariable + ":-}",
             "if [ -n \"$sidecar_environment_root\" ]; then",
-            "case \"$sidecar_environment_root\" in /*) ;; *) fail 'Managed WSL runner environment root must be an absolute Linux path.' ;; esac",
+            "case \"$sidecar_environment_root\" in /*) ;; *) converted_sidecar_environment_root=$(wslpath -u \"$sidecar_environment_root\" 2>/dev/null || true); case \"$converted_sidecar_environment_root\" in /*) sidecar_environment_root=$converted_sidecar_environment_root ;; *) fail 'Managed WSL runner environment root must be an absolute Linux path or convertible to one with wslpath.' ;; esac ;; esac",
             "sidecar_config_root=$sidecar_environment_root/config",
             "sidecar_data_root=$sidecar_environment_root/data",
             "sidecar_cache_root=$sidecar_environment_root/cache",

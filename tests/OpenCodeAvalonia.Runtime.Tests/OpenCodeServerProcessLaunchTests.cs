@@ -292,6 +292,8 @@ public sealed class OpenCodeServerProcessLaunchTests
 
             Assert.Equal(sidecarEnvironmentRoot, launch.StartInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
             Assert.Contains(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "/up", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
+            Assert.DoesNotContain(OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "/up", launch.StartInfo.Environment.Keys);
+            Assert.DoesNotContain(launch.StartInfo.Environment.Keys, static key => key.Contains('/', StringComparison.Ordinal));
             Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
@@ -449,6 +451,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
+        Assert.Contains("converted_sidecar_environment_root=$(wslpath -u \"$sidecar_environment_root\" 2>/dev/null || true)", script, StringComparison.Ordinal);
+        Assert.Contains("Managed WSL runner environment root must be an absolute Linux path or convertible to one with wslpath.", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Managed WSL runner environment root must be an absolute Linux path.'", script, StringComparison.Ordinal);
         Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
@@ -535,6 +540,159 @@ public sealed class OpenCodeServerProcessLaunchTests
                 KillLinuxProcessGroup(trackedSidecarPid, SigKill);
             }
 
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellConvertsWindowsEnvironmentRootWithWslpath()
+    {
+        if (!CanRunLinuxShellProcessGroupTests())
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        Process? runner = null;
+        int? sidecarPid = null;
+        const string launchId = "oca-envroot-wslpath";
+        try
+        {
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecarEnvPath = Path.Combine(root, "sidecar.env");
+            var wslpathArgsPath = Path.Combine(root, "wslpath.args");
+            var fakeBin = Path.Combine(root, "fake-bin");
+            Directory.CreateDirectory(fakeBin);
+            var fakeWslpath = Path.Combine(fakeBin, "wslpath");
+            var windowsRoot = "C:\\Users\\operator\\AppData\\Local\\OpenCode Avalonia\\source-dev\\runtime-storage\\sidecar-state";
+            var convertedRoot = Path.Combine(root, "converted sidecar-state");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(fakeWslpath,
+                "#!/bin/sh\n" +
+                "{\n" +
+                "printf 'argc=%s\\n' \"$#\"\n" +
+                "printf 'arg1=%s\\n' \"${1-}\"\n" +
+                "printf 'arg2=%s\\n' \"${2-}\"\n" +
+                "} > \"$OCA_FAKE_WSLPATH_ARGS\"\n" +
+                "[ \"$#\" = \"2\" ] || exit 4\n" +
+                "[ \"$1\" = \"-u\" ] || exit 5\n" +
+                "[ \"$2\" = \"$OCA_EXPECTED_WINDOWS_ROOT\" ] || exit 6\n" +
+                "printf '%s\\n' \"$OCA_CONVERTED_ENV_ROOT\"\n");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "{\n" +
+                "printf 'HOME=%s\\n' \"${HOME-__unset__}\"\n" +
+                "printf 'XDG_CONFIG_HOME=%s\\n' \"${XDG_CONFIG_HOME-__unset__}\"\n" +
+                "printf 'XDG_DATA_HOME=%s\\n' \"${XDG_DATA_HOME-__unset__}\"\n" +
+                "printf 'XDG_CACHE_HOME=%s\\n' \"${XDG_CACHE_HOME-__unset__}\"\n" +
+                "printf 'XDG_STATE_HOME=%s\\n' \"${XDG_STATE_HOME-__unset__}\"\n" +
+                "printf 'OPENCODE_CONFIG_DIR=%s\\n' \"${OPENCODE_CONFIG_DIR-__unset__}\"\n" +
+                "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
+                "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
+                "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "} > \"$OCA_FAKE_ENV_FILE\"\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "trap 'exit 0' TERM\n" +
+                "while :; do sleep 1; done\n");
+
+            runner = StartGeneratedRunner(
+                root,
+                sidecar,
+                sidecarPidPath,
+                launchId,
+                windowsRoot,
+                sidecarEnvPath,
+                fakeBin,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["OCA_FAKE_WSLPATH_ARGS"] = wslpathArgsPath,
+                    ["OCA_EXPECTED_WINDOWS_ROOT"] = windowsRoot,
+                    ["OCA_CONVERTED_ENV_ROOT"] = convertedRoot,
+                });
+            sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => File.Exists(sidecarEnvPath), TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => File.Exists(wslpathArgsPath), TimeSpan.FromSeconds(5));
+
+            var wslpathArgs = File.ReadAllLines(wslpathArgsPath)
+                .Select(static line => line.Split('=', 2))
+                .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
+            Assert.Equal("2", wslpathArgs["argc"]);
+            Assert.Equal("-u", wslpathArgs["arg1"]);
+            Assert.Equal(windowsRoot, wslpathArgs["arg2"]);
+
+            var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
+                .Select(static line => line.Split('=', 2))
+                .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
+            Assert.Equal(Path.Combine(convertedRoot, "home"), sidecarEnv["HOME"]);
+            Assert.Equal(Path.Combine(convertedRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
+            Assert.Equal(Path.Combine(convertedRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
+            Assert.Equal(Path.Combine(convertedRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
+            Assert.Equal(Path.Combine(convertedRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
+            Assert.Equal(Path.Combine(convertedRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal(Path.Combine(convertedRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
+            Assert.Equal(Path.Combine(convertedRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(convertedRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "home")));
+            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "config")));
+            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "data")));
+            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "cache")));
+            Assert.True(Directory.Exists(Path.Combine(convertedRoot, "state")));
+        }
+        finally
+        {
+            await DisposeGeneratedRunnerBestEffortAsync(runner, runner?.Id);
+            if (sidecarPid is { } trackedSidecarPid)
+            {
+                KillLinuxProcessGroup(trackedSidecarPid, SigTerm);
+                await WaitUntilBestEffortAsync(() => !HasLiveProcessInGroup(trackedSidecarPid), TimeSpan.FromSeconds(2));
+                KillLinuxProcessGroup(trackedSidecarPid, SigKill);
+            }
+
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerShellFailsClosedWhenEnvironmentRootCannotBeConverted()
+    {
+        if (!CanRunLinuxShellProcessGroupTests())
+        {
+            return;
+        }
+
+        var root = CreateTemporaryDirectory();
+        const string launchId = "oca-envroot-wslpath-fail";
+        try
+        {
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var fakeBin = Path.Combine(root, "fake-bin");
+            Directory.CreateDirectory(fakeBin);
+            await WriteExecutableShellScriptAsync(Path.Combine(fakeBin, "wslpath"),
+                "#!/bin/sh\n" +
+                "printf '%s\\n' 'relative/not-absolute'\n");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "while :; do sleep 1; done\n");
+
+            using var runner = StartGeneratedRunner(
+                root,
+                sidecar,
+                sidecarPidPath,
+                launchId,
+                "C:\\Users\\operator\\OpenCode Avalonia\\sidecar-state",
+                pathPrefix: fakeBin);
+            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotEqual(0, runner.ExitCode);
+            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.Contains("Managed WSL runner environment root must be an absolute Linux path or convertible to one with wslpath.", stderr, StringComparison.Ordinal);
+            Assert.False(File.Exists(sidecarPidPath));
+        }
+        finally
+        {
             DeleteDirectoryBestEffort(root);
         }
     }
@@ -1248,7 +1406,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         string sidecarPidPath,
         string launchId,
         string? sidecarEnvironmentRoot = null,
-        string? sidecarEnvPath = null)
+        string? sidecarEnvPath = null,
+        string? pathPrefix = null,
+        IReadOnlyDictionary<string, string>? additionalEnvironment = null)
     {
         var setsidPath = ResolveSetsidPath() ?? throw new InvalidOperationException("setsid is required for this Linux shell test.");
         var startInfo = new ProcessStartInfo
@@ -1262,7 +1422,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         };
         startInfo.Environment["XDG_RUNTIME_DIR"] = runtimeRoot;
         startInfo.Environment["OCA_FAKE_PID_FILE"] = sidecarPidPath;
-        startInfo.Environment["PATH"] = "/usr/bin:/bin";
+        startInfo.Environment["PATH"] = string.IsNullOrWhiteSpace(pathPrefix)
+            ? "/usr/bin:/bin"
+            : pathPrefix + ":/usr/bin:/bin";
         if (!string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
         {
             startInfo.Environment[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable] = sidecarEnvironmentRoot;
@@ -1273,6 +1435,14 @@ public sealed class OpenCodeServerProcessLaunchTests
             startInfo.Environment["OCA_FAKE_ENV_FILE"] = sidecarEnvPath;
             startInfo.Environment["OPENCODE_CONFIG"] = "/tmp/inherited-opencode.json";
             startInfo.Environment["OPENCODE_CONFIG_CONTENT"] = "{\"provider\":{}}";
+        }
+
+        if (additionalEnvironment is not null)
+        {
+            foreach (var item in additionalEnvironment)
+            {
+                startInfo.Environment[item.Key] = item.Value;
+            }
         }
 
         startInfo.ArgumentList.Add("/bin/sh");
