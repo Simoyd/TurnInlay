@@ -848,7 +848,9 @@ public sealed class MainWindow : Window
                 tab.Panes.Insert(Math.Min(insertIndex + slotIndex, tab.Panes.Count), slot);
             }
 
+            HydrateFixedRecentSubagentActivationRegistry(sourcePane, sourcePane.LastKnownChildSessions);
             ApplyFixedRecentSubagentAssignments(sourcePane);
+            StartAssignedFixedRecentSubagentSlots(tab, sourcePane);
         }
         else if (mode == ZellijSampleSubagentPanelsMode.AllActive)
         {
@@ -924,6 +926,8 @@ public sealed class MainWindow : Window
 
     private void ObserveSourcePaneChildSessions(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
     {
+        sourcePane.LastKnownChildSessions = references.ToArray();
+
         if (GetEffectiveSubagentPanelsMode(sourcePane) == ZellijSampleSubagentPanelsMode.AllActive)
         {
             ObserveSourcePaneAllActiveChildSessions(sourcePane, references);
@@ -937,6 +941,19 @@ public sealed class MainWindow : Window
             return;
         }
 
+        var changed = HydrateFixedRecentSubagentActivationRegistry(sourcePane, references);
+        if (changed)
+        {
+            ApplyFixedRecentSubagentAssignments(sourcePane);
+            StartAssignedFixedRecentSubagentSlots(ownerTab, sourcePane);
+
+            RequestRender("subagent slot assignment changed");
+            MarkShellStateDirty("subagent slot assignment changed", ShellStateSaveUrgency.Immediate);
+        }
+    }
+
+    private bool HydrateFixedRecentSubagentActivationRegistry(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
+    {
         var changed = false;
         foreach (var reference in references.Where(reference => IsDeterministicChildReference(sourcePane, reference)))
         {
@@ -956,16 +973,14 @@ public sealed class MainWindow : Window
             changed = true;
         }
 
-        if (changed)
-        {
-            ApplyFixedRecentSubagentAssignments(sourcePane);
-            foreach (var slot in FindSubagentSlots(sourcePane).Where(slot => slot.SubagentSessionReference is not null && !slot.IsStarted && !slot.IsOperationInProgress))
-            {
-                _ = StartAddedPaneAsync(ownerTab, slot, _defaultStartupCts.Token);
-            }
+        return changed;
+    }
 
-            RequestRender("subagent slot assignment changed");
-            MarkShellStateDirty("subagent slot assignment changed", ShellStateSaveUrgency.Immediate);
+    private void StartAssignedFixedRecentSubagentSlots(ZellijSampleTab ownerTab, ZellijSamplePane sourcePane)
+    {
+        foreach (var slot in FindSubagentSlots(sourcePane).Where(slot => slot.SubagentSessionReference is not null && !slot.IsStarted && !slot.IsOperationInProgress))
+        {
+            _ = StartAddedPaneAsync(ownerTab, slot, _defaultStartupCts.Token);
         }
     }
 

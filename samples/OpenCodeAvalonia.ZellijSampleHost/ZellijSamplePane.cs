@@ -113,6 +113,8 @@ public sealed class ZellijSamplePane
 
     public Dictionary<string, ZellijSampleSubagentActivation> SubagentActivationRegistry { get; } = new(StringComparer.Ordinal);
 
+    public IReadOnlyList<OpenCodeSessionReference> LastKnownChildSessions { get; set; } = Array.Empty<OpenCodeSessionReference>();
+
     public string? SubagentSourcePaneId { get; set; }
 
     public int? SubagentSlotIndex { get; set; }

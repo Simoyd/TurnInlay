@@ -5741,6 +5741,52 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task FixedRecentSubagentPanelsApplyReplaysKnownChildSessionsAndStartsSlots()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            var starts = new List<string>();
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
+                slot,
+                startOverride: (pane, _, _) =>
+                {
+                    starts.Add(pane.Id);
+                    return Task.CompletedTask;
+                });
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.Control.Session = new ZellijTestSession("parent-1");
+            var child1 = new OpenCodeSessionReference("child-1", "parent-1", "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var child2 = new OpenCodeSessionReference("child-2", "parent-1", "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
+            var child3 = new OpenCodeSessionReference("child-3", "parent-1", "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
+            var sourceSession = Assert.IsType<ZellijTestSession>(source.Control.Session);
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child1, child2, child3],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await WaitUntilAsync(() => source.LastKnownChildSessions.Count == 3);
+
+            Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 2));
+
+            var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            await WaitUntilAsync(() => starts.Count == 2 && slots.All(slot => slot.IsStarted));
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.Control.RuntimeConfiguration!.ExistingSessionId).ToArray());
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.RestoredSessionId).ToArray());
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SessionMenuSubagentPanelsSectionAppliesCountFourWithoutHeaderButton()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -5769,6 +5815,56 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(ZellijSampleSubagentPanelsMode.FixedRecent, source.SubagentPanelsMode);
             Assert.All(slots, slot => Assert.Null(slot.SubagentSessionReference));
             Assert.Null(Assert.IsType<Button>(FindControl<Button>(Assert.IsType<Grid>(source.Control.ToolbarDetailContent), "Workspace for Operator")).ContextMenu);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionMenuFixedRecentApplyReplaysKnownChildSessionsAndStartsSlots()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            var starts = new List<string>();
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
+                slot,
+                startOverride: (pane, _, _) =>
+                {
+                    starts.Add(pane.Id);
+                    return Task.CompletedTask;
+                });
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.Control.Session = new ZellijTestSession("parent-1");
+            var sourceSession = Assert.IsType<ZellijTestSession>(source.Control.Session);
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions =
+                [
+                    new OpenCodeSessionReference("child-1", "parent-1", "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1"),
+                    new OpenCodeSessionReference("child-2", "parent-1", "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2"),
+                    new OpenCodeSessionReference("child-3", "parent-1", "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3"),
+                ],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await WaitUntilAsync(() => source.LastKnownChildSessions.Count == 3);
+
+            var detailGrid = Assert.IsType<Grid>(source.Control.ToolbarDetailContent);
+            detailGrid.GetLogicalDescendants().OfType<RadioButton>().Single(control => AutomationProperties.GetName(control) == "Subagent Panels fixed recent for Operator").IsChecked = true;
+            detailGrid.GetLogicalDescendants().OfType<NumericUpDown>().Single(control => AutomationProperties.GetName(control) == "Fixed recent Subagent Panels count for Operator").Value = 2;
+            detailGrid.GetLogicalDescendants().OfType<Button>().Single(control => AutomationProperties.GetName(control) == "Apply Subagent Panels settings for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 2);
+            var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            await WaitUntilAsync(() => starts.Count == 2 && slots.All(slot => slot.IsStarted));
+            Assert.Equal(new[] { "child-3", "child-2" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
 
             window.Close();
             return true;
