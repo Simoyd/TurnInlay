@@ -47,7 +47,7 @@ To create the local/manual alpha portable ZIP from Windows, prefer the `.cmd` pa
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\scripts\package-zellij-samplehost-portable.cmd" -InstallId main -Channel local-alpha
 ```
 
-The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI.
+The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. Unless `-SkipSidecarEnsure` is explicit, the PowerShell route fails before package marker/ZIP creation if restore, clean, publish, SidecarEnsure, the app-local Windows sidecar, or the managed Ubuntu WSL package assets fail or are missing.
 
 Deferred and not claimed here:
 

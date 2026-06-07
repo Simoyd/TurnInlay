@@ -39,6 +39,51 @@ $dirty = -not [string]::IsNullOrWhiteSpace((& git -C $repoRoot status --porcelai
 $artifactKind = if ($dirty -or $AllowDevOverrides) { "dev-snapshot" } else { "local-alpha" }
 $zipName = "OpenCodeAvalonia.ZellijSampleHost-$appVersion-$RuntimeIdentifier-$artifactKind-$shortCommit.zip"
 $zipPath = Join-Path $artifactsRoot $zipName
+$zipChecksumPath = Join-Path $artifactsRoot "SHA256SUMS-$RuntimeIdentifier.txt"
+
+function Format-CommandForError {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    $displayArguments = @()
+    foreach ($argument in $Arguments) {
+        if ($null -eq $argument) {
+            $displayArguments += "<null>"
+        } elseif ($argument.IndexOfAny([char[]]@(' ', "`t")) -ge 0) {
+            $displayArguments += '"' + $argument.Replace('"', '\"') + '"'
+        } else {
+            $displayArguments += $argument
+        }
+    }
+
+    if ($displayArguments.Count -eq 0) {
+        return $FilePath
+    }
+
+    return "$FilePath $($displayArguments -join ' ')"
+}
+
+function Invoke-CheckedCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$StepName,
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    $commandDisplay = Format-CommandForError -FilePath $FilePath -Arguments $Arguments
+    Write-Host "Running ${StepName}: $commandDisplay"
+    & $FilePath @Arguments
+    $exitCode = $LASTEXITCODE
+    if ($null -eq $exitCode) {
+        $exitCode = 0
+    }
+
+    if ($exitCode -ne 0) {
+        throw "$StepName failed with exit code $exitCode. Command: $commandDisplay"
+    }
+}
 
 function Get-PortableRelativePath {
     param(
@@ -86,20 +131,124 @@ function Assert-RequiredAppFiles {
     }
 }
 
+function Add-MissingRequiredFile {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.Generic.List[string]]$Missing,
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Description
+    )
+
+    if (-not (Test-Path -Path $Path -PathType Leaf)) {
+        $Missing.Add("${Description}: $Path")
+        return
+    }
+
+    $item = Get-Item -Path $Path
+    if ($item.Length -le 0) {
+        $Missing.Add("${Description} is empty: $Path")
+    }
+}
+
+function Get-RequiredJsonPropertyValue {
+    param(
+        [Parameter(Mandatory = $true)]$InputObject,
+        [Parameter(Mandatory = $true)][string]$PropertyName,
+        [Parameter(Mandatory = $true)][string]$SourcePath
+    )
+
+    $property = $InputObject.PSObject.Properties[$PropertyName]
+    if ($null -eq $property -or $null -eq $property.Value) {
+        throw "Sidecar stamp '$SourcePath' is missing required property '$PropertyName'."
+    }
+
+    return $property.Value
+}
+
+function Sanitize-AppLocalSidecarStamp {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path
+    )
+
+    if (-not (Test-Path -Path $Path -PathType Leaf)) {
+        throw "SidecarEnsure did not write the expected app-local sidecar stamp: $Path"
+    }
+
+    $stamp = Get-Content -Raw $Path | ConvertFrom-Json
+    $cache = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "cache" -SourcePath $Path
+    $appLocal = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "appLocal" -SourcePath $Path
+    $sanitized = [ordered]@{
+        schemaVersion = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "schemaVersion" -SourcePath $Path
+        copiedAtUtc = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "copiedAtUtc" -SourcePath $Path
+        identityHash = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "identityHash" -SourcePath $Path
+        identity = Get-RequiredJsonPropertyValue -InputObject $stamp -PropertyName "identity" -SourcePath $Path
+        cache = [ordered]@{
+            version = Get-RequiredJsonPropertyValue -InputObject $cache -PropertyName "version" -SourcePath $Path
+        }
+        appLocal = [ordered]@{
+            executableSha256 = Get-RequiredJsonPropertyValue -InputObject $appLocal -PropertyName "executableSha256" -SourcePath $Path
+        }
+    }
+
+    $sanitized | ConvertTo-Json -Depth 20 -Compress | Set-Content -Encoding UTF8 $Path
+}
+
+function Assert-StagedSidecarAssets {
+    param(
+        [Parameter(Mandatory = $true)][bool]$RequireManagedWslPackage
+    )
+
+    $missing = [System.Collections.Generic.List[string]]::new()
+
+    if ($RuntimeIdentifier -eq "win-x64") {
+        $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode.exe") -Description "Windows current-RID app-local sidecar executable"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode-dev-sidecar.stamp.json") -Description "Windows current-RID app-local sidecar stamp"
+    } else {
+        $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
+        $windowsSidecars = @()
+        if (Test-Path -Path $windowsSidecarDirectory -PathType Container) {
+            $windowsSidecars = @(Get-ChildItem -Path $windowsSidecarDirectory -File -Filter "opencode*")
+        }
+        if ($windowsSidecars.Count -eq 0) {
+            $missing.Add("Current-RID app-local sidecar under ${windowsSidecarDirectory}: expected opencode* file")
+        }
+    }
+
+    if ($RequireManagedWslPackage) {
+        $managedWslPackageDirectory = Join-Path $publishRoot "opencode-runtime/linux-x64"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-linux-x64-baseline.tar.gz") -Description "Managed Ubuntu WSL linux-x64 sidecar package archive"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-wsl-sidecar.manifest.json") -Description "Managed Ubuntu WSL linux-x64 sidecar package manifest"
+    }
+
+    if ($missing.Count -gt 0) {
+        $missing | ForEach-Object { [Console]::Error.WriteLine("Missing required sidecar asset: $_") }
+        throw "Sidecar staging is incomplete. Refusing to write package marker or ZIP; rerun without -SkipSidecarEnsure on Windows and resolve the SidecarEnsure failure above."
+    }
+}
+
+if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+if (Test-Path $zipChecksumPath) { Remove-Item $zipChecksumPath -Force }
+
 if (-not $SkipPublish) {
     if (Test-Path $publishRoot) { Remove-Item $publishRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
-    dotnet restore $project -r $RuntimeIdentifier -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
-    dotnet clean $project -c $Configuration -r $RuntimeIdentifier -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false -p:DebugType=none -p:DebugSymbols=false
-    dotnet publish $project -c $Configuration -r $RuntimeIdentifier --self-contained true -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false -p:DebugType=none -p:DebugSymbols=false -p:EmbedUntrackedSources=false -p:EnableSourceLink=false -p:PublishRepositoryUrl=false -o $publishRoot
+    Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false")
+    Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
+    Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "true", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
 }
 Assert-RequiredAppFiles
+foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
+    $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
+    if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
+}
 
 if (-not $SkipSidecarEnsure) {
     $ensureProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj"
-    dotnet run --project $ensureProject -- --target-dir $publishRoot --configuration $Configuration --repo-root $repoRoot --include-managed-wsl-package
+    Invoke-CheckedCommand -StepName "dotnet run SidecarEnsure for portable package" -FilePath "dotnet" -Arguments @("run", "--project", $ensureProject, "-c", $Configuration, "--", "--target-dir", $publishRoot, "--configuration", $Configuration, "--repo-root", $repoRoot, "--include-managed-wsl-package")
+    Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "opencode-dev-sidecar.stamp.json")
+    Assert-StagedSidecarAssets -RequireManagedWslPackage $true
 }
 
 Get-ChildItem -Path $publishRoot -Recurse -File -Filter "*.pdb" | Remove-Item -Force
@@ -107,12 +256,12 @@ Get-ChildItem -Path $publishRoot -Recurse -File -Filter "*.pdb" | Remove-Item -F
 $sidecarIdentity = if ($SkipSidecarEnsure) {
     "local/dev-sidecar-dependent; sidecar ensure was skipped, so inspect app-local runtimes/$RuntimeIdentifier/native and opencode-runtime/linux-x64 before claiming sidecar availability"
 } else {
-    "repo-selected custom sidecar; inspect app-local runtimes/$RuntimeIdentifier/native and opencode-runtime/linux-x64 when present"
+    "repo-selected custom sidecar staged by SidecarEnsure; required app-local runtimes/$RuntimeIdentifier/native and opencode-runtime/linux-x64 assets were present before ZIP creation"
 }
 $sidecarReadme = if ($SkipSidecarEnsure) {
-    "This package route skipped sidecar staging. Treat the artifact as local/dev-sidecar-dependent until a Windows/PowerShell-capable run stages and proves app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/``."
+    "This package route skipped sidecar staging and did not assert sidecar assets. Treat the artifact as local/dev-sidecar-dependent until a Windows/PowerShell-capable run stages and proves app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/``."
 } else {
-    "The package may contain app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/``. If those files are absent or unproven, treat the artifact as local/dev-sidecar-dependent and do not claim release sidecar availability."
+    "SidecarEnsure staged the repo-selected custom app-local Windows sidecar under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/`` before ZIP creation. If a later inspection finds those files absent, discard the artifact instead of claiming release sidecar availability."
 }
 
 $marker = [ordered]@{
@@ -226,10 +375,9 @@ Get-ChildItem -Path $publishRoot -Recurse -File |
         "$hash  $relative"
     } | Set-Content -Encoding ASCII (Join-Path $publishRoot "SHA256SUMS.txt")
 
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path (Join-Path $publishRoot "*") -DestinationPath $zipPath -CompressionLevel Optimal
 $zipHash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
-"$zipHash  $zipName" | Set-Content -Encoding ASCII (Join-Path $artifactsRoot "SHA256SUMS-$RuntimeIdentifier.txt")
+"$zipHash  $zipName" | Set-Content -Encoding ASCII $zipChecksumPath
 
 Write-Host "Portable package: $zipPath"
 Write-Host "Publish folder: $publishRoot"
