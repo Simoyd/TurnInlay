@@ -133,10 +133,16 @@ function Assert-RequiredAppFiles {
 
 function Add-MissingRequiredFile {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.Generic.List[string]]$Missing,
+        [System.Collections.Generic.List[string]]$Missing,
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Description
     )
+
+    # Windows PowerShell 5.1 rejects an empty collection bound to a mandatory
+    # parameter, which is the success-path state for this accumulator.
+    if ($null -eq $Missing) {
+        throw "Internal packaging assertion error: missing sidecar asset accumulator was not provided."
+    }
 
     if (-not (Test-Path -Path $Path -PathType Leaf)) {
         $Missing.Add("${Description}: $Path")
