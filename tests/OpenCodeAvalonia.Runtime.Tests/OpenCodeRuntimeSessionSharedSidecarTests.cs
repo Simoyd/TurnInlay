@@ -643,7 +643,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetAgentsPayload(new object[] { new { name = "build", description = "Build", mode = "primary", native = true } });
         server.SetCommandsPayload(new object[] { new { name = "parallel", description = "Parallel command", source = "command", hints = Array.Empty<string>() } });
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-parallel-startup");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-parallel-startup");
         var sessions = Enumerable.Range(0, 4)
             .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
             {
@@ -684,7 +684,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-slow-lane");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-slow-lane");
         var sessions = Enumerable.Range(0, 4)
             .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
             {
@@ -722,7 +722,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-fast-lane");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-fast-lane");
         var sessions = Enumerable.Range(0, 3)
             .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
             {
@@ -774,7 +774,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-same-session-fast-lane");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-same-session-fast-lane");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -819,7 +819,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-operator-state");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-stale-operator-state");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -870,7 +870,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-approval-reply");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-stale-approval-reply");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -917,7 +917,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-question-reply");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-stale-question-reply");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -964,7 +964,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-question-reject");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-stale-question-reject");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1033,7 +1033,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var releaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         server.GateProviderRoute(providerEntered, releaseProvider);
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-bootstrap-cancel");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-bootstrap-cancel");
         var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1179,8 +1179,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cross-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cross-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-cross-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-cross-b");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = firstWorkspace,
@@ -1227,8 +1227,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-prompt-error-a");
-        var equivalentDirectory = Path.Combine(Path.GetTempPath(), "opencode-avalonia-prompt-error-alias");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-prompt-error-a");
+        var equivalentDirectory = Path.Combine(Path.GetTempPath(), "opencodeavalonia-prompt-error-alias");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1315,8 +1315,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cancel-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cancel-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-cancel-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-cancel-b");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = firstWorkspace,
@@ -1346,8 +1346,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-approval-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-approval-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-approval-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-approval-b");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = firstWorkspace,
@@ -1390,8 +1390,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-question-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-question-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-question-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-question-b");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = firstWorkspace,
@@ -1439,8 +1439,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-catalog-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-catalog-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-catalog-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-catalog-b");
         server.SetSessionCatalogPayload(new object[]
         {
             new { id = "ses-a", title = "A", directory = firstWorkspace },
@@ -1649,8 +1649,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-attach-a");
-        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-attach-b");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-attach-a");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-attach-b");
         server.SetSessionInfo("ses-foreign", otherWorkspace);
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
@@ -1721,7 +1721,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-diagnostics-filter");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-diagnostics-filter");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1792,7 +1792,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-diagnostics-errors");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-diagnostics-errors");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1830,7 +1830,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     public async Task GlobalHubDiagnosticsRecordNoSubscriberDropsWithoutPayloadValues()
     {
         using var server = new MultiSessionOpenCodeServer();
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-no-subscriber");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-no-subscriber");
         await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
         var diagnostics = new ConcurrentQueue<OpenCodeGlobalEventHubDiagnosticEvent>();
         hub.DiagnosticRecorded += diagnostics.Enqueue;
@@ -1854,7 +1854,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-only");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-connected-only");
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1925,8 +1925,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-a");
-        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-b");
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-connected-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-connected-b");
         await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = firstWorkspace,
@@ -2364,7 +2364,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
     private static string CreateTemporaryDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"opencode-avalonia-{Guid.NewGuid():N}");
+        var path = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }
@@ -2393,8 +2393,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         string sessionId)
     {
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
-        return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
+        return Path.Combine(storageRoot, ExpectedRuntimeAppDataDirectoryName, "stable-resume", workspaceHash, sessionId);
     }
+
+    private static string ExpectedRuntimeAppDataDirectoryName => OperatingSystem.IsWindows()
+        ? "OpenCodeAvalonia"
+        : "opencodeavalonia";
 
     private static string? ReadLatestAutosaveJson(string storageRoot, string workspacePath, string sessionId)
     {

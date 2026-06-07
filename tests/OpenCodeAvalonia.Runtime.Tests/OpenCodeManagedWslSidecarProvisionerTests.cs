@@ -162,7 +162,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 CancellationToken.None);
 
             Assert.Equal("Ubuntu-24.04", resolved.Distro);
-            Assert.Equal("/home/test/.cache/opencode-avalonia/sidecars/current/opencode", resolved.LinuxExecutablePath);
+            Assert.Equal("/home/test/.cache/opencodeavalonia/sidecars/current/opencode", resolved.LinuxExecutablePath);
             Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, resolved.Version);
             Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Release, resolved.IdentityKind);
             Assert.True(resolved.StampSourceMatched);
@@ -173,8 +173,9 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             Assert.Contains(runner.DistroCommands, command => command.Contains("wslpath", StringComparer.Ordinal));
             var installCommand = runner.DistroCommands.Single(command => command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal));
             Assert.Contains("XDG_CACHE_HOME", installCommand[2], StringComparison.Ordinal);
-            Assert.Contains("app_root=$cache_home/opencode-avalonia", installCommand[2], StringComparison.Ordinal);
+            Assert.Contains("app_root=$cache_home/opencodeavalonia", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("cache_root=$app_root/sidecars", installCommand[2], StringComparison.Ordinal);
+            Assert.DoesNotContain("/opencode-avalonia/", installCommand[2], StringComparison.Ordinal);
             Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, installCommand[2], StringComparison.Ordinal);
             Assert.Contains(package.ArchiveSha256.ToLowerInvariant(), installCommand[2], StringComparison.Ordinal);
             Assert.Contains("sha256sum -- \"$archive\"", installCommand[2], StringComparison.Ordinal);
@@ -323,10 +324,10 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
 
             if (command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal))
             {
-                return Task.FromResult(new OpenCodeManagedWslCommandResult(0, "__OCA_EXECUTABLE_PATH__\n/home/test/.cache/opencode-avalonia/sidecars/current/opencode", string.Empty));
+                return Task.FromResult(new OpenCodeManagedWslCommandResult(0, "__OCA_EXECUTABLE_PATH__\n/home/test/.cache/opencodeavalonia/sidecars/current/opencode", string.Empty));
             }
 
-            if (command.Count == 2 && command[0] == "/home/test/.cache/opencode-avalonia/sidecars/current/opencode" && command[1] == "--version")
+            if (command.Count == 2 && command[0] == "/home/test/.cache/opencodeavalonia/sidecars/current/opencode" && command[1] == "--version")
             {
                 return Task.FromResult(new OpenCodeManagedWslCommandResult(0, OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, string.Empty));
             }

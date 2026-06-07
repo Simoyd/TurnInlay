@@ -16,6 +16,14 @@ namespace OpenCodeAvalonia.DebugHost.Tests;
 
 public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixture>
 {
+    private static string ExpectedDebugHostTempDirectoryName => OperatingSystem.IsWindows()
+        ? "OpenCodeAvalonia.DebugHost"
+        : "opencodeavalonia.debughost";
+
+    private static string ExpectedDebugHostLocatorDirectoryName => OperatingSystem.IsWindows()
+        ? "OpenCodeAvalonia"
+        : "opencodeavalonia";
+
     private readonly HeadlessUnitTestSession _session;
 
     public DebugHostTests(HeadlessFixture fixture)
@@ -650,6 +658,9 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
         Assert.False(defaults.Diagnostics.HttpEnabled);
         Assert.Equal(0, defaults.Diagnostics.Port);
         Assert.Null(defaults.Diagnostics.Token);
+        Assert.Equal(
+            Path.Combine(Path.GetTempPath(), ExpectedDebugHostLocatorDirectoryName, "debug-host-diagnostics.json"),
+            DebugHostDiagnosticsServer.GetLocatorPath());
 
         var settings = DebugHostSettings.FromArgs(new[]
         {
@@ -1050,6 +1061,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
         Assert.False(string.IsNullOrWhiteSpace(userHome));
         Assert.Equal(userHome, settings.WorkspacePath);
+        Assert.Equal(Path.Combine(Path.GetTempPath(), ExpectedDebugHostTempDirectoryName), settings.StorageRoot);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
         Assert.False(settings.AutoStartEnabled);
     }

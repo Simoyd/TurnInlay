@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Runtime;
+using OpenCodeAvalonia.SampleHostCommon;
 
 namespace OpenCodeAvalonia.DebugHost;
 
@@ -105,7 +106,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 
     internal static string GetLocatorPath()
     {
-        return Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "debug-host-diagnostics.json");
+        return Path.Combine(Path.GetTempPath(), OpenCodeSampleHostFilesystemNames.AppDataDirectoryName, "debug-host-diagnostics.json");
     }
 
     internal static string FormatStartupFailure(string prefix, string bindHost, int configuredPort, int selectedPort, Exception exception)

@@ -1,3 +1,5 @@
+using OpenCodeAvalonia.SampleHostCommon;
+
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed record ZellijSampleHostSettings(
@@ -157,13 +159,13 @@ public sealed record ZellijSampleHostSettings(
         {
             RejectReleaseAmbientDevOverridesUnlessAllowed(manifest);
             return new ZellijSampleHostEnvironment(
-                Path.Combine(root, "OpenCodeAvalonia", manifest.InstallId),
+                Path.Combine(root, OpenCodeSampleHostFilesystemNames.AppDataDirectoryName, manifest.InstallId),
                 manifest.AllowDevOverrides ? ZellijSampleHostPackageProfile.DevSnapshotPackage : ZellijSampleHostPackageProfile.ReleasePackage,
                 manifest);
         }
 
         return new ZellijSampleHostEnvironment(
-            Path.Combine(root, "OpenCodeAvalonia", SourceDevInstallId),
+            Path.Combine(root, OpenCodeSampleHostFilesystemNames.AppDataDirectoryName, SourceDevInstallId),
             ZellijSampleHostPackageProfile.SourceDev,
             null);
     }

@@ -519,7 +519,7 @@ internal static class Program
         var distros = await ListWslDistrosAsync(wslPath).ConfigureAwait(false);
         var selectedDistro = await SelectManagedWslBuildDistroAsync(wslPath, distros, options.ManagedWslBuildDistro, git.WslDistroName).ConfigureAwait(false);
         var cacheHome = await ResolveWslCacheHomeAsync(wslPath, selectedDistro).ConfigureAwait(false);
-        var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencode-avalonia"), $"dev-builds/{identity.IdentityHash[..Math.Min(16, identity.IdentityHash.Length)]}");
+        var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencodeavalonia"), $"dev-builds/{identity.IdentityHash[..Math.Min(16, identity.IdentityHash.Length)]}");
         var sourceRoot = CombineLinuxPath(workspaceRoot, "source");
         var packageRoot = CombineLinuxPath(sourceRoot, "packages/opencode");
         var outputRoot = CombineLinuxPath(workspaceRoot, "output");

@@ -370,7 +370,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "case \"$archive\" in /*) ;; *) fail 'Managed WSL sidecar archive path is not absolute inside WSL.' ;; esac",
             "cache_home=${XDG_CACHE_HOME:-$HOME/.cache}",
             "case \"$cache_home\" in /*) ;; *) fail 'Managed WSL cache home is not absolute.' ;; esac",
-            "app_root=$cache_home/opencode-avalonia",
+            "app_root=$cache_home/opencodeavalonia",
             "cache_root=$app_root/sidecars",
             "target=$cache_root/" + cacheKey,
             "exe=$target/" + packageAsset.ExecutableRelativePath,

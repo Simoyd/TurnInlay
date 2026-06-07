@@ -319,7 +319,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         {
             var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
                 "Ubuntu-24.04",
-                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
                 "managed WSL test sidecar",
                 "127.0.0.1",
                 18080,
@@ -389,7 +389,7 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
             "Ubuntu-24.04",
-            "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+            "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
             "managed WSL test sidecar",
             request.Hostname,
             request.Port,
@@ -413,7 +413,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         var exception = Assert.Throws<InvalidOperationException>(() =>
             OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
                 "Ubuntu-24.04",
-                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
                 "managed WSL test sidecar",
                 "127.0.0.1",
                 0,
@@ -433,7 +433,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         var exception = Assert.Throws<InvalidOperationException>(() =>
             OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
                 "Ubuntu-24.04",
-                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
                 "managed WSL test sidecar",
                 "127.0.0.1",
                 18080,
@@ -452,7 +452,7 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
             "Ubuntu-24.04",
-            "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+            "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
             "managed WSL test sidecar",
             "127.0.0.1",
             18080,
@@ -512,7 +512,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
         Assert.Contains("state_environment_label=${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
-        Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencode-avalonia/$state_environment_label/sidecar-state", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencodeavalonia/$state_environment_label/sidecar-state", script, StringComparison.Ordinal);
+        Assert.Contains("runtime_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/opencodeavalonia/managed-wsl-runner", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("/opencode-avalonia/", script, StringComparison.Ordinal);
         Assert.DoesNotContain("state_layout_version", script, StringComparison.Ordinal);
         Assert.DoesNotContain("state_environment_root_hash", script, StringComparison.Ordinal);
         Assert.DoesNotContain("managed-wsl/$state_layout_version", script, StringComparison.Ordinal);
@@ -914,7 +916,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             await WaitUntilAsync(() => !HasLiveProcessInGroup(sidecarPid.Value), TimeSpan.FromSeconds(5));
             await WaitUntilAsync(() => !HasLiveProcessInGroup(runnerProcessGroupId.Value), TimeSpan.FromSeconds(5));
             Assert.True(HasLiveProcessInGroup(unrelatedPid.Value));
-            var runtimeRoot = Path.Combine(root, "opencode-avalonia", "managed-wsl-runner");
+            var runtimeRoot = Path.Combine(root, "opencodeavalonia", "managed-wsl-runner");
             Assert.False(HasLiveProcessCommandLineContaining(runtimeRoot));
             var metadataPath = Path.Combine(runtimeRoot, launchId + ".metadata");
             Assert.False(File.Exists(metadataPath), File.Exists(metadataPath) ? await File.ReadAllTextAsync(metadataPath) : string.Empty);
@@ -1014,7 +1016,7 @@ public sealed class OpenCodeServerProcessLaunchTests
 
             var launch = OpenCodeServerProcess.CreateManagedWslRunnerLaunch(
                 "Ubuntu-24.04",
-                "/home/test/.cache/opencode-avalonia/sidecars/current/opencode",
+                "/home/test/.cache/opencodeavalonia/sidecars/current/opencode",
                 "managed WSL test sidecar",
                 "127.0.0.1",
                 18080,
@@ -1305,7 +1307,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             homeRoot,
             ".local",
             "state",
-            "opencode-avalonia",
+            "opencodeavalonia",
             scope.EnvironmentLabel,
             "sidecar-state");
     }

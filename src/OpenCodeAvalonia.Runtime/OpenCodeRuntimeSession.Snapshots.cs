@@ -1739,7 +1739,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
-        return Path.Combine(_storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash);
+        return Path.Combine(_storageRoot, OpenCodeRuntimeFilesystemNames.AppDataDirectoryName, "stable-resume", workspaceHash);
     }
 
     private string? GetSessionAutosaveDirectory()
@@ -1763,7 +1763,7 @@ public sealed partial class OpenCodeRuntimeSession
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
         return Path.Combine(
             _storageRoot,
-            "OpenCodeAvalonia",
+            OpenCodeRuntimeFilesystemNames.AppDataDirectoryName,
             "runtime-terminal-rows",
             workspaceHash,
             SessionId,
@@ -1780,7 +1780,7 @@ public sealed partial class OpenCodeRuntimeSession
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
         return Path.Combine(
             _storageRoot,
-            "OpenCodeAvalonia",
+            OpenCodeRuntimeFilesystemNames.AppDataDirectoryName,
             "approval-history",
             workspaceHash,
             SessionId,

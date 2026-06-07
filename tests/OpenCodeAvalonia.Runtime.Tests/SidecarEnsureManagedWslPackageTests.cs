@@ -346,11 +346,14 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         var scripts = fakeRunner.WslRequests.SelectMany(static request => ExtractShellScripts(request.Arguments)).ToArray();
         var shellInvocations = fakeRunner.WslRequests.SelectMany(static request => ExtractShellInvocations(request.Arguments)).ToArray();
+        var wslArguments = fakeRunner.WslRequests.SelectMany(static request => request.Arguments).ToArray();
         Assert.All(
             shellInvocations.Where(static invocation => invocation.Script.Contains("pipefail", StringComparison.Ordinal)),
             static invocation => Assert.Equal("/bin/bash", invocation.Shell));
         Assert.Contains(scripts, script => script.Contains("/etc/os-release", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("$HOME/.cache", StringComparison.Ordinal));
+        Assert.Contains(wslArguments, argument => argument.Contains("/opencodeavalonia/dev-builds/", StringComparison.Ordinal));
+        Assert.DoesNotContain(wslArguments, argument => argument.Contains("/opencode-avalonia/", StringComparison.Ordinal));
         Assert.Contains(scripts, script => script.Contains("tar -xf", StringComparison.Ordinal));
         var prepareScript = Assert.Single(scripts.Where(static script => script.Contains("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal)));
         Assert.Contains("materialize_archive_symlinks()", prepareScript, StringComparison.Ordinal);

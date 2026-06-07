@@ -1,4 +1,5 @@
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.SampleHostCommon;
 
 namespace OpenCodeAvalonia.DebugHost;
 
@@ -16,7 +17,7 @@ public sealed record DebugHostSettings(string WorkspacePath, string StorageRoot,
     {
         return new DebugHostSettings(
             ResolveDefaultWorkspacePath(),
-            Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.DebugHost"),
+            Path.Combine(Path.GetTempPath(), OpenCodeSampleHostFilesystemNames.DebugHostTempDirectoryName),
             AutosaveEnabled: false)
         {
             AutoStartEnabled = false,

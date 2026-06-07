@@ -8851,7 +8851,7 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         var created = DateTimeOffset.Parse("2026-05-03T12:00:00Z");
         var updated = DateTimeOffset.Parse("2026-05-03T12:05:00Z");
-        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-catalog-routes");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-catalog-routes");
         server.SetSessionCatalogPayload(new object[]
         {
             new
@@ -11891,8 +11891,12 @@ public sealed class OpenCodeRuntimeSessionTests
         var normalizedWorkspace = Path.GetFullPath(workspacePath)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
-        return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
+        return Path.Combine(storageRoot, ExpectedRuntimeAppDataDirectoryName, "stable-resume", workspaceHash, sessionId);
     }
+
+    private static string ExpectedRuntimeAppDataDirectoryName => OperatingSystem.IsWindows()
+        ? "OpenCodeAvalonia"
+        : "opencodeavalonia";
 
     private static OpenCodeRuntimeSession CreateUninitializedSessionWithCredentials(
         OpenCodeSidecarConnectionCredentials credentials,

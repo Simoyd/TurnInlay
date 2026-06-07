@@ -25,6 +25,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     private const double ThinPaneGap = 1;
     private static readonly Thickness ZeroControlChromePadding = new(0);
     private static readonly Thickness ThinPaneThickness = new(ThinPaneGap);
+    private static string ExpectedSampleHostAppDataDirectoryName => OperatingSystem.IsWindows()
+        ? "OpenCodeAvalonia"
+        : "opencodeavalonia";
 
     private readonly HeadlessUnitTestSession _session;
 
@@ -53,8 +56,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var flagged = ZellijSampleHostSettings.FromArgs(["C:\\ignored", "--workspace", "C:\\sample-b", "--shell-state", "C:\\state.json", "--recover-shell-state"], "C:\\current", appData.Path);
 
         Assert.Equal("C:\\sample-a", positional.WorkspacePath);
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "source-dev", "shell-state.json"), positional.ShellStatePath);
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "source-dev"), positional.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "source-dev", "shell-state.json"), positional.ShellStatePath);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "source-dev"), positional.EnvironmentRoot);
         Assert.Equal(ZellijSampleHostPackageProfile.SourceDev, positional.PackageProfile);
         Assert.True(positional.RecoverShellState);
         Assert.True(positional.IsDefaultShellStatePath);
@@ -81,8 +84,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         var settings = ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path);
 
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main"), settings.EnvironmentRoot);
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main", "shell-state.json"), settings.ShellStatePath);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main"), settings.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main", "shell-state.json"), settings.ShellStatePath);
         Assert.True(settings.IsDefaultShellStatePath);
         Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);
         Assert.Equal("main", settings.PackageManifest?.InstallId);
@@ -107,7 +110,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", overridePath], "C:\\current", appData.Path, appBase.Path);
 
-        Assert.Equal(Path.Combine(appData.Path, "OpenCodeAvalonia", "main"), settings.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main"), settings.EnvironmentRoot);
         Assert.Equal(overridePath, settings.ShellStatePath);
         Assert.False(settings.IsDefaultShellStatePath);
         Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);
@@ -207,7 +210,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     {
         using var workspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
-        await File.WriteAllTextAsync(Path.Combine(appData.Path, "OpenCodeAvalonia"), "blocks default state root");
+        await File.WriteAllTextAsync(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName), "blocks default state root");
         var settings = ZellijSampleHostSettings.FromArgs([], workspace.Path, appData.Path);
 
         await _session.Dispatch(async () =>
@@ -231,7 +234,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var message = Assert.Single(messages);
             Assert.Contains("startup failed", message.Title, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("could not be created", message.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.True(File.Exists(Path.Combine(appData.Path, "OpenCodeAvalonia")));
+            Assert.True(File.Exists(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName)));
             return true;
         }, CancellationToken.None);
     }
