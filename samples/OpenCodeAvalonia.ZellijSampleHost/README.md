@@ -41,6 +41,14 @@ From Windows PowerShell against the WSL checkout, launch this sample with the re
 
 When the wrapper is launched without arguments, it passes the Windows user home directory as the first-run workspace seed so WSL UNC launches do not inherit `C:\Windows` or another shell fallback as the workspace. Use `--workspace "<path-to-workspace>"` to choose a different fresh/no-state/reset seed; persisted state wins on later launches unless reset or no-recover is requested.
 
+To create the local/manual alpha portable ZIP from Windows, prefer the `.cmd` packaging wrapper instead of invoking the `.ps1` directly when execution policy or script-signature rules block PowerShell script execution:
+
+```powershell
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\scripts\package-zellij-samplehost-portable.cmd" -InstallId main -Channel local-alpha
+```
+
+The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI.
+
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior

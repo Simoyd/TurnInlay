@@ -40,6 +40,32 @@ $artifactKind = if ($dirty -or $AllowDevOverrides) { "dev-snapshot" } else { "lo
 $zipName = "OpenCodeAvalonia.ZellijSampleHost-$appVersion-$RuntimeIdentifier-$artifactKind-$shortCommit.zip"
 $zipPath = Join-Path $artifactsRoot $zipName
 
+function Get-PortableRelativePath {
+    param(
+        [Parameter(Mandatory = $true)][string]$BasePath,
+        [Parameter(Mandatory = $true)][string]$TargetPath
+    )
+
+    $baseFull = [System.IO.Path]::GetFullPath($BasePath)
+    $targetFull = [System.IO.Path]::GetFullPath($TargetPath)
+    $baseRoot = [System.IO.Path]::GetPathRoot($baseFull)
+    $targetRoot = [System.IO.Path]::GetPathRoot($targetFull)
+    if (-not [string]::Equals($baseRoot, $targetRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $targetFull
+    }
+
+    if (-not ($baseFull.EndsWith([System.IO.Path]::DirectorySeparatorChar.ToString(), [System.StringComparison]::Ordinal) -or
+        $baseFull.EndsWith([System.IO.Path]::AltDirectorySeparatorChar.ToString(), [System.StringComparison]::Ordinal))) {
+        $baseFull = $baseFull + [System.IO.Path]::DirectorySeparatorChar
+    }
+
+    $baseUri = New-Object System.Uri -ArgumentList $baseFull
+    $targetUri = New-Object System.Uri -ArgumentList $targetFull
+    $relativeUri = $baseUri.MakeRelativeUri($targetUri)
+    $relative = [System.Uri]::UnescapeDataString($relativeUri.ToString())
+    return $relative.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+}
+
 function Assert-RequiredAppFiles {
     $required = @(
         "OpenCodeAvalonia.ZellijSampleHost.exe",
@@ -144,7 +170,7 @@ $ownedDebugNeedles = @(
 )
 $leakViolations = [System.Collections.Generic.List[string]]::new()
 Get-ChildItem -Path $publishRoot -Recurse -File | ForEach-Object {
-    $relative = [System.IO.Path]::GetRelativePath($publishRoot, $_.FullName).Replace('\', '/')
+    $relative = (Get-PortableRelativePath $publishRoot $_.FullName).Replace('\', '/')
     $parts = $relative.Split('/')
     if ($parts.Length -gt 1) {
         foreach ($part in $parts[0..($parts.Length - 2)]) {
@@ -163,7 +189,7 @@ Get-ChildItem -Path $publishRoot -Recurse -File | ForEach-Object {
             $asciiContent = [System.Text.Encoding]::ASCII.GetString($rawContent)
             $hasNeedle = $false
             foreach ($needle in $contentNeedles) {
-                if ($needle.Length -gt 0 -and $asciiContent.Contains($needle, [System.StringComparison]::Ordinal)) {
+                if ($needle.Length -gt 0 -and $asciiContent.IndexOf($needle, [System.StringComparison]::Ordinal) -ge 0) {
                     $hasNeedle = $true
                     break
                 }
@@ -174,12 +200,12 @@ Get-ChildItem -Path $publishRoot -Recurse -File | ForEach-Object {
             $isOwnedBinary = $relative.StartsWith('OpenCodeAvalonia.', [System.StringComparison]::Ordinal) -and $relative.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)
             $hasOwnedDebugNeedle = $false
             foreach ($needle in $ownedDebugNeedles) {
-                if ($asciiContent.Contains($needle, [System.StringComparison]::OrdinalIgnoreCase)) {
+                if ($asciiContent.IndexOf($needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
                     $hasOwnedDebugNeedle = $true
                     break
                 }
             }
-            if ($isOwnedBinary -and ($asciiContent.Contains('RSDS', [System.StringComparison]::Ordinal) -or $hasOwnedDebugNeedle)) {
+            if ($isOwnedBinary -and ($asciiContent.IndexOf('RSDS', [System.StringComparison]::Ordinal) -ge 0 -or $hasOwnedDebugNeedle)) {
                 $leakViolations.Add("embedded PDB debug path in $relative")
             }
         } catch {
@@ -195,7 +221,7 @@ if ($leakViolations.Count -gt 0) {
 Get-ChildItem -Path $publishRoot -Recurse -File |
     Where-Object { $_.FullName -notmatch '\\SHA256SUMS\.txt$' } |
     ForEach-Object {
-        $relative = [System.IO.Path]::GetRelativePath($publishRoot, $_.FullName).Replace('\\', '/')
+        $relative = (Get-PortableRelativePath $publishRoot $_.FullName).Replace('\', '/')
         $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
         "$hash  $relative"
     } | Set-Content -Encoding ASCII (Join-Path $publishRoot "SHA256SUMS.txt")
