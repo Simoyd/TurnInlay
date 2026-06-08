@@ -30,18 +30,18 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         ? "OpenCodeAvalonia"
         : "opencodeavalonia";
 
-    private readonly HeadlessUnitTestSession _session;
+    private readonly SharedHeadlessTestSession _session;
 
     public ZellijSampleHostTests(HeadlessFixture fixture)
     {
-        _session = fixture.Headless.Session;
+        _session = fixture.Headless;
     }
 
     public sealed class HeadlessFixture : IDisposable
     {
         internal SharedHeadlessTestSession Headless { get; } = new(
             typeof(HeadlessZellijSampleHostTestApp),
-            AvaloniaTestIsolationLevel.PerAssembly);
+            AvaloniaTestIsolationLevel.PerTest);
 
         public void Dispose()
         {

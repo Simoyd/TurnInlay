@@ -1,4 +1,4 @@
-# Keep command-line MSBuild invocations from this repo deterministic. The fast suite runs
-# multiple test projects that reference the same Avalonia/runtime outputs; using
-# one MSBuild node avoids intermittent shared output file-lock races.
+# Root-level response-file guard for MSBuild invocations that honor Directory.Build.rsp.
+# Direct proof showed the solution-level dotnet test route still needs explicit -m:1
+# because dotnet injects its own -maxcpucount switch; keep this as a secondary guard.
 -m:1

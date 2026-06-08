@@ -23,11 +23,11 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControlTests.HeadlessFixture>
 {
-    private readonly HeadlessUnitTestSession _session;
+    private readonly SharedHeadlessTestSession _session;
 
     public OpenCodeControlTests(HeadlessFixture fixture)
     {
-        _session = fixture.Headless.Session;
+        _session = fixture.Headless;
     }
 
     public sealed class HeadlessFixture : IDisposable

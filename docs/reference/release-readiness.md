@@ -54,7 +54,7 @@ This note records the current pre-release packaging and validation stance.
 
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.
-- Successful local `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- Successful local `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - Successful local `dotnet pack OpenCodeAvalonia.sln -c Release` without sample packages.
 - Targeted slow/risk tests for touched runtime/control areas.
 - Live current-RID custom sidecar proof for any runtime route/event claim.
