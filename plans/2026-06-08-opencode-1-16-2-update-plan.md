@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: handoff/stabilization lane. The parent working-tree gitlink records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, but the authorized upstream publish attempt to `Simoyd/opencode` branch `avalonia/opencode-1-16-2` was blocked by the submodule Husky pre-push `bun turbo typecheck` hook; the local parent task-branch handoff commit records this stabilization state for post-commit validation, but the gitlink is still not remotely fetchable.
+- Phase: upstream publication triage complete. The parent working-tree gitlink records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and that commit is now published/fetchable from `https://github.com/Simoyd/opencode.git` branch `avalonia/opencode-1-16-2` after refreshing the ignored Bun install state and rerunning the Husky pre-push `bun turbo typecheck` hook without bypass.
 - Last updated: 2026-06-08.
-- Current confidence: high for target/ref selection and source-level route/typecheck proof; blocked for runtime/artifact behavior because the default build produced a `1.16.2-avalonia.dev` executable whose provenance stamp still records the old parent gitlink/upstream identity, so it is intentionally rejected by resolver validation.
-- Next action: fix or clear the upstream pre-push `bun turbo typecheck` blocker without bypassing hooks, publish/prove fetchability for upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, rebuild the current-RID dev sidecar from committed parent state, and rerun parent fast plus `Risk=RuntimeSidecar` validation.
+- Current confidence: high for target/ref selection, source-level route/typecheck proof, and upstream fetchability; blocked for runtime/artifact behavior because the last default build produced a `1.16.2-avalonia.dev` executable whose provenance stamp still records the old parent gitlink/upstream identity, so it is intentionally rejected by resolver validation.
+- Next action: rebuild the current-RID dev sidecar from committed parent state, rerun parent fast plus `Risk=RuntimeSidecar` validation, and keep release-asset/provenance claims blocked until separately published/proven.
 
 ## Goal
 
@@ -285,9 +285,9 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 
 - Parent task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`.
 - Parent task branch: `ai/opencode-1-16-2-plan`.
-- Upstream branch/ref: local `avalonia/opencode-1-16-2` at final local commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; publish to `https://github.com/Simoyd/opencode.git` was attempted in the handoff/stabilization lane but blocked by the submodule Husky pre-push `bun turbo typecheck` hook.
+- Upstream branch/ref: local and remote `avalonia/opencode-1-16-2` at final commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; publication to `https://github.com/Simoyd/opencode.git` succeeded after refreshing ignored Bun dependency symlinks and rerunning the Husky pre-push `bun turbo typecheck` hook without bypass.
 - Target official tag commit: `76c631d198f9ff620e15468e45f3457d50481b57` (`v1.16.2`).
-- Upstream custom commit: final local `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` (`Harden Avalonia sidecar auth seams`) on top of the initial port commit; not pushed/fetchable yet because the authorized push failed before remote update.
+- Upstream custom commit: final published `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` (`Harden Avalonia sidecar auth seams`) on top of the initial port commit; no new upstream source commit was needed for the publication triage lane.
 - Parent gitlink commit: local parent handoff commit records `upstream/opencode` as `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; this commit is for validation stabilization and is not pushed or merged.
 - Parent handoff commit: created in the handoff/stabilization lane after the publish attempt failed, recording the final gitlink and parent changes locally for post-commit validation; the parent branch remains local and unpushed.
 - New release identity: `1.16.2-avalonia.20260608.1`.
@@ -299,7 +299,7 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Validation commands/results: final validation lane results are recorded below. Upstream `bun install --frozen-lockfile`, package `bun run typecheck`, package `bun run test:httpapi`, parent no-ensure build, parent default build, parent `Risk=RuntimePolling`, and parent/submodule `git diff --check` passed. Parent fast tests failed with 9 runtime gitlink/provisioning failures plus one Zellij headless hydration timeout. `Risk=RuntimeSidecar` failed because the built artifact's stamp did not match the final expected fork identity and `SidecarGitlinkMatchesResolverExpectedCommit` still reads old `HEAD:upstream/opencode`.
 - Live sidecar proof path/results: attempted against DebugHost app-local `linux-x64` artifact with dev-source launch disabled and isolated XDG roots; failed by design due stale provenance stamp. No accepted current-RID live artifact proof exists yet.
 - Docs updated: current-state, sidecar policy/version/readiness references, README, plan/index.
-- Manual blocker ledger status: upstream publication/fetchability, current-RID artifact proof, validation reruns, and release provenance remain open; the parent handoff commit is recorded locally for validation stabilization only.
+- Manual blocker ledger status: upstream publication/fetchability is resolved; current-RID artifact proof, validation reruns, and release provenance remain open. The parent handoff commit plus the follow-up publication-proof commit are local and not pushed or merged.
 - Protected root/submodule alignment status if merged: not applicable; no merge/push/root sync in this lane.
 
 ## Flat Done Ledger
@@ -341,13 +341,17 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - [x] Attempted the authorized non-force upstream publication command `git -C upstream/opencode push -u origin HEAD:refs/heads/avalonia/opencode-1-16-2`; it failed before updating the remote because the submodule Husky pre-push hook ran `bun turbo typecheck` and exited with code `2`.
 - [x] Verified the upstream branch remained unfetchable after the failed publish attempt; `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` still returned no matching ref.
 - [x] Created the local parent task-branch handoff commit for stabilization with the final `upstream/opencode` gitlink and parent changes; this does not satisfy the submodule fetchability gate.
+- [x] Reproduced the upstream pre-push `bun turbo typecheck` failure and captured that the errors came from stale ignored Bun dependency symlinks resolving duplicate `drizzle-orm` and `effect` package instances, not from the custom sidecar/auth source diff.
+- [x] Refreshed the upstream Bun install with `bun install --frozen-lockfile`, reran `bun turbo typecheck`, and confirmed the root typecheck passed without source changes.
+- [x] Published upstream branch `avalonia/opencode-1-16-2` to `https://github.com/Simoyd/opencode.git` at `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; the Husky pre-push hook reran `bun turbo typecheck` and passed without bypass.
+- [x] Proved upstream fetchability with `git ls-remote origin refs/heads/avalonia/opencode-1-16-2` returning `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Type | Needed For | Current State | Bypass/Decision | Status |
 | --- | --- | --- | --- | --- | --- |
 | Separate implementation authorization | User/workflow decision | Any source, submodule, runtime, tooling, test, artifact, or product-doc implementation changes | User later requested `Implement` | Implementation lane proceeded in assigned worktree | Resolved for this lane |
-| Upstream fork branch publish/fetchability | External mutation | Fetchable parent gitlink when upstream custom commit changes | Final local upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` exists on `avalonia/opencode-1-16-2`; authorized push to `Simoyd/opencode` branch `avalonia/opencode-1-16-2` was attempted and blocked by the submodule Husky pre-push `bun turbo typecheck` hook (`@opencode-ai/server#typecheck` exited `2`) before any remote ref was created | Fix or clear the upstream pre-push typecheck blocker without bypassing hooks, then publish/prove fetchability; parent integration is blocked until then | Blocker for integration/fetchability |
+| Upstream fork branch publish/fetchability | External mutation | Fetchable parent gitlink when upstream custom commit changes | Published and proven: `git ls-remote origin refs/heads/avalonia/opencode-1-16-2` returns `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` from configured remote `https://github.com/Simoyd/opencode.git` | No bypass used; pre-push `bun turbo typecheck` passed after ignored Bun install state was refreshed | Resolved |
 | Custom release asset publication | External resource/release | Claiming `1.16.2-avalonia.20260608.1` release artifact availability | Not available/proven in implementation lane | Block release claims or get explicit dev-only scope change | Blocker for release availability claim |
 | Current-RID custom sidecar build prerequisites | Tooling/runtime resource | Live selected-artifact proof | Final validation lane before the handoff commit produced `1.16.2-avalonia.dev` linux-x64 binaries, but stamp identity still recorded old parent gitlink/upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`; resolver rejected the artifact | Rebuild from the local parent handoff commit that records `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, then rerun live artifact validation | Blocker for runtime/artifact proof |
 | Managed WSL live proof | Manual/platform resource | Live Windows/Ubuntu WSL runtime claims | Not authorized/run | Run source/package tests by default; live WSL only with explicit authorization | Future/manual unless promoted |
@@ -414,3 +418,15 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Blocked: upstream fetchability proof. `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` returned no matching ref both before and after the failed push, so upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` is not yet fetchable from `Simoyd/opencode` through that branch.
 - Passed: local parent task-branch handoff commit created after staging only the intended parent files and the `upstream/opencode` gitlink; the parent branch was not pushed, merged, or cleaned up.
 - Not run by lane scope: full parent fast suite, full `Risk=RuntimeSidecar`, `Risk=RuntimePolling`, current-RID sidecar rebuild/proof, release asset/provenance proof, and parent integration/cleanup.
+
+## Validation For 2026-06-08 Upstream Publication Triage Lane
+
+- Passed: parent preflight reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`, branch `ai/opencode-1-16-2-plan`, clean status, HEAD `452e918e86b765355ca42df5789d2efb33e9b84c`, and `upstream/opencode` at recorded gitlink `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` before mutation.
+- Passed: submodule preflight reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan/upstream/opencode`, branch `avalonia/opencode-1-16-2`, clean status, HEAD `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and remote `origin` as `https://github.com/Simoyd/opencode.git`.
+- Failed/reproduced: `bun turbo typecheck` initially failed with duplicate ignored dependency symlink state: workspace packages resolved both `drizzle-orm@1.0.0-rc.2+40d8d480c5855e95` and `drizzle-orm@1.0.0-rc.2+e8813cb8064741af`, plus `effect@4.0.0-beta.66` and `effect@4.0.0-beta.74`, causing TypeScript errors in `@opencode-ai/core`, `@opencode-ai/cli`, and server V2 handlers such as `packages/server/src/handlers/v2/provider.ts`, `question.ts`, `session.ts`, and `skill.ts`. This was not caused by the custom auth/source diff; refreshed symlinks aligned all checked workspace packages to the locked `effect@4.0.0-beta.74` and one `drizzle-orm` instance.
+- Passed: `bun install --frozen-lockfile` in `upstream/opencode` completed with `Checked 2322 installs across 2603 packages (no changes)` and refreshed ignored package symlink state.
+- Passed: `bun turbo typecheck` in `upstream/opencode` completed with `22 successful, 22 total` before publishing.
+- Passed/published: `git push -u origin HEAD:refs/heads/avalonia/opencode-1-16-2` ran the Husky pre-push `bun turbo typecheck` hook, reported `22 successful, 22 total`, and created remote branch `avalonia/opencode-1-16-2` at `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` without bypass.
+- Passed/fetchability proof: `git ls-remote origin refs/heads/avalonia/opencode-1-16-2` returned `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, `git rev-parse origin/avalonia/opencode-1-16-2` returned the same SHA, `git merge-base --is-ancestor HEAD origin/avalonia/opencode-1-16-2` succeeded, and `git branch -r --contains HEAD` listed `origin/avalonia/opencode-1-16-2`.
+- Not applicable: upstream source commit, parent gitlink SHA, resolver expected SHA, and sidecar identity updates; no tracked upstream source changes were needed beyond the already-recorded `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` commit.
+- Not run: parent fast tests, full `Risk=RuntimeSidecar`, current-RID sidecar rebuild/proof, release asset/provenance proof, parent branch push/merge, and cleanup remain outside this publication triage lane.
