@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the 2026-05-24 OpenCode `v1.15.10` update branch changes the selected identities to release `1.15.10-avalonia.20260524.1` and stamped dev `1.15.10-avalonia.dev`; shared topology must still use only the repo-selected validated custom sidecar identity. Current-status note: WU9 later completed the conservative provider/account/config classification for first RC; it did not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
+Accepted. Supersession note: the 2026-06-08 OpenCode `v1.16.2` update branch changes the selected identities to release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`; shared topology must still use only the repo-selected validated custom sidecar identity. Current-status note: WU9 later completed the conservative provider/account/config classification for first RC; it did not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
 
 ## Context
 
@@ -23,7 +23,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 ## Required Shape
 
 - The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
-- Built-in startup must continue to require the repo-selected validated custom sidecar identity for this repo version, currently release `1.15.10-avalonia.20260524.1` or stamped dev `1.15.10-avalonia.dev`; official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
+- Built-in startup must continue to require the repo-selected validated custom sidecar identity for this repo version, currently release `1.16.2-avalonia.20260608.1` or stamped dev `1.16.2-avalonia.dev`; official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
 - Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.

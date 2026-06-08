@@ -8,11 +8,11 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string CustomSidecarVersionFamilyPrefix = "1.15.10-avalonia.";
-    private const string CustomReleaseVersion = "1.15.10-avalonia.20260524.1";
-    private const string CustomDevVersion = "1.15.10-avalonia.dev";
+    private const string CustomSidecarVersionFamilyPrefix = "1.16.2-avalonia.";
+    private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
+    private const string CustomDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "6b9b5b22d3cca9c119188f7fb1ce02bff22f523b";
+    private const string ExpectedForkCommit = "d1b30fa52bb9225e936bd3fa65deb0662d76ba65";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =

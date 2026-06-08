@@ -3,7 +3,7 @@
 Date: 2026-04-28
 
 ## Status
-Accepted. Supersession note: the 2026-05-24 OpenCode `v1.15.10` update branch changes the selected identities to release `1.15.10-avalonia.20260524.1` and stamped dev `1.15.10-avalonia.dev`; the current-RID-only RC scope remains unchanged.
+Accepted. Supersession note: the 2026-06-08 OpenCode `v1.16.2` update branch changes the selected identities to release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`; the current-RID-only RC scope remains unchanged.
 
 ## Context
 The repo already contains RID-aware resolver seams, app-local `runtimes/<rid>/native` probing, override-path support, provenance stamp fields, and a documented future release need for published custom sidecar artifacts.
@@ -17,7 +17,7 @@ The first RC is single/current-RID only.
 
 For first RC, runtime support means:
 
-- the repo-selected validated custom sidecar identity is supplied through the app-local or override resolver path for the host's current RID; the current accepted identities are release `1.15.10-avalonia.20260524.1` and stamped dev `1.15.10-avalonia.dev`
+- the repo-selected validated custom sidecar identity is supplied through the app-local or override resolver path for the host's current RID; the current accepted identities are release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`
 - the built-in resolver rejects official `anomalyco/opencode` sidecars, old official caches, and ambient `PATH` executables
 - route-backed capabilities are advertised only when the selected current-RID custom sidecar proves the route or behavior
 - missing or unsupported sidecars fail closed

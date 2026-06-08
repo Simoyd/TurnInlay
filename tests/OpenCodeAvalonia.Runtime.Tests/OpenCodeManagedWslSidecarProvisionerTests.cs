@@ -32,7 +32,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
 
     [Theory]
     [Trait("Risk", "RuntimeSidecar")]
-    [InlineData("version", "1.15.10")]
+    [InlineData("version", "1.16.2")]
     [InlineData("runtimeIdentifier", "linux-arm64")]
     [InlineData("releaseRepository", "anomalyco/opencode")]
     [InlineData("expectedForkSourceCommit", "0000000000000000000000000000000000000000")]

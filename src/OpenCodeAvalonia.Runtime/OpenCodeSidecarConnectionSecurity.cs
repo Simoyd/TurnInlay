@@ -55,6 +55,8 @@ internal static class OpenCodeSidecarConnectionSecurity
     private static readonly string[] UnsupportedInheritedEnvironmentKeys =
     [
         "OPENCODE_AUTO_SHARE",
+        "OPENCODE_CLIENT",
+        "OPENCODE_DISABLE_CHANNEL_DB",
         OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable,
         OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable,
         OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable,
@@ -308,7 +310,16 @@ internal static class OpenCodeSidecarConnectionSecurity
             redacted = ReplacePercentEncodedSensitiveText(redacted, replacement.Source, replacement.Replacement);
         }
 
-        return redacted;
+        return RedactAuthTokenQuery(redacted);
+    }
+
+    private static string RedactAuthTokenQuery(string value)
+    {
+        return Regex.Replace(
+            value,
+            "(?<=[?&]auth_token=)[^&#\\s]+",
+            "<redacted>",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static string ReplacePercentEncodedSensitiveText(string value, string source, string replacement)

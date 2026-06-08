@@ -382,7 +382,7 @@ $rid = Get-CurrentRid
 $layout = Get-SidecarLayout $rid
 $devVersion = $env:OPENCODE_AVALONIA_DEV_SIDECAR_VERSION
 if ([string]::IsNullOrWhiteSpace($devVersion)) {
-    $devVersion = "1.15.10-avalonia.dev"
+    $devVersion = "1.16.2-avalonia.dev"
 }
 
 $packageJsonPath = Join-Path $upstreamRoot "packages/opencode/package.json"

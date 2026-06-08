@@ -752,7 +752,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
         // Dev-source launch is an explicit custom-fork development lane, not a way
         // to run an official OpenCode checkout when the custom sidecar is missing.
-        return HasOpencodePackageVersion(candidate, "1.15.10")
+        return HasOpencodePackageVersion(candidate, "1.16.2")
                && FileContains(
                    Path.Combine(candidate, "packages", "opencode", "src", "session", "compaction.ts"),
                    "compaction_replay",

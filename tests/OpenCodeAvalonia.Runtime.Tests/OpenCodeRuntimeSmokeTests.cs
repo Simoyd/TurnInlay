@@ -1156,7 +1156,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var uri = OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset);
         Assert.Contains("Simoyd/opencode", uri.ToString(), StringComparison.Ordinal);
-        Assert.Contains("v1.15.10-avalonia.20260524.1", uri.ToString(), StringComparison.Ordinal);
+        Assert.Contains("v1.16.2-avalonia.20260608.1", uri.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("anomalyco/opencode", uri.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -1166,7 +1166,7 @@ public sealed class OpenCodeRuntimeSmokeTests
     {
         var identity = OpenCodeRuntimeSidecarResolver.SelectedSidecarIdentity;
 
-        Assert.Equal("1.15.10-avalonia.", identity.VersionFamilyPrefix);
+        Assert.Equal("1.16.2-avalonia.", identity.VersionFamilyPrefix);
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, identity.ReleaseVersion);
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, identity.DevVersion);
         Assert.Equal("Simoyd/opencode", identity.ReleaseRepository);
@@ -1179,10 +1179,10 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public void OfficialAndArbitraryCustomVersionsAreRejectedByIdentityGate()
     {
-        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.15.10"));
-        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("v1.15.10"));
-        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.15.10-avalonia.20260524.2"));
-        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.15.10-avalonia.local-test"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("v1.16.2"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2-avalonia.20260608.2"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2-avalonia.local-test"));
 
         Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
         Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
@@ -1194,7 +1194,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
         Assert.Equal(
             OpenCodeRuntimeSidecarIdentityKind.Unsupported,
-            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind("1.15.10-avalonia.20260524.2"));
+            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind("1.16.2-avalonia.20260608.2"));
     }
 
     [Fact]

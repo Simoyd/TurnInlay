@@ -2,14 +2,14 @@
 
 ## Status
 
-- Phase: max-confidence planning complete; ready for a separate implementation prompt.
+- Phase: handoff/stabilization lane. The parent working-tree gitlink records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, but the authorized upstream publish attempt to `Simoyd/opencode` branch `avalonia/opencode-1-16-2` was blocked by the submodule Husky pre-push `bun turbo typecheck` hook; the local parent task-branch handoff commit records this stabilization state for post-commit validation, but the gitlink is still not remotely fetchable.
 - Last updated: 2026-06-08.
-- Current confidence: high for target/ref selection and update boundaries; moderate-high for affected seam inventory until implementation initializes/fetches the submodule and performs source-level diffs; no runtime/artifact claim is made by this plan-only pass.
-- Next action: if explicitly authorized in a later prompt, start the upstream/submodule implementation route in this task worktree, verify the target commit, port/minimize custom seams, validate, and commit the upstream and parent handoffs.
+- Current confidence: high for target/ref selection and source-level route/typecheck proof; blocked for runtime/artifact behavior because the default build produced a `1.16.2-avalonia.dev` executable whose provenance stamp still records the old parent gitlink/upstream identity, so it is intentionally rejected by resolver validation.
+- Next action: fix or clear the upstream pre-push `bun turbo typecheck` blocker without bypassing hooks, publish/prove fetchability for upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, rebuild the current-RID dev sidecar from committed parent state, and rerun parent fast plus `Risk=RuntimeSidecar` validation.
 
 ## Goal
 
-Update OpenCodeAvalonia's repo-selected custom OpenCode sidecar lineage from the current `1.15.10-avalonia.*` fork to an OpenCode `v1.16.2`-based custom sidecar, while minimizing the seam against upstream changes.
+Update OpenCodeAvalonia's repo-selected custom OpenCode sidecar lineage from the prior `1.15.10-avalonia.*` fork to an OpenCode `v1.16.2`-based custom sidecar, while minimizing the seam against upstream changes.
 
 The intended implementation must:
 
@@ -58,9 +58,9 @@ Human input is needed only if implementation cannot publish/prove the custom rel
 
 | Item | Value |
 | --- | --- |
-| Current selected sidecar identities | release `1.15.10-avalonia.20260524.1`; dev `1.15.10-avalonia.dev` |
-| Current parent gitlink / resolver expected fork commit | `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` |
-| Current official baseline | OpenCode `v1.15.10` tag commit `d74d166acf40e51146f8547216913a4e787a4bc1` |
+| Pre-update selected sidecar identities | release `1.15.10-avalonia.20260524.1`; dev `1.15.10-avalonia.dev` |
+| Pre-update parent gitlink / resolver expected fork commit | `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` |
+| Pre-update official baseline | OpenCode `v1.15.10` tag commit `d74d166acf40e51146f8547216913a4e787a4bc1` |
 | Target official tag | `v1.16.2` |
 | Target official tag commit | `76c631d198f9ff620e15468e45f3457d50481b57` |
 | Target tag package version proof | `packages/opencode/package.json` at `76c631d...` reports `1.16.2` |
@@ -283,24 +283,24 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 
 ## Implementation Handoff Checklist
 
-- Parent task worktree:
-- Parent task branch:
-- Upstream branch/ref:
-- Target official tag commit:
-- Upstream custom commit:
-- Parent gitlink commit:
-- Parent handoff commit:
-- New release identity:
-- New dev identity:
-- Current-RID artifact path:
-- Artifact SHA-256:
-- Managed WSL package proof:
-- Release asset URLs/checksums/provenance:
-- Validation commands/results:
-- Live sidecar proof path/results:
-- Docs updated:
-- Manual blocker ledger status:
-- Protected root/submodule alignment status if merged:
+- Parent task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`.
+- Parent task branch: `ai/opencode-1-16-2-plan`.
+- Upstream branch/ref: local `avalonia/opencode-1-16-2` at final local commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; publish to `https://github.com/Simoyd/opencode.git` was attempted in the handoff/stabilization lane but blocked by the submodule Husky pre-push `bun turbo typecheck` hook.
+- Target official tag commit: `76c631d198f9ff620e15468e45f3457d50481b57` (`v1.16.2`).
+- Upstream custom commit: final local `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` (`Harden Avalonia sidecar auth seams`) on top of the initial port commit; not pushed/fetchable yet because the authorized push failed before remote update.
+- Parent gitlink commit: local parent handoff commit records `upstream/opencode` as `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; this commit is for validation stabilization and is not pushed or merged.
+- Parent handoff commit: created in the handoff/stabilization lane after the publish attempt failed, recording the final gitlink and parent changes locally for post-commit validation; the parent branch remains local and unpushed.
+- New release identity: `1.16.2-avalonia.20260608.1`.
+- New dev identity: `1.16.2-avalonia.dev`.
+- Current-RID artifact path: default parent build produced app-local DebugHost artifact `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` and cache artifact `artifacts/opencode-sidecars/dev/1.16.2-avalonia.dev/linux-x64/runtimes/linux-x64/native/opencode`, but the stamp is invalid for final proof because it records old parent gitlink/upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` and package version `1.15.10`.
+- Artifact SHA-256: `d1c9f489ac594fc248cec78bfd420fc89ec76edb6c264717b39d5685e43fc948` for both DebugHost app-local and cache artifacts; `opencode --version` returned `1.16.2-avalonia.dev`, but resolver rejected the artifact because of the stale provenance stamp.
+- Managed WSL package proof: source/package identity constants updated; live/package proof not run in this lane.
+- Release asset URLs/checksums/provenance: not published/proven; do not claim release-artifact availability.
+- Validation commands/results: final validation lane results are recorded below. Upstream `bun install --frozen-lockfile`, package `bun run typecheck`, package `bun run test:httpapi`, parent no-ensure build, parent default build, parent `Risk=RuntimePolling`, and parent/submodule `git diff --check` passed. Parent fast tests failed with 9 runtime gitlink/provisioning failures plus one Zellij headless hydration timeout. `Risk=RuntimeSidecar` failed because the built artifact's stamp did not match the final expected fork identity and `SidecarGitlinkMatchesResolverExpectedCommit` still reads old `HEAD:upstream/opencode`.
+- Live sidecar proof path/results: attempted against DebugHost app-local `linux-x64` artifact with dev-source launch disabled and isolated XDG roots; failed by design due stale provenance stamp. No accepted current-RID live artifact proof exists yet.
+- Docs updated: current-state, sidecar policy/version/readiness references, README, plan/index.
+- Manual blocker ledger status: upstream publication/fetchability, current-RID artifact proof, validation reruns, and release provenance remain open; the parent handoff commit is recorded locally for validation stabilization only.
+- Protected root/submodule alignment status if merged: not applicable; no merge/push/root sync in this lane.
 
 ## Flat Done Ledger
 
@@ -316,15 +316,40 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - [x] Created this dated max-confidence plan artifact.
 - [x] Updated `plans/README.md` to route the current `v1.16.2` planning artifact while preserving the prior `v1.15.10` update plan as evidence.
 - [x] Ran docs-only validation for this plan artifact and index update.
+- [x] Implementation lane preflight passed in assigned worktree on branch `ai/opencode-1-16-2-plan` before edits.
+- [x] Initialized `upstream/opencode` only inside the assigned task worktree and verified remote `origin` is `https://github.com/Simoyd/opencode.git`.
+- [x] Fetched and verified official `v1.16.2` tag commit `76c631d198f9ff620e15468e45f3457d50481b57` and package version `1.16.2`.
+- [x] Created local upstream branch `avalonia/opencode-1-16-2` from `v1.16.2`.
+- [x] Ported required custom sidecar seams onto `v1.16.2`: turn/compaction/staged-context routes, raw `/debug/stream-diagnostics`, Basic-only auth hardening, public UI/PTTY/static/SSE auth behavior, workspace-routing isolation, global/instance event diagnostics, stream diagnostics producer chain, and matching HttpApi exercise/test coverage.
+- [x] Adapted `/event` to upstream `EventV2`/`EventV2Bridge` instead of resurrecting the removed legacy `Bus` service; retained session/type filters and diagnostics.
+- [x] Kept `/global/event` on upstream `GlobalBus`/EventV2 bridge behavior and retained diagnostics without duplicate old `bus/index.ts` producers.
+- [x] Kept `/debug/stream-diagnostics` as a raw Basic-auth-protected route because adding it to `RootHttpApi` left unsatisfied Effect API group requirements in `v1.16.2` tests; the route is still covered by `test:httpapi` as an extra raw route.
+- [x] Removed upstream `auth_token` acceptance from custom Basic auth and added parent redaction for any leaked `auth_token=` query text.
+- [x] Created initial local upstream port commit on `avalonia/opencode-1-16-2`; no upstream push was attempted by user constraint.
+- [x] Updated parent sidecar resolver/tool/script identities to release `1.16.2-avalonia.20260608.1`, dev `1.16.2-avalonia.dev`, expected fork commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and dev-source package version `1.16.2`.
+- [x] Updated parent environment scrubbing for new upstream `OPENCODE_CLIENT` and `OPENCODE_DISABLE_CHANNEL_DB` flags.
+- [x] Updated parent tests/docs for selected sidecar identity and policy truth.
+- [x] Post-review auth-fix lane preflight passed in assigned parent worktree and upstream submodule before edits.
+- [x] Removed the PTY websocket ticket Basic-auth bypass so ticketed `/pty/{id}/connect` requests still pass through Basic auth before the application-layer ticket guard.
+- [x] Removed V2 `/api/*` `auth_token` query credential acceptance from `@opencode-ai/server` authorization so V2 routes are Basic-only when server auth is required.
+- [x] Added V2 `auth_token` query rejection coverage and reran the targeted upstream auth/listen tests plus upstream typecheck.
+- [x] Committed the post-review auth hardening fixes locally in `upstream/opencode` as `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` on `avalonia/opencode-1-16-2`.
+- [x] Advanced the parent working-tree gitlink and parent resolver/tool/docs/plan references to `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` without staging or committing the parent branch.
+- [x] Handoff/stabilization lane reloaded `worktree-flow`, reread `AGENTS.md`, reread upstream publication policy, and verified the assigned parent task worktree/branch before mutation.
+- [x] Verified upstream submodule branch `avalonia/opencode-1-16-2` was clean at `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` with remote `origin` set to `https://github.com/Simoyd/opencode.git`.
+- [x] Verified `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` returned no remote ref before the publish attempt.
+- [x] Attempted the authorized non-force upstream publication command `git -C upstream/opencode push -u origin HEAD:refs/heads/avalonia/opencode-1-16-2`; it failed before updating the remote because the submodule Husky pre-push hook ran `bun turbo typecheck` and exited with code `2`.
+- [x] Verified the upstream branch remained unfetchable after the failed publish attempt; `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` still returned no matching ref.
+- [x] Created the local parent task-branch handoff commit for stabilization with the final `upstream/opencode` gitlink and parent changes; this does not satisfy the submodule fetchability gate.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Type | Needed For | Current State | Bypass/Decision | Status |
 | --- | --- | --- | --- | --- | --- |
-| Separate implementation authorization | User/workflow decision | Any source, submodule, runtime, tooling, test, artifact, or product-doc implementation changes | User explicitly requested no implementation in this turn | Stop after plan artifact and local plan commit | Blocked for implementation |
-| Upstream fork branch publish | External mutation | Fetchable parent gitlink when upstream custom commit changes | Not attempted in plan-only pass | Standing repo decision authorizes a safe task-scoped `avalonia/...` push during implementation; report exact failure if credentials/network/policy block it | Pending implementation |
-| Custom release asset publication | External resource/release | Claiming `1.16.2-avalonia.20260608.1` release artifact availability | Not available/proven in planning | Block release claims or get explicit dev-only scope change | Blocker for release availability claim |
-| Current-RID custom sidecar build prerequisites | Tooling/runtime resource | Live selected-artifact proof | Not attempted; no `1.16.2-avalonia.*` artifact exists in this plan | Required in implementation before runtime route/event support claims | Pending implementation |
+| Separate implementation authorization | User/workflow decision | Any source, submodule, runtime, tooling, test, artifact, or product-doc implementation changes | User later requested `Implement` | Implementation lane proceeded in assigned worktree | Resolved for this lane |
+| Upstream fork branch publish/fetchability | External mutation | Fetchable parent gitlink when upstream custom commit changes | Final local upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` exists on `avalonia/opencode-1-16-2`; authorized push to `Simoyd/opencode` branch `avalonia/opencode-1-16-2` was attempted and blocked by the submodule Husky pre-push `bun turbo typecheck` hook (`@opencode-ai/server#typecheck` exited `2`) before any remote ref was created | Fix or clear the upstream pre-push typecheck blocker without bypassing hooks, then publish/prove fetchability; parent integration is blocked until then | Blocker for integration/fetchability |
+| Custom release asset publication | External resource/release | Claiming `1.16.2-avalonia.20260608.1` release artifact availability | Not available/proven in implementation lane | Block release claims or get explicit dev-only scope change | Blocker for release availability claim |
+| Current-RID custom sidecar build prerequisites | Tooling/runtime resource | Live selected-artifact proof | Final validation lane before the handoff commit produced `1.16.2-avalonia.dev` linux-x64 binaries, but stamp identity still recorded old parent gitlink/upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`; resolver rejected the artifact | Rebuild from the local parent handoff commit that records `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, then rerun live artifact validation | Blocker for runtime/artifact proof |
 | Managed WSL live proof | Manual/platform resource | Live Windows/Ubuntu WSL runtime claims | Not authorized/run | Run source/package tests by default; live WSL only with explicit authorization | Future/manual unless promoted |
 | Real provider credentials/accounts | External account/resource | Real-provider quality claims | Not needed for fake-provider route/artifact proof | Use fake provider for route/runtime proof; do not claim model/provider quality | Future/out of scope |
 | Manual UI smoke | Manual validation | DebugHost/Zellij visual or interactive claims | Not authorized/run | Operator-owned unless explicitly delegated | Future/out of scope |
@@ -341,3 +366,51 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Not run: product build/tests; not applicable to plan-only docs changes before implementation.
 - Not run: submodule init/fetch/source validation; intentionally deferred to implementation.
 - Not run: sidecar artifact build/live proof; intentionally deferred to implementation.
+- Passed during implementation: upstream `bun install --frozen-lockfile` in `upstream/opencode`.
+- Passed during implementation: upstream `bun run typecheck` in `upstream/opencode/packages/opencode`.
+- Passed during implementation with expected raw-route inventory note: upstream `bun run test:httpapi` in `upstream/opencode/packages/opencode` reported `pass=178 fail=0 skip=0 missing=0 extra=1` for coverage/auth/effect; the extra route is the intentionally raw custom `/debug/stream-diagnostics` route.
+- Passed during implementation: upstream `git diff --check`.
+- Passed during implementation: parent `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Failed as expected for no-parent-commit lane: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar&Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed 31 tests and failed `OpenCodeRuntimeSmokeTests.SidecarGitlinkMatchesResolverExpectedCommit` because `HEAD:upstream/opencode` still records the old gitlink until the later parent handoff commit is created.
+- Passed during implementation: parent and upstream `git diff --check` after parent docs/code updates.
+- Not run in implementation lane: parent fast tests, full `Risk=RuntimeSidecar`, `Risk=RuntimePolling`, current-RID sidecar build/proof, managed WSL live proof, release asset proof, parent final handoff commit.
+- Passed during post-review auth-fix lane: `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` in the assigned parent worktree and upstream submodule before edits.
+- Passed during post-review auth-fix lane: upstream `bun test --timeout 30000 test/server/httpapi-authorization.test.ts test/server/httpapi-listen.test.ts` in `upstream/opencode/packages/opencode` reported `21 pass, 0 fail`.
+- Passed during post-review auth-fix lane: upstream `bun run typecheck` in `upstream/opencode/packages/opencode`.
+- Passed during post-review auth-fix lane: upstream and parent `git diff --check`.
+- Passed during upstream finalization lane: committed the post-review auth hardening fixes in `upstream/opencode` as `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, advanced the parent working-tree gitlink to that commit, and updated parent resolver/tool/docs/plan references without staging or committing the parent branch.
+- Passed during upstream finalization lane: upstream `bun test --timeout 30000 test/server/httpapi-authorization.test.ts test/server/httpapi-listen.test.ts` in `upstream/opencode/packages/opencode` reported `21 pass, 0 fail` after the local upstream commit.
+- Passed during upstream finalization lane: upstream `bun run typecheck` in `upstream/opencode/packages/opencode` after the local upstream commit.
+- Passed during upstream finalization lane: parent `git diff --check` and upstream `git diff --check`; upstream `git status --short` was clean.
+- Passed with intentional historical findings during upstream finalization lane: tracked parent stale-SHA/old-identity scans found no remaining pre-auth-fix upstream commit references; remaining `6b9b5b22`, `1.15.10`, and `20260524` references are pre-update baseline rows in this plan, validation-scan examples, or historical prior-plan evidence.
+- Not run during upstream finalization lane by user constraint/scope: parent commit/staging, remote push, current-RID sidecar build/proof, release asset proof, parent fast/risk validation reruns.
+
+## Validation For 2026-06-08 Final Validation Lane
+
+- Passed: preflight in parent task worktree reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`, branch `ai/opencode-1-16-2-plan`, and expected modified parent files plus `upstream/opencode`; upstream submodule started on branch `avalonia/opencode-1-16-2`.
+- Passed: `bun install --frozen-lockfile` in `upstream/opencode` completed with `Checked 2322 installs across 2603 packages (no changes)`.
+- Passed: `bun run typecheck` in `upstream/opencode/packages/opencode` completed with `tsgo --noEmit` and no errors.
+- Passed with intentional raw-route inventory note: `bun run test:httpapi` in `upstream/opencode/packages/opencode` reported `summary pass=178 fail=0 skip=0 missing=0 extra=1` for coverage, auth, and effect modes; the extra scenario remains raw custom `GET /debug/stream-diagnostics`.
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` completed in `00:00:15.12` with `0 Warning(s)` and `0 Error(s)`.
+- Passed with invalid-artifact caveat: `dotnet build OpenCodeAvalonia.sln` completed in `00:00:22.98` with `0 Warning(s)` and `0 Error(s)`, built/smoke-tested `opencode-linux-x64` and `opencode-linux-x64-baseline` as `1.16.2-avalonia.dev`, wrote stamp `artifacts/opencode-sidecars/dev/1.16.2-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json`, and refreshed DebugHost/Zellij app-local binaries. The stamp records old `parentGitlink`/`upstreamCommit` `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` and `upstreamPackageVersion` `1.15.10`, so this build does **not** prove the final `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` current-RID artifact.
+- Evidence: DebugHost app-local `opencode --version` returned `1.16.2-avalonia.dev`; DebugHost and cache executable SHA-256 both were `d1c9f489ac594fc248cec78bfd420fc89ec76edb6c264717b39d5685e43fc948`. Resolver live tests rejected the same artifact because its provenance stamp did not match the required final fork identity.
+- Failed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed 1246 tests and failed 10 tests: 8 `SidecarEnsureManagedWslPackageTests` failed because sidecar packaging refused mismatched parent gitlink `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` vs expected `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; `OpenCodeRuntimeSmokeTests.SidecarGitlinkMatchesResolverExpectedCommit` failed for the same mismatch; `ZellijSampleHostTests.PaneHeaderTitleSurfaceStartsRealDragDropAndKeyboardSwapMenuUsesSameTabSwap` timed out waiting for render hydration.
+- Failed: isolated `Risk=RuntimeSidecar` command with `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing to the DebugHost app-local linux-x64 native directory, isolated XDG roots under `/tmp/opencode/oca-opencode-1-16-2-final-validation`, and `-p:OpenCodeAvaloniaEnsureDevSidecar=false` passed 32 tests and failed 12 runtime sidecar tests. Failures were the same gitlink/provenance blocker: `SidecarGitlinkMatchesResolverExpectedCommit` reads old `HEAD:upstream/opencode`, and live artifact tests reject the stale stamp.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed the 2 matching runtime polling tests.
+- Passed: parent and upstream `git diff --check` returned no output.
+- Passed with intentional false-positive note: conflict-marker scan over touched Markdown/source areas found no real merge markers; the broad `^(<<<<<<<|=======|>>>>>>>)` scan matched only the intentional Setext-heading underline `==============` in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeMarkdownRendererTests.cs`.
+- Passed with intentional historical/dependency findings: tracked stale-version/SHA scan found old `1.15.10`, `6b9b5b22`, `20260524`, and `v1.15.10` only in historical plans, the pre-update baseline rows/current validation-scan examples in this plan, `plans/README.md` routing to prior-plan evidence, and upstream dependency-version strings in `bun.lock` (`@types/serve-static@1.15.10` and `h3@^1.15.10`). The pre-auth finalization SHA was not found in tracked source/docs when explicitly searched.
+- Blocked: remote fetchability proof. `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` against configured remote `https://github.com/Simoyd/opencode.git` returned no matching ref for `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; parent integration remains blocked until the upstream branch is published or otherwise made fetchable.
+- Blocked/not run: release asset/provenance proof for `1.16.2-avalonia.20260608.1`; no release publication was authorized or proven.
+- Restored after validation side effect: default parent build temporarily checked out `upstream/opencode` at old gitlink `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` and created generated `packages/opencode/config.json`; the submodule was restored to branch `avalonia/opencode-1-16-2` at `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` and the generated validation output file was removed.
+
+## Validation For 2026-06-08 Handoff/Stabilization Lane
+
+- Passed: parent preflight reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`, branch `ai/opencode-1-16-2-plan`, expected modified parent files plus `upstream/opencode`, no unresolved conflicts, and recent parent history ending at `8ac267f Add OpenCode 1.16.2 update plan` before the handoff commit.
+- Passed: submodule preflight reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan/upstream/opencode`, branch `avalonia/opencode-1-16-2`, clean status, HEAD `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and remote `origin` as `https://github.com/Simoyd/opencode.git`.
+- Passed: parent and upstream `git diff --check` returned no output before staging.
+- Passed with intentional test/redaction findings: changed-diff secret-looking scan matched only documentation/test strings for `auth_token`, `token("opencode", "secret")`, `Flag.OPENCODE_SERVER_PASSWORD = undefined`, and the parent redaction pattern; no credential file or literal private key was found in the changed diff.
+- Failed/blocked: `git -C upstream/opencode push -u origin HEAD:refs/heads/avalonia/opencode-1-16-2` failed before publication because the submodule Husky pre-push hook ran `bun turbo typecheck`; `@opencode-ai/server#typecheck` exited `2` with TypeScript errors involving duplicated `drizzle-orm` types and related server/core test-session-runner errors. The hook was not bypassed.
+- Blocked: upstream fetchability proof. `git -C upstream/opencode ls-remote origin refs/heads/avalonia/opencode-1-16-2` returned no matching ref both before and after the failed push, so upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65` is not yet fetchable from `Simoyd/opencode` through that branch.
+- Passed: local parent task-branch handoff commit created after staging only the intended parent files and the `upstream/opencode` gitlink; the parent branch was not pushed, merged, or cleaned up.
+- Not run by lane scope: full parent fast suite, full `Risk=RuntimeSidecar`, `Risk=RuntimePolling`, current-RID sidecar rebuild/proof, release asset/provenance proof, and parent integration/cleanup.
