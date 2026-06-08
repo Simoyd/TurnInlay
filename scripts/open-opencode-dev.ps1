@@ -36,10 +36,17 @@ function Invoke-LauncherHelper {
     )
     $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
     $helperProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
-    $output = Invoke-WithLauncherEnvironment -Environment $Environment -ScriptBlock {
-        & dotnet run --project $helperProject -- @Arguments 2>&1
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = Invoke-WithLauncherEnvironment -Environment $Environment -ScriptBlock {
+            & dotnet run --project $helperProject -- @Arguments 2>&1
+        }
+        $exitCode = $LASTEXITCODE
     }
-    $exitCode = $LASTEXITCODE
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     if ($exitCode -ne 0) {
         $context = Format-LauncherFailureOutput -Output $output
         throw "OpenCode launcher helper failed with exit code $exitCode. Run run-windows.cmd first if source-dev sidecar artifacts are missing or stale. Captured helper output: $context"

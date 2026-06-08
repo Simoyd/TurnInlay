@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: implementation complete for requested narrow fix; focused noninteractive validation passed; PowerShell parser and manual Windows/TUI smoke remain blocked/not run by scope/environment.
+- Phase: follow-up implementation complete for second Windows PowerShell helper-stderr failure; focused noninteractive validation passed; PowerShell parser and manual Windows/TUI smoke remain blocked/not run by scope/environment.
 - Last updated: 2026-06-08
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-dev-launcher-unc`
 - Branch: `ai/opencode-dev-launcher-unc`
@@ -24,6 +24,10 @@
 - [x] Set host-local working directories for the C# final managed WSL launcher, runtime managed WSL provisioning runner, and managed WSL workspace picker runner.
 - [x] Added/updated focused tests for source-dev script ordering, helper diagnostics, final WSL helper working-directory setup, runtime WSL working-directory resolution, and workspace WSL runner working-directory setup.
 - [x] Run focused noninteractive validation and record exact results.
+- [x] Recorded the second user screenshot where Windows PowerShell from a UNC task-worktree path defaulted `cmd.exe` to the Windows directory and `dotnet.exe` surfaced as `NativeCommandError` at `scripts/open-opencode-dev.ps1:40` before helper output handling ran.
+- [x] Guarded source-dev helper `dotnet run ... 2>&1` capture by saving `$ErrorActionPreference`, setting it to `Continue`, capturing `$LASTEXITCODE`, and restoring the preference so native stderr is captured instead of terminating under global `Stop`.
+- [x] Added focused static assertions that the source-dev helper capture uses scoped `$ErrorActionPreference` handling and keeps bounded captured-output failure diagnostics.
+- [x] Run follow-up focused noninteractive validation and record exact results.
 
 ## Validation Notes
 
@@ -33,6 +37,10 @@
 - Unresolved conflict marker scan passed with `^(<<<<<<< .+|=======$|>>>>>>> .+)` and no files found.
 - `dotnet build "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"` passed: 0 warnings, 0 errors.
 - `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests|FullyQualifiedName~OpenCodeManagedWslWorkspaceSupportTests|FullyQualifiedName~WslHostProcessWorkingDirectoryUsesExecutableDirectoryWhenAvailable"` passed on rerun: 56 passed, 0 failed, 0 skipped.
+- Follow-up `git diff --check` passed.
+- Follow-up unresolved conflict marker scan passed with `^(<<<<<<< .+|=======$|>>>>>>> .+)` and no files found.
+- Follow-up `dotnet build "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"` passed: 0 warnings, 0 errors.
+- Follow-up `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests|FullyQualifiedName~OpenCodeManagedWslWorkspaceSupportTests|FullyQualifiedName~WslHostProcessWorkingDirectoryUsesExecutableDirectoryWhenAvailable"` passed: 56 passed, 0 failed, 0 skipped.
 
 ### Timed Out Then Passed
 
@@ -41,6 +49,7 @@
 ### Blocked / Not Run
 
 - PowerShell parser validation is blocked because neither `pwsh` nor `powershell` exists in this WSL environment.
+- Follow-up PowerShell parser validation is blocked because `python3 -c 'import shutil; print(shutil.which("pwsh") or shutil.which("powershell") or "missing")'` returned `missing` in this WSL environment.
 - Windows PowerShell UNC launcher smoke, OpenCode TUI, SampleHost/DebugHost/GUI launches, `run-windows.cmd`, and final live managed WSL handoff smoke were not run per user scope.
 
 ## Manual Blocker And Bypass Ledger

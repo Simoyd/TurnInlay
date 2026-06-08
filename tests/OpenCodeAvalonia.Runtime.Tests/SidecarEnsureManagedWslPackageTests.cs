@@ -1118,6 +1118,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             "$profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel",
             @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
         Assert.Contains("Captured helper output", devScript, StringComparison.Ordinal);
+        AssertDevLauncherHelperCaptureIsGuarded(devScript);
         Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root", devScript, StringComparison.Ordinal);
         AssertScriptOrder(
             packageScript,
@@ -1244,6 +1245,27 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(markerIndex >= 0, $"Script did not contain marker '{marker}'.");
         var expectedIndex = script.IndexOf(expected, markerIndex, StringComparison.Ordinal);
         Assert.True(expectedIndex >= 0, $"Script should contain '{expected}' after '{marker}'.");
+    }
+
+    private static void AssertDevLauncherHelperCaptureIsGuarded(string script)
+    {
+        const string command = "& dotnet run --project $helperProject -- @Arguments 2>&1";
+        var commandIndex = script.IndexOf(command, StringComparison.Ordinal);
+        Assert.True(commandIndex >= 0, $"Script did not contain '{command}'.");
+
+        var savedPreferenceIndex = script.LastIndexOf("$previousErrorActionPreference = $ErrorActionPreference", commandIndex, StringComparison.Ordinal);
+        var continuePreferenceIndex = script.LastIndexOf("$ErrorActionPreference = \"Continue\"", commandIndex, StringComparison.Ordinal);
+        Assert.True(savedPreferenceIndex >= 0, "Dev launcher helper capture must save ErrorActionPreference before redirected native stderr.");
+        Assert.True(continuePreferenceIndex > savedPreferenceIndex, "Dev launcher helper capture must set ErrorActionPreference to Continue after saving it.");
+
+        var exitCodeIndex = script.IndexOf("$exitCode = $LASTEXITCODE", commandIndex, StringComparison.Ordinal);
+        var restorePreferenceIndex = script.IndexOf("$ErrorActionPreference = $previousErrorActionPreference", commandIndex, StringComparison.Ordinal);
+        Assert.True(exitCodeIndex > commandIndex, "Dev launcher helper capture must capture LASTEXITCODE after dotnet run.");
+        Assert.True(restorePreferenceIndex > exitCodeIndex, "Dev launcher helper capture must restore ErrorActionPreference after capturing LASTEXITCODE.");
+
+        Assert.Contains("Format-LauncherFailureOutput -Output $output", script, StringComparison.Ordinal);
+        Assert.Contains("OpenCode launcher helper failed with exit code $exitCode", script, StringComparison.Ordinal);
+        Assert.Contains("Captured helper output: $context", script, StringComparison.Ordinal);
     }
 
     private static string ReadManifestIdentityProperty(string manifestPath, string propertyName)
