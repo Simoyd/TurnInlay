@@ -110,6 +110,25 @@ function Invoke-CheckedCommand {
     }
 }
 
+function Write-DiagnosticPathStatus {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][string]$Path
+    )
+
+    $exists = Test-Path -Path $Path
+    [Console]::Error.WriteLine("  ${Label}: $Path (exists: $exists)")
+}
+
+function Write-LauncherPublishFailureContext {
+    $launcherProjectDirectory = Split-Path -Parent $launcherHelperProject
+    [Console]::Error.WriteLine("Launcher helper publish failed; diagnostic paths:")
+    Write-DiagnosticPathStatus -Label "launcher project" -Path $launcherHelperProject
+    Write-DiagnosticPathStatus -Label "launcher bin RID folder" -Path (Join-Path $launcherProjectDirectory "bin/$Configuration/net10.0/$RuntimeIdentifier")
+    Write-DiagnosticPathStatus -Label "launcher obj RID folder" -Path (Join-Path $launcherProjectDirectory "obj/$Configuration/net10.0/$RuntimeIdentifier")
+    Write-DiagnosticPathStatus -Label "package publish root" -Path $publishRoot
+}
+
 function Get-PortableRelativePath {
     param(
         [Parameter(Mandatory = $true)][string]$BasePath,
@@ -342,7 +361,14 @@ if (-not $SkipPublish) {
     Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false")
     Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
     Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
-    Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    Invoke-CheckedCommand -StepName "dotnet restore OpenCode launcher helper" -FilePath "dotnet" -Arguments @("restore", $launcherHelperProject, "-r", $RuntimeIdentifier)
+    Invoke-CheckedCommand -StepName "dotnet clean OpenCode launcher helper" -FilePath "dotnet" -Arguments @("clean", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:DebugType=none", "-p:DebugSymbols=false")
+    try {
+        Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    } catch {
+        Write-LauncherPublishFailureContext
+        throw
+    }
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
 }

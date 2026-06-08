@@ -1137,6 +1137,22 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         Assert.Contains("--self-contained false", packageSh, StringComparison.Ordinal);
         Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("dotnet restore \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("dotnet clean \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("if dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("launcher_publish_status=$?", packageSh, StringComparison.Ordinal);
+        Assert.Contains("exit \"$launcher_publish_status\"", packageSh, StringComparison.Ordinal);
+        AssertScriptOrder(packageSh, "dotnet restore \"$launcher_helper_project\"", "dotnet clean \"$launcher_helper_project\"");
+        AssertScriptOrder(packageSh, "dotnet clean \"$launcher_helper_project\"", "if dotnet publish \"$launcher_helper_project\"");
+        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "--self-contained false");
+        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "print_launcher_publish_failure_context");
+        Assert.Contains(@"@(""restore"", $launcherHelperProject, ""-r"", $RuntimeIdentifier)", packagePs1, StringComparison.Ordinal);
+        Assert.Contains(@"@(""clean"", $launcherHelperProject, ""-c"", $Configuration, ""-r"", $RuntimeIdentifier, ""-p:DebugType=none"", ""-p:DebugSymbols=false"")", packagePs1, StringComparison.Ordinal);
+        Assert.Contains(@"@(""publish"", $launcherHelperProject", packagePs1, StringComparison.Ordinal);
+        AssertScriptOrder(packagePs1, @"@(""restore"", $launcherHelperProject", @"@(""clean"", $launcherHelperProject");
+        AssertScriptOrder(packagePs1, @"@(""clean"", $launcherHelperProject", @"@(""publish"", $launcherHelperProject");
+        AssertScriptContainsAfter(packagePs1, @"@(""publish"", $launcherHelperProject", @"""--self-contained"", ""false""");
+        AssertScriptContainsAfter(packagePs1, @"@(""publish"", $launcherHelperProject", "Write-LauncherPublishFailureContext");
 
         Assert.Contains("tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj", solution, StringComparison.Ordinal);
     }
@@ -1172,6 +1188,14 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(firstIndex >= 0, $"Script did not contain '{first}'.");
         Assert.True(secondIndex >= 0, $"Script did not contain '{second}'.");
         Assert.True(firstIndex < secondIndex, $"Script should contain '{first}' before '{second}'.");
+    }
+
+    private static void AssertScriptContainsAfter(string script, string marker, string expected)
+    {
+        var markerIndex = script.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(markerIndex >= 0, $"Script did not contain marker '{marker}'.");
+        var expectedIndex = script.IndexOf(expected, markerIndex, StringComparison.Ordinal);
+        Assert.True(expectedIndex >= 0, $"Script should contain '{expected}' after '{marker}'.");
     }
 
     private static string ReadManifestIdentityProperty(string manifestPath, string propertyName)

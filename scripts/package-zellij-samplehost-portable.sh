@@ -118,6 +118,26 @@ artifacts_root="$repo_root/artifacts/portable-zellij"
 publish_root="$artifacts_root/publish/$runtime_identifier"
 mkdir -p "$artifacts_root"
 
+print_path_status() {
+  local label="$1"
+  local path="$2"
+  if [ -e "$path" ]; then
+    printf '  %s: %s (exists: true)\n' "$label" "$path" >&2
+  else
+    printf '  %s: %s (exists: false)\n' "$label" "$path" >&2
+  fi
+}
+
+print_launcher_publish_failure_context() {
+  local launcher_project_dir
+  launcher_project_dir="$(cd -- "$(dirname -- "$launcher_helper_project")" && pwd)"
+  printf 'Launcher helper publish failed; diagnostic paths:\n' >&2
+  print_path_status "launcher project" "$launcher_helper_project"
+  print_path_status "launcher bin RID folder" "$launcher_project_dir/bin/$configuration/net10.0/$runtime_identifier"
+  print_path_status "launcher obj RID folder" "$launcher_project_dir/obj/$configuration/net10.0/$runtime_identifier"
+  print_path_status "package publish root" "$publish_root"
+}
+
 app_version="$(python3 - "$repo_root/Directory.Build.props" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -269,7 +289,14 @@ if [ "$skip_publish" != "true" ]; then
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
     -o "$publish_root"
-  dotnet publish "$launcher_helper_project" \
+  dotnet restore "$launcher_helper_project" \
+    -r "$runtime_identifier"
+  dotnet clean "$launcher_helper_project" \
+    -c "$configuration" \
+    -r "$runtime_identifier" \
+    -p:DebugType=none \
+    -p:DebugSymbols=false
+  if dotnet publish "$launcher_helper_project" \
     -c "$configuration" \
     -r "$runtime_identifier" \
     --self-contained false \
@@ -278,7 +305,13 @@ if [ "$skip_publish" != "true" ]; then
     -p:EmbedUntrackedSources=false \
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
-    -o "$publish_root"
+    -o "$publish_root"; then
+    :
+  else
+    launcher_publish_status=$?
+    print_launcher_publish_failure_context
+    exit "$launcher_publish_status"
+  fi
 else
   if [ ! -d "$publish_root" ]; then
     printf 'Skip-publish requested, but publish folder does not exist: %s\n' "$publish_root" >&2
