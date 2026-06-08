@@ -40,7 +40,7 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftTitleMaxWidth = 126;
     private const double StackedPaneTabMaxWidth = 156;
     private const int SubagentPanelsMinFixedRecentCount = 1;
-    private const int SubagentPanelsDefaultFixedRecentCount = 2;
+    private const int SubagentPanelsInitialFixedRecentSelectorValue = 2;
     private const int SubagentPanelsMaxFixedRecentCount = 12;
     private static readonly TimeSpan AllActiveSubagentPanelGracePeriod = TimeSpan.FromSeconds(10);
     private const int MaxConcurrentPaneShutdowns = 3;
@@ -338,7 +338,7 @@ public sealed class MainWindow : Window
 
     internal Task<bool> ConfigureFixedRecentSubagentPanelsForTestingAsync(string sourcePaneId, int count) => ConfigureFixedRecentSubagentPanelsAsync(FindPane(sourcePaneId), count);
 
-    internal Task<bool> ConfigureAllActiveSubagentPanelsForTestingAsync(string sourcePaneId) => ConfigureSubagentPanelsAsync(FindPane(sourcePaneId), ZellijSampleSubagentPanelsMode.AllActive, SubagentPanelsDefaultFixedRecentCount);
+    internal Task<bool> ConfigureAllActiveSubagentPanelsForTestingAsync(string sourcePaneId) => ConfigureSubagentPanelsAsync(FindPane(sourcePaneId), ZellijSampleSubagentPanelsMode.AllActive, 0);
 
     internal void ObserveChildSessionsForTesting(string sourcePaneId, params OpenCodeSessionReference[] references) => ObserveSourcePaneChildSessions(FindPane(sourcePaneId), references);
 
@@ -779,9 +779,11 @@ public sealed class MainWindow : Window
             throw new ArgumentOutOfRangeException(nameof(count));
         }
 
-        if (mode == ZellijSampleSubagentPanelsMode.FixedRecent && count <= 0)
+        if (mode == ZellijSampleSubagentPanelsMode.FixedRecent && !IsValidFixedRecentSubagentPanelsCount(count))
         {
-            count = SubagentPanelsDefaultFixedRecentCount;
+            _statusText = CreateInvalidFixedRecentSubagentPanelsCountMessage();
+            UpdatePaneButtons(sourcePane);
+            return false;
         }
 
         if (mode != ZellijSampleSubagentPanelsMode.FixedRecent)
@@ -5473,7 +5475,7 @@ public sealed class MainWindow : Window
         var mode = GetEffectiveSubagentPanelsMode(pane);
         var selectedCount = pane.SubagentPanelsFixedRecentCount > 0
             ? Math.Clamp(pane.SubagentPanelsFixedRecentCount, SubagentPanelsMinFixedRecentCount, SubagentPanelsMaxFixedRecentCount)
-            : SubagentPanelsDefaultFixedRecentCount;
+            : SubagentPanelsInitialFixedRecentSelectorValue;
         var offOption = new RadioButton
         {
             Content = "Off",
@@ -5519,6 +5521,15 @@ public sealed class MainWindow : Window
         fixedRecentOption.IsCheckedChanged += (_, _) => countSelector.IsEnabled = fixedRecentOption.IsChecked == true && !pane.IsSubagentSlot;
         allActiveOption.IsCheckedChanged += (_, _) => countSelector.IsEnabled = fixedRecentOption.IsChecked == true && !pane.IsSubagentSlot;
 
+        var modeSummary = new TextBlock
+        {
+            Text = CreateSubagentPanelsModeSummary(pane),
+            Foreground = Brush.Parse("#B8C2D0"),
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(modeSummary, $"Subagent Panels status for {pane.Title}");
+
         var applyButton = new Button
         {
             Content = "Apply",
@@ -5535,21 +5546,22 @@ public sealed class MainWindow : Window
                 : fixedRecentOption.IsChecked == true
                     ? ZellijSampleSubagentPanelsMode.FixedRecent
                     : ZellijSampleSubagentPanelsMode.Off;
-            var count = selectedMode == ZellijSampleSubagentPanelsMode.FixedRecent
-                ? ClampSubagentPanelsCount(countSelector.Value, selectedCount)
-                : 0;
+            var count = 0;
+            if (selectedMode == ZellijSampleSubagentPanelsMode.FixedRecent
+                && !TryReadFixedRecentSubagentPanelsCount(countSelector.Value, out count, out var validationMessage))
+            {
+                _statusText = validationMessage;
+                modeSummary.Text = validationMessage;
+                AutomationProperties.SetHelpText(modeSummary, validationMessage);
+                AutomationProperties.SetHelpText(countSelector, validationMessage);
+                ToolTip.SetTip(countSelector, validationMessage);
+                countSelector.Focus();
+                return;
+            }
+
             DismissPaneSessionMenu(pane);
             await ConfigureSubagentPanelsAsync(pane, selectedMode, count).ConfigureAwait(true);
         };
-
-        var modeSummary = new TextBlock
-        {
-            Text = CreateSubagentPanelsModeSummary(pane),
-            Foreground = Brush.Parse("#B8C2D0"),
-            FontSize = 11,
-            TextWrapping = TextWrapping.Wrap,
-        };
-        AutomationProperties.SetName(modeSummary, $"Subagent Panels status for {pane.Title}");
 
         var section = new StackPanel
         {
@@ -5582,9 +5594,7 @@ public sealed class MainWindow : Window
 
     private static ZellijSampleSubagentPanelsMode GetEffectiveSubagentPanelsMode(ZellijSamplePane pane)
     {
-        return pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.Off && pane.SubagentPanelsFixedRecentCount > 0
-            ? ZellijSampleSubagentPanelsMode.FixedRecent
-            : pane.SubagentPanelsMode;
+        return pane.SubagentPanelsMode;
     }
 
     private static string CreateSubagentPanelsModeSummary(ZellijSamplePane pane)
@@ -5696,10 +5706,31 @@ public sealed class MainWindow : Window
         };
     }
 
-    private static int ClampSubagentPanelsCount(decimal? value, int fallback)
+    private static bool TryReadFixedRecentSubagentPanelsCount(decimal? value, out int count, out string message)
     {
-        var count = value is null ? fallback : (int)Math.Round(value.Value, MidpointRounding.AwayFromZero);
-        return Math.Clamp(count, SubagentPanelsMinFixedRecentCount, SubagentPanelsMaxFixedRecentCount);
+        if (value is not { } candidate
+            || candidate != decimal.Truncate(candidate)
+            || candidate < SubagentPanelsMinFixedRecentCount
+            || candidate > SubagentPanelsMaxFixedRecentCount)
+        {
+            count = 0;
+            message = CreateInvalidFixedRecentSubagentPanelsCountMessage();
+            return false;
+        }
+
+        count = (int)candidate;
+        message = string.Empty;
+        return true;
+    }
+
+    private static bool IsValidFixedRecentSubagentPanelsCount(int count)
+    {
+        return count >= SubagentPanelsMinFixedRecentCount && count <= SubagentPanelsMaxFixedRecentCount;
+    }
+
+    private static string CreateInvalidFixedRecentSubagentPanelsCountMessage()
+    {
+        return $"Subagent Panels fixed recent count must be a whole number from {SubagentPanelsMinFixedRecentCount.ToString(CultureInfo.InvariantCulture)} to {SubagentPanelsMaxFixedRecentCount.ToString(CultureInfo.InvariantCulture)}.";
     }
 
     private static bool CanResetPaneWorkspaceToTabDefault(ZellijSampleTab tab, ZellijSamplePane pane)
@@ -7606,34 +7637,42 @@ public sealed class MainWindow : Window
             var tabWorkspace = CreateWorkspaceReferenceFromState(
                 string.IsNullOrWhiteSpace(tabState.WorkspacePath) ? fallbackWorkspacePath : tabState.WorkspacePath,
                 tabState.WorkspaceTarget);
-            var panes = tabState.Panes.Select(paneState => new ZellijSamplePane(
-                paneState.Id,
-                paneState.Title,
-                string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
+            var restoredPanes = tabState.Panes.Select(paneState =>
             {
-                PreferredModel = TryReadModelSelection(paneState.PreferredModel),
-                SubagentPanelsFixedRecentCount = Math.Clamp(paneState.SubagentPanelsFixedRecentCount, 0, SubagentPanelsMaxFixedRecentCount),
-                SubagentPanelsMode = paneState.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.Off && paneState.SubagentPanelsFixedRecentCount > 0
-                    ? ZellijSampleSubagentPanelsMode.FixedRecent
-                    : paneState.SubagentPanelsMode,
-                SubagentSourcePaneId = string.IsNullOrWhiteSpace(paneState.SubagentSourcePaneId) ? null : paneState.SubagentSourcePaneId,
-                SubagentSlotIndex = paneState.SubagentSlotIndex,
-                SubagentSessionReference = paneState.SubagentSessionReference,
-                SubagentActivationOrdinal = paneState.SubagentActivationOrdinal,
-                WorkspaceOverrideReference = string.IsNullOrWhiteSpace(paneState.WorkspaceOverride)
-                    ? null
-                    : CreateWorkspaceReferenceFromState(paneState.WorkspaceOverride, paneState.WorkspaceOverrideTarget),
-                RestoredSessionBinding = paneState.SessionBinding,
-            }.Also(pane =>
-            {
-                foreach (var activation in paneState.SubagentActivationRegistry)
+                var (subagentPanelsMode, fixedRecentCount) = NormalizeRestoredSubagentPanelsSettings(
+                    paneState.SubagentPanelsMode,
+                    paneState.SubagentPanelsFixedRecentCount);
+                var pane = new ZellijSamplePane(
+                    paneState.Id,
+                    paneState.Title,
+                    string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
                 {
-                    if (!string.IsNullOrWhiteSpace(activation.Reference.SessionId))
+                    PreferredModel = TryReadModelSelection(paneState.PreferredModel),
+                    SubagentPanelsFixedRecentCount = fixedRecentCount,
+                    SubagentPanelsMode = subagentPanelsMode,
+                    SubagentSourcePaneId = string.IsNullOrWhiteSpace(paneState.SubagentSourcePaneId) ? null : paneState.SubagentSourcePaneId,
+                    SubagentSlotIndex = paneState.SubagentSlotIndex,
+                    SubagentSessionReference = paneState.SubagentSessionReference,
+                    SubagentActivationOrdinal = paneState.SubagentActivationOrdinal,
+                    WorkspaceOverrideReference = string.IsNullOrWhiteSpace(paneState.WorkspaceOverride)
+                        ? null
+                        : CreateWorkspaceReferenceFromState(paneState.WorkspaceOverride, paneState.WorkspaceOverrideTarget),
+                    RestoredSessionBinding = paneState.SessionBinding,
+                };
+
+                if (subagentPanelsMode != ZellijSampleSubagentPanelsMode.Off)
+                {
+                    foreach (var activation in paneState.SubagentActivationRegistry)
                     {
-                        pane.SubagentActivationRegistry[activation.Reference.SessionId] = new ZellijSampleSubagentActivation(activation.Reference, activation.ActivationOrdinal);
+                        if (!string.IsNullOrWhiteSpace(activation.Reference.SessionId))
+                        {
+                            pane.SubagentActivationRegistry[activation.Reference.SessionId] = new ZellijSampleSubagentActivation(activation.Reference, activation.ActivationOrdinal);
+                        }
                     }
                 }
-            })).Select(pane =>
+
+                return pane;
+            }).Select(pane =>
             {
                 var paneState = tabState.Panes.First(statePane => string.Equals(statePane.Id, pane.Id, StringComparison.Ordinal));
                 var effectiveWorkspace = pane.WorkspaceOverrideReference ?? tabWorkspace;
@@ -7659,6 +7698,7 @@ public sealed class MainWindow : Window
 
                 return pane;
             }).ToArray();
+            var panes = DropRestoredSubagentSlotsWithoutConfiguredSource(restoredPanes);
             foreach (var slot in panes.Where(pane => pane.IsSubagentSlot && pane.SubagentSessionReference is not null && pane.SubagentActivationOrdinal is not null))
             {
                 var source = panes.FirstOrDefault(candidate => string.Equals(candidate.Id, slot.SubagentSourcePaneId, StringComparison.Ordinal));
@@ -7691,6 +7731,48 @@ public sealed class MainWindow : Window
         }
 
         return tabs.Count == 0 ? CreateTabs(fallbackWorkspacePath) : tabs;
+    }
+
+    private static ZellijSamplePane[] DropRestoredSubagentSlotsWithoutConfiguredSource(IReadOnlyList<ZellijSamplePane> panes)
+    {
+        var configuredSourcePaneIds = panes
+            .Where(pane => !pane.IsSubagentSlot && RestoredSubagentPanelSourceCanOwnSlots(pane))
+            .Select(pane => pane.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var source in panes.Where(pane => !pane.IsSubagentSlot && !configuredSourcePaneIds.Contains(pane.Id)))
+        {
+            source.SubagentActivationRegistry.Clear();
+        }
+
+        return panes
+            .Where(pane => !pane.IsSubagentSlot
+                || (!string.IsNullOrWhiteSpace(pane.SubagentSourcePaneId)
+                    && configuredSourcePaneIds.Contains(pane.SubagentSourcePaneId)))
+            .ToArray();
+    }
+
+    private static bool RestoredSubagentPanelSourceCanOwnSlots(ZellijSamplePane pane)
+    {
+        return pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.AllActive
+            || (pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.FixedRecent
+                && IsValidFixedRecentSubagentPanelsCount(pane.SubagentPanelsFixedRecentCount));
+    }
+
+    private static (ZellijSampleSubagentPanelsMode Mode, int FixedRecentCount) NormalizeRestoredSubagentPanelsSettings(
+        ZellijSampleSubagentPanelsMode mode,
+        int fixedRecentCount)
+    {
+        if (mode == ZellijSampleSubagentPanelsMode.FixedRecent)
+        {
+            return IsValidFixedRecentSubagentPanelsCount(fixedRecentCount)
+                ? (ZellijSampleSubagentPanelsMode.FixedRecent, fixedRecentCount)
+                : (ZellijSampleSubagentPanelsMode.Off, 0);
+        }
+
+        return mode == ZellijSampleSubagentPanelsMode.AllActive
+            ? (ZellijSampleSubagentPanelsMode.AllActive, 0)
+            : (ZellijSampleSubagentPanelsMode.Off, 0);
     }
 
     private ZellijSampleShellState ExportShellState()

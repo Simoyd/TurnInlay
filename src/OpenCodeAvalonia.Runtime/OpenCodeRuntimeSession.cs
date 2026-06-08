@@ -3365,7 +3365,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             var sessionId = root.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object
-                ? GetOptionalString(properties, "sessionID")
+                ? GetPreferredEventSessionId(properties)
                 : null;
             SessionCatalogInvalidated?.Invoke(this, new OpenCodeSessionCatalogInvalidatedEventArgs(kind.Value, sessionId));
             NotifyChanged(OpenCodeSessionChangeKind.SessionCatalog);
@@ -3382,8 +3382,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        var sessionId = GetOptionalString(properties, "sessionID");
+        var sessionId = GetPreferredEventSessionId(properties);
         return string.Equals(sessionId, SessionId, StringComparison.Ordinal);
+    }
+
+    private static string? GetPreferredEventSessionId(JsonElement properties)
+    {
+        return properties.TryGetProperty("sessionID", out _)
+            ? GetOptionalString(properties, "sessionID")
+            : GetOptionalString(properties, "sessionId");
     }
 
     private void UpdateUpstreamStatus(UpstreamSessionStatus status)
@@ -5836,6 +5843,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 Task<TodoItemsLoadResult>? todoTask = null;
                 Task<ChildSessionReferencesLoadResult>? childrenTask = null;
                 Task<AuthoritativeWorkBoundaryDocumentLoadResult>? workBoundaryDocumentTask = null;
+                var childReferencesAppliedEarly = false;
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Messages))
                 {
@@ -5844,6 +5852,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     {
                         await messagesTask.ConfigureAwait(false);
                     }
+                }
+
+                if (HasRefreshRoute(plan, RuntimeRefreshRoute.Children))
+                {
+                    childrenTask = MeasureDiagnosticSlowLaneRouteAsync("children", () => FetchChildSessionReferencesAsync(sessionId, childSessionsRouteState, failClosed: false, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.References.Count, cancellationToken);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.SessionInfo))
@@ -5871,11 +5884,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     todoTask = MeasureDiagnosticSlowLaneRouteAsync("todo", () => FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.Items.Count, cancellationToken);
                 }
 
-                if (HasRefreshRoute(plan, RuntimeRefreshRoute.Children))
-                {
-                    childrenTask = MeasureDiagnosticSlowLaneRouteAsync("children", () => FetchChildSessionReferencesAsync(sessionId, childSessionsRouteState, failClosed: false, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.References.Count, cancellationToken);
-                }
-
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.WorkBoundary))
                 {
                     workBoundaryDocumentTask = MeasureDiagnosticSlowLaneRouteAsync("work-boundary", () => FetchAuthoritativeWorkBoundaryDocumentAsync(sessionId, authoritativeWorkBoundaryRouteState, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.Document is null ? 0 : 1, cancellationToken);
@@ -5895,7 +5903,43 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (routeTasks.Length > 0)
                 {
-                    await Task.WhenAll(routeTasks).ConfigureAwait(false);
+                    var allRouteTasks = Task.WhenAll(routeTasks);
+                    if (childrenTask is not null && routeTasks.Length > 1)
+                    {
+                        var firstCompletedRouteSet = await Task.WhenAny(childrenTask, allRouteTasks).ConfigureAwait(false);
+                        if (ReferenceEquals(firstCompletedRouteSet, childrenTask) && childrenTask.Status == TaskStatus.RanToCompletion)
+                        {
+                            var earlyChildrenChangeKind = OpenCodeSessionChangeKind.None;
+                            var earlyMergeStateLockWaitStarted = Stopwatch.GetTimestamp();
+                            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                            mergeStateLockWaitMs += Stopwatch.GetElapsedTime(earlyMergeStateLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+                            var earlyMergeStateLockStarted = Stopwatch.GetTimestamp();
+                            try
+                            {
+                                if (string.Equals(SessionId, sessionId, StringComparison.Ordinal) && _refreshGeneration == refreshGeneration)
+                                {
+                                    var earlyApplyResult = ApplyChildSessionReferencesLoadResult(childrenTask.Result);
+                                    startCatalogSubscription |= earlyApplyResult.StartCatalogSubscription;
+                                    earlyChildrenChangeKind = earlyApplyResult.ChangedKind;
+                                    childReferencesAppliedEarly = true;
+                                }
+                            }
+                            finally
+                            {
+                                mergeStateLockDurationMs += Stopwatch.GetElapsedTime(earlyMergeStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+                                _stateLock.Release();
+                            }
+
+                            if (earlyChildrenChangeKind != OpenCodeSessionChangeKind.None)
+                            {
+                                var earlyNotifyStarted = Stopwatch.GetTimestamp();
+                                NotifyChanged(earlyChildrenChangeKind);
+                                notifyDurationMs = (notifyDurationMs ?? 0) + Stopwatch.GetElapsedTime(earlyNotifyStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+                            }
+                        }
+                    }
+
+                    await allRouteTasks.ConfigureAwait(false);
                 }
 
                 routeFanOutDurationMs = Stopwatch.GetElapsedTime(routeFanOutStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
@@ -6000,25 +6044,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         }
 
                         RebuildCombinedState();
-                        if (childrenTask is not null)
+                        if (childrenTask is not null && !childReferencesAppliedEarly)
                         {
-                            changedKind |= OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.Capabilities;
-                            var childrenResult = childrenTask.Result;
-                            if (childrenResult.SessionCatalogRouteState is { } sessionCatalogRouteState)
-                            {
-                                SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState, notify: false);
-                            }
-
-                            if (childrenResult.ChildSessionsRouteState is { } childSessionRouteState)
-                            {
-                                SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState, notify: false);
-                            }
-
-                            startCatalogSubscription = childrenResult.StartCatalogSubscription;
-                            Capabilities = Capabilities with
-                            {
-                                ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(_liveMessages, SessionId)),
-                            };
+                            var childApplyResult = ApplyChildSessionReferencesLoadResult(childrenTask.Result);
+                            startCatalogSubscription |= childApplyResult.StartCatalogSubscription;
+                            changedKind |= childApplyResult.ChangedKind;
                         }
 
                         if (statusTask is not null)
@@ -6268,6 +6298,27 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             ExceptionDispatchInfo.Capture(pendingException).Throw();
         }
+    }
+
+    private (OpenCodeSessionChangeKind ChangedKind, bool StartCatalogSubscription) ApplyChildSessionReferencesLoadResult(
+        ChildSessionReferencesLoadResult childrenResult)
+    {
+        if (childrenResult.SessionCatalogRouteState is { } sessionCatalogRouteState)
+        {
+            SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState, notify: false);
+        }
+
+        if (childrenResult.ChildSessionsRouteState is { } childSessionRouteState)
+        {
+            SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState, notify: false);
+        }
+
+        Capabilities = Capabilities with
+        {
+            ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(_liveMessages, SessionId)),
+        };
+
+        return (OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.Capabilities, childrenResult.StartCatalogSubscription);
     }
 
     private OpenCodeSessionChangeKind ApplyStatus(

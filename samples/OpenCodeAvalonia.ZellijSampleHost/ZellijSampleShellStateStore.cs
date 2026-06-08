@@ -368,9 +368,7 @@ internal static class ZellijSampleShellStateStore
             return parsed;
         }
 
-        return (TryReadOptionalInt32(paneElement, "subagentPanelsFixedRecentCount") ?? 0) > 0
-            ? ZellijSampleSubagentPanelsMode.FixedRecent
-            : ZellijSampleSubagentPanelsMode.Off;
+        return ZellijSampleSubagentPanelsMode.Off;
     }
 
     private static IReadOnlyList<ZellijSampleSubagentActivationState> ReadSubagentActivationRegistry(JsonElement paneElement)

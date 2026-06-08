@@ -770,6 +770,58 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ChildrenRefreshPublishesThreeRefsBeforeSaturatedAncillarySlowRoutesRelease()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-priority");
+        server.SetSessionInfo("ses-parent", workspace);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-parent",
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        Assert.Empty(session.Capabilities.ChildSessions);
+
+        server.SetChildSessions("ses-parent", new object[]
+        {
+            new { id = "ses-child-1", parentID = "ses-parent", title = "Child 1", directory = workspace },
+            new { id = "ses-child-2", parentID = "ses-parent", title = "Child 2", directory = workspace },
+            new { id = "ses-child-3", parentID = "ses-parent", title = "Child 3", directory = workspace },
+        });
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes, string.Empty, "/todo");
+
+        var refresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(
+                () => server.ActiveSlowRouteRequestCount == OpenCodeSlowLaneLimiter.DefaultLimit
+                    && session.Capabilities.ChildSessions.Count == 3,
+                TimeSpan.FromSeconds(3));
+
+            Assert.False(refresh.IsCompleted);
+            Assert.Equal(OpenCodeSlowLaneLimiter.DefaultLimit, server.ActiveSlowRouteRequestCount);
+            Assert.Contains(session.Capabilities.ChildSessions, child => child.SessionId == "ses-child-1");
+            Assert.Contains(session.Capabilities.ChildSessions, child => child.SessionId == "ses-child-2");
+            Assert.Contains(session.Capabilities.ChildSessions, child => child.SessionId == "ses-child-3");
+        }
+        finally
+        {
+            releaseSlowRoutes.TrySetResult();
+        }
+
+        await refresh.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal(3, session.Capabilities.ChildSessions.Count);
+    }
+
+    [Fact]
     public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -1172,6 +1224,41 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.PushGlobalEvent(workspace, "message.updated", new { info = new { id = "no-session" } });
         await Task.Delay(300);
         Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task GlobalEventFanoutDoesNotUseLowercaseSessionIdForDirectoryMismatchFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-lower-session-a");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-lower-session-b");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_lowercase_mismatch", "LOWERCASE MISMATCH")]);
+        server.PushGlobalEvent(otherWorkspace, "message.updated", new { sessionId = session.SessionId });
+
+        await Task.Delay(300);
+
+        Assert.DoesNotContain(session.Messages, message => HasText(message, "LOWERCASE MISMATCH"));
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.EventType == "message.updated"
+            && entry.SessionIdSource == "properties.sessionId"
+            && entry.Action == "drop-directory-mismatch"
+            && entry.ReceiveState == "directory-mismatch"
+            && entry.ActiveSubscriptionMatched == false);
+        Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.EventType == "message.updated"
+            && entry.Action == "delivered-session-id-directory-mismatch");
     }
 
     [Fact]
@@ -1756,14 +1843,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(
             () => first.ExportDiagnosticSnapshot().Events.Any(entry =>
                 entry.Kind == "global-hub"
+                && entry.EventType == "message.updated"
                 && entry.SessionIdSource == "properties.sessionId"
                 && entry.PropertiesSessionUpperFieldPresent == false
                 && entry.PropertiesSessionLowerFieldPresent == true
                 && entry.SessionMatched == true
-                && entry.ReceiveState == "missing-session-id"),
+                && entry.ReceiveState == "parsed")
+                && first.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "sse"
+                    && entry.EventType == "message.updated"
+                    && entry.Action == "received"),
             TimeSpan.FromSeconds(3));
-        Assert.DoesNotContain(first.ExportDiagnosticSnapshot().Events, entry =>
-            entry.Kind == "global-sse"
+        Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "sse"
             && entry.EventType == "message.updated"
             && entry.Action == "received");
         Assert.Contains(second.ExportDiagnosticSnapshot().Events, entry =>
@@ -1773,18 +1865,18 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             && entry.ActiveSubscriptionMatched == false);
         var firstWindow = first.ExportDiagnosticTraceWindows().Current!;
         var secondWindow = second.ExportDiagnosticTraceWindows().Current!;
-        Assert.Equal("hub-filtered", firstWindow.Classifications.DeltaReceiveState);
-        Assert.Equal(1, firstWindow.SseReceive.RawEventsRead);
-        Assert.Equal(0, firstWindow.SseReceive.ParsedEvents);
-        Assert.Equal(0, firstWindow.SseReceive.DeliveredEvents);
-        Assert.Equal(1, firstWindow.SseReceive.IgnoredMissingSessionId);
-        Assert.Equal(1, firstWindow.SseReceive.SessionIdFromLowerField);
-        Assert.Equal(0, firstWindow.SseReceive.ActiveSubscriptionMatches);
         Assert.NotEqual("session-mismatch", secondWindow.Classifications.DeltaReceiveState);
         Assert.Equal(0, secondWindow.SseReceive.RawEventsRead);
         Assert.Equal(0, secondWindow.SseReceive.ParsedEvents);
         Assert.Equal(0, secondWindow.SseReceive.DeliveredEvents);
         Assert.Equal(0, secondWindow.SseReceive.SessionIdMatches);
+        Assert.NotEqual("hub-filtered", firstWindow.Classifications.DeltaReceiveState);
+        Assert.True(firstWindow.SseReceive.RawEventsRead >= 1);
+        Assert.True(firstWindow.SseReceive.ParsedEvents >= 1);
+        Assert.True(firstWindow.SseReceive.DeliveredEvents >= 1);
+        Assert.Equal(0, firstWindow.SseReceive.IgnoredMissingSessionId);
+        Assert.True(firstWindow.SseReceive.SessionIdFromLowerField >= 1);
+        Assert.True(firstWindow.SseReceive.SessionIdMatches >= 1);
     }
 
     [Fact]
@@ -1901,7 +1993,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await second.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-created" });
+        server.PushGlobalEvent(workspace, "session.created", new { sessionId = "ses-created" });
         await WaitUntilAsync(
             () => firstInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created")
                 && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created"),
@@ -2763,7 +2855,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         {
             lock (_sync)
             {
-                SlowRouteGateState = new SlowRouteGate(targetActiveCount, requestEntered, releaseRequest);
+                SlowRouteGateState = new SlowRouteGate(targetActiveCount, requestEntered, releaseRequest, null);
+            }
+        }
+
+        public void GateSlowRoutes(int targetActiveCount, TaskCompletionSource requestEntered, TaskCompletionSource releaseRequest, params string[] suffixes)
+        {
+            lock (_sync)
+            {
+                SlowRouteGateState = new SlowRouteGate(targetActiveCount, requestEntered, releaseRequest, suffixes.ToHashSet(StringComparer.Ordinal));
             }
         }
 
@@ -3336,6 +3436,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 delay = _slowRouteDelay;
             }
 
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (gate is not null && !gate.Matches(path))
+            {
+                gate = null;
+            }
+
             if (gate is null && delay <= TimeSpan.Zero)
             {
                 return;
@@ -3470,7 +3576,22 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         private sealed record RouteGate(TaskCompletionSource<bool> RequestEntered, TaskCompletionSource<bool> ReleaseRequest);
 
-        private sealed record SlowRouteGate(int TargetActiveCount, TaskCompletionSource RequestEntered, TaskCompletionSource ReleaseRequest);
+        private sealed record SlowRouteGate(
+            int TargetActiveCount,
+            TaskCompletionSource RequestEntered,
+            TaskCompletionSource ReleaseRequest,
+            IReadOnlySet<string>? Suffixes)
+        {
+            public bool Matches(string path)
+            {
+                if (Suffixes is null || Suffixes.Count == 0)
+                {
+                    return true;
+                }
+
+                return TryGetSessionPath(path, out _, out var suffix) && Suffixes.Contains(suffix);
+            }
+        }
     }
 
     private sealed class SseStream : Stream

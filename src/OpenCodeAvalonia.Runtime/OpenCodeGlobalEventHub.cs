@@ -623,16 +623,20 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         {
             var hasSessionID = properties.TryGetProperty("sessionID", out _);
             var hasSessionId = properties.TryGetProperty("sessionId", out _);
-            var direct = GetOptionalString(properties, "sessionID");
-            if (!string.IsNullOrWhiteSpace(direct))
+            if (hasSessionID)
             {
-                return new GlobalEventSessionIdExtraction(direct, "properties.sessionID", hasSessionID, hasSessionId, null);
+                var direct = GetOptionalString(properties, "sessionID");
+                return string.IsNullOrWhiteSpace(direct)
+                    ? new GlobalEventSessionIdExtraction(null, "properties.sessionID", hasSessionID, hasSessionId, null)
+                    : new GlobalEventSessionIdExtraction(direct, "properties.sessionID", hasSessionID, hasSessionId, null);
             }
 
-            var camel = GetOptionalString(properties, "sessionId");
-            if (!string.IsNullOrWhiteSpace(camel))
+            if (hasSessionId)
             {
-                return new GlobalEventSessionIdExtraction(null, "properties.sessionId", hasSessionID, hasSessionId, camel);
+                var camel = GetOptionalString(properties, "sessionId");
+                return string.IsNullOrWhiteSpace(camel)
+                    ? new GlobalEventSessionIdExtraction(null, "properties.sessionId", hasSessionID, hasSessionId, null)
+                    : new GlobalEventSessionIdExtraction(camel, "properties.sessionId", hasSessionID, hasSessionId, null);
             }
 
             return new GlobalEventSessionIdExtraction(null, null, hasSessionID, hasSessionId, null);

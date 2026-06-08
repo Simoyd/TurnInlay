@@ -114,6 +114,33 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task MessageEventsAcceptPropertiesSessionIdCamelCaseForDirectSse()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-stream"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionId = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "lowercase session id event",
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "lowercase session id event")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task SuccessfulLiveDeltaDoesNotTriggerBroadRefreshFanout()
     {
         using var server = new FakeOpenCodeServer();
@@ -265,6 +292,60 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Equal(first.Timestamp, second.Timestamp);
         Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public async Task RunningTaskToolMetadataPublishesThreeActiveLifecycleFactsBeforeChildrenRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn subagents"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+
+        for (var index = 1; index <= 3; index++)
+        {
+            server.PushEvent("message.part.updated", new
+            {
+                sessionId = session.SessionId,
+                part = new
+                {
+                    id = $"part-task-{index}",
+                    messageID = "msg-task",
+                    type = "tool",
+                    callID = $"call-task-{index}",
+                    tool = "task",
+                    state = new
+                    {
+                        status = "running",
+                        title = $"Running subagent {index}",
+                    },
+                    metadata = new
+                    {
+                        sessionId = $"child-live-{index}",
+                        parentSessionId = session.SessionId,
+                        title = $"Live child {index}",
+                    },
+                },
+            });
+        }
+
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 3, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(["child-live-1", "child-live-2", "child-live-3"], session.ChildTaskLifecycles.Select(item => item.ChildSession.SessionId).OrderBy(static id => id).ToArray());
+        Assert.All(session.ChildTaskLifecycles, lifecycle =>
+        {
+            Assert.Equal(session.SessionId, lifecycle.ParentSessionId);
+            Assert.Equal("msg-task", lifecycle.SourceMessageId);
+            Assert.Equal(OpenCodeToolStatus.Running, lifecycle.Status);
+            Assert.StartsWith("call-task-", lifecycle.ToolCallId, StringComparison.Ordinal);
+        });
+        Assert.Equal(3, session.Capabilities.ChildSessions.Count(reference => reference.SessionId.StartsWith("child-live-", StringComparison.Ordinal)));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
     }
 
     [Fact]

@@ -415,6 +415,35 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ChildTaskLifecyclesChangedPublishesThreeActiveTaskFactsWithoutCap()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var lifecycles = Enumerable.Range(1, 3)
+                .Select(index =>
+                {
+                    var child = new OpenCodeSessionReference($"child-{index}", "parent-1", $"Child {index}", null, "agent", new OpenCodeModelSelection("provider", "model"), $"msg-{index}", $"tool-{index}");
+                    return new OpenCodeChildTaskLifecycle(child, "parent-1", $"msg-{index}", $"tool-{index}", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+                })
+                .ToArray();
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var observed = new List<IReadOnlyList<OpenCodeChildTaskLifecycle>>();
+            control.ChildTaskLifecyclesChanged += (_, args) => observed.Add(args.ChildTaskLifecycles);
+
+            session.ChildTaskLifecycles = lifecycles;
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var published = Assert.Single(observed.Where(items => items.Count == 3));
+            Assert.Equal(["child-1", "child-2", "child-3"], published.Select(item => item.ChildSession.SessionId).ToArray());
+            Assert.Equal(["child-1", "child-2", "child-3"], control.ChildTaskLifecycles.Select(item => item.ChildSession.SessionId).ToArray());
+            Assert.All(control.ChildTaskLifecycles, lifecycle => Assert.Equal(OpenCodeToolStatus.Running, lifecycle.Status));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ChildTaskLifecyclesChangedDoesNotRepublishTimestampOnlyChanges()
     {
         await _session.Dispatch(async () =>
