@@ -3,30 +3,72 @@ set -euo pipefail
 
 runtime_identifier="win-x64"
 configuration="Release"
-install_id="main"
 channel="local-alpha"
 allow_dev_overrides="false"
 skip_publish="false"
 
 usage() {
   cat <<'USAGE'
-Usage: bash scripts/package-zellij-samplehost-portable.sh [options]
+Usage: bash scripts/package-zellij-samplehost-portable.sh <release-id> [options]
 
 Creates a local/manual alpha portable ZIP for the non-packable Zellij SampleHost from WSL/Linux.
 This route publishes a win-x64 self-contained loose folder, writes package notes/manifests/checksums,
 and zips the folder. It does not stage Windows current-RID sidecars from WSL; resulting artifacts are
 dev-snapshot/local-sidecar-dependent unless a separate Windows/PowerShell-capable route stages sidecars.
 
+Arguments:
+  <release-id>                 Required package release ID/profile label used in the package marker and mutable state root.
+                               Must be 1..64 chars: lowercase ASCII letters, digits, '.', '_', '-'; start with letter/digit;
+                               not end with '.', not be source-dev, and not be a Windows reserved device name.
+
 Options:
   --runtime-identifier <rid>  Runtime identifier. Only win-x64 is supported in this alpha slice.
   --configuration <config>    Build configuration. Default: Release.
-  --install-id <id>           Package marker install id. Default: main.
   --channel <channel>         Package marker channel. Default: local-alpha.
   --allow-dev-overrides       Mark the package marker as dev-override/dev-snapshot capable.
   --skip-publish              Reuse the current artifacts/portable-zellij/publish/<rid> folder.
   -h, --help                  Show this help.
 USAGE
 }
+
+validate_release_id() {
+  local value="$1"
+  local reserved_base
+  if ! [[ "$value" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || [[ "$value" == *. ]] || [[ "$value" == "source-dev" ]]; then
+    printf 'Release ID is required as the first argument and must be 1..64 chars of lowercase ASCII letters, digits, . _ -, start with a letter/digit, not end with ., not be source-dev, and not be a Windows reserved device name.\n' >&2
+    exit 2
+  fi
+
+  reserved_base="${value%%.*}"
+  case "$reserved_base" in
+    con|prn|aux|nul|com[1-9]|lpt[1-9])
+      printf 'Release ID must not be a Windows reserved device name, including extensions: %s\n' "$value" >&2
+      exit 2
+      ;;
+  esac
+}
+
+if [ "$#" -eq 0 ]; then
+  printf 'Missing required first argument: <release-id>.\n' >&2
+  usage >&2
+  exit 2
+fi
+
+case "$1" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  -* )
+    printf 'Missing required first argument before options: <release-id>.\n' >&2
+    usage >&2
+    exit 2
+    ;;
+esac
+
+install_id="$1"
+validate_release_id "$install_id"
+shift
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -36,10 +78,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --configuration)
       configuration="${2:?--configuration requires a value}"
-      shift 2
-      ;;
-    --install-id)
-      install_id="${2:?--install-id requires a value}"
       shift 2
       ;;
     --channel)
@@ -68,11 +106,6 @@ done
 
 if [ "$runtime_identifier" != "win-x64" ]; then
   printf 'This local/manual alpha portable packaging route supports only win-x64.\n' >&2
-  exit 2
-fi
-
-if ! [[ "$install_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
-  printf 'Install id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$\n' >&2
   exit 2
 fi
 
@@ -208,7 +241,7 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 - Commit: $commit
 - Dirty source at package time: $dirty
 - RID: $runtime_identifier
-- Install id: $install_id
+- Release ID / install id: $install_id
 - Channel: $channel
 - Mutable state root on launch: %LOCALAPPDATA%/OpenCodeAvalonia/$install_id/
 - Source/dev mutable state root: %LOCALAPPDATA%/OpenCodeAvalonia/source-dev/

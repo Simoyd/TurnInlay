@@ -72,9 +72,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     {
         using var appData = TemporaryDirectory.Create();
         using var appBase = TemporaryDirectory.Create();
+        const string releaseId = "demo.2026_06-rc1";
         var manifest = new ZellijSampleHostPackageManifest(
             ZellijSampleHostPackageManifest.CurrentSchemaVersion,
-            "main",
+            releaseId,
             "0.1.0-preview.1",
             "abcdef1234567890",
             "local-alpha",
@@ -84,11 +85,102 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         var settings = ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path);
 
-        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main"), settings.EnvironmentRoot);
-        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main", "shell-state.json"), settings.ShellStatePath);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, releaseId), settings.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, releaseId, "shell-state.json"), settings.ShellStatePath);
         Assert.True(settings.IsDefaultShellStatePath);
         Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);
-        Assert.Equal("main", settings.PackageManifest?.InstallId);
+        Assert.Equal(releaseId, settings.PackageManifest?.InstallId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("Main")]
+    [InlineData("source-dev")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("release.")]
+    [InlineData("-release")]
+    [InlineData("release id")]
+    [InlineData("release/id")]
+    [InlineData("release:id")]
+    [InlineData("release%id")]
+    [InlineData("release*id")]
+    [InlineData("con")]
+    [InlineData("con.txt")]
+    [InlineData("prn")]
+    [InlineData("aux.log")]
+    [InlineData("nul")]
+    [InlineData("com1")]
+    [InlineData("com9.zip")]
+    [InlineData("lpt1")]
+    [InlineData("lpt9.package")]
+    public void SettingsRejectInvalidPackageMarkerInstallIdWithoutMainFallback(string? installId)
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        ZellijSampleHostPackageManifest.Write(
+            Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            new ZellijSampleHostPackageManifest(
+                ZellijSampleHostPackageManifest.CurrentSchemaVersion,
+                installId!,
+                "0.1.0-preview.1",
+                "abcdef1234567890",
+                "local-alpha",
+                "win-x64",
+                "unproven"));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path));
+
+        Assert.Contains("installId", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("release ID", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SettingsRejectPackageMarkerMissingInstallIdWithoutMainFallback()
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        File.WriteAllText(
+            Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            """
+            {
+              "schemaVersion": 1,
+              "appVersion": "0.1.0-preview.1",
+              "commit": "abcdef1234567890",
+              "channel": "local-alpha",
+              "runtimeIdentifier": "win-x64",
+              "sidecarIdentity": "unproven"
+            }
+            """);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path));
+
+        Assert.Contains("installId", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("release ID", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SettingsRejectPackageMarkerInstallIdLongerThan64WithoutMainFallback()
+    {
+        using var appData = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        ZellijSampleHostPackageManifest.Write(
+            Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            new ZellijSampleHostPackageManifest(
+                ZellijSampleHostPackageManifest.CurrentSchemaVersion,
+                new string('a', 65),
+                "0.1.0-preview.1",
+                "abcdef1234567890",
+                "local-alpha",
+                "win-x64",
+                "unproven"));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path));
+
+        Assert.Contains("installId", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("release ID", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -101,7 +193,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
             new ZellijSampleHostPackageManifest(
                 ZellijSampleHostPackageManifest.CurrentSchemaVersion,
-                string.Empty,
+                "override-demo",
                 "0.1.0-preview.1",
                 "abcdef1234567890",
                 "local-alpha",
@@ -110,7 +202,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", overridePath], "C:\\current", appData.Path, appBase.Path);
 
-        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "main"), settings.EnvironmentRoot);
+        Assert.Equal(Path.Combine(appData.Path, ExpectedSampleHostAppDataDirectoryName, "override-demo"), settings.EnvironmentRoot);
         Assert.Equal(overridePath, settings.ShellStatePath);
         Assert.False(settings.IsDefaultShellStatePath);
         Assert.Equal(ZellijSampleHostPackageProfile.ReleasePackage, settings.PackageProfile);

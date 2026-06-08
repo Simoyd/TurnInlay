@@ -17,7 +17,6 @@ public sealed record ZellijSampleHostPackageManifest(
 {
     public const string FileName = "opencodeavalonia-package.json";
     public const int CurrentSchemaVersion = 1;
-    public const string DefaultInstallId = "main";
 
     public static readonly string[] ReleaseBlockedDevOverrideEnvironmentVariables =
     [
@@ -29,7 +28,32 @@ public sealed record ZellijSampleHostPackageManifest(
         "OPENCODE_AVALONIA_BUN_PATH",
     ];
 
-    private static readonly Regex SafeInstallIdPattern = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SafeInstallIdPattern = new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> WindowsReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "com1",
+        "com2",
+        "com3",
+        "com4",
+        "com5",
+        "com6",
+        "com7",
+        "com8",
+        "com9",
+        "lpt1",
+        "lpt2",
+        "lpt3",
+        "lpt4",
+        "lpt5",
+        "lpt6",
+        "lpt7",
+        "lpt8",
+        "lpt9",
+    };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -63,10 +87,11 @@ public sealed record ZellijSampleHostPackageManifest(
                 return ZellijSampleHostPackageManifestLoadResult.Invalid($"Package marker '{FileName}' has unsupported schemaVersion '{manifest.SchemaVersion}'.");
             }
 
-            var installId = string.IsNullOrWhiteSpace(manifest.InstallId) ? DefaultInstallId : manifest.InstallId.Trim();
+            var installId = manifest.InstallId;
             if (!IsSafeInstallId(installId))
             {
-                return ZellijSampleHostPackageManifestLoadResult.Invalid($"Package marker '{FileName}' installId must match '{SafeInstallIdPattern}'.");
+                return ZellijSampleHostPackageManifestLoadResult.Invalid(
+                    $"Package marker '{FileName}' installId must be a valid release ID: required, 1..64 chars, lowercase ASCII letters/digits/'.'/'_'/'-' only, starts with a letter/digit, does not end with '.', is not 'source-dev', and is not a Windows reserved device name including extensions.");
             }
 
             manifest = manifest with
@@ -93,7 +118,20 @@ public sealed record ZellijSampleHostPackageManifest(
         File.WriteAllText(path, JsonSerializer.Serialize(manifest, JsonOptions));
     }
 
-    internal static bool IsSafeInstallId(string value) => SafeInstallIdPattern.IsMatch(value);
+    internal static bool IsSafeInstallId(string? value)
+    {
+        if (string.IsNullOrEmpty(value)
+            || !SafeInstallIdPattern.IsMatch(value)
+            || value.EndsWith(".", StringComparison.Ordinal)
+            || string.Equals(value, ZellijSampleHostSettings.SourceDevInstallId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var dotIndex = value.IndexOf(".", StringComparison.Ordinal);
+        var baseName = dotIndex < 0 ? value : value[..dotIndex];
+        return !WindowsReservedDeviceNames.Contains(baseName);
+    }
 
     private static string NormalizeManifestText(string? value, string fallback)
     {

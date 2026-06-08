@@ -44,10 +44,10 @@ When the wrapper is launched without arguments, it passes the Windows user home 
 To create the local/manual alpha portable ZIP from Windows, prefer the `.cmd` packaging wrapper instead of invoking the `.ps1` directly when execution policy or script-signature rules block PowerShell script execution:
 
 ```powershell
-& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\scripts\package-zellij-samplehost-portable.cmd" -InstallId main -Channel local-alpha
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\scripts\package-zellij-samplehost-portable.cmd" main -Channel local-alpha
 ```
 
-The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. Unless `-SkipSidecarEnsure` is explicit, the PowerShell route fails before package marker/ZIP creation if restore, clean, publish, SidecarEnsure, the app-local Windows sidecar, or the managed Ubuntu WSL package assets fail or are missing.
+The first argument is the required release ID/profile label used in the package marker and mutable state root; it must be a safe lowercase directory segment. The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. Unless `-SkipSidecarEnsure` is explicit, the PowerShell route fails before package marker/ZIP creation if the release ID is missing/invalid or if restore, clean, publish, SidecarEnsure, the app-local Windows sidecar, or the managed Ubuntu WSL package assets fail or are missing.
 
 Deferred and not claimed here:
 

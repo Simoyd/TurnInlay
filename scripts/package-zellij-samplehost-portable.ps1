@@ -1,7 +1,8 @@
 param(
+    [Parameter(Position = 0)]
+    [string]$ReleaseId,
     [string]$RuntimeIdentifier = "win-x64",
     [string]$Configuration = "Release",
-    [string]$InstallId = "main",
     [string]$Channel = "local-alpha",
     [switch]$AllowDevOverrides,
     [switch]$SkipPublish,
@@ -10,12 +11,35 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if ($RuntimeIdentifier -ne "win-x64") {
-    throw "This local/manual alpha portable packaging route supports only win-x64."
+function Assert-ReleaseId {
+    param(
+        [AllowNull()][string]$Value
+    )
+
+    $message = "Release ID is required as the first argument and must be 1..64 chars of lowercase ASCII letters, digits, '.', '_', or '-', start with a letter/digit, not end with '.', not be '.' or '..', not be 'source-dev', and not be a Windows reserved device name such as CON, PRN, AUX, NUL, COM1-COM9, or LPT1-LPT9 including extensions."
+    if ([string]::IsNullOrEmpty($Value)) {
+        throw $message
+    }
+
+    if ($Value -notmatch '^[a-z0-9][a-z0-9._-]{0,63}$' -or $Value.EndsWith('.', [System.StringComparison]::Ordinal) -or [string]::Equals($Value, 'source-dev', [System.StringComparison]::Ordinal)) {
+        throw $message
+    }
+
+    $reservedDeviceNames = @('con', 'prn', 'aux', 'nul', 'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9', 'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9')
+    $baseName = $Value.Split('.')[0]
+    foreach ($reservedDeviceName in $reservedDeviceNames) {
+        if ([string]::Equals($baseName, $reservedDeviceName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw $message
+        }
+    }
+
+    return $Value
 }
 
-if ($InstallId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
-    throw "InstallId must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+$InstallId = Assert-ReleaseId -Value $ReleaseId
+
+if ($RuntimeIdentifier -ne "win-x64") {
+    throw "This local/manual alpha portable packaging route supports only win-x64."
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -295,7 +319,7 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 - Commit: $commit
 - Dirty source at package time: $dirty
 - RID: $RuntimeIdentifier
-- Install id: $InstallId
+- Release ID / install id: $InstallId
 - Channel: $Channel
 - Mutable state root on launch: `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/`
 - Source/dev mutable state root: `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/`

@@ -23,6 +23,13 @@ if not exist "%PACKAGING_SCRIPT%" (
     exit /b 1
 )
 
+if "%~1"=="" (
+    echo Missing required first argument: ^<release-id^>. 1>&2
+    echo Usage: %~nx0 ^<release-id^> [PowerShell packaging options] 1>&2
+    popd >nul
+    exit /b 2
+)
+
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PACKAGING_SCRIPT%" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
