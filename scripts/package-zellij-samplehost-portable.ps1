@@ -163,6 +163,75 @@ function Assert-RequiredAppFiles {
     }
 }
 
+function Assert-FrameworkDependentPackage {
+    $runtimePackPattern = 'runtimepack\.Microsoft\.(?:NETCore|WindowsDesktop)\.App\.Runtime\.'
+    $runtimeSentinelNames = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]]@('coreclr.dll', 'clrjit.dll', 'hostfxr.dll', 'hostpolicy.dll', 'System.Private.CoreLib.dll', 'createdump.exe'),
+        [System.StringComparer]::OrdinalIgnoreCase)
+    $apps = @('OpenCodeAvalonia.ZellijSampleHost', 'OpenCodeAvalonia.OpenCodeLauncher')
+    $violations = [System.Collections.Generic.List[string]]::new()
+
+    foreach ($app in $apps) {
+        $depsPath = Join-Path $publishRoot "$app.deps.json"
+        $runtimeConfigPath = Join-Path $publishRoot "$app.runtimeconfig.json"
+        try {
+            $depsText = Get-Content -Raw $depsPath
+            if ([System.Text.RegularExpressions.Regex]::IsMatch($depsText, $runtimePackPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+                $violations.Add("$(Split-Path -Leaf $depsPath) references a bundled .NET runtime pack; publish must be framework-dependent")
+            }
+        } catch {
+            $violations.Add("could not read $(Get-PortableRelativePath $publishRoot $depsPath): $($_.Exception.Message)")
+        }
+
+        try {
+            $runtimeConfig = Get-Content -Raw $runtimeConfigPath | ConvertFrom-Json
+        } catch {
+            $violations.Add("could not parse $(Get-PortableRelativePath $publishRoot $runtimeConfigPath): $($_.Exception.Message)")
+            continue
+        }
+
+        $runtimeOptionsProperty = $runtimeConfig.PSObject.Properties['runtimeOptions']
+        if ($null -eq $runtimeOptionsProperty -or $null -eq $runtimeOptionsProperty.Value) {
+            $violations.Add("$(Split-Path -Leaf $runtimeConfigPath) is missing runtimeOptions")
+            continue
+        }
+
+        $runtimeOptions = $runtimeOptionsProperty.Value
+        if ($null -ne $runtimeOptions.PSObject.Properties['includedFrameworks']) {
+            $violations.Add("$(Split-Path -Leaf $runtimeConfigPath) contains includedFrameworks self-contained metadata")
+        }
+
+        $frameworkProperty = $runtimeOptions.PSObject.Properties['framework']
+        $frameworksProperty = $runtimeOptions.PSObject.Properties['frameworks']
+        $hasFramework = $false
+        if ($null -ne $frameworkProperty -and $null -ne $frameworkProperty.Value) {
+            $hasFramework = $true
+        }
+
+        $hasFrameworks = $false
+        if ($null -ne $frameworksProperty -and $null -ne $frameworksProperty.Value) {
+            $frameworks = @($frameworksProperty.Value)
+            $hasFrameworks = $frameworks.Count -gt 0
+        }
+
+        if (-not $hasFramework -and -not $hasFrameworks) {
+            $violations.Add("$(Split-Path -Leaf $runtimeConfigPath) does not declare runtimeOptions.framework or runtimeOptions.frameworks for installed .NET")
+        }
+    }
+
+    Get-ChildItem -Path $publishRoot -Recurse -File | ForEach-Object {
+        if ($runtimeSentinelNames.Contains($_.Name)) {
+            $relative = (Get-PortableRelativePath $publishRoot $_.FullName).Replace('\', '/')
+            $violations.Add("packaged .NET runtime sentinel file is not allowed in a framework-dependent package: $relative")
+        }
+    }
+
+    if ($violations.Count -gt 0) {
+        $violations | ForEach-Object { [Console]::Error.WriteLine($_) }
+        throw "Framework-dependent package validation failed."
+    }
+}
+
 function Add-MissingRequiredFile {
     param(
         [System.Collections.Generic.List[string]]$Missing,
@@ -272,19 +341,19 @@ if (-not $SkipPublish) {
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
     Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false")
     Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
-    Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "true", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
-    Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "true", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
+}
+foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
+    $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
+    if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
 }
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-windows.cmd") (Join-Path $publishRoot "opencode-package-windows.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-wsl.cmd") (Join-Path $publishRoot "opencode-package-wsl.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/open-opencode-package.ps1") (Join-Path $publishRoot "open-opencode-package.ps1") -Force
 Assert-RequiredAppFiles
-foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
-    $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
-    if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
-}
 
 if (-not $SkipSidecarEnsure) {
     $ensureProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj"
@@ -292,6 +361,7 @@ if (-not $SkipSidecarEnsure) {
     Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "opencode-dev-sidecar.stamp.json")
     Assert-StagedSidecarAssets -RequireManagedWslPackage $true
 }
+Assert-FrameworkDependentPackage
 
 Get-ChildItem -Path $publishRoot -Recurse -File -Filter "*.pdb" | Remove-Item -Force
 
@@ -325,7 +395,7 @@ Copy-Item (Join-Path $repoRoot "NOTICE") (Join-Path $publishRoot "NOTICE") -Forc
 $readme = @"
 # OpenCodeAvalonia Zellij SampleHost Portable Package
 
-Local/manual alpha portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
+Local/manual alpha framework-dependent portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
 
 - App version: $appVersion
 - Commit: $commit
@@ -336,6 +406,8 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 - Mutable state root on launch: `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/`
 - Source/dev mutable state root: `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/`
 - CI: not run by this script
+
+Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine before launching the packaged EXEs. This ZIP is portable in the extracted-folder/installer-free sense; it does not bundle the .NET runtime.
 
 Direct EXE launch reads `opencodeavalonia-package.json` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 

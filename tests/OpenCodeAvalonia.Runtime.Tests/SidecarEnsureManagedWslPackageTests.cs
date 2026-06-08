@@ -1114,6 +1114,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         foreach (var script in new[] { packagePs1, packageSh })
         {
             Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher", script, StringComparison.Ordinal);
+            Assert.Contains("self-contained", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("--self-contained true", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("\"--self-contained\", \"true\"", script, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("runtimepack", script, StringComparison.Ordinal);
+            Assert.Contains("includedFrameworks", script, StringComparison.Ordinal);
+            Assert.Contains("hostfxr.dll", script, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("System.Private.CoreLib.dll", script, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("opencode-package-windows.cmd", script, StringComparison.Ordinal);
             Assert.Contains("opencode-package-wsl.cmd", script, StringComparison.Ordinal);
             Assert.Contains("open-opencode-package.ps1", script, StringComparison.Ordinal);
@@ -1127,6 +1134,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("close the SampleHost", script, StringComparison.Ordinal);
             Assert.DoesNotContain("start /wait", script, StringComparison.OrdinalIgnoreCase);
         }
+
+        Assert.Contains("--self-contained false", packageSh, StringComparison.Ordinal);
+        Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
 
         Assert.Contains("tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj", solution, StringComparison.Ordinal);
     }

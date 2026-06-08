@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence planning complete; ready for a separate implementation prompt
+- Phase: implementation patched in assigned task worktree; WSL/bash route artifact validation and stale-output fail-closed review fixes passed for the bash route; PowerShell/CMD and GUI/package smoke remain manual-gated
 - Last updated: 2026-06-08
-- Current confidence: high that the current portable SampleHost package bundles .NET because both package routes publish self-contained; high that a framework-dependent `win-x64` package is the narrow cleanup; medium on final size until a fresh publish/ZIP is produced and inspected
-- Next action: implement the script/docs/test cleanup in this task worktree only after an explicit implementation request
+- Current confidence: high that both package routes now request framework-dependent `win-x64` publish and that the WSL/bash route produced an artifact without .NET runtimepack/sentinel evidence; medium on Windows PowerShell/CMD route until operator-authorized Windows execution proves the same route live with sidecar staging
+- Next action: coordinator/review lane should inspect the stale-output cleanup diff and decide whether to run broader validation or operator-authorized Windows packaging smoke before handoff commit
 
 ## Goal
 
@@ -36,15 +36,16 @@ Reduce the local/manual alpha Zellij SampleHost package by using the installed .
 - `AGENTS.md`: protected root/task-worktree workflow, dated plan plus manual blocker ledger requirements, validation wording rules, no default GUI launches.
 - `worktree-flow` skill: task-branch/worktree and durable handoff rules.
 - `max-confidence` skill: read-only investigate lanes, parent-only plan artifact maintenance, stop before implementation.
-- `docs/reference/release-readiness.md`: sample host artifact is local/manual alpha, separate from product NuGets, and currently documented as self-contained.
+- `docs/reference/release-readiness.md`: pre-change release-readiness authority documenting the sample host artifact as local/manual alpha, separate from product NuGets, and historically self-contained before this framework-dependent update.
 - `plans/2026-06-07-portable-versioned-packaging-plan.md`: historical/current packaging context; it explicitly called a smaller framework-dependent ZIP a future user decision, which the user has now made.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`: operator-facing package wrapper guidance.
 
-## Current Evidence
+## Pre-Change Evidence And Current State
 
-- Current package scripts explicitly publish self-contained:
-  - `scripts/package-zellij-samplehost-portable.sh` publishes the SampleHost and launcher helper with `--self-contained true`.
-  - `scripts/package-zellij-samplehost-portable.ps1` publishes the SampleHost and launcher helper with `--self-contained true`.
+- Pre-change package-script evidence gathered before this implementation showed both routes explicitly published self-contained:
+  - `scripts/package-zellij-samplehost-portable.sh` published the SampleHost and launcher helper with `--self-contained true`.
+  - `scripts/package-zellij-samplehost-portable.ps1` published the SampleHost and launcher helper with `--self-contained true`.
+- Current implemented state in this task worktree: both package routes now publish both executables with `--self-contained false`, retain `-r win-x64`, and run required-file plus framework-dependent guards before writing success marker/README/checksum/ZIP outputs.
 - Both relevant executable projects target `net10.0` and have no project-level requirement to be self-contained:
   - `samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj`
   - `tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj`
@@ -78,8 +79,8 @@ None. The user has selected the installed-.NET tradeoff, and reviewers found no 
 
 ## Gaps, Concerns, And Blockers
 
-- Actual final size reduction remains unproven until a fresh framework-dependent publish/ZIP is produced and inspected.
-- Current docs and generated package wording still say self-contained and must be reconciled during implementation.
+- WSL/bash route framework-dependent artifact size is now measured at `12,065,101` bytes for the ZIP and `31,235,485` bytes across `54` publish-folder files at commit `ea493d44e643` with dirty implementation changes; Windows PowerShell/CMD route size with staged sidecars remains unproven until that route is run under authorization.
+- Current docs and generated package wording have been reconciled for installed-.NET/framework-dependent packaging in this implementation lane; review should verify no stale current-authority wording remains outside historical evidence.
 - “Portable” should be described as installer-free/extracted-folder, not runtime-free.
 - Windows PowerShell/CMD route execution is environment/manual-gated from this WSL lane unless explicitly authorized.
 - GUI/direct EXE launch smoke and Windows+Ubuntu WSL unpacked package proof remain manual/operator-gated unless explicitly authorized.
@@ -101,7 +102,7 @@ Planning validation for this max-confidence task:
 - Changed-file conflict-marker scan.
 - Product build/tests: not applicable for the planning-only artifact and plans index update.
 
-Implementation validation for a later task:
+Implementation validation for this task:
 
 - Static script checks:
   - bash syntax check for `scripts/package-zellij-samplehost-portable.sh`.
@@ -118,20 +119,34 @@ Implementation validation for a later task:
 - Product tests are not required if only package scripts/docs/tests are touched and no product/runtime/control behavior changes; if implementation changes build targets or runtime behavior, run the repo-required targeted build/tests.
 - Windows `.cmd`/PowerShell live packaging, direct extracted EXE launch, provider setup, and Windows+Ubuntu WSL package smoke remain `not run` or `blocked` unless explicitly authorized and recorded.
 
+## Implementation Validation Results
+
+- Passed: `bash -n scripts/package-zellij-samplehost-portable.sh`.
+- Failed then passed after assertion fix: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~PortablePackageScriptsIncludeOpenCodeLaunchersAndLeakExclusions" -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false /m:1` initially failed because the new test looked for an unescaped `runtimepack.Microsoft` literal in the PowerShell regex source; the assertion was narrowed to `runtimepack`, and rerun passed (`1/1`).
+- Passed: `bash scripts/package-zellij-samplehost-portable.sh fdtest` produced `artifacts/portable-zellij/OpenCodeAvalonia.ZellijSampleHost-0.1.0-preview.1-win-x64-dev-snapshot-ea493d44e643.zip` and `artifacts/portable-zellij/publish/win-x64`.
+- Passed: `bash scripts/package-zellij-samplehost-portable.sh fdtest --skip-publish` succeeded against the fresh framework-dependent publish folder, proving the normal skip-publish path still runs through package creation.
+- Passed: targeted publish/ZIP inspection confirmed both app executables have `.exe`, `.dll`, `.deps.json`, and `.runtimeconfig.json`; both `.deps.json` files lack `runtimepack.Microsoft.NETCore.App.Runtime.*` and `runtimepack.Microsoft.WindowsDesktop.App.Runtime.*`; both runtimeconfig files declare `runtimeOptions.framework` or `runtimeOptions.frameworks` and lack `includedFrameworks`; no package files named `coreclr.dll`, `clrjit.dll`, `hostfxr.dll`, `hostpolicy.dll`, `System.Private.CoreLib.dll`, or `createdump.exe` were present; expected marker/README/checksum/license/notice/package-launcher files were present in the ZIP.
+- Passed: `--skip-publish` fail-closed sentinel check created a temporary `artifacts/portable-zellij/publish/win-x64/coreclr.dll`; `bash scripts/package-zellij-samplehost-portable.sh fdtest --skip-publish` failed with `Framework-dependent package validation failed`, then the temporary sentinel was removed and cleanup inspection passed.
+- Passed after review fix: stale bash success-output cleanup check seeded `artifacts/portable-zellij/publish/win-x64/coreclr.dll`, stale `opencodeavalonia-package.json`, stale `README-PORTABLE.md`, stale publish `SHA256SUMS.txt`, the matching package ZIP, and `artifacts/portable-zellij/SHA256SUMS-win-x64.txt`; `bash scripts/package-zellij-samplehost-portable.sh fdtest --skip-publish` failed nonzero before success metadata, inspection confirmed the stale marker/README/checksum/ZIP outputs were absent, the temporary sentinel was removed, and a rerun of `bash scripts/package-zellij-samplehost-portable.sh fdtest --skip-publish` regenerated the normal outputs.
+- Passed after second re-review fix: `bash -n scripts/package-zellij-samplehost-portable.sh && python3 <stale-wording-and-cleanup-order-check> && git diff --check && python3 <conflict-marker-scan>` confirmed bash syntax, absence of the reported stale future/current plan phrases, cleanup ordering before required-file/framework-dependent guards in both bash and PowerShell source, whitespace hygiene, and no conflict markers in changed files.
+- Blocked: PowerShell parser validation was attempted with `pwsh`, but this WSL environment reported `pwsh not found`; live PowerShell execution remains manual/environment-gated.
+- Passed: precise PowerShell 5.1 compatibility/source scan found no `GetRelativePath`, null-coalescing `??`, `ForEach-Object -Parallel`, `Join-Path -AdditionalChildPath`, or `.Contains(..., StringComparison)` calls in `scripts/package-zellij-samplehost-portable.ps1`. An earlier over-broad scan falsely matched a line containing `HashSet.Contains(...)` plus a separate `EndsWith(..., StringComparison)` call; the precise rerun passed.
+- Passed: generated WSL/bash artifact measurement recorded the ZIP at `12,065,101` bytes and the publish folder at `31,235,485` bytes across `54` files.
+- Passed: `git diff --check`.
+- Passed: changed-file conflict-marker scan `git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<<|=======$|>>>>>>>)"` returned no matches.
+- Product/source behavior tests: not applicable for this implementation because no `src/` product code, runtime behavior, control behavior, project files, or app runtime code changed; touched executable behavior is packaging-script/docs/test-source only.
+- Not run/blocked: live Windows PowerShell `.ps1` and `.cmd` packaging execution, direct extracted `.exe` launch, provider setup, GUI smoke, and Windows+Ubuntu WSL unpacked package smoke were not authorized for this WSL lane.
+
 ## Implementation Handoff
 
-Recommended implementation sequence for a later explicit implementation prompt:
+Implementation state for coordinator handoff:
 
-1. Update `scripts/package-zellij-samplehost-portable.sh` and `scripts/package-zellij-samplehost-portable.ps1` to publish both executable projects as explicitly framework-dependent while retaining `-r win-x64`.
-2. Add a narrow shared validation concept in each script for framework-dependent output:
-   - required app files still present;
-   - `.deps.json` does not reference .NET runtime packs;
-   - known .NET runtime sentinel files are absent;
-   - `.runtimeconfig.json` shape is consistent with framework-dependent execution.
-3. Ensure the new guard runs for normal publish and skip-publish paths before generated marker/README/checksum/ZIP success output.
-4. Update generated `README-PORTABLE.md` text in both scripts and operator docs in `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` and `docs/reference/release-readiness.md`.
-5. Update or supersede the relevant parts of `plans/2026-06-07-portable-versioned-packaging-plan.md` only as an implementation ledger if needed; avoid rewriting historical evidence as current authority.
-6. Run the validation strategy above, record exact results, inspect diffs, and commit the completed task branch if safe.
+1. `scripts/package-zellij-samplehost-portable.sh` and `scripts/package-zellij-samplehost-portable.ps1` now publish both executable projects as explicitly framework-dependent while retaining `-r win-x64`.
+2. Each script now has a narrow framework-dependent validation concept covering required app files, `.deps.json` runtime-pack references, known .NET runtime sentinel files, and `.runtimeconfig.json` framework metadata.
+3. Normal publish and skip-publish paths run the required-file and framework-dependent guards before generated marker/README/checksum/ZIP success output is written; the latest review fix also removes stale generated publish-local success metadata before required-file validation.
+4. Generated `README-PORTABLE.md` text and operator docs in `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` and `docs/reference/release-readiness.md` have installed-.NET/framework-dependent wording in this task worktree.
+5. `plans/2026-06-07-portable-versioned-packaging-plan.md` is updated only as an implementation ledger/historical-context reconciliation, not as current authority.
+6. Coordinator should inspect diffs, decide whether additional Windows/manual smoke is needed, and commit the completed task branch if safe.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -140,7 +155,7 @@ Recommended implementation sequence for a later explicit implementation prompt:
 | Windows PowerShell/CMD packaging proof | Confidence that `.cmd` and `.ps1` work in Windows PowerShell 5.1 after framework-dependent changes | Operator-authorized Windows shell/package run | WSL lane lacks native Windows shell proof and repo rules do not authorize Windows interop package execution by default | Use static PS 5.1 compatibility scans and bash route artifact proof; mark Windows route not run until authorized | Not authorized in this planning turn | Pending/manual-gated | Ask only if live Windows package proof is needed. |
 | Direct extracted EXE launch proof | Confidence that a machine with installed .NET 10 x64 can launch the packaged app outside the repo | Operator-authorized GUI/direct app smoke | Agents must not launch GUI/sample apps by default | Artifact inspection plus manual proof ledger | Not authorized in this planning turn | Pending/manual-gated | Record as not run unless explicitly delegated. |
 | Windows+Ubuntu WSL unpacked package proof | Confidence that managed WSL sidecar package assets still work from a framework-dependent ZIP | Operator-authorized Windows+Ubuntu WSL smoke | Depends on local distro/operator state and GUI/app package execution authorization | Preserve existing sidecar layout and assertions; report live proof not run | Not authorized in this planning turn | Pending/manual-gated | Run only under explicit later authorization. |
-| Final package size | Quantified size improvement | Fresh framework-dependent package artifact | Planning phase cannot produce write/build artifacts under max-confidence review | Measure during implementation validation | User requested planning only now | Pending implementation | Produce and inspect fresh ZIP in later implementation task. |
+| Final package size | Quantified size improvement | Fresh framework-dependent package artifact, plus optional Windows/sidecar-staged route measurement | WSL implementation lane can measure only the WSL/bash dev-snapshot route; Windows PowerShell/CMD sidecar-staged packaging is not authorized here | Measured WSL/bash ZIP and publish folder; leave Windows route measurement manual-gated | Implementation authorized; Windows route not authorized | Partially addressed; Windows route pending/manual-gated | Use recorded WSL/bash size for review, and run Windows route only under explicit operator authorization if sidecar-staged package size is needed. |
 
 ## Lifecycle Ledger
 
@@ -148,3 +163,7 @@ Recommended implementation sequence for a later explicit implementation prompt:
 - 2026-06-08: User requested max confidence; loaded `max-confidence`, created task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-framework-dependent-package-plan` on branch `ai/framework-dependent-package-plan` from fetched `origin/dev` because repo policy requires a task worktree for plan artifact writes.
 - 2026-06-08: Ran four read-only investigate/xhigh review lanes listed above; no subagent mutated repo state.
 - 2026-06-08: Synthesized review findings into this plan and updated `plans/README.md` current routing for the framework-dependent portable package cleanup.
+- 2026-06-08: Implemented framework-dependent `win-x64` publish in both bash and PowerShell package routes for the Zellij SampleHost and OpenCode launcher helper, added `.deps.json`/`.runtimeconfig.json`/runtime-sentinel package guards, updated generated README wording and durable docs, added focused script-source assertions, and preserved the package marker/profile and sidecar staging/layout routes except for installed-.NET wording.
+- 2026-06-08: Ran WSL/bash route validation listed above. Automated artifact inspection passed for framework-dependent output and skip-publish fail-closed behavior; Windows PowerShell/CMD package execution, direct EXE GUI launch, provider setup, and Windows+Ubuntu WSL smoke remain manual-gated/not run.
+- 2026-06-08: Patched the bash package route review finding by removing matching stale ZIP/checksum outputs before publish/skip-publish validation and deleting generated marker/README/publish-checksum outputs before the framework-dependent guard; targeted stale-output validation proved the guard failure leaves no stale success outputs and that the skip-publish success path regenerates them.
+- 2026-06-08: Patched the second re-review findings by changing stale plan wording to distinguish pre-change evidence from current implemented state, replacing future-implementation handoff wording with current implementation handoff wording, and moving stale generated marker/README/publish-checksum cleanup before required-file validation in both bash and PowerShell routes.
