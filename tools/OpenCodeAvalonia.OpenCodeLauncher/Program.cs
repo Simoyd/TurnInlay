@@ -94,12 +94,14 @@ internal static class Program
         OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(new OpenCodeManagedWslStateScope(stateLabel));
 
         var wslExe = ResolveWslExe();
+        var wslWorkingDirectory = OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe);
         Console.Error.WriteLine(
-            $"[OpenCode launcher] final WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolvedDistro}; linuxExecutablePathEmpty={linuxPathEmpty}; linuxExecutablePathRelative={linuxPathRelative}; wslExe={wslExe}; openCodeArgCount={openCodeArgs.Count}.");
+            $"[OpenCode launcher] final WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolvedDistro}; linuxExecutablePathEmpty={linuxPathEmpty}; linuxExecutablePathRelative={linuxPathRelative}; wslExe={wslExe}; wslWorkingDirectory={wslWorkingDirectory}; openCodeArgCount={openCodeArgs.Count}.");
 
         var startInfo = new ProcessStartInfo
         {
             FileName = wslExe,
+            WorkingDirectory = wslWorkingDirectory,
             UseShellExecute = false,
             RedirectStandardInput = false,
             RedirectStandardOutput = false,

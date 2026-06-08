@@ -117,6 +117,7 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
+            WorkingDirectory = OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(fileName),
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

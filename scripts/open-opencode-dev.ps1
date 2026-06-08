@@ -30,14 +30,68 @@ function Read-LauncherOutputMap {
 }
 
 function Invoke-LauncherHelper {
-    param([string[]]$Arguments)
+    param(
+        [string[]]$Arguments,
+        [hashtable]$Environment = @{}
+    )
     $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
     $helperProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
-    $output = & dotnet run --project $helperProject -- @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "OpenCode launcher helper failed with exit code $LASTEXITCODE. Run run-windows.cmd first if source-dev sidecar artifacts are missing or stale."
+    $output = Invoke-WithLauncherEnvironment -Environment $Environment -ScriptBlock {
+        & dotnet run --project $helperProject -- @Arguments 2>&1
     }
-    return Read-LauncherOutputMap -Lines $output
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $context = Format-LauncherFailureOutput -Output $output
+        throw "OpenCode launcher helper failed with exit code $exitCode. Run run-windows.cmd first if source-dev sidecar artifacts are missing or stale. Captured helper output: $context"
+    }
+    return Read-LauncherOutputMap -Lines @($output | ForEach-Object { $_.ToString() })
+}
+
+function Invoke-WithLauncherEnvironment {
+    param(
+        [hashtable]$Environment,
+        [scriptblock]$ScriptBlock
+    )
+    $saved = @{}
+    foreach ($name in $Environment.Keys) {
+        $key = [string]$name
+        $item = Get-Item -Path "Env:$key" -ErrorAction SilentlyContinue
+        if ($null -eq $item) {
+            $saved[$key] = $null
+        }
+        else {
+            $saved[$key] = $item.Value
+        }
+        if ($null -eq $Environment[$name]) {
+            Remove-Item -Path "Env:$key" -ErrorAction SilentlyContinue
+        }
+        else {
+            Set-Item -Path "Env:$key" -Value ([string]$Environment[$name])
+        }
+    }
+    try {
+        & $ScriptBlock
+    }
+    finally {
+        foreach ($name in $saved.Keys) {
+            if ($null -eq $saved[$name]) {
+                Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
+            }
+            else {
+                Set-Item -Path "Env:$name" -Value $saved[$name]
+            }
+        }
+    }
+}
+
+function Format-LauncherFailureOutput {
+    param([object[]]$Output)
+    $text = [string]::Join("`n", @($Output | ForEach-Object { $_.ToString() }))
+    $text = $text -replace '(?i)(OPENCODE_(AUTH_CONTENT|SERVER_USERNAME|SERVER_PASSWORD)\s*=\s*)\S+', '$1<redacted>'
+    $text = $text.Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) { return "<none>" }
+    if ($text.Length -gt 4096) { return $text.Substring(0, 4096) + "...<truncated>" }
+    return $text
 }
 
 function Clear-OpenCodeEnvironment {
@@ -67,9 +121,8 @@ function Set-ProcessHomeEnvironment {
     $env:HOMEPATH = $homePath
 }
 
-function Set-WindowsProfileEnvironment {
+function Initialize-WindowsProfilePaths {
     param([string]$Label)
-    Clear-OpenCodeEnvironment
     $localAppData = $env:LOCALAPPDATA
     if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LOCALAPPDATA is required for the Windows source-dev OpenCode profile." }
     $root = Join-Path $localAppData "OpenCodeAvalonia/$Label/sidecar-state"
@@ -79,17 +132,30 @@ function Set-WindowsProfileEnvironment {
     $state = Join-Path $root "state"
     $profileHome = Join-Path $root "home"
     New-Item -ItemType Directory -Force -Path $config, $data, $cache, $state, $profileHome | Out-Null
-    Set-ProcessHomeEnvironment -ProcessHomePath $profileHome
-    $env:XDG_CONFIG_HOME = $config
-    $env:XDG_DATA_HOME = $data
-    $env:XDG_CACHE_HOME = $cache
-    $env:XDG_STATE_HOME = $state
-    $env:OPENCODE_CONFIG_DIR = $config
-    $env:OPENCODE_DB = Join-Path $data "opencode.db"
-    $env:OPENCODE_PLUGIN_META_FILE = Join-Path $state "plugin-meta.json"
-    $env:OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $root
+    return [pscustomobject]@{
+        Root = $root
+        Config = $config
+        Data = $data
+        Cache = $cache
+        State = $state
+        ProfileHome = $profileHome
+    }
+}
+
+function Set-WindowsProfileEnvironment {
+    param([object]$ProfilePaths)
+    Clear-OpenCodeEnvironment
+    Set-ProcessHomeEnvironment -ProcessHomePath $ProfilePaths.ProfileHome
+    $env:XDG_CONFIG_HOME = $ProfilePaths.Config
+    $env:XDG_DATA_HOME = $ProfilePaths.Data
+    $env:XDG_CACHE_HOME = $ProfilePaths.Cache
+    $env:XDG_STATE_HOME = $ProfilePaths.State
+    $env:OPENCODE_CONFIG_DIR = $ProfilePaths.Config
+    $env:OPENCODE_DB = Join-Path $ProfilePaths.Data "opencode.db"
+    $env:OPENCODE_PLUGIN_META_FILE = Join-Path $ProfilePaths.State "plugin-meta.json"
+    $env:OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $ProfilePaths.Root
     $env:OPENCODE_DISABLE_AUTOUPDATE = "1"
-    return $profileHome
+    return $ProfilePaths.ProfileHome
 }
 
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {
@@ -105,13 +171,14 @@ if (-not (Test-Path -Path $targetDirectory -PathType Container)) {
 }
 
 if ($Target -eq "Windows") {
-    $profileHome = Set-WindowsProfileEnvironment -Label $profileLabel
-    $resolved = Invoke-LauncherHelper -Arguments @("resolve-current", "--root", $targetDirectory)
+    $profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel
+    $resolved = Invoke-LauncherHelper -Arguments @("resolve-current", "--root", $targetDirectory) -Environment @{ OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root }
     $opencode = $resolved["executablePath"]
     if ([string]::IsNullOrWhiteSpace($opencode)) {
         $keys = [string]::Join(",", @($resolved.Keys | Sort-Object))
         throw "Launcher helper did not return a Windows OpenCode executable path. target=$Target profileLabel=$profileLabel root=$targetDirectory helperKeys=$keys executablePathKeyPresent=$($resolved.ContainsKey('executablePath'))."
     }
+    $profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths
     Push-Location $profileHome
     try {
         & $opencode @OpenCodeArgs

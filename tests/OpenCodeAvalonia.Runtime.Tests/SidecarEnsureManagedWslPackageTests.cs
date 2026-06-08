@@ -1088,6 +1088,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("RedirectStandardInput = false", helper, StringComparison.Ordinal);
         Assert.Contains("RedirectStandardOutput = false", helper, StringComparison.Ordinal);
         Assert.Contains("RedirectStandardError = false", helper, StringComparison.Ordinal);
+        Assert.Contains("WorkingDirectory = wslWorkingDirectory", helper, StringComparison.Ordinal);
+        Assert.Contains("wslWorkingDirectory", helper, StringComparison.Ordinal);
         Assert.Contains("launch-managed-wsl", helper, StringComparison.Ordinal);
         Assert.Contains("ResolveWslExe", helper, StringComparison.Ordinal);
         Assert.Contains("final WSL launch context", helper, StringComparison.Ordinal);
@@ -1109,8 +1111,14 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         AssertScriptOrder(
             devScript,
-            "$profileHome = Set-WindowsProfileEnvironment -Label $profileLabel",
+            @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)",
+            "$profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths");
+        AssertScriptOrder(
+            devScript,
+            "$profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel",
             @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+        Assert.Contains("Captured helper output", devScript, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root", devScript, StringComparison.Ordinal);
         AssertScriptOrder(
             packageScript,
             "$profileHome = Set-WindowsProfileEnvironment -Label $profileLabel",
@@ -1208,6 +1216,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT", helper, StringComparison.Ordinal);
         Assert.Contains("ProcessStartInfo", helper, StringComparison.Ordinal);
         Assert.Contains("ArgumentList", helper, StringComparison.Ordinal);
+        Assert.Contains("WorkingDirectory = wslWorkingDirectory", helper, StringComparison.Ordinal);
         Assert.Contains("wsl.exe", helper, StringComparison.Ordinal);
         Assert.Contains("ambient PATH lookup is not used", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("serve", helper, StringComparison.Ordinal);
