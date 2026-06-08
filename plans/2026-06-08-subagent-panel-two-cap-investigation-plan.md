@@ -6,7 +6,7 @@
 - Last updated: 2026-06-08.
 - Worktree/branch: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-subagent-cap-plan` on `ai/subagent-cap-plan`.
 - Current confidence: high that hidden fallback-to-two behavior exists in fixed-recent configure/apply paths and tests, and medium-high that all-active's remaining live symptom is child-discovery/synchronization rather than a direct panel-count cap.
-- Next action: implementation agent should add failing 3+ regressions first, then repair the narrow source that those tests prove. No product implementation is part of this plan-only lane.
+- Next action: implementation agent should add failing 3+ regressions and no-hidden-fallback regressions first, then repair fixed-recent validation/restore and runtime child discovery in the narrow order below. No product implementation is part of this plan-only lane.
 
 ## User-Reported Problem
 
@@ -41,6 +41,20 @@
 | Fixed fallback audit | `session-id-0418` | Every path where fixed-recent count can become `2` | Confirmed acceptable UI display seed at menu initialization, disallowed backend fallback in configure/apply, restore/import hidden inference/clamping, and tests that currently lock null-to-two/clamp behavior. |
 | Slow lane audit | `session-id-0417` | Runtime `OpenCodeSlowLaneLimiter.DefaultLimit = 2` and child discovery | Confirmed it is a shared concurrency throttle for ancillary slow routes, not a child/panel cap or data fallback; `/children` refresh shares it and can be delayed behind two other slow routes. |
 | Clarification review | `session-id-0416` | Plan wording against no-hidden-fallback requirement | Identified plan wording that treated fallback neutrally and recommended narrowing `2` to display-only selector default plus explicit no-fallback tests. |
+| Max-confidence fixed fallback review | `session-id-0415` | Fixed-recent count state, apply/configure/restore, UI seed | Default Apply should block and preserve prior explicit state; restore/import should fail closed to Off/count `0`; `GetEffectiveSubagentPanelsMode` count-only promotion is in scope. |
+| Max-confidence runtime discovery review | `session-id-0414` | Runtime/control child discovery and event matching | Treat `sessionId` as a confirmed gap, not just speculative, and cover managed global hub plus direct/session SSE paths while preserving ambiguity fail-closed. |
+| Max-confidence slow-lane review | `session-id-0413` | Slow-lane architecture and route fan-out | Keep `DefaultLimit = 2` until causality is proven; distinguish queue delay from the refresh barrier that waits for all selected routes before merging children. |
+| Max-confidence validation/UX review | `session-id-0412` | Validation, user-facing behavior, UI/accessibility risk | No new UI Affordance Precedent Brief is needed if implementation only reuses existing Session-menu controls/status; require one before adding new chrome/dialog/icon/control surface. |
+
+## Max-Confidence Synthesis
+
+- Human decisions: none. The safe default is to remove hidden fallback-to-two behavior without preserving legacy count-only shell-state migration.
+- Fixed-recent Apply default: block invalid/null/non-integral/non-positive/out-of-range Fixed recent values, preserve prior explicit panel state/slots, keep the Session menu available, and show clear inline/status guidance. Do not clamp, round, disable silently, dismiss the menu, or create two slots.
+- Restore/import default: preserve only explicit valid `FixedRecent` mode with count `1..12`; missing mode, missing count, invalid count, or count-only stale state fails closed to Off/count `0` unless a later human explicitly asks for legacy migration.
+- Count `0` remains valid only as an explicit Off/disable route, not as `FixedRecent(0)` or a fallback to two.
+- `GetEffectiveSubagentPanelsMode` promotion of `Off + positive count => FixedRecent` is part of the hidden-state problem and must be reviewed/removed or constrained to an explicit, tested migration path.
+- `sessionId`/`sessionID` repair must cover both direct/session event matching and managed global hub extraction/dispatch. Changing only `IsCurrentSessionEvent` is insufficient because lower-case-only global events are currently dropped earlier and tests lock that behavior.
+- Slow-lane `DefaultLimit = 2` should stay initially. If the third panel is delayed by `/children`, the issue may be either queueing behind two slow routes or a later refresh barrier that waits for all selected routes before merging child refs. Tests/diagnostics must distinguish those before changing throttling.
 
 ## Evidence Snapshot
 
@@ -50,6 +64,7 @@
 - `MainWindow.cs:5473-5512` uses the `2` value as the visible `NumericUpDown.Value` when the pane has no prior fixed-recent count. This is the only accepted default-to-two path.
 - `MainWindow.cs:775-790` normalizes mode/count. Fixed-recent with non-positive count currently falls back to `2`; this is now classified as a defect to remove or fail closed.
 - `MainWindow.cs:5531-5542` and `5699-5702` apply the menu value through clamp/fallback behavior where a null value can reuse the selected/default count; this is also a hidden fallback risk.
+- `MainWindow.cs:5583-5587` promotes `Off + positive count` to FixedRecent. Max-confidence review treats this as a hidden-state risk unless constrained to explicit, tested legacy migration.
 - `MainWindow.cs:838-857` creates exactly `count` fixed-recent slots and hydrates assignments from the source pane's last known child sessions.
 - `MainWindow.cs:1502-1514` applies fixed-recent assignments with `.Take(sourcePane.SubagentPanelsFixedRecentCount)`. This supports `3+` only if `SubagentPanelsFixedRecentCount` is actually `3+` at assignment time.
 - `MainWindow.cs:1277-1308` all-active iterates all supported lifecycle facts and opens/upserts a pane per active lifecycle; no direct numeric cap was found there.
@@ -61,9 +76,11 @@
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.SessionLifecycle.cs:511-549` publishes child sessions and child task lifecycles by normalizing/deduping; no two-item cap was found.
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:9518-9591` extracts child-session references and child-task lifecycles from transcript/tool facts plus child-session fallback. It intentionally fails closed when multiple distinct child candidates map to the same task call.
 - `OpenCodeRuntimeSession.cs:3067-3076` diagnostics distinguish `properties.sessionID` and `properties.sessionId`, but `OpenCodeRuntimeSession.cs:3378-3386` current-session matching only reads `sessionID`. If the sidecar emits camel-case `sessionId` for relevant child/parent events, live child discovery can be delayed until later refresh/reconciliation.
+- `src/OpenCodeAvalonia.Runtime/OpenCodeGlobalEventHub.cs:423-448` and `620-635` also treat lower-case-only `sessionId` as non-authoritative/missing for managed global event dispatch. Existing shared-sidecar tests around `OpenCodeRuntimeSessionSharedSidecarTests.cs:1746-1768` assert the lower-case-only event is ignored, so later implementation must intentionally update that policy and tests if it accepts `sessionId`.
 - `src/OpenCodeAvalonia.Runtime/OpenCodeSlowLaneLimiter.cs:3-25` has `DefaultLimit = 2`. This is a semaphore-based concurrency throttle, not a panel-count cap and not a data fallback.
 - `OpenCodeRuntimeSession.cs:6468-6478` applies the slow-lane limiter around slow ancillary routes. `OpenCodeRuntimeSession.cs:5849-5882` includes `session.info`, `todo`, `children`, and `work-boundary` in that slow route fan-out; transcript/messages and live SSE transcript/tool updates are not slow-lane limited.
 - `/session/{id}/children` refresh is slow-lane limited (`OpenCodeRuntimeSession.cs:5874-5877`, `7947-7991`), so a full reconcile can queue child discovery behind two other ancillary requests. That can visually resemble a two-panel cap if the third child is available only from `/children`, but it should not truncate a `/children` response once fetched.
+- `OpenCodeRuntimeSession.cs:5896-5899` waits for all selected refresh route tasks before merging results, and `OpenCodeRuntimeSession.cs:6003-6021` merges child refs after that barrier. A child-discovery fix may need route priority plus earlier child merge, not only a separate limiter.
 - Managed built-in sessions share one limiter per sidecar lease; direct endpoint sessions use endpoint-keyed limiters with a fallback limiter only when no endpoint key exists. The word fallback here means fallback limiter instance, not fallback to two child sessions.
 
 ### Tests And Historical Coverage
@@ -101,9 +118,10 @@
 
 - Rename or split the fixed-recent count constant so the value `2` is clearly UI-selector-only, for example `SubagentPanelsInitialFixedRecentSelectorValue`, and is not reused by configure/restore/runtime code.
 - Remove `ConfigureSubagentPanelsAsync` fixed-recent `count <= 0 => 2`; reject/preserve/fail closed with status instead of creating two slots.
-- Replace menu apply null fallback/clamp behavior with explicit validation. Null, non-integral, and out-of-range values should not silently become `2`; later implementation should choose preserve-prior-state vs blocked status based on the smallest safe UI flow.
+- Replace menu apply null fallback/clamp behavior with explicit validation. Null, non-integral, non-positive, and out-of-range values block Apply, preserve prior explicit state/slots, keep the menu usable, and surface clear inline/status guidance.
 - Trace the fixed-recent numeric-up/down Apply path and shell-state restore path to ensure requested count `3+` reaches `SubagentPanelsFixedRecentCount` before `ApplyFixedRecentSubagentAssignments` runs.
-- If shell-state restore sees `FixedRecent` without a valid explicit `1..12` count, prefer fail-closed/off/quarantine over hidden inference. Any legacy migration behavior must be explicit and tested.
+- If shell-state restore sees `FixedRecent` without a valid explicit `1..12` count, fail closed to Off/count `0` rather than inferring/clamping. Do not preserve count-only legacy migration unless the user explicitly asks for it in a later task.
+- Review and remove or constrain `GetEffectiveSubagentPanelsMode` count-only promotion so stale positive counts cannot silently re-enable FixedRecent.
 - Keep `SubagentPanelsMaxFixedRecentCount = 12` unless tests expose a real layout/performance reason to change it.
 
 ### Phase 3 - Repair Live All-Active Child Discovery
@@ -111,7 +129,7 @@
 - Inspect actual child lifecycle snapshots at the point all-active opens only two panels: `ChildSessions.Count`, `ChildTaskLifecycles.Count`, session ids, parent ids, source message ids, tool call ids, status, and all-active key values.
 - If the third child is missing from `ChildTaskLifecycles`, repair runtime/control extraction or event refresh timing rather than sample layout.
 - If `ChildTaskLifecycles` has three valid facts but only two slots render, repair Zellij sample mapping/rendering.
-- Update `IsCurrentSessionEvent` to accept both `sessionID` and `sessionId` if focused tests can demonstrate camel-case events are currently ignored.
+- Update event matching/extraction to accept both `sessionID` and `sessionId` if focused tests demonstrate camel-case events are currently ignored. This must include direct/session SSE matching, catalog/session invalidation IDs, and managed global event hub extraction/dispatch; changing only `IsCurrentSessionEvent` is insufficient.
 - Consider parent/child-aware handling for `session.created` only if the event is currently ignored despite carrying deterministic parent-child fields; preserve fail-closed ambiguity rules.
 
 ### Phase 4 - Investigate Slow-Lane Only If Still Reproduced
@@ -119,6 +137,7 @@
 - Add diagnostics or targeted tests around children refresh queuing before changing `OpenCodeSlowLaneLimiter.DefaultLimit`.
 - Do not treat `DefaultLimit = 2` as a panel cap unless evidence shows the third child refresh is blocked/delayed by that limiter during live active sessions.
 - If proven, prefer prioritizing or partitioning child discovery, or debouncing/scoping `/children` refresh, over globally raising/removing the shared slow-lane limit.
+- Prove whether the delay is slow-lane queue wait, the refresh barrier waiting for unrelated slow routes before merge, or both. A limiter partition alone may not fix a merge barrier delay.
 - Preserve operator-safety intent: the limiter was added to keep broad ancillary refresh fan-out from starving live transcript/operator routes. Any change must retain tests for slow-route saturation and operator refresh bypass behavior.
 
 ### Phase 5 - Docs, Validation, And Handoff In Implementation Lane
@@ -126,17 +145,19 @@
 - Update `docs/architecture/current-state.md` only if implementation changes current behavior/proof limits.
 - Update `docs/reference/control-contract.md` only if public child lifecycle/session semantics change.
 - Preserve fail-closed behavior for ambiguous child/task mappings; do not open multiple children for one parent task call unless upstream provides deterministic distinct task-call identities.
+- No UI Affordance Precedent Brief is required for implementation that only reuses the existing Session-menu controls/status/validation surface. If implementation adds new chrome, icons/glyphs, dialogs, entry points, or layout-affecting controls, stop and run the UI precedent gate first.
 - Commit implementation on its own task branch after validation; this plan lane should remain planning-only.
 
 ## Acceptance Criteria For Later Implementation
 
 - Fixed-recent count `3` and `4` populate/start the requested number of deterministic child-session panels, not just create placeholders.
 - `2` exists only as the inactive/unconfigured Fixed recent selector's visible initial value. Configure, Apply, shell-state restore, runtime/control child discovery, and all-active population do not silently coerce missing/null/non-positive/unconfigured/delayed/invalid state to two panels.
-- Null/missing/non-positive/invalid fixed-recent input preserves prior explicit state, disables/fails closed, or reports a blocked status; it does not create two slots.
+- Null/missing/non-integral/non-positive/out-of-range fixed-recent Apply blocks, preserves prior explicit state/slots, and reports clear guidance; it does not create two slots, clamp, or round silently.
+- Missing/invalid restored fixed-recent state fails closed to Off/count `0`; count-only stale state does not re-enable FixedRecent by default.
 - All-active opens three monitor-only panels for three distinct active foreground `task` tool child lifecycles while they are still active.
 - A third active subagent no longer waits until all agents complete before its panel attaches when deterministic live metadata is available.
 - Explicit count `3+` survives Session menu Apply, direct configuration, and shell-state restore paths.
-- `sessionID`/`sessionId` SSE spelling differences do not suppress otherwise valid current-session child discovery events if that hypothesis is confirmed.
+- `sessionID`/`sessionId` spelling differences do not suppress otherwise valid current-session child discovery events across direct/session SSE and managed global-event paths.
 - Slow-lane behavior is proven not to truncate child discovery to two. If it delays `/children` in a way that causes the live symptom, the fix prioritizes/partitions child discovery without reintroducing unbounded ancillary fan-out.
 - Ambiguous multiple-child claims for one task call continue to fail closed.
 - No new sample orchestration layer, broad runtime public API, or host-owned shell policy is introduced.
@@ -147,7 +168,8 @@
   - `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "SubagentPanels|AllActive" -m:1`
   - targeted runtime/control child lifecycle tests by exact name or focused filter after adding them.
 - Add no-hidden-fallback focused tests for selector display-only `2`, null/missing/non-positive Apply/configure, invalid restored count, and explicit `3+` restore/apply.
-- Add a targeted slow-lane diagnostic/regression test that saturates two slow ancillary routes, then proves whether `/children` with three refs is delayed and whether any proposed child-discovery priority/partition repair fixes the delay.
+- Add event spelling tests for both direct/session SSE and managed global-event hub paths before/with any `sessionId` repair.
+- Add a targeted slow-lane diagnostic/regression test that saturates two slow ancillary routes, then proves whether `/children` with three refs is queued, whether child refs are held behind the all-route refresh barrier, and whether any proposed child-discovery priority/partition/early-merge repair fixes the delay.
 - Preserve or update existing slow-lane safety tests such as shared ancillary route concurrency and operator-safety refresh bypass coverage.
 - Then run the repo fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - Run `git diff --check` and a changed-file conflict-marker scan.
@@ -163,6 +185,8 @@
 - [x] Recorded clarified user requirement that `2` is display-only for the inactive/unconfigured selector and must not be an operational fallback.
 - [x] Dispatched three additional read-only investigate subagents for fixed-recent fallback paths, slow-lane `DefaultLimit = 2`, and plan wording updates.
 - [x] Updated this plan with fallback-to-two findings, slow-lane findings, and no-hidden-fallback acceptance criteria.
+- [x] Ran max-confidence read-only review with four investigate/xhigh lenses: fixed fallback, runtime discovery, slow-lane architecture, and validation/UX.
+- [x] Synthesized max-confidence defaults: no human decisions, no legacy count-only migration by default, Apply blocks/preserves, restore fails closed, `sessionId` repair covers global hub, and slow-lane changes require queue/barrier causality proof.
 
 ## Future Implementation Handoff
 
@@ -178,3 +202,4 @@
 | Live current-RID sidecar proof | Not run | Source/headless tests cannot prove real artifact event timing | Report live proof as not run until custom-sidecar route is authorized and available | Operator/coordinator |
 | Current live repro telemetry | Missing | Exact reason the third active child appears only after completion remains unproven | Add targeted diagnostics/tests first; capture child/session/lifecycle counts in later implementation or manual repro | Implementation agent/operator |
 | Slow-lane causality proof | Not run | Source review shows possible delay but not proof that slow-lane `2` causes the observed third-panel delay | Add targeted saturation diagnostics/tests before changing route concurrency | Implementation agent |
+| Live event payload proof | Not run | Source review strongly indicates lower-case `sessionId` is dropped, but exact live child-creation payload timing is still unproven | Add focused fake/global-event tests first; run live current-RID proof only if later authorized | Implementation agent/operator |
