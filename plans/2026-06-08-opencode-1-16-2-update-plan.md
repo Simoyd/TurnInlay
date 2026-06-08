@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: Latest `origin/dev` merge validation complete. Parent `HEAD:upstream/opencode` records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and that commit is published/fetchable from `https://github.com/Simoyd/opencode.git` branch `avalonia/opencode-1-16-2`.
+- Phase: Latest `origin/dev` merge committed. Parent `HEAD:upstream/opencode` records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and that commit is published/fetchable from `https://github.com/Simoyd/opencode.git` branch `avalonia/opencode-1-16-2`.
 - Last updated: 2026-06-08.
 - Current confidence: high for target/ref selection, upstream route/typecheck proof, upstream fetchability, current-RID `1.16.2-avalonia.dev` artifact proof from committed parent state, clean parent `Speed!=Slow` validation after the headless test-infrastructure fixes, and post-merge build/fast/runtime-risk validation after integrating `origin/dev` commit `96dea5aa828ab36ac630caee99100cbb7d5a4f6d`.
-- Next action: create the local parent merge handoff commit for the `origin/dev` integration lane; keep release-asset/provenance claims blocked until separately published/proven.
+- Next action: keep release-asset/provenance claims blocked until separately published/proven; if integration is desired, use the repo closeout flow after explicit `push it` authorization.
 
 ## Goal
 
@@ -301,6 +301,7 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Docs updated: current-state, sidecar policy/version/readiness references, README, plan/index.
 - Manual blocker ledger status: upstream publication/fetchability, current-RID artifact proof, and clean solution-level fast-suite validation are resolved; release provenance remains open. The parent handoff commit plus the follow-up publication-proof commit are local and not pushed or merged.
 - Protected root/submodule alignment status if merged: not applicable; no merge/push/root sync in this lane.
+- Post-`origin/dev` merge handoff commit: local parent commit `ab48487c84c2aecc674dc16cc9bbf5c8b93da5e4` (`Merge origin/dev into OpenCode 1.16.2 update`) records `origin/dev` commit `96dea5aa828ab36ac630caee99100cbb7d5a4f6d` integrated into this task branch after the conflict resolutions and validations below. This commit is local and not pushed or merged to `origin/dev`.
 
 ## Flat Done Ledger
 
@@ -493,4 +494,5 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Failed due command/env error, then rerun-qualified: first `Risk=RuntimeSidecar` attempt used relative `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native`; runtime tests resolved it under their bin directory and failed `11` artifact-root checks while passing `34` tests.
 - Passed: rerun `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan/samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native`, `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, isolated XDG/plugin roots under `/tmp/opencode/oca-opencode-1-16-2-merge-validation`, `-m:1`, and `-p:OpenCodeAvaloniaEnsureDevSidecar=false` passed Runtime.Tests `45`.
 - Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` passed Runtime.Tests `2`.
+- Passed: local merge handoff commit `ab48487c84c2aecc674dc16cc9bbf5c8b93da5e4` was created on `ai/opencode-1-16-2-plan` after the successful post-merge validation commands.
 - Blocked/not run: release asset/provenance proof for `1.16.2-avalonia.20260608.1` remains blocked exactly as before this merge lane; no release publication, parent push, integration push, cleanup, GUI launch, or interactive smoke was performed.
