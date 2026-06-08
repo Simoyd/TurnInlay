@@ -263,7 +263,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         }
 
         throw new InvalidOperationException(
-            $"No package-provided Ubuntu WSL linux-x64 OpenCodeAvalonia sidecar asset was found. Expected '{asset.AssetName}' plus a manifest under app output paths such as 'opencode-runtime/linux-x64' or 'runtimes/linux-x64/native'. Normal packaged use must include this asset; OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH is a development-only override for a preinstalled validated Linux sidecar.");
+            $"No package-provided Ubuntu WSL linux-x64 OpenCodeAvalonia sidecar asset was found. Expected '{asset.AssetName}' plus a manifest under app output paths such as 'runtimes/linux-x64/native'. Normal packaged use must include this asset; OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH is a development-only override for a preinstalled validated Linux sidecar.");
     }
 
     internal static OpenCodeManagedWslPackageAsset ValidatePackageAsset(
@@ -645,7 +645,6 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         {
             fullRoot,
             Path.Combine(fullRoot, asset.RuntimeIdentifier),
-            Path.Combine(fullRoot, "opencode-runtime", asset.RuntimeIdentifier),
             Path.Combine(fullRoot, "runtimes", asset.RuntimeIdentifier, "native"),
         };
         foreach (var directory in candidateDirectories)
