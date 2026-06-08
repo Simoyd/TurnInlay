@@ -1849,13 +1849,6 @@ public sealed class MainWindow : Window
                 return false;
             }
 
-            if (IsPrimaryWorkspace(tab))
-            {
-                RequestRender("workspace removal blocked");
-                _statusText = $"Remove blocked for primary workspace {tab.Title}; new workspaces copy its default model.";
-                return false;
-            }
-
             if (tab.Panes.Any(pane => pane.IsOperationInProgress))
             {
                 RequestRender("workspace removal blocked");
@@ -1937,7 +1930,13 @@ public sealed class MainWindow : Window
 
             var removedTitle = tab.Title;
             var activeTab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+            var removedPrimaryWorkspace = IsPrimaryWorkspace(tab);
             _tabs.RemoveAt(tabIndex);
+            if (removedPrimaryWorkspace)
+            {
+                _primaryWorkspaceId = _tabs[Math.Min(tabIndex, _tabs.Count - 1)].Id;
+            }
+
             if (ReferenceEquals(activeTab, tab))
             {
                 _activeTabIndex = Math.Min(tabIndex, _tabs.Count - 1);
@@ -2664,7 +2663,6 @@ public sealed class MainWindow : Window
         var tabId = tab.Id;
         var isActive = string.Equals(ActiveTab.Id, tabId, StringComparison.Ordinal);
         var removalPending = IsWorkspaceRemovalPending(tab);
-        var isPrimaryWorkspace = IsPrimaryWorkspace(tab);
         var icon = ZellijWorkspaceIconCatalog.Resolve(tab.WorkspaceIconId);
         var titleText = new TextBlock
         {
@@ -2713,7 +2711,7 @@ public sealed class MainWindow : Window
 
         var removeButton = new HoldToCloseButton
         {
-            IsEnabled = _tabs.Count > 1 && !isPrimaryWorkspace && !removalPending,
+            IsEnabled = _tabs.Count > 1 && !removalPending,
             Margin = new Thickness(2, 0, 3, 0),
         };
         removeButton.Classes.Add("zellijWorkspaceHoldClose");
@@ -2721,15 +2719,11 @@ public sealed class MainWindow : Window
         removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
         var removeTip = removalPending
             ? $"Workspace removal is already pending for {tab.Title}."
-            : isPrimaryWorkspace
-            ? "Primary workspace cannot be removed because new workspaces copy its default model."
             : _tabs.Count > 1
             ? $"Hold X, Space, or Enter to remove {tab.Title}."
             : "At least one workspace is required.";
         AutomationProperties.SetName(removeButton, removalPending
             ? $"Removing workspace {tab.Title}"
-            : isPrimaryWorkspace
-            ? $"Cannot remove primary workspace {tab.Title}"
             : _tabs.Count > 1
             ? $"Hold to remove workspace {tab.Title}"
             : $"Cannot remove final workspace {tab.Title}");
