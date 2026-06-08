@@ -88,6 +88,24 @@ When explicitly authorized for manual/operator GUI validation, run them from Win
 
 These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, copy app-local runtime assets, and open windows on the operator's desktop. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Do not run the launchers in read-only mode. Do not run them as routine automated validation. Do not claim Windows GUI proof passed unless the launch was actually observed or accepted through an explicit manual QA checkpoint.
 
+## OpenCode Provider-Setup Launchers
+
+`opencode-dev-windows.cmd` and `opencode-dev-wsl.cmd` are manual/operator launchers for OpenCode's own interactive provider setup flow in the source-dev profile. They are side-effecting TUI/CLI routes, not automated validation, and agents must not run them unless explicitly authorized for that exact interactive OpenCode launch. The dev launchers expect `run-windows.cmd` or an equivalent SidecarEnsure/build route to have staged the repo-selected custom artifacts under `%TEMP%/OpenCodeAvalonia/dotnet-artifacts/run-windows/bin/OpenCodeAvalonia.ZellijSampleHost/debug/`; they fail clearly rather than using ambient `opencode` from `PATH`.
+
+Portable Zellij SampleHost packages include `opencode-package-windows.cmd`, `opencode-package-wsl.cmd`, `open-opencode-package.ps1`, and the narrow non-product `OpenCodeAvalonia.OpenCodeLauncher.exe` helper next to `opencodeavalonia-package.json`. Package launchers require that adjacent marker/install id and fail closed instead of falling back to `source-dev`. The helper validates the packaged/app-local current-RID sidecar or provisions/resolves the packaged `opencode-runtime/linux-x64` WSL archive through runtime manifest/hash/archive validation before the script direct-execs OpenCode with inherited console IO.
+
+Launcher defaults:
+
+- no arguments opens the OpenCode TUI in an isolated profile-owned home/cwd for provider setup;
+- raw OpenCode CLI arguments require the explicit PowerShell `-Cli` switch;
+- `serve`, `--print-logs`, managed WSL runner readiness markers, redirected runtime process IO, `start /wait`, official sidecars, old caches, and ambient `PATH` OpenCode executables are not launcher execution paths;
+- Windows source-dev state is `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/sidecar-state/`; Windows package state is `%LOCALAPPDATA%/OpenCodeAvalonia/<installId>/sidecar-state/`;
+- WSL state uses the same logical label but a separate native Linux store: `$HOME/.local/state/opencodeavalonia/<label>/sidecar-state/` inside the selected Ubuntu WSL distro;
+- Windows and WSL credentials/config are profile-label aligned but physically separate; launchers do not copy credentials between stores;
+- launchers set isolated `HOME`, Windows `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`, XDG/OpenCode config/data/cache/state roots, `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, and `OPENCODE_DISABLE_AUTOUPDATE=1`, scrub all inherited `OPENCODE_*` variables before setting only launcher-owned OpenCode variables, and verify each WSL mutable child root is native/non-DrvFs before exec.
+
+Close DebugHost/Zellij SampleHost before running provider setup for the same profile unless a future task adds a real same-profile lock. Provider setup mutates auth/config/DB state and requires operator-owned credentials; report it as manual validation when not explicitly run.
+
 ## Blocked Output
 
 When a script or native workflow step fails, copy the useful blocked output into the active plan or final response. Include:

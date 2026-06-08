@@ -73,7 +73,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
+            var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(request.SidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
                 supportedSidecar.Description,
@@ -242,6 +242,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
             request.TargetAuthority,
+            launchRequest.ManagedWslStateScope,
             cancellationToken).ConfigureAwait(false);
         var launch = CreateManagedWslRunnerLaunch(
             resolved.Distro,

@@ -39,6 +39,47 @@ internal sealed record OpenCodeManagedWslPackageAsset(
     string ExecutableSha256,
     string StampJson);
 
+internal static class OpenCodeManagedWslProbeIsolation
+{
+    internal static void ValidateStateEnvironmentLabel(OpenCodeManagedWslStateScope? stateScope)
+    {
+        if (stateScope is null
+            || string.IsNullOrWhiteSpace(stateScope.EnvironmentLabel)
+            || stateScope.EnvironmentLabel is "." or ".."
+            || stateScope.EnvironmentLabel.Any(static character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-')))
+        {
+            throw new InvalidOperationException("Managed WSL sidecar resolution requires a valid state label before running OpenCode probes; refusing to fall back to the distro user's default OpenCode config/state.");
+        }
+    }
+
+    internal static string CreateIsolatedExecScript()
+    {
+        return string.Join(
+            "\n",
+            "set -eu",
+            CreateIsolatedEnvironmentSetupScript(),
+            "activate_isolated_opencode_environment",
+            "exec \"$@\"");
+    }
+
+    internal static string CreateIsolatedEnvironmentSetupScript()
+    {
+        return string.Join(
+            "\n",
+            "state_environment_label=$1",
+            "shift",
+            "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
+            "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'Managed WSL OpenCode probe state environment label is invalid.' ;; esac",
+            "command -v realpath >/dev/null 2>&1 || fail 'Managed WSL OpenCode probe requires realpath to validate native Linux state storage.'",
+            "command -v stat >/dev/null 2>&1 || fail 'Managed WSL OpenCode probe requires stat to validate native Linux state storage.'",
+            "command -v sed >/dev/null 2>&1 || fail 'Managed WSL OpenCode probe requires sed to scrub inherited OpenCode environment.'",
+            "clear_opencode_environment() { opencode_env_names=$(env | sed -n 's/^\\(OPENCODE_[A-Za-z0-9_]*\\)=.*/\\1/p'); for opencode_env_name in $opencode_env_names; do unset \"$opencode_env_name\"; done; }",
+            "verify_native_state_path() { state_path=$1; state_description=$2; [ -d \"$state_path\" ] || fail \"Managed WSL OpenCode probe requires $state_description to name an existing native Linux directory.\"; resolved_state_path=$(realpath \"$state_path\" 2>/dev/null) || fail \"Managed WSL OpenCode probe could not resolve $state_description.\"; [ -n \"$resolved_state_path\" ] || fail \"Managed WSL OpenCode probe could not resolve $state_description.\"; case \"$resolved_state_path\" in /mnt|/mnt/*) fail \"Managed WSL OpenCode probe refuses mutable state under /mnt or DrvFs. Path: $state_description.\" ;; esac; state_path_fs=$(stat -f -c %T \"$resolved_state_path\" 2>/dev/null) || fail \"Managed WSL OpenCode probe could not inspect $state_description filesystem.\"; [ -n \"$state_path_fs\" ] || fail \"Managed WSL OpenCode probe could not inspect $state_description filesystem.\"; case \"$state_path_fs\" in drvfs|9p) fail \"Managed WSL OpenCode probe refuses mutable state on DrvFs/9p filesystems. Path: $state_description.\" ;; esac; }",
+            "verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e \"$current_path\" ]; do parent_path=${current_path%/*}; [ -n \"$parent_path\" ] && [ \"$parent_path\" != \"$current_path\" ] || fail 'Managed WSL OpenCode probe could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path \"$current_path\" 'native state root ancestor'; }",
+            "activate_isolated_opencode_environment() { clear_opencode_environment; umask 077; native_home=${HOME:-}; [ -n \"$native_home\" ] || fail 'Managed WSL OpenCode probe requires HOME to resolve native Linux state storage.'; case \"$native_home\" in /*) ;; *) fail 'Managed WSL OpenCode probe requires HOME to be an absolute native Linux path.' ;; esac; case \"$native_home\" in /mnt|/mnt/*) fail 'Managed WSL OpenCode probe refuses to place mutable state under /mnt or DrvFs.' ;; esac; verify_native_state_path \"$native_home\" 'HOME'; sidecar_environment_root=$native_home/.local/state/opencodeavalonia/$state_environment_label/sidecar-state; case \"$sidecar_environment_root\" in /mnt|/mnt/*) fail 'Managed WSL OpenCode probe refuses to place mutable state under /mnt or DrvFs.' ;; esac; verify_existing_state_ancestors \"$sidecar_environment_root\"; sidecar_config_root=$sidecar_environment_root/config; sidecar_data_root=$sidecar_environment_root/data; sidecar_cache_root=$sidecar_environment_root/cache; sidecar_state_root=$sidecar_environment_root/state; sidecar_home=$sidecar_environment_root/home; mkdir -p \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_home\"; verify_native_state_path \"$sidecar_environment_root\" 'managed WSL OpenCode probe state root'; verify_native_state_path \"$sidecar_home\" 'managed WSL OpenCode probe HOME root'; verify_native_state_path \"$sidecar_config_root\" 'managed WSL OpenCode probe config root'; verify_native_state_path \"$sidecar_data_root\" 'managed WSL OpenCode probe data root'; verify_native_state_path \"$sidecar_cache_root\" 'managed WSL OpenCode probe cache root'; verify_native_state_path \"$sidecar_state_root\" 'managed WSL OpenCode probe state child root'; chmod 700 \"$sidecar_environment_root\" \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_home\" 2>/dev/null || true; export HOME=\"$sidecar_home\"; cd \"$sidecar_home\" || fail 'Managed WSL OpenCode probe could not change to isolated sidecar HOME.'; export XDG_CONFIG_HOME=\"$sidecar_config_root\"; export XDG_DATA_HOME=\"$sidecar_data_root\"; export XDG_CACHE_HOME=\"$sidecar_cache_root\"; export XDG_STATE_HOME=\"$sidecar_state_root\"; export OPENCODE_CONFIG_DIR=\"$sidecar_config_root\"; export OPENCODE_DB=\"$sidecar_data_root/opencode.db\"; export OPENCODE_PLUGIN_META_FILE=\"$sidecar_state_root/plugin-meta.json\"; export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"; export OPENCODE_DISABLE_AUTOUPDATE=1; }");
+    }
+}
+
 internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedWslCommandRunner
 {
     public static OpenCodeManagedWslProcessCommandRunner Shared { get; } = new();
@@ -140,15 +181,17 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         string? packageRoot,
         OpenCodeRuntimeSidecarAsset asset,
         IOpenCodeManagedWslCommandRunner commandRunner,
+        OpenCodeManagedWslStateScope stateScope,
         CancellationToken cancellationToken)
     {
+        OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
         var packageAsset = LocateAndValidatePackageAsset(packageRoot, asset);
         var distro = await SelectAndPreflightUbuntuDistroAsync(requestedDistro, commandRunner, cancellationToken).ConfigureAwait(false);
         var linuxArchivePath = await ResolveWindowsPathForWslAsync(distro, packageAsset.ArchivePath, commandRunner, cancellationToken).ConfigureAwait(false);
         var installScript = CreateInstallScript(packageAsset);
         var installResult = await commandRunner.RunDistroAsync(
             distro,
-            ["/bin/sh", "-lc", installScript, "oca-install", linuxArchivePath],
+            ["/bin/sh", "-lc", installScript, "oca-install", stateScope.EnvironmentLabel, linuxArchivePath],
             TimeSpan.FromSeconds(60),
             cancellationToken).ConfigureAwait(false);
         if (installResult.ExitCode != 0)
@@ -364,6 +407,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         return string.Join(
             "\n",
             "set -eu",
+            OpenCodeManagedWslProbeIsolation.CreateIsolatedEnvironmentSetupScript(),
             "archive=$1",
             "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
             "[ \"$(id -u)\" != \"0\" ] || fail 'Managed WSL sidecar provisioning refuses to run as root.'",
@@ -407,6 +451,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "cat > \"$stage/opencode-dev-sidecar.stamp.json\" <<'__OCA_STAMP__'",
             stamp,
             "__OCA_STAMP__",
+            "activate_isolated_opencode_environment",
             "actual_version=$(\"$stage/" + packageAsset.ExecutableRelativePath + "\" --version | awk '{print $1}')",
             "[ \"$actual_version\" = '" + packageAsset.Version + "' ] || fail \"Managed WSL sidecar version mismatch: $actual_version\"",
             "check_no_symlink_prefix \"$target\"",

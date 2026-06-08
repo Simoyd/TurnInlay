@@ -36,7 +36,9 @@ From Windows PowerShell, when running the WSL checkout through its UNC path:
 
 `run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`.
 
-Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
+Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
+
+Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 

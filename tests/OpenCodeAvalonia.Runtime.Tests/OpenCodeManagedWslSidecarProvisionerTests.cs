@@ -159,6 +159,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 package.Root,
                 runner,
                 requireWindowsHost: false,
+                stateScope: new OpenCodeManagedWslStateScope("test-scope"),
                 CancellationToken.None);
 
             Assert.Equal("Ubuntu-24.04", resolved.Distro);
@@ -175,12 +176,31 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             Assert.Contains("XDG_CACHE_HOME", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("app_root=$cache_home/opencodeavalonia", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("cache_root=$app_root/sidecars", installCommand[2], StringComparison.Ordinal);
+            Assert.Contains("activate_isolated_opencode_environment", installCommand[2], StringComparison.Ordinal);
+            AssertScriptOrder(installCommand[2], "__OCA_STAMP__\nactivate_isolated_opencode_environment", "actual_version=$(\"$stage/opencode\" --version");
             Assert.DoesNotContain("/opencode-avalonia/", installCommand[2], StringComparison.Ordinal);
             Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, installCommand[2], StringComparison.Ordinal);
             Assert.Contains(package.ArchiveSha256.ToLowerInvariant(), installCommand[2], StringComparison.Ordinal);
             Assert.Contains("sha256sum -- \"$archive\"", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("id -u", installCommand[2], StringComparison.Ordinal);
             Assert.DoesNotContain("sudo", installCommand[2], StringComparison.OrdinalIgnoreCase);
+
+            var versionCommand = Assert.Single(runner.DistroCommands.Where(static command => command.Contains("--version", StringComparer.Ordinal)));
+            Assert.Equal("/bin/sh", versionCommand[0]);
+            Assert.Equal("-lc", versionCommand[1]);
+            Assert.Contains("clear_opencode_environment", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("verify_native_state_path \"$sidecar_home\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export HOME=\"$sidecar_home\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export XDG_CONFIG_HOME=\"$sidecar_config_root\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export OPENCODE_CONFIG_DIR=\"$sidecar_config_root\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export OPENCODE_DB=\"$sidecar_data_root/opencode.db\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export OPENCODE_PLUGIN_META_FILE=\"$sidecar_state_root/plugin-meta.json\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", versionCommand[2], StringComparison.Ordinal);
+            Assert.Contains("export OPENCODE_DISABLE_AUTOUPDATE=1", versionCommand[2], StringComparison.Ordinal);
+            AssertScriptOrder(versionCommand[2], "activate_isolated_opencode_environment\nexec \"$@\"", "exec \"$@\"");
+            Assert.Equal("test-scope", versionCommand[4]);
+            Assert.Equal(resolved.LinuxExecutablePath, versionCommand[5]);
+            Assert.Equal("--version", versionCommand[6]);
         }
         finally
         {
@@ -208,10 +228,11 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 package.Root,
                 runner,
                 requireWindowsHost: false,
+                stateScope: new OpenCodeManagedWslStateScope("test-scope"),
                 CancellationToken.None);
 
             var installCommand = runner.DistroCommands.Single(command => command.Count >= 5 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal));
-            Assert.Equal(linuxArchivePath, installCommand[4]);
+            Assert.Equal(linuxArchivePath, installCommand[5]);
         }
         finally
         {
@@ -265,6 +286,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                     missingRoot,
                     new RecordingWslRunner(null),
                     requireWindowsHost: false,
+                    stateScope: new OpenCodeManagedWslStateScope("test-scope"),
                     CancellationToken.None));
 
             Assert.Contains("No package-provided Ubuntu WSL linux-x64", exception.Message, StringComparison.Ordinal);
@@ -327,7 +349,12 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 return Task.FromResult(new OpenCodeManagedWslCommandResult(0, "__OCA_EXECUTABLE_PATH__\n/home/test/.cache/opencodeavalonia/sidecars/current/opencode", string.Empty));
             }
 
-            if (command.Count == 2 && command[0] == "/home/test/.cache/opencodeavalonia/sidecars/current/opencode" && command[1] == "--version")
+            if (command.Count >= 7
+                && command[0] == "/bin/sh"
+                && command[2].Contains("activate_isolated_opencode_environment", StringComparison.Ordinal)
+                && command[4] == "test-scope"
+                && command[5] == "/home/test/.cache/opencodeavalonia/sidecars/current/opencode"
+                && command[6] == "--version")
             {
                 return Task.FromResult(new OpenCodeManagedWslCommandResult(0, OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, string.Empty));
             }

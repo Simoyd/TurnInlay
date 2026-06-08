@@ -49,6 +49,8 @@ To create the local/manual alpha portable ZIP from Windows, prefer the `.cmd` pa
 
 The first argument is the required release ID/profile label used in the package marker and mutable state root; it must be a safe lowercase directory segment. The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. Unless `-SkipSidecarEnsure` is explicit, the PowerShell route fails before package marker/ZIP creation if the release ID is missing/invalid or if restore, clean, publish, SidecarEnsure, the app-local Windows sidecar, or the managed Ubuntu WSL package assets fail or are missing.
 
+Manual provider setup uses OpenCode's own TUI/CLI through separate operator launchers rather than SampleHost or `OpenCodeControl` provider UI. From the source checkout, run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` only after `run-windows.cmd`/SidecarEnsure has staged the repo-selected custom artifacts. Portable packages include `opencode-package-windows.cmd` and `opencode-package-wsl.cmd` next to `opencodeavalonia-package.json`; they require that marker and never fall back to `source-dev`. No-argument launch opens the OpenCode TUI in an isolated profile-owned home/cwd. Raw CLI arguments require the explicit `-Cli` switch. Close SampleHost before configuring providers for the same profile unless a future lock is added.
+
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior

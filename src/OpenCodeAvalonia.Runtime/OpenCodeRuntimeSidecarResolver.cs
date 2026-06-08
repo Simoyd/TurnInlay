@@ -71,6 +71,13 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     public static async Task<OpenCodeResolvedRuntimeSidecar> ResolveAsync(CancellationToken cancellationToken)
     {
+        return await ResolveAsync(sidecarEnvironmentRoot: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenCodeResolvedRuntimeSidecar> ResolveAsync(
+        string? sidecarEnvironmentRoot,
+        CancellationToken cancellationToken)
+    {
         if (!TryGetCurrentAsset(out var asset))
         {
             throw new PlatformNotSupportedException(
@@ -79,12 +86,12 @@ internal static class OpenCodeRuntimeSidecarResolver
 
         if (TryResolveFromOverride(asset, out var overridePath))
         {
-            return await ValidateResolvedSidecarAsync(asset, overridePath, "override custom sidecar", cancellationToken).ConfigureAwait(false);
+            return await ValidateResolvedSidecarAsync(asset, overridePath, "override custom sidecar", sidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
         }
 
         if (TryResolveAppLocal(asset, out var appLocalPath))
         {
-            return await ValidateResolvedSidecarAsync(asset, appLocalPath, "app-local custom sidecar", cancellationToken).ConfigureAwait(false);
+            return await ValidateResolvedSidecarAsync(asset, appLocalPath, "app-local custom sidecar", sidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
         }
 
         // Intentional guardrail: do not download official anomalyco/opencode assets or reuse
@@ -94,8 +101,41 @@ internal static class OpenCodeRuntimeSidecarResolver
             $"No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to the selected custom fork sidecar reporting '{CustomReleaseVersion}' or '{CustomDevVersion}'.");
     }
 
+    internal static async Task<OpenCodeResolvedRuntimeSidecar> ResolveFromRootAsync(
+        string root,
+        CancellationToken cancellationToken)
+    {
+        return await ResolveFromRootAsync(root, sidecarEnvironmentRoot: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenCodeResolvedRuntimeSidecar> ResolveFromRootAsync(
+        string root,
+        string? sidecarEnvironmentRoot,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentAsset(out var asset))
+        {
+            throw new PlatformNotSupportedException(
+                $"The custom OpenCodeAvalonia sidecar metadata does not yet include an asset for current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
+        }
+
+        if (!TryResolveFromRoot(root, asset, out var executablePath))
+        {
+            throw new InvalidOperationException(
+                $"No valid app-local custom OpenCodeAvalonia sidecar was found under '{root}'. Interactive launchers never use ambient PATH opencode executables or official sidecars as fallbacks; run the repo/package staging route that writes runtimes/{asset.RuntimeIdentifier}/native/{asset.ExecutableName}.");
+        }
+
+        return await ValidateResolvedSidecarAsync(
+            asset,
+            executablePath,
+            $"app-local custom sidecar under '{Path.GetFullPath(root)}'",
+            sidecarEnvironmentRoot,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     internal static async Task<OpenCodeResolvedManagedWslSidecar> ResolveManagedWslAsync(
         string? distro,
+        OpenCodeManagedWslStateScope stateScope,
         CancellationToken cancellationToken)
     {
         return await ResolveManagedWslAsync(
@@ -103,6 +143,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             packageRoot: null,
             OpenCodeManagedWslProcessCommandRunner.Shared,
             requireWindowsHost: true,
+            stateScope,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -111,6 +152,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         string? packageRoot,
         IOpenCodeManagedWslCommandRunner commandRunner,
         bool requireWindowsHost,
+        OpenCodeManagedWslStateScope stateScope,
         CancellationToken cancellationToken)
     {
         if (requireWindowsHost && !OperatingSystem.IsWindows())
@@ -119,6 +161,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         }
 
         ArgumentNullException.ThrowIfNull(commandRunner);
+        OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
 
         var asset = ManagedWslPackageAsset;
         var normalizedDistro = string.Empty;
@@ -148,13 +191,14 @@ internal static class OpenCodeRuntimeSidecarResolver
                 packageRoot,
                 asset,
                 commandRunner,
+                stateScope,
                 cancellationToken).ConfigureAwait(false);
             normalizedDistro = provisioned.Distro;
             linuxExecutablePath = provisioned.LinuxExecutablePath;
             sourceDescription = provisioned.Description;
         }
 
-        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, commandRunner, cancellationToken).ConfigureAwait(false);
+        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, commandRunner, stateScope, cancellationToken).ConfigureAwait(false);
         var identityKind = GetSelectedSidecarIdentityKind(version);
         if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
         {
@@ -187,10 +231,11 @@ internal static class OpenCodeRuntimeSidecarResolver
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
         string sourceDescription,
+        string? sidecarEnvironmentRoot,
         CancellationToken cancellationToken)
     {
         EnsureExecutablePermissions(executablePath);
-        var version = await ReadSidecarVersionAsync(executablePath, cancellationToken).ConfigureAwait(false);
+        var version = await ReadSidecarVersionAsync(executablePath, sidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
         var identityKind = GetSelectedSidecarIdentityKind(version);
         if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
         {
@@ -237,7 +282,10 @@ internal static class OpenCodeRuntimeSidecarResolver
         _ = ValidateProvenance(asset, executablePath, version, identityKind);
     }
 
-    private static async Task<string> ReadSidecarVersionAsync(string executablePath, CancellationToken cancellationToken)
+    private static async Task<string> ReadSidecarVersionAsync(
+        string executablePath,
+        string? sidecarEnvironmentRoot,
+        CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -247,6 +295,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+        ApplyCurrentRidVersionProbeEnvironment(startInfo, sidecarEnvironmentRoot);
         startInfo.ArgumentList.Add("--version");
 
         using var process = new Process { StartInfo = startInfo };
@@ -290,11 +339,20 @@ internal static class OpenCodeRuntimeSidecarResolver
         string distro,
         string linuxExecutablePath,
         IOpenCodeManagedWslCommandRunner commandRunner,
+        OpenCodeManagedWslStateScope stateScope,
         CancellationToken cancellationToken)
     {
         var result = await commandRunner.RunDistroAsync(
             distro,
-            [linuxExecutablePath, "--version"],
+            [
+                "/bin/sh",
+                "-lc",
+                OpenCodeManagedWslProbeIsolation.CreateIsolatedExecScript(),
+                "oca-managed-wsl-version",
+                stateScope.EnvironmentLabel,
+                linuxExecutablePath,
+                "--version",
+            ],
             TimeSpan.FromSeconds(15),
             cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
@@ -538,6 +596,27 @@ internal static class OpenCodeRuntimeSidecarResolver
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static void ApplyCurrentRidVersionProbeEnvironment(ProcessStartInfo startInfo, string? sidecarEnvironmentRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        {
+            return;
+        }
+
+        foreach (var key in startInfo.Environment.Keys.Where(static key => key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            startInfo.Environment.Remove(key);
+        }
+
+        var root = Path.GetFullPath(sidecarEnvironmentRoot);
+        var homeRoot = Path.Combine(root, "home");
+        Directory.CreateDirectory(homeRoot);
+        OpenCodeServerProcess.ApplySidecarStateEnvironment(startInfo, root);
+        startInfo.Environment["HOME"] = homeRoot;
+        startInfo.Environment["USERPROFILE"] = homeRoot;
+        startInfo.Environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1";
     }
 
     private static void TryKillProcess(Process process)

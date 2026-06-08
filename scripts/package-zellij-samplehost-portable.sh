@@ -112,6 +112,7 @@ fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 project="$repo_root/samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
+launcher_helper_project="$repo_root/tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
 artifacts_root="$repo_root/artifacts/portable-zellij"
 publish_root="$artifacts_root/publish/$runtime_identifier"
 mkdir -p "$artifacts_root"
@@ -151,6 +152,13 @@ validate_required_app_files() {
     "OpenCodeAvalonia.ZellijSampleHost.dll"
     "OpenCodeAvalonia.ZellijSampleHost.deps.json"
     "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json"
+    "OpenCodeAvalonia.OpenCodeLauncher.exe"
+    "OpenCodeAvalonia.OpenCodeLauncher.dll"
+    "OpenCodeAvalonia.OpenCodeLauncher.deps.json"
+    "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json"
+    "opencode-package-windows.cmd"
+    "opencode-package-wsl.cmd"
+    "open-opencode-package.ps1"
   )
   for name in "${required[@]}"; do
     if [ ! -f "$publish_root/$name" ]; then
@@ -189,12 +197,25 @@ if [ "$skip_publish" != "true" ]; then
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
     -o "$publish_root"
+  dotnet publish "$launcher_helper_project" \
+    -c "$configuration" \
+    -r "$runtime_identifier" \
+    --self-contained true \
+    -p:DebugType=none \
+    -p:DebugSymbols=false \
+    -p:EmbedUntrackedSources=false \
+    -p:EnableSourceLink=false \
+    -p:PublishRepositoryUrl=false \
+    -o "$publish_root"
 else
   if [ ! -d "$publish_root" ]; then
     printf 'Skip-publish requested, but publish folder does not exist: %s\n' "$publish_root" >&2
     exit 2
   fi
 fi
+cp "$repo_root/scripts/package-launchers/opencode-package-windows.cmd" "$publish_root/opencode-package-windows.cmd"
+cp "$repo_root/scripts/package-launchers/opencode-package-wsl.cmd" "$publish_root/opencode-package-wsl.cmd"
+cp "$repo_root/scripts/open-opencode-package.ps1" "$publish_root/open-opencode-package.ps1"
 validate_required_app_files
 
 python3 - "$publish_root" <<'PY'
@@ -249,6 +270,13 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 
 Direct EXE launch reads \`opencodeavalonia-package.json\` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
+Manual provider setup launchers are included next to the executable:
+
+- \`opencode-package-windows.cmd\` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated \`%LOCALAPPDATA%/OpenCodeAvalonia/$install_id/sidecar-state/\` OpenCode config/data/cache/state, \`HOME\`, neutral cwd, and \`OPENCODE_DISABLE_AUTOUPDATE=1\`.
+- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`opencode-runtime/linux-x64\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+
+Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through \`serve\`, do not use ambient \`opencode\` from \`PATH\`, and accept raw OpenCode CLI arguments only when invoked with the explicit \`-Cli\` switch; no-argument launch opens the OpenCode TUI.
+
 This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must keep the existing \`opencode-runtime/linux-x64/\` layout.
 
 Checksums in \`SHA256SUMS.txt\` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
@@ -259,8 +287,8 @@ import os
 import sys
 
 publish_root, repo_root = sys.argv[1:]
-forbidden_components = {'.git', 'obj', 'artifacts', 'runtime-storage', 'autosaves', 'snapshots'}
-forbidden_files = {'shell-state.json'}
+forbidden_components = {'.git', 'obj', 'artifacts', 'runtime-storage', 'autosaves', 'snapshots', 'sidecar-state', '.opencode'}
+forbidden_files = {'shell-state.json', 'opencode.db', 'plugin-meta.json', 'auth.json', 'config.json', 'opencode.json'}
 content_needles = [
     repo_root.encode('utf-8'),
     repo_root.replace(os.sep, '/').encode('utf-8'),

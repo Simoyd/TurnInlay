@@ -17,6 +17,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
+| `opencode-dev-windows.cmd` / `opencode-dev-wsl.cmd` | Manual/operator source-dev OpenCode provider-setup launchers; side-effecting interactive TUI/CLI routes that direct-exec repo-selected custom artifacts only |
 | `run.bat` / `debug.bat` | Older simple local pass-through launchers |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
@@ -43,6 +44,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `samples/OpenCodeAvalonia.SampleHostCommon` | Narrow sample-host UI support project for shared picker components and sample DTO/seam types only; it must not own session lifecycle, runtime startup policy, shell persistence/recovery, pane switching, or orchestration |
 | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer non-packable Zellij-style sample shell with host-owned sample tabs, compact workspace bar/header toggling, workspace paths, pane overrides, sample-local `swap_tiled_layout` parsing/layout cycling, constructor-seeded pane auto-start, dynamic sample pane add with immediate startup plus hold-to-close visible pane removal for layout testing, pane chrome in the reusable control toolbar, shared sample-common managed WSL picker embedding in workspace/pane target dialogs, no sample-local built-in sidecar reset/retry after runtime startup failures, visible pane-workspace retarget affordance for not-started/startup-failed/configuration-blocked panes, separate recoverable configuration-blocked startup state, pane-scoped empty-session workspace switching for started panes, default manual-smoke shell-state persistence/recovery with opt-out/reset/custom-state switches, close-time shutdown of started/pending panes, Debug current-RID dev-sidecar ensure step, and real `OpenCodeControl` instances without claiming later archive/retention/parity/provider/live-validation work |
 | `tools/OpenCodeAvalonia.SidecarEnsure` | Non-packable .NET console tool that replaces the normal PowerShell sidecar ensure path for sample Debug builds and Windows launchers while preserving current-RID custom sidecar provenance/cache behavior; also emits the managed Ubuntu WSL `linux-x64` package archive/manifest for explicit app-output content |
+| `tools/OpenCodeAvalonia.OpenCodeLauncher` | Non-product package/dev helper used by manual OpenCode provider-setup launchers to validate app-local current-RID sidecars and provision/resolve packaged managed WSL sidecars before scripts direct-exec OpenCode interactively |
 | `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
 | `tools/OpenCodeAvalonia.LspBroker` | Non-packable repo-local C# LSP broker for write-mode task-worktree semantic queries through a loopback/token worker keyed by canonical root, solution, and resolved `csharp-ls` identity |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
@@ -70,6 +72,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | Durable policy | `docs/decisions/` | Dated plans only |
 | Repeatable procedure | `docs/playbooks/` | Long examples in `AGENTS.md` |
 | Repo-local C# semantic tooling for task worktrees | `tools/OpenCodeAvalonia.LspBroker` plus `docs/playbooks/csharp-lsp-broker.md` | `src/`, samples, global/user install paths, or raw one-off JSON-RPC scripts |
+| Manual OpenCode provider-setup launchers | Top-level `opencode-dev-*.cmd`, package-copied launcher scripts under `scripts/`, and narrow non-product helper under `tools/` | Reusable control/provider UI, public control APIs, or sample orchestration layers |
 | Current implementation truth | `docs/architecture/current-state.md` | `AGENTS.md` chronology |
 | Historical execution record | `plans/` | Current authority docs |
 

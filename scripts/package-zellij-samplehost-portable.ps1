@@ -44,6 +44,7 @@ if ($RuntimeIdentifier -ne "win-x64") {
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $project = Join-Path $repoRoot "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
+$launcherHelperProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
 $artifactsRoot = Join-Path $repoRoot "artifacts/portable-zellij"
 $publishRoot = Join-Path $artifactsRoot "publish/$RuntimeIdentifier"
 $packageRoot = Join-Path $artifactsRoot "package/$RuntimeIdentifier"
@@ -140,7 +141,14 @@ function Assert-RequiredAppFiles {
         "OpenCodeAvalonia.ZellijSampleHost.exe",
         "OpenCodeAvalonia.ZellijSampleHost.dll",
         "OpenCodeAvalonia.ZellijSampleHost.deps.json",
-        "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json"
+        "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json",
+        "OpenCodeAvalonia.OpenCodeLauncher.exe",
+        "OpenCodeAvalonia.OpenCodeLauncher.dll",
+        "OpenCodeAvalonia.OpenCodeLauncher.deps.json",
+        "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json",
+        "opencode-package-windows.cmd",
+        "opencode-package-wsl.cmd",
+        "open-opencode-package.ps1"
     )
     $missing = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $required) {
@@ -265,9 +273,13 @@ if (-not $SkipPublish) {
     Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false")
     Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
     Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "true", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "true", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
 }
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-windows.cmd") (Join-Path $publishRoot "opencode-package-windows.cmd") -Force
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-wsl.cmd") (Join-Path $publishRoot "opencode-package-wsl.cmd") -Force
+Copy-Item (Join-Path $repoRoot "scripts/open-opencode-package.ps1") (Join-Path $publishRoot "open-opencode-package.ps1") -Force
 Assert-RequiredAppFiles
 foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
     $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
@@ -327,14 +339,21 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 
 Direct EXE launch reads `opencodeavalonia-package.json` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
+Manual provider setup launchers are included next to the executable:
+
+- `opencode-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/sidecar-state/` OpenCode config/data/cache/state, `HOME`, neutral cwd, and `OPENCODE_DISABLE_AUTOUPDATE=1`.
+- `opencode-package-wsl.cmd` provisions/resolves the packaged `opencode-runtime/linux-x64` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+
+Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through `serve`, do not use ambient `opencode` from `PATH`, and accept raw OpenCode CLI arguments only when invoked with the explicit `-Cli` switch; no-argument launch opens the OpenCode TUI.
+
 $sidecarReadme
 
 Checksums in `SHA256SUMS.txt` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
 "@
 $readme | Set-Content -Encoding UTF8 (Join-Path $publishRoot "README-PORTABLE.md")
 
-$forbiddenComponents = [System.Collections.Generic.HashSet[string]]::new([string[]]@(".git", "obj", "artifacts", "runtime-storage", "autosaves", "snapshots"), [System.StringComparer]::OrdinalIgnoreCase)
-$forbiddenFiles = [System.Collections.Generic.HashSet[string]]::new([string[]]@("shell-state.json"), [System.StringComparer]::OrdinalIgnoreCase)
+$forbiddenComponents = [System.Collections.Generic.HashSet[string]]::new([string[]]@(".git", "obj", "artifacts", "runtime-storage", "autosaves", "snapshots", "sidecar-state", ".opencode"), [System.StringComparer]::OrdinalIgnoreCase)
+$forbiddenFiles = [System.Collections.Generic.HashSet[string]]::new([string[]]@("shell-state.json", "opencode.db", "plugin-meta.json", "auth.json", "config.json", "opencode.json"), [System.StringComparer]::OrdinalIgnoreCase)
 $repoRootText = $repoRoot.ToString()
 $repoRootSlash = $repoRootText.Replace('\', '/')
 $contentNeedles = @(
