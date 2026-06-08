@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Runtime;
 using OpenCodeAvalonia.SampleHostCommon;
+using OpenCodeAvalonia.Testing;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -11,11 +12,11 @@ namespace OpenCodeAvalonia.DebugHost.Tests;
 
 public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.HeadlessFixture>
 {
-    private readonly HeadlessUnitTestSession _session;
+    private readonly SharedHeadlessTestSession _session;
 
     public DebugHostManagedWslTests(DebugHostTests.HeadlessFixture fixture)
     {
-        _session = fixture.Headless.Session;
+        _session = fixture.Headless;
     }
 
     [Theory]

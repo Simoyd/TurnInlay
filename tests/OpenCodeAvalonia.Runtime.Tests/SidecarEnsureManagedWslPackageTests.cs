@@ -40,7 +40,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ]).ConfigureAwait(false);
 
         Assert.Equal(0, exitCode);
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         Assert.True(File.Exists(archivePath), archivePath);
@@ -88,7 +88,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
@@ -119,7 +119,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -155,7 +155,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         File.WriteAllText(archivePath, "not a valid archive", Encoding.UTF8);
 
@@ -189,7 +189,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -230,7 +230,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var archivePath = Path.Combine(output, "opencode-runtime", "linux-x64", "opencode-linux-x64-baseline.tar.gz");
+        var archivePath = Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-linux-x64-baseline.tar.gz");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
 
@@ -305,7 +305,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var message = error.ToString();
         Assert.Contains("archive package sources are not accepted", message, StringComparison.Ordinal);
         Assert.Contains("raw repo-selected Linux opencode executable", message, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(output, "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain(scripts, script => script.Contains("pkill", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(scripts, script => script.Contains("rm -rf -- /", StringComparison.Ordinal));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         Assert.True(File.Exists(archivePath), archivePath);
@@ -639,7 +639,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("does not download/bootstrap", message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
-        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(root, "app", "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -704,7 +704,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
         Assert.Equal(0, fakeRunner.BuildCopyCount);
-        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(root, "app", "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -988,7 +988,20 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", runScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvaloniaEnsureDevSidecar=true", runScript, StringComparison.Ordinal);
         Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
+        Assert.Contains("dotnet publish \"tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("--artifacts-path \"%ARTIFACT_ROOT%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("-r win-x64", runScript, StringComparison.Ordinal);
+        Assert.Contains("--self-contained false", runScript, StringComparison.Ordinal);
+        Assert.Contains("-o \"%SIDECAR_TARGET_DIR%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCode launcher helper publish failed", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.dll", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.deps.json", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json", runScript, StringComparison.Ordinal);
         Assert.Contains("ZELLIJ_EXE", runScript, StringComparison.Ordinal);
+        Assert.Contains("LAUNCHER_HELPER_EXE", runScript, StringComparison.Ordinal);
+        Assert.Contains("%ARTIFACT_ROOT%", runScript, StringComparison.Ordinal);
+        Assert.Contains("%SIDECAR_TARGET_DIR%", runScript, StringComparison.Ordinal);
         Assert.Contains("start \"OpenCodeAvalonia.ZellijSampleHost\" /wait", runScript, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", runScript, StringComparison.Ordinal);
         Assert.Contains("must be Ubuntu or Ubuntu-*", runScript, StringComparison.Ordinal);
@@ -998,6 +1011,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain("--include-managed-wsl-package", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("OpenCodeAvaloniaEnsureDevSidecar=false", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet run --project \"samples\\OpenCodeAvalonia.ZellijSampleHost", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("tools\\OpenCodeAvalonia.OpenCodeLauncher\\bin", runScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("tools\\OpenCodeAvalonia.OpenCodeLauncher\\obj", runScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" -- %*", runScript, StringComparison.Ordinal);
 
         var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd"));
@@ -1023,6 +1038,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var packageWindows = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "opencode-package-windows.cmd"));
         var packageWsl = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "opencode-package-wsl.cmd"));
         var packageScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-opencode-package.ps1"));
+        var helper = File.ReadAllText(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.OpenCodeLauncher", "Program.cs"));
 
         foreach (var cmd in new[] { devWindows, devWsl, packageWindows, packageWsl })
         {
@@ -1038,11 +1054,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("Get-ChildItem Env:", script, StringComparison.Ordinal);
             Assert.Contains("StartsWith(\"OPENCODE_\"", script, StringComparison.Ordinal);
             Assert.Contains("[System.StringComparison]::OrdinalIgnoreCase", script, StringComparison.Ordinal);
-            Assert.Contains("$env:USERPROFILE = $Home", script, StringComparison.Ordinal);
+            Assert.Contains("param([string]$ProcessHomePath)", script, StringComparison.Ordinal);
+            Assert.Contains("$env:HOME = $ProcessHomePath", script, StringComparison.Ordinal);
+            Assert.Contains("$env:USERPROFILE = $ProcessHomePath", script, StringComparison.Ordinal);
             Assert.Contains("$env:HOMEDRIVE = $homeDrive", script, StringComparison.Ordinal);
             Assert.Contains("$env:HOMEPATH = $homePath", script, StringComparison.Ordinal);
-            Assert.Contains("clear_opencode_environment", script, StringComparison.Ordinal);
-            Assert.Contains("OPENCODE_[A-Za-z0-9_]*", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_CONFIG_DIR", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_DB", script, StringComparison.Ordinal);
@@ -1053,6 +1069,15 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("XDG_CACHE_HOME", script, StringComparison.Ordinal);
             Assert.Contains("XDG_STATE_HOME", script, StringComparison.Ordinal);
             Assert.Contains("HOME", script, StringComparison.Ordinal);
+            Assert.Contains("helperKeys", script, StringComparison.Ordinal);
+            Assert.Contains("executablePathKeyPresent", script, StringComparison.Ordinal);
+            Assert.Contains("distroKeyPresent", script, StringComparison.Ordinal);
+            Assert.Contains("linuxExecutablePathKeyPresent", script, StringComparison.Ordinal);
+            Assert.Contains("linuxExecutablePathEmpty", script, StringComparison.Ordinal);
+            Assert.Contains("linuxExecutablePathRelative", script, StringComparison.Ordinal);
+            Assert.Contains("launch-managed-wsl", script, StringComparison.Ordinal);
+            Assert.Contains("--resolved-distro", script, StringComparison.Ordinal);
+            Assert.Contains("--linux-executable-path", script, StringComparison.Ordinal);
             Assert.DoesNotContain("OPENCODE_AUTH_CONTENT", script, StringComparison.Ordinal);
             Assert.DoesNotContain("OPENCODE_SERVER_USERNAME", script, StringComparison.Ordinal);
             Assert.DoesNotContain("OPENCODE_SERVER_PASSWORD", script, StringComparison.Ordinal);
@@ -1060,12 +1085,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.DoesNotContain("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH", script, StringComparison.Ordinal);
             Assert.DoesNotContain("OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT", script, StringComparison.Ordinal);
             Assert.Contains("-Cli", script, StringComparison.Ordinal);
-            Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", script, StringComparison.Ordinal);
-            Assert.Contains("verify_native_state_path \"$sidecar_config_root\"", script, StringComparison.Ordinal);
-            Assert.Contains("verify_native_state_path \"$sidecar_data_root\"", script, StringComparison.Ordinal);
-            Assert.Contains("verify_native_state_path \"$sidecar_cache_root\"", script, StringComparison.Ordinal);
-            Assert.Contains("verify_native_state_path \"$sidecar_state_root\"", script, StringComparison.Ordinal);
-            Assert.Contains("exec \"$sidecar\" \"$@\"", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("param([string]$Home)", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("$home =", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Resolve-WslExe", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("& $wsl --distribution", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("/bin/sh -lc", script, StringComparison.Ordinal);
             Assert.DoesNotContain(" serve", script, StringComparison.Ordinal);
             Assert.DoesNotContain("--print-logs", script, StringComparison.Ordinal);
             Assert.DoesNotContain("ReadyMarker", script, StringComparison.Ordinal);
@@ -1073,18 +1097,56 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.DoesNotContain("Start-Process", script, StringComparison.OrdinalIgnoreCase);
         }
 
+        Assert.Contains("ProcessStartInfo", helper, StringComparison.Ordinal);
+        Assert.Contains("ArgumentList.Add", helper, StringComparison.Ordinal);
+        Assert.Contains("UseShellExecute = false", helper, StringComparison.Ordinal);
+        Assert.Contains("RedirectStandardInput = false", helper, StringComparison.Ordinal);
+        Assert.Contains("RedirectStandardOutput = false", helper, StringComparison.Ordinal);
+        Assert.Contains("RedirectStandardError = false", helper, StringComparison.Ordinal);
+        Assert.Contains("WorkingDirectory = wslWorkingDirectory", helper, StringComparison.Ordinal);
+        Assert.Contains("wslWorkingDirectory", helper, StringComparison.Ordinal);
+        Assert.Contains("launch-managed-wsl", helper, StringComparison.Ordinal);
+        Assert.Contains("ResolveWslExe", helper, StringComparison.Ordinal);
+        Assert.Contains("final WSL launch context", helper, StringComparison.Ordinal);
+        Assert.Contains("linuxExecutablePathEmpty", helper, StringComparison.Ordinal);
+        Assert.Contains("linuxExecutablePathRelative", helper, StringComparison.Ordinal);
+        Assert.Contains("openCodeArgCount", helper, StringComparison.Ordinal);
+        Assert.Contains("clear_opencode_environment", helper, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_[A-Za-z0-9_]*", helper, StringComparison.Ordinal);
+        Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", helper, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_config_root\"", helper, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_data_root\"", helper, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_cache_root\"", helper, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_state_root\"", helper, StringComparison.Ordinal);
+        Assert.Contains("exec \"$sidecar\" \"$@\"", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("OPENCODE_AUTH_CONTENT", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("OPENCODE_SERVER_USERNAME", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("OPENCODE_SERVER_PASSWORD", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("Start-Process", helper, StringComparison.OrdinalIgnoreCase);
+
         AssertScriptOrder(
             devScript,
-            "$home = Set-WindowsProfileEnvironment -Label $profileLabel",
-            @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)",
+            "$profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths");
+        AssertScriptOrder(
+            devScript,
+            "$profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel",
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+        AssertScriptOrder(
+            devScript,
+            "$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory",
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+        Assert.Contains("Captured helper output", devScript, StringComparison.Ordinal);
+        AssertDevLauncherHelperCaptureIsGuarded(devScript);
+        Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root", devScript, StringComparison.Ordinal);
         AssertScriptOrder(
             packageScript,
-            "$home = Set-WindowsProfileEnvironment -Label $profileLabel",
+            "$profileHome = Set-WindowsProfileEnvironment -Label $profileLabel",
             @"$resolved = Invoke-PackagedLauncherHelper -Arguments @(""resolve-current"", ""--root"", $packageRoot)");
         AssertScriptOrder(
             devScript,
             @"$managedArgs = @(""resolve-managed-wsl"", ""--package-root"", $targetDirectory, ""--state-label"", $profileLabel)",
-            "$managed = Invoke-LauncherHelper -Arguments $managedArgs");
+            "$managed = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments $managedArgs");
         AssertScriptOrder(
             packageScript,
             @"$managedArgs = @(""resolve-managed-wsl"", ""--package-root"", $packageRoot, ""--state-label"", $profileLabel)",
@@ -1095,12 +1157,22 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("run-windows.cmd", devScript, StringComparison.Ordinal);
         Assert.Contains("source-dev", devScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvalonia/dotnet-artifacts/run-windows", devScript, StringComparison.Ordinal);
+        Assert.Contains("Assert-StagedLauncherHelper", devScript, StringComparison.Ordinal);
+        Assert.Contains("$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.dll", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.deps.json", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json", devScript, StringComparison.Ordinal);
+        Assert.Contains("Source-dev OpenCode launcher helper is missing or incomplete", devScript, StringComparison.Ordinal);
+        Assert.Contains("does not build the helper from source at launch time", devScript, StringComparison.Ordinal);
+        Assert.Contains("& $launcherHelper @launchArgs", devScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet run --project", devScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvalonia.OpenCodeLauncher.csproj", devScript, StringComparison.Ordinal);
 
         Assert.Contains("opencodeavalonia-package.json", packageScript, StringComparison.Ordinal);
         Assert.Contains("will not fall back to source-dev", packageScript, StringComparison.Ordinal);
-        Assert.Contains("Resolve-WslExe", packageScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", packageScript, StringComparison.Ordinal);
-        Assert.Contains(".local/state/opencodeavalonia/$state_label/sidecar-state", packageScript, StringComparison.Ordinal);
+        Assert.Contains("packageRoot=$packageRoot", packageScript, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1114,10 +1186,19 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         foreach (var script in new[] { packagePs1, packageSh })
         {
             Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher", script, StringComparison.Ordinal);
+            Assert.Contains("self-contained", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("--self-contained true", script, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("\"--self-contained\", \"true\"", script, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("runtimepack", script, StringComparison.Ordinal);
+            Assert.Contains("includedFrameworks", script, StringComparison.Ordinal);
+            Assert.Contains("hostfxr.dll", script, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("System.Private.CoreLib.dll", script, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("opencode-package-windows.cmd", script, StringComparison.Ordinal);
             Assert.Contains("opencode-package-wsl.cmd", script, StringComparison.Ordinal);
             Assert.Contains("open-opencode-package.ps1", script, StringComparison.Ordinal);
-            Assert.Contains("opencode-runtime/linux-x64", script, StringComparison.Ordinal);
+            Assert.Contains("runtimes/linux-x64/native", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("opencode-runtime", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("OpenCodeAvalonia.ZellijSampleHost-", script, StringComparison.Ordinal);
             Assert.Contains("sidecar-state", script, StringComparison.Ordinal);
             Assert.Contains(".opencode", script, StringComparison.Ordinal);
             Assert.Contains("opencode.db", script, StringComparison.Ordinal);
@@ -1127,6 +1208,35 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("close the SampleHost", script, StringComparison.Ordinal);
             Assert.DoesNotContain("start /wait", script, StringComparison.OrdinalIgnoreCase);
         }
+
+        Assert.Contains("--self-contained false", packageSh, StringComparison.Ordinal);
+        Assert.Contains("Input is normalized to lowercase before validation/use", packageSh, StringComparison.Ordinal);
+        Assert.Contains("install_id=\"$(printf '%s' \"$1\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("runtime_identifier=\"$(printf '%s' \"$runtime_identifier\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("zip_name=\"opencodeavalonia-$install_id.$runtime_identifier.zip\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("zip_checksum_path=\"$artifacts_root/$zip_name.sha256\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("Input is normalized to lowercase before validation/use", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$normalizedReleaseId = if ($null -eq $ReleaseId) { $null } else { $ReleaseId.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$RuntimeIdentifier = if ($null -eq $RuntimeIdentifier) { $null } else { $RuntimeIdentifier.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$zipName = \"opencodeavalonia-$InstallId.$RuntimeIdentifier.zip\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$zipChecksumPath = Join-Path $artifactsRoot \"$zipName.sha256\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("dotnet restore \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("dotnet clean \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("if dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("launcher_publish_status=$?", packageSh, StringComparison.Ordinal);
+        Assert.Contains("exit \"$launcher_publish_status\"", packageSh, StringComparison.Ordinal);
+        AssertScriptOrder(packageSh, "dotnet restore \"$launcher_helper_project\"", "dotnet clean \"$launcher_helper_project\"");
+        AssertScriptOrder(packageSh, "dotnet clean \"$launcher_helper_project\"", "if dotnet publish \"$launcher_helper_project\"");
+        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "--self-contained false");
+        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "print_launcher_publish_failure_context");
+        Assert.Contains(@"@(""restore"", $launcherHelperProject, ""-r"", $RuntimeIdentifier)", packagePs1, StringComparison.Ordinal);
+        Assert.Contains(@"@(""clean"", $launcherHelperProject, ""-c"", $Configuration, ""-r"", $RuntimeIdentifier, ""-p:DebugType=none"", ""-p:DebugSymbols=false"")", packagePs1, StringComparison.Ordinal);
+        Assert.Contains(@"@(""publish"", $launcherHelperProject", packagePs1, StringComparison.Ordinal);
+        AssertScriptOrder(packagePs1, @"@(""restore"", $launcherHelperProject", @"@(""clean"", $launcherHelperProject");
+        AssertScriptOrder(packagePs1, @"@(""clean"", $launcherHelperProject", @"@(""publish"", $launcherHelperProject");
+        AssertScriptContainsAfter(packagePs1, @"@(""publish"", $launcherHelperProject", @"""--self-contained"", ""false""");
+        AssertScriptContainsAfter(packagePs1, @"@(""publish"", $launcherHelperProject", "Write-LauncherPublishFailureContext");
 
         Assert.Contains("tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj", solution, StringComparison.Ordinal);
     }
@@ -1139,14 +1249,21 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         Assert.Contains("ResolveFromRootAsync", helper, StringComparison.Ordinal);
         Assert.Contains("ResolveManagedWslAsync", helper, StringComparison.Ordinal);
+        Assert.Contains("launch-managed-wsl", helper, StringComparison.Ordinal);
         Assert.Contains("--state-label", helper, StringComparison.Ordinal);
+        Assert.Contains("--resolved-distro", helper, StringComparison.Ordinal);
+        Assert.Contains("--linux-executable-path", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", helper, StringComparison.Ordinal);
         Assert.Contains("OpenCodeManagedWslProcessCommandRunner.Shared", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT", helper, StringComparison.Ordinal);
+        Assert.Contains("ProcessStartInfo", helper, StringComparison.Ordinal);
+        Assert.Contains("ArgumentList", helper, StringComparison.Ordinal);
+        Assert.Contains("WorkingDirectory = wslWorkingDirectory", helper, StringComparison.Ordinal);
+        Assert.Contains("wsl.exe", helper, StringComparison.Ordinal);
+        Assert.Contains("ambient PATH lookup is not used", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("serve", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("--print-logs", helper, StringComparison.Ordinal);
-        Assert.DoesNotContain("ProcessStartInfo", helper, StringComparison.Ordinal);
     }
 
     private static string ReadManifestExecutableSha256(string manifestPath)
@@ -1162,6 +1279,35 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(firstIndex >= 0, $"Script did not contain '{first}'.");
         Assert.True(secondIndex >= 0, $"Script did not contain '{second}'.");
         Assert.True(firstIndex < secondIndex, $"Script should contain '{first}' before '{second}'.");
+    }
+
+    private static void AssertScriptContainsAfter(string script, string marker, string expected)
+    {
+        var markerIndex = script.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(markerIndex >= 0, $"Script did not contain marker '{marker}'.");
+        var expectedIndex = script.IndexOf(expected, markerIndex, StringComparison.Ordinal);
+        Assert.True(expectedIndex >= 0, $"Script should contain '{expected}' after '{marker}'.");
+    }
+
+    private static void AssertDevLauncherHelperCaptureIsGuarded(string script)
+    {
+        const string command = "& $HelperPath @Arguments 2>&1";
+        var commandIndex = script.IndexOf(command, StringComparison.Ordinal);
+        Assert.True(commandIndex >= 0, $"Script did not contain '{command}'.");
+
+        var savedPreferenceIndex = script.LastIndexOf("$previousErrorActionPreference = $ErrorActionPreference", commandIndex, StringComparison.Ordinal);
+        var continuePreferenceIndex = script.LastIndexOf("$ErrorActionPreference = \"Continue\"", commandIndex, StringComparison.Ordinal);
+        Assert.True(savedPreferenceIndex >= 0, "Dev launcher helper capture must save ErrorActionPreference before redirected native stderr.");
+        Assert.True(continuePreferenceIndex > savedPreferenceIndex, "Dev launcher helper capture must set ErrorActionPreference to Continue after saving it.");
+
+        var exitCodeIndex = script.IndexOf("$exitCode = $LASTEXITCODE", commandIndex, StringComparison.Ordinal);
+        var restorePreferenceIndex = script.IndexOf("$ErrorActionPreference = $previousErrorActionPreference", commandIndex, StringComparison.Ordinal);
+        Assert.True(exitCodeIndex > commandIndex, "Dev launcher helper capture must capture LASTEXITCODE after staged helper execution.");
+        Assert.True(restorePreferenceIndex > exitCodeIndex, "Dev launcher helper capture must restore ErrorActionPreference after capturing LASTEXITCODE.");
+
+        Assert.Contains("Format-LauncherFailureOutput -Output $output", script, StringComparison.Ordinal);
+        Assert.Contains("Staged OpenCode launcher helper failed with exit code $exitCode", script, StringComparison.Ordinal);
+        Assert.Contains("Captured helper output: $context", script, StringComparison.Ordinal);
     }
 
     private static string ReadManifestIdentityProperty(string manifestPath, string propertyName)

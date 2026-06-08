@@ -11,14 +11,16 @@ usage() {
   cat <<'USAGE'
 Usage: bash scripts/package-zellij-samplehost-portable.sh <release-id> [options]
 
-Creates a local/manual alpha portable ZIP for the non-packable Zellij SampleHost from WSL/Linux.
-This route publishes a win-x64 self-contained loose folder, writes package notes/manifests/checksums,
-and zips the folder. It does not stage Windows current-RID sidecars from WSL; resulting artifacts are
-dev-snapshot/local-sidecar-dependent unless a separate Windows/PowerShell-capable route stages sidecars.
+Creates a local/manual alpha framework-dependent portable ZIP for the non-packable Zellij SampleHost from WSL/Linux.
+This route publishes a win-x64 loose folder for extracted-folder review, writes package notes/manifests/checksums,
+and zips the folder. The package requires an installed .NET 10 x64 Runtime or SDK. It does not stage Windows
+current-RID sidecars from WSL; resulting artifacts are dev-snapshot/local-sidecar-dependent unless a separate
+Windows/PowerShell-capable route stages sidecars.
 
 Arguments:
   <release-id>                 Required package release ID/profile label used in the package marker and mutable state root.
-                               Must be 1..64 chars: lowercase ASCII letters, digits, '.', '_', '-'; start with letter/digit;
+                               Input is normalized to lowercase before validation/use. After normalization, must be
+                               1..64 chars: lowercase ASCII letters, digits, '.', '_', '-'; start with letter/digit;
                                not end with '.', not be source-dev, and not be a Windows reserved device name.
 
 Options:
@@ -35,7 +37,7 @@ validate_release_id() {
   local value="$1"
   local reserved_base
   if ! [[ "$value" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || [[ "$value" == *. ]] || [[ "$value" == "source-dev" ]]; then
-    printf 'Release ID is required as the first argument and must be 1..64 chars of lowercase ASCII letters, digits, . _ -, start with a letter/digit, not end with ., not be source-dev, and not be a Windows reserved device name.\n' >&2
+    printf 'Release ID is required as the first argument. Input is normalized to lowercase before validation/use; after normalization it must be 1..64 chars of lowercase ASCII letters, digits, . _ -, start with a letter/digit, not end with ., not be source-dev, and not be a Windows reserved device name.\n' >&2
     exit 2
   fi
 
@@ -66,7 +68,7 @@ case "$1" in
     ;;
 esac
 
-install_id="$1"
+install_id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
 validate_release_id "$install_id"
 shift
 
@@ -104,6 +106,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+runtime_identifier="$(printf '%s' "$runtime_identifier" | tr '[:upper:]' '[:lower:]')"
 if [ "$runtime_identifier" != "win-x64" ]; then
   printf 'This local/manual alpha portable packaging route supports only win-x64.\n' >&2
   exit 2
@@ -116,6 +119,26 @@ launcher_helper_project="$repo_root/tools/OpenCodeAvalonia.OpenCodeLauncher/Open
 artifacts_root="$repo_root/artifacts/portable-zellij"
 publish_root="$artifacts_root/publish/$runtime_identifier"
 mkdir -p "$artifacts_root"
+
+print_path_status() {
+  local label="$1"
+  local path="$2"
+  if [ -e "$path" ]; then
+    printf '  %s: %s (exists: true)\n' "$label" "$path" >&2
+  else
+    printf '  %s: %s (exists: false)\n' "$label" "$path" >&2
+  fi
+}
+
+print_launcher_publish_failure_context() {
+  local launcher_project_dir
+  launcher_project_dir="$(cd -- "$(dirname -- "$launcher_helper_project")" && pwd)"
+  printf 'Launcher helper publish failed; diagnostic paths:\n' >&2
+  print_path_status "launcher project" "$launcher_helper_project"
+  print_path_status "launcher bin RID folder" "$launcher_project_dir/bin/$configuration/net10.0/$runtime_identifier"
+  print_path_status "launcher obj RID folder" "$launcher_project_dir/obj/$configuration/net10.0/$runtime_identifier"
+  print_path_status "package publish root" "$publish_root"
+}
 
 app_version="$(python3 - "$repo_root/Directory.Build.props" <<'PY'
 import sys
@@ -142,8 +165,11 @@ if [ "$dirty" = "true" ] || [ "$allow_dev_overrides" = "true" ]; then
   artifact_kind="dev-snapshot"
 fi
 
-zip_name="OpenCodeAvalonia.ZellijSampleHost-$app_version-$runtime_identifier-$artifact_kind-$short_commit.zip"
+zip_name="opencodeavalonia-$install_id.$runtime_identifier.zip"
 zip_path="$artifacts_root/$zip_name"
+zip_checksum_path="$artifacts_root/$zip_name.sha256"
+
+rm -f "$zip_path" "$zip_checksum_path"
 
 validate_required_app_files() {
   local missing="false"
@@ -171,6 +197,74 @@ validate_required_app_files() {
   fi
 }
 
+validate_framework_dependent_package() {
+  python3 - "$publish_root" <<'PY'
+import json
+import os
+import re
+import sys
+
+publish_root = sys.argv[1]
+app_names = [
+    'OpenCodeAvalonia.ZellijSampleHost',
+    'OpenCodeAvalonia.OpenCodeLauncher',
+]
+runtimepack_pattern = re.compile(r'runtimepack\.Microsoft\.(?:NETCore|WindowsDesktop)\.App\.Runtime\.', re.IGNORECASE)
+runtime_sentinel_names = {
+    'coreclr.dll',
+    'clrjit.dll',
+    'hostfxr.dll',
+    'hostpolicy.dll',
+    'system.private.corelib.dll',
+    'createdump.exe',
+}
+violations = []
+
+for app_name in app_names:
+    deps_path = os.path.join(publish_root, f'{app_name}.deps.json')
+    runtimeconfig_path = os.path.join(publish_root, f'{app_name}.runtimeconfig.json')
+    try:
+        deps_text = open(deps_path, 'r', encoding='utf-8').read()
+    except OSError as exc:
+        violations.append(f'could not read {os.path.relpath(deps_path, publish_root)}: {exc}')
+    else:
+        if runtimepack_pattern.search(deps_text):
+            violations.append(f'{os.path.basename(deps_path)} references a bundled .NET runtime pack; publish must be framework-dependent')
+
+    try:
+        with open(runtimeconfig_path, 'r', encoding='utf-8') as handle:
+            runtimeconfig = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        violations.append(f'could not parse {os.path.relpath(runtimeconfig_path, publish_root)}: {exc}')
+        continue
+
+    runtime_options = runtimeconfig.get('runtimeOptions')
+    if not isinstance(runtime_options, dict):
+        violations.append(f'{os.path.basename(runtimeconfig_path)} is missing runtimeOptions')
+        continue
+    if 'includedFrameworks' in runtime_options:
+        violations.append(f'{os.path.basename(runtimeconfig_path)} contains includedFrameworks self-contained metadata')
+    framework = runtime_options.get('framework')
+    frameworks = runtime_options.get('frameworks')
+    has_framework = isinstance(framework, dict) and bool(framework)
+    has_frameworks = isinstance(frameworks, list) and len(frameworks) > 0
+    if not has_framework and not has_frameworks:
+        violations.append(f'{os.path.basename(runtimeconfig_path)} does not declare runtimeOptions.framework or runtimeOptions.frameworks for installed .NET')
+
+for current, directories, files in os.walk(publish_root):
+    directories.sort()
+    for name in files:
+        if name.lower() in runtime_sentinel_names:
+            rel = os.path.relpath(os.path.join(current, name), publish_root).replace(os.sep, '/')
+            violations.append(f'packaged .NET runtime sentinel file is not allowed in a framework-dependent package: {rel}')
+
+if violations:
+    for violation in violations:
+        print(violation, file=sys.stderr)
+    raise SystemExit('Framework-dependent package validation failed.')
+PY
+}
+
 if [ "$skip_publish" != "true" ]; then
   rm -rf "$publish_root"
   mkdir -p "$publish_root"
@@ -188,7 +282,7 @@ if [ "$skip_publish" != "true" ]; then
   dotnet publish "$project" \
     -c "$configuration" \
     -r "$runtime_identifier" \
-    --self-contained true \
+    --self-contained false \
     -p:OpenCodeAvaloniaEnsureDevSidecar=false \
     -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
     -p:DebugType=none \
@@ -197,26 +291,44 @@ if [ "$skip_publish" != "true" ]; then
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
     -o "$publish_root"
-  dotnet publish "$launcher_helper_project" \
+  dotnet restore "$launcher_helper_project" \
+    -r "$runtime_identifier"
+  dotnet clean "$launcher_helper_project" \
     -c "$configuration" \
     -r "$runtime_identifier" \
-    --self-contained true \
+    -p:DebugType=none \
+    -p:DebugSymbols=false
+  if dotnet publish "$launcher_helper_project" \
+    -c "$configuration" \
+    -r "$runtime_identifier" \
+    --self-contained false \
     -p:DebugType=none \
     -p:DebugSymbols=false \
     -p:EmbedUntrackedSources=false \
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
-    -o "$publish_root"
+    -o "$publish_root"; then
+    :
+  else
+    launcher_publish_status=$?
+    print_launcher_publish_failure_context
+    exit "$launcher_publish_status"
+  fi
 else
   if [ ! -d "$publish_root" ]; then
     printf 'Skip-publish requested, but publish folder does not exist: %s\n' "$publish_root" >&2
     exit 2
   fi
 fi
+rm -f \
+  "$publish_root/opencodeavalonia-package.json" \
+  "$publish_root/README-PORTABLE.md" \
+  "$publish_root/SHA256SUMS.txt"
 cp "$repo_root/scripts/package-launchers/opencode-package-windows.cmd" "$publish_root/opencode-package-windows.cmd"
 cp "$repo_root/scripts/package-launchers/opencode-package-wsl.cmd" "$publish_root/opencode-package-wsl.cmd"
 cp "$repo_root/scripts/open-opencode-package.ps1" "$publish_root/open-opencode-package.ps1"
 validate_required_app_files
+validate_framework_dependent_package
 
 python3 - "$publish_root" <<'PY'
 import os
@@ -241,7 +353,7 @@ manifest = {
     'commit': commit,
     'channel': channel,
     'runtimeIdentifier': rid,
-    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and opencode-runtime/linux-x64 when separately staged',
+    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and managed WSL runtimes/linux-x64/native when separately staged',
     'allowDevOverrides': allow_dev == 'true',
     'validationCaveats': 'WSL local/manual alpha artifact; Windows current-RID sidecar not staged by this script; CI not run by this script; checksums are corruption evidence, not signing or attestation',
 }
@@ -256,7 +368,7 @@ cp "$repo_root/NOTICE" "$publish_root/NOTICE"
 cat > "$publish_root/README-PORTABLE.md" <<README
 # OpenCodeAvalonia Zellij SampleHost Portable Package
 
-Local/manual alpha portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
+Local/manual alpha framework-dependent portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
 
 - App version: $app_version
 - Commit: $commit
@@ -268,16 +380,18 @@ Local/manual alpha portable ZIP for direct extracted-folder review. It is not an
 - Source/dev mutable state root: %LOCALAPPDATA%/OpenCodeAvalonia/source-dev/
 - CI: not run by this script
 
+Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine before launching the packaged EXEs. This ZIP is portable in the extracted-folder/installer-free sense; it does not bundle the .NET runtime.
+
 Direct EXE launch reads \`opencodeavalonia-package.json\` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
 Manual provider setup launchers are included next to the executable:
 
 - \`opencode-package-windows.cmd\` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated \`%LOCALAPPDATA%/OpenCodeAvalonia/$install_id/sidecar-state/\` OpenCode config/data/cache/state, \`HOME\`, neutral cwd, and \`OPENCODE_DISABLE_AUTOUPDATE=1\`.
-- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`opencode-runtime/linux-x64\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`runtimes/linux-x64/native\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
 
 Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through \`serve\`, do not use ambient \`opencode\` from \`PATH\`, and accept raw OpenCode CLI arguments only when invoked with the explicit \`-Cli\` switch; no-argument launch opens the OpenCode TUI.
 
-This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must keep the existing \`opencode-runtime/linux-x64/\` layout.
+This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must use the package \`runtimes/linux-x64/native/\` layout.
 
 Checksums in \`SHA256SUMS.txt\` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
 README
@@ -333,7 +447,7 @@ if violations:
     raise SystemExit('Package leak scan failed.')
 PY
 
-python3 - "$publish_root" "$zip_path" "$zip_name" "$artifacts_root/SHA256SUMS-$runtime_identifier.txt" <<'PY'
+python3 - "$publish_root" "$zip_path" "$zip_name" "$zip_checksum_path" <<'PY'
 import hashlib
 import os
 import sys

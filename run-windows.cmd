@@ -7,6 +7,7 @@ if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\run-windows"
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.ZellijSampleHost\debug"
 set "ZELLIJ_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.ZellijSampleHost.exe"
+set "LAUNCHER_HELPER_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.OpenCodeLauncher.exe"
 set "DEFAULT_WORKSPACE=%USERPROFILE%"
 if not defined DEFAULT_WORKSPACE if defined HOMEDRIVE if defined HOMEPATH set "DEFAULT_WORKSPACE=%HOMEDRIVE%%HOMEPATH%"
 if not defined DEFAULT_WORKSPACE (
@@ -50,10 +51,27 @@ if errorlevel 1 (
     exit /b !EXIT_CODE!
 )
 
+echo Publishing OpenCode launcher helper into source-dev artifact directory...
+dotnet publish "tools\OpenCodeAvalonia.OpenCodeLauncher\OpenCodeAvalonia.OpenCodeLauncher.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -r win-x64 --self-contained false -p:DebugType=none -p:DebugSymbols=false -p:EmbedUntrackedSources=false -p:EnableSourceLink=false -p:PublishRepositoryUrl=false -o "%SIDECAR_TARGET_DIR%"
+if errorlevel 1 (
+    set "EXIT_CODE=!ERRORLEVEL!"
+    echo OpenCode launcher helper publish failed with exit code !EXIT_CODE!. 1>&2
+    popd >nul
+    exit /b !EXIT_CODE!
+)
+
 if not exist "%ZELLIJ_EXE%" (
     echo Zellij SampleHost executable was not found: %ZELLIJ_EXE% 1>&2
     popd >nul
     exit /b 1
+)
+
+for %%F in ("OpenCodeAvalonia.OpenCodeLauncher.exe" "OpenCodeAvalonia.OpenCodeLauncher.dll" "OpenCodeAvalonia.OpenCodeLauncher.deps.json" "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json") do (
+    if not exist "%SIDECAR_TARGET_DIR%\%%~F" (
+        echo OpenCode launcher helper publish did not stage required file: %SIDECAR_TARGET_DIR%\%%~F 1>&2
+        popd >nul
+        exit /b 1
+    )
 )
 
 if "%~1"=="" (

@@ -493,6 +493,19 @@ internal static class OpenCodeRuntimeSidecarResolver
             $"Could not resolve managed WSL host executable. Expected '{system32}' or '{sysnative}'; ambient PATH lookup is not used.");
     }
 
+    internal static string ResolveWslHostWorkingDirectory(string wslExecutablePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(wslExecutablePath);
+
+        var directory = Path.GetDirectoryName(wslExecutablePath);
+        if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+        {
+            return directory;
+        }
+
+        return OpenCodeServerProcess.ResolveNeutralSidecarStartupDirectory();
+    }
+
     private static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateProvenance(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
@@ -710,7 +723,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         yield return Path.Combine(root, asset.ExecutableName);
         yield return Path.Combine(root, asset.RuntimeIdentifier, asset.ExecutableName);
         yield return Path.Combine(root, "runtimes", asset.RuntimeIdentifier, "native", asset.ExecutableName);
-        yield return Path.Combine(root, "opencode-runtime", asset.RuntimeIdentifier, asset.ExecutableName);
     }
 
     private static void EnsureExecutablePermissions(string executablePath)

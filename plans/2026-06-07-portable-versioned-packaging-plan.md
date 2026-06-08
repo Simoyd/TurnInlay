@@ -2,6 +2,10 @@
 
 Date: 2026-06-07
 
+## Supersession Note
+
+The portable package runtime asset layout details in this plan are historical after `plans/2026-06-08-portable-runtime-layout-plan.md`. Current product/runtime/package behavior uses `runtimes/<rid>/native` for package assets and does not emit, require, or probe the old `opencode-runtime/linux-x64` package layout.
+
 ## Status
 
 - Phase: required package release-ID argument and marker validation patched in task worktree; focused SampleHost marker/settings tests and bash parse/early-fail checks passed in this lane; live Windows CMD/PowerShell/package execution and manual Windows/GUI/WSL proof remain pending/not authorized
@@ -62,6 +66,7 @@ Provide a simple versioned release/dev operating model so the operator can:
 
 - Default the first artifact to a `win-x64` self-contained, folder-based `dotnet publish` output zipped afterward. This best matches the user's "extract and run" goal and avoids requiring an installed .NET 10 runtime.
 - Do not use single-file, trimming, Native AOT, installer, MSIX, MSI, or auto-update infrastructure for the first slice. Loose folder output keeps app-local native sidecars, managed WSL assets, notes, and artifact inspection straightforward.
+- 2026-06-08 supersession note: the user later chose the smaller installed-.NET tradeoff in `plans/2026-06-08-framework-dependent-portable-package-plan.md`; current package scripts now target framework-dependent `win-x64` extracted-folder ZIPs instead of the self-contained default recorded by this historical plan.
 - Keep the ZIP separate from product NuGet packages. Product packages under `src/` remain packable; sample hosts stay `IsPackable=false`.
 - Align app assembly metadata with product package versioning. `Directory.Build.props` currently sets `PackageVersion` for product packages but sample hosts do not have an explicit app/file/informational version source. Implementation should add a narrow shared version source or generated manifest so the EXE/package notes can report `0.1.0-preview.1` plus commit identity.
 - Keep commit/build metadata in the portable ZIP filename, manifest, notes, and `InformationalVersion`, not as a NuGet package identity requirement. NuGet package version remains SemVer prerelease.

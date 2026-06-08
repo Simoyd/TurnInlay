@@ -1,4 +1,5 @@
 using Avalonia.Headless;
+using Avalonia.Threading;
 
 namespace OpenCodeAvalonia.Testing;
 
@@ -11,25 +12,18 @@ internal sealed class SharedHeadlessTestSession : IDisposable
     private bool _headlessSessionSemaphoreHeld;
 
     public SharedHeadlessTestSession(Type applicationType)
-        : this(applicationType, isolationLevel: null)
+        : this(applicationType, AvaloniaTestIsolationLevel.PerTest)
     {
     }
 
     public SharedHeadlessTestSession(Type applicationType, AvaloniaTestIsolationLevel isolationLevel)
-        : this(applicationType, (AvaloniaTestIsolationLevel?)isolationLevel)
-    {
-    }
-
-    private SharedHeadlessTestSession(Type applicationType, AvaloniaTestIsolationLevel? isolationLevel)
     {
         _headlessSessionSemaphore = GetInProcessHeadlessSessionSemaphore();
         _headlessSessionSemaphore.Wait();
         _headlessSessionSemaphoreHeld = true;
         try
         {
-            _session = isolationLevel is { } level
-                ? HeadlessUnitTestSession.StartNew(applicationType, level)
-                : HeadlessUnitTestSession.StartNew(applicationType);
+            _session = HeadlessUnitTestSession.StartNew(applicationType, isolationLevel);
         }
         catch
         {
@@ -38,7 +32,75 @@ internal sealed class SharedHeadlessTestSession : IDisposable
         }
     }
 
-    public HeadlessUnitTestSession Session => _session;
+    public async Task Dispatch(Action action, CancellationToken cancellationToken)
+    {
+        await _session.Dispatch(
+            async () =>
+            {
+                try
+                {
+                    action();
+                    return true;
+                }
+                finally
+                {
+                    await DrainDispatcherAsync();
+                }
+            },
+            cancellationToken);
+    }
+
+    public async Task Dispatch(Func<Task> action, CancellationToken cancellationToken)
+    {
+        await _session.Dispatch(
+            async () =>
+            {
+                try
+                {
+                    await action();
+                    return true;
+                }
+                finally
+                {
+                    await DrainDispatcherAsync();
+                }
+            },
+            cancellationToken);
+    }
+
+    public Task<T> Dispatch<T>(Func<T> action, CancellationToken cancellationToken)
+    {
+        return _session.Dispatch(
+            async () =>
+            {
+                try
+                {
+                    return action();
+                }
+                finally
+                {
+                    await DrainDispatcherAsync();
+                }
+            },
+            cancellationToken);
+    }
+
+    public Task<T> Dispatch<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        return _session.Dispatch(
+            async () =>
+            {
+                try
+                {
+                    return await action();
+                }
+                finally
+                {
+                    await DrainDispatcherAsync();
+                }
+            },
+            cancellationToken);
+    }
 
     public void Dispose()
     {
@@ -79,5 +141,12 @@ internal sealed class SharedHeadlessTestSession : IDisposable
             AppDomain.CurrentDomain.SetData(HeadlessSessionSemaphoreKey, created);
             return created;
         }
+    }
+
+    private static async Task DrainDispatcherAsync()
+    {
+        // UI thread required: drain queued render/layout continuations before PerTest isolation tears down
+        // the headless dispatcher. Leaving those jobs queued can bind the next compositor to stale state.
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
     }
 }

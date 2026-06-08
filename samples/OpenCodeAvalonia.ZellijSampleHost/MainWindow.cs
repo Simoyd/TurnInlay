@@ -1849,13 +1849,6 @@ public sealed class MainWindow : Window
                 return false;
             }
 
-            if (IsPrimaryWorkspace(tab))
-            {
-                RequestRender("workspace removal blocked");
-                _statusText = $"Remove blocked for primary workspace {tab.Title}; new workspaces copy its default model.";
-                return false;
-            }
-
             if (tab.Panes.Any(pane => pane.IsOperationInProgress))
             {
                 RequestRender("workspace removal blocked");
@@ -1937,7 +1930,13 @@ public sealed class MainWindow : Window
 
             var removedTitle = tab.Title;
             var activeTab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+            var removedPrimaryWorkspace = IsPrimaryWorkspace(tab);
             _tabs.RemoveAt(tabIndex);
+            if (removedPrimaryWorkspace)
+            {
+                _primaryWorkspaceId = _tabs[Math.Min(tabIndex, _tabs.Count - 1)].Id;
+            }
+
             if (ReferenceEquals(activeTab, tab))
             {
                 _activeTabIndex = Math.Min(tabIndex, _tabs.Count - 1);
@@ -2560,11 +2559,15 @@ public sealed class MainWindow : Window
                 .Select(assignment => assignment.Pane.Id)
                 .ToHashSet(StringComparer.Ordinal);
             DetachMountedPaneControlsExcept(visiblePaneIds);
+            PrunePaneSlotHostsExcept(visiblePaneIds);
             var layoutFingerprint = CreateLayoutFingerprint(CurrentArrangement.Root);
-            if (!string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
+            if (TryCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments))
+            {
+                _paneGridLayoutFingerprint = layoutFingerprint;
+            }
+            else if (!string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
                 || !TryRefreshExistingPaneSlots(paneSlotAssignments))
             {
-                _paneSlotHosts.Clear();
                 _paneGrid.Children.Clear();
                 _paneGrid.RowDefinitions.Clear();
                 _paneGrid.ColumnDefinitions.Clear();
@@ -2660,7 +2663,6 @@ public sealed class MainWindow : Window
         var tabId = tab.Id;
         var isActive = string.Equals(ActiveTab.Id, tabId, StringComparison.Ordinal);
         var removalPending = IsWorkspaceRemovalPending(tab);
-        var isPrimaryWorkspace = IsPrimaryWorkspace(tab);
         var icon = ZellijWorkspaceIconCatalog.Resolve(tab.WorkspaceIconId);
         var titleText = new TextBlock
         {
@@ -2709,7 +2711,7 @@ public sealed class MainWindow : Window
 
         var removeButton = new HoldToCloseButton
         {
-            IsEnabled = _tabs.Count > 1 && !isPrimaryWorkspace && !removalPending,
+            IsEnabled = _tabs.Count > 1 && !removalPending,
             Margin = new Thickness(2, 0, 3, 0),
         };
         removeButton.Classes.Add("zellijWorkspaceHoldClose");
@@ -2717,15 +2719,11 @@ public sealed class MainWindow : Window
         removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
         var removeTip = removalPending
             ? $"Workspace removal is already pending for {tab.Title}."
-            : isPrimaryWorkspace
-            ? "Primary workspace cannot be removed because new workspaces copy its default model."
             : _tabs.Count > 1
             ? $"Hold X, Space, or Enter to remove {tab.Title}."
             : "At least one workspace is required.";
         AutomationProperties.SetName(removeButton, removalPending
             ? $"Removing workspace {tab.Title}"
-            : isPrimaryWorkspace
-            ? $"Cannot remove primary workspace {tab.Title}"
             : _tabs.Count > 1
             ? $"Hold to remove workspace {tab.Title}"
             : $"Cannot remove final workspace {tab.Title}");
@@ -3333,6 +3331,208 @@ public sealed class MainWindow : Window
         return true;
     }
 
+    private bool TryCommitStablePaneGridLayout(ZellijResolvedNode root, IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    {
+        if (ContainsStackedNode(root))
+        {
+            return false;
+        }
+
+        var placements = CreatePaneSlotPlacements(root);
+        if (placements.Count != visiblePanes.Count)
+        {
+            return false;
+        }
+
+        var visiblePaneIds = placements
+            .Select(placement => placement.Assignment.Pane.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var child in _paneGrid.Children)
+        {
+            if (child is not Border host
+                || !_paneSlotHosts.Any(slot => ReferenceEquals(slot.Value, host) && visiblePaneIds.Contains(slot.Key)))
+            {
+                return false;
+            }
+        }
+
+        var columns = CreateSortedBoundaries(placements.SelectMany(static placement => new[] { placement.Rect.Left, placement.Rect.Right }));
+        var rows = CreateSortedBoundaries(placements.SelectMany(static placement => new[] { placement.Rect.Top, placement.Rect.Bottom }));
+        if (columns.Count < 2 || rows.Count < 2)
+        {
+            return false;
+        }
+
+        _paneGrid.ColumnDefinitions.Clear();
+        for (var i = 0; i < columns.Count - 1; i++)
+        {
+            _paneGrid.ColumnDefinitions.Add(new ColumnDefinition(CreateSegmentGridLength(columns[i], columns[i + 1])));
+        }
+
+        _paneGrid.RowDefinitions.Clear();
+        for (var i = 0; i < rows.Count - 1; i++)
+        {
+            _paneGrid.RowDefinitions.Add(new RowDefinition(CreateSegmentGridLength(rows[i], rows[i + 1])));
+        }
+
+        foreach (var placement in placements)
+        {
+            var pane = FindPane(placement.Assignment.Pane.Id);
+            var host = EnsurePaneSlotHost(pane, placement.Assignment);
+            if (host.Parent is null)
+            {
+                _paneGrid.Children.Add(host);
+            }
+            else if (!ReferenceEquals(host.Parent, _paneGrid))
+            {
+                return false;
+            }
+
+            var column = FindBoundaryIndex(columns, placement.Rect.Left);
+            var columnEnd = FindBoundaryIndex(columns, placement.Rect.Right);
+            var row = FindBoundaryIndex(rows, placement.Rect.Top);
+            var rowEnd = FindBoundaryIndex(rows, placement.Rect.Bottom);
+            Grid.SetColumn(host, column);
+            Grid.SetColumnSpan(host, Math.Max(1, columnEnd - column));
+            Grid.SetRow(host, row);
+            Grid.SetRowSpan(host, Math.Max(1, rowEnd - row));
+        }
+
+        return true;
+    }
+
+    private Border EnsurePaneSlotHost(ZellijSamplePane pane, ZellijPaneAssignment assignment)
+    {
+        if (!_paneSlotHosts.TryGetValue(pane.Id, out var host))
+        {
+            host = new Border
+            {
+                Focusable = false,
+            };
+            _paneSlotHosts[pane.Id] = host;
+        }
+
+        AutomationProperties.SetName(host, $"Sample pane slot {pane.Title}");
+        RefreshPaneSlotContent(host, pane, assignment);
+        return host;
+    }
+
+    private static bool ContainsStackedNode(ZellijResolvedNode node)
+    {
+        if (node.IsStacked)
+        {
+            return true;
+        }
+
+        return node.Children.Any(ContainsStackedNode);
+    }
+
+    private static IReadOnlyList<PaneSlotPlacement> CreatePaneSlotPlacements(ZellijResolvedNode root)
+    {
+        var placements = new List<PaneSlotPlacement>();
+        AppendPaneSlotPlacements(root, new PaneSlotRect(0d, 0d, 1d, 1d), placements);
+        return placements;
+    }
+
+    private static void AppendPaneSlotPlacements(ZellijResolvedNode node, PaneSlotRect rect, List<PaneSlotPlacement> placements)
+    {
+        if (node.Assignment is not null)
+        {
+            placements.Add(new PaneSlotPlacement(node.Assignment, rect));
+            return;
+        }
+
+        if (node.Children.Count == 0)
+        {
+            return;
+        }
+
+        var weights = CreateSiblingWeights(node.Children);
+        var totalWeight = weights.Sum();
+        if (totalWeight <= 0d)
+        {
+            return;
+        }
+
+        var cursor = node.SplitDirection == ZellijSplitDirection.Horizontal ? rect.Top : rect.Left;
+        var totalSpan = node.SplitDirection == ZellijSplitDirection.Horizontal ? rect.Bottom - rect.Top : rect.Right - rect.Left;
+        for (var i = 0; i < node.Children.Count; i++)
+        {
+            var childSpan = totalSpan * (weights[i] / totalWeight);
+            var childRect = node.SplitDirection == ZellijSplitDirection.Horizontal
+                ? new PaneSlotRect(rect.Left, cursor, rect.Right, cursor + childSpan)
+                : new PaneSlotRect(cursor, rect.Top, cursor + childSpan, rect.Bottom);
+            AppendPaneSlotPlacements(node.Children[i], childRect, placements);
+            cursor += childSpan;
+        }
+    }
+
+    private static double[] CreateSiblingWeights(IReadOnlyList<ZellijResolvedNode> children)
+    {
+        var weights = new double[children.Count];
+        var explicitTotal = 0d;
+        var unsizedCount = 0;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (children[i].SizePercent is > 0)
+            {
+                explicitTotal += children[i].SizePercent!.Value;
+            }
+            else
+            {
+                unsizedCount++;
+            }
+        }
+
+        if (explicitTotal == 0d)
+        {
+            Array.Fill(weights, 1d);
+            return weights;
+        }
+
+        var unsizedWeight = unsizedCount > 0 && explicitTotal < 100d
+            ? (100d - explicitTotal) / unsizedCount
+            : 1d;
+        for (var i = 0; i < children.Count; i++)
+        {
+            weights[i] = children[i].SizePercent is > 0 ? children[i].SizePercent!.Value : unsizedWeight;
+        }
+
+        return weights;
+    }
+
+    private static IReadOnlyList<double> CreateSortedBoundaries(IEnumerable<double> values)
+    {
+        var boundaries = new List<double>();
+        foreach (var value in values.OrderBy(static candidate => candidate))
+        {
+            if (boundaries.Count == 0 || Math.Abs(boundaries[^1] - value) > 0.000_001d)
+            {
+                boundaries.Add(value);
+            }
+        }
+
+        return boundaries;
+    }
+
+    private static int FindBoundaryIndex(IReadOnlyList<double> boundaries, double value)
+    {
+        for (var i = 0; i < boundaries.Count; i++)
+        {
+            if (Math.Abs(boundaries[i] - value) <= 0.000_001d)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static GridLength CreateSegmentGridLength(double start, double end)
+    {
+        return new GridLength(Math.Max(0.000_001d, end - start), GridUnitType.Star);
+    }
+
     private static string CreateLayoutFingerprint(ZellijResolvedNode node)
     {
         var builder = new StringBuilder();
@@ -3472,14 +3672,66 @@ public sealed class MainWindow : Window
     private Control BuildPanePlaceholderSlot(ZellijPaneAssignment assignment)
     {
         var pane = FindPane(assignment.Pane.Id);
+        if (_paneSlotHosts.TryGetValue(pane.Id, out var existingHost))
+        {
+            DetachSlotHostFromParent(existingHost);
+            AutomationProperties.SetName(existingHost, $"Sample pane slot {pane.Title}");
+            if (existingHost.Child is OpenCodeControl)
+            {
+                _mountedPaneControls.Remove(pane.Id);
+            }
+
+            existingHost.Child = BuildPanePlaceholder(pane, assignment);
+            return existingHost;
+        }
+
         var host = new Border
         {
-            Child = BuildPanePlaceholder(pane, assignment),
             Focusable = false,
         };
         AutomationProperties.SetName(host, $"Sample pane slot {pane.Title}");
+        host.Child = BuildPanePlaceholder(pane, assignment);
         _paneSlotHosts[pane.Id] = host;
         return host;
+    }
+
+    private static void DetachSlotHostFromParent(Border host)
+    {
+        switch (host.Parent)
+        {
+            case Panel parentPanel:
+                parentPanel.Children.Remove(host);
+                break;
+            case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, host):
+                parentDecorator.Child = null;
+                break;
+            case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, host):
+                parentContentControl.Content = null;
+                break;
+        }
+    }
+
+    private void RefreshPaneSlotContent(Border host, ZellijSamplePane pane, ZellijPaneAssignment assignment)
+    {
+        if (ShouldKeepPanePlaceholder(pane))
+        {
+            if (host.Child is OpenCodeControl)
+            {
+                _mountedPaneControls.Remove(pane.Id);
+            }
+
+            host.Child = BuildPanePlaceholder(pane, assignment);
+            return;
+        }
+
+        if (ReferenceEquals(host.Child, pane.Control))
+        {
+            UpdateMountedPaneControl(pane, assignment);
+            _mountedPaneControls[pane.Id] = pane.Control;
+            return;
+        }
+
+        host.Child = BuildPanePlaceholder(pane, assignment);
     }
 
     private Control BuildPanePlaceholder(ZellijSamplePane pane, ZellijPaneAssignment assignment)
@@ -3831,6 +4083,25 @@ public sealed class MainWindow : Window
 
             DetachControl(mounted.Value);
             _mountedPaneControls.Remove(mounted.Key);
+        }
+    }
+
+    private void PrunePaneSlotHostsExcept(IReadOnlySet<string> keepPaneIds)
+    {
+        foreach (var slot in _paneSlotHosts.ToArray())
+        {
+            if (keepPaneIds.Contains(slot.Key))
+            {
+                continue;
+            }
+
+            if (slot.Value.Child is OpenCodeControl control)
+            {
+                DetachControl(control);
+            }
+
+            DetachSlotHostFromParent(slot.Value);
+            _paneSlotHosts.Remove(slot.Key);
         }
     }
 
@@ -6126,6 +6397,10 @@ public sealed class MainWindow : Window
     private sealed record FocusRestoreTarget(FocusRestoreTargetKind Kind, string ScopeId, string? ItemId);
 
     private sealed record RenderHydrationItem(string PaneId, ZellijPaneAssignment Assignment, CancellationToken CancellationToken);
+
+    private readonly record struct PaneSlotRect(double Left, double Top, double Right, double Bottom);
+
+    private sealed record PaneSlotPlacement(ZellijPaneAssignment Assignment, PaneSlotRect Rect);
 
     private async Task ShowAddWorkspaceAsync()
     {

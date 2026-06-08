@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -29,18 +30,18 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         ? "OpenCodeAvalonia"
         : "opencodeavalonia";
 
-    private readonly HeadlessUnitTestSession _session;
+    private readonly SharedHeadlessTestSession _session;
 
     public ZellijSampleHostTests(HeadlessFixture fixture)
     {
-        _session = fixture.Headless.Session;
+        _session = fixture.Headless;
     }
 
     public sealed class HeadlessFixture : IDisposable
     {
         internal SharedHeadlessTestSession Headless { get; } = new(
             typeof(HeadlessZellijSampleHostTestApp),
-            AvaloniaTestIsolationLevel.PerAssembly);
+            AvaloniaTestIsolationLevel.PerTest);
 
         public void Dispose()
         {
@@ -4006,7 +4007,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Empty(FindButtons(window, "Edit active workspace path"));
             Assert.Empty(FindButtons(window, "Edit workspace path for Workspace A"));
             var selectWorkspaceA = FindButton(window, "Select workspace Workspace A");
-            var removeWorkspaceA = FindButton(window, "Cannot remove primary workspace Workspace A");
+            var removeWorkspaceA = FindButton(window, "Hold to remove workspace Workspace A");
             var selectWorkspaceB = FindButton(window, "Select workspace Workspace B");
             var removeWorkspaceB = FindButton(window, "Hold to remove workspace Workspace B");
             var addWorkspace = FindButton(window, "Add workspace");
@@ -4032,6 +4033,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model...", "Workspace icon" }, GetWorkspaceMenuItems(selectWorkspaceA).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Equal(new[] { localWorkspaceLabel, "Rename workspace", "Change workspace path", "Change default model...", "Workspace icon" }, GetWorkspaceMenuItems(selectWorkspaceB).Select(item => item.Header).Cast<string>().ToArray());
             Assert.Contains("zellijWorkspaceHoldClose", removeWorkspaceA.Classes);
+            Assert.True(removeWorkspaceA.IsEnabled);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, removeWorkspaceA.Height);
             Assert.NotNull(ToolTip.GetTip(removeWorkspaceA));
@@ -4126,7 +4128,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain("zellijWorkspaceDividerAfter", Assert.IsType<Border>(headerButtons.Children[0]).Classes);
             Assert.DoesNotContain("zellijWorkspaceDividerAfter", Assert.IsType<Border>(headerButtons.Children[1]).Classes);
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -4475,7 +4477,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("zellijChromeButton", FindButton(window, "Select workspace Workspace A").Classes);
             Assert.Contains("zellijWorkspaceSelect", FindButton(window, "Select workspace Workspace A").Classes);
             Assert.Empty(FindButtons(window, "Open workspace menu for Workspace A"));
-            Assert.Contains("zellijWorkspaceHoldClose", FindButton(window, "Cannot remove primary workspace Workspace A").Classes);
+            Assert.Contains("zellijWorkspaceHoldClose", FindButton(window, "Hold to remove workspace Workspace A").Classes);
             var longSelectButton = FindButton(window, $"Select workspace {longWorkspaceTitle}");
             var longRemoveButton = FindButton(window, $"Hold to remove workspace {longWorkspaceTitle}");
             var longTitleText = Assert.IsType<TextBlock>(longSelectButton.Content);
@@ -4534,7 +4536,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
             Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -5562,6 +5564,74 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(GetMountedPaneIds(window), id => id.StartsWith("a-", StringComparison.Ordinal));
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddAndRemovePaneReuseMountedHostsForUnchangedVisibleControls()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            try
+            {
+                StubSeededPaneLifecycle(window);
+                window.Show();
+                await WaitForDefaultStartupAsync(window);
+                await WaitForRenderHydrationAsync(window);
+
+                var operatorPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
+                var reviewerPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
+                var operatorHost = Assert.IsType<Border>(operatorPane.Control.Parent);
+                var reviewerHost = Assert.IsType<Border>(reviewerPane.Control.Parent);
+                var operatorAttached = 0;
+                var operatorDetached = 0;
+                var reviewerAttached = 0;
+                var reviewerDetached = 0;
+                operatorPane.Control.AttachedToVisualTree += (_, _) => operatorAttached++;
+                operatorPane.Control.DetachedFromVisualTree += (_, _) => operatorDetached++;
+                reviewerPane.Control.AttachedToVisualTree += (_, _) => reviewerAttached++;
+                reviewerPane.Control.DetachedFromVisualTree += (_, _) => reviewerDetached++;
+
+                var addedPane = Assert.IsType<ZellijSamplePane>(window.AddPaneToActiveTab());
+                StubPaneLifecycle(addedPane);
+                await WaitForRenderHydrationAsync(window);
+                await WaitUntilAsync(() => window.GetVisualDescendants().OfType<OpenCodeControl>().Contains(addedPane.Control));
+
+                Assert.Same(operatorHost, operatorPane.Control.Parent);
+                Assert.Same(reviewerHost, reviewerPane.Control.Parent);
+                Assert.Equal(0, operatorDetached);
+                Assert.Equal(0, operatorAttached);
+                Assert.Equal(0, reviewerDetached);
+                Assert.Equal(0, reviewerAttached);
+                Assert.Contains(operatorPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(reviewerPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(addedPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+                await window.ClosePaneAsync(addedPane.Id);
+                await WaitForRenderHydrationAsync(window);
+
+                Assert.Same(operatorHost, operatorPane.Control.Parent);
+                Assert.Same(reviewerHost, reviewerPane.Control.Parent);
+                Assert.Equal(0, operatorDetached);
+                Assert.Equal(0, operatorAttached);
+                Assert.Equal(0, reviewerDetached);
+                Assert.Equal(0, reviewerAttached);
+                Assert.Contains(operatorPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(reviewerPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.DoesNotContain(addedPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+            }
+            finally
+            {
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+            }
+
             return true;
         }, CancellationToken.None);
     }
@@ -7555,6 +7625,82 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task RestoredSingleWorkspaceCanAddSecondRemoveOriginalThenFinalRemovalIsBlocked()
+    {
+        using var originalWorkspace = TemporaryDirectory.Create();
+        using var addedWorkspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "one-workspace-state.json");
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-original",
+            "tab-original",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-original",
+                    "Original Workspace",
+                    originalWorkspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [new ZellijSampleShellPaneState("original-1", "Operator", null, null)]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(originalWorkspace.Path, statePath, RecoverShellState: true));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            var originalTab = Assert.Single(window.Tabs);
+            var originalFinalRemove = Assert.IsType<HoldToCloseButton>(FindButton(window, "Cannot remove final workspace Original Workspace"));
+            Assert.False(originalFinalRemove.IsEnabled);
+            Assert.False(await window.RemoveWorkspaceAsync(originalTab.Id));
+
+            var addedTab = window.AddWorkspace("Workspace B", addedWorkspace.Path);
+            Assert.NotNull(addedTab);
+            StubPaneLifecycle(addedTab.Panes[0]);
+            await WaitUntilAsync(() => addedTab.Panes[0].IsStarted);
+
+            Assert.Equal(2, window.Tabs.Count);
+            Assert.Same(originalTab, window.Tabs[0]);
+            Assert.Same(addedTab, window.Tabs[1]);
+            var originalRemove = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to remove workspace Original Workspace"));
+            Assert.True(originalRemove.IsEnabled);
+
+            var shutdowns = new List<string>();
+            foreach (var pane in originalTab.Panes)
+            {
+                pane.ShutdownControlAsync = (_, _) =>
+                {
+                    shutdowns.Add(pane.Id);
+                    return Task.CompletedTask;
+                };
+            }
+
+            originalRemove.BeginHoldForTesting();
+            await WaitUntilAsync(() => window.Tabs.Count == 1);
+
+            Assert.Equal(originalTab.Panes.Select(pane => pane.Id), shutdowns);
+            var remaining = Assert.Single(window.Tabs);
+            Assert.Same(addedTab, remaining);
+            Assert.DoesNotContain(originalTab, window.Tabs);
+            Assert.Equal(addedTab.Id, window.ActiveTab.Id);
+            Assert.Equal(addedTab.Id, window.ExportShellStateForTesting().PrimaryWorkspaceId);
+            var finalRemove = Assert.IsType<HoldToCloseButton>(FindButton(window, "Cannot remove final workspace Workspace B"));
+            Assert.False(finalRemove.IsEnabled);
+            Assert.False(await window.RemoveWorkspaceAsync(addedTab.Id));
+            Assert.Contains("at least one workspace is required", window.StatusText, StringComparison.Ordinal);
+
+            await CloseShownWindowAndDrainAsync(window);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkspaceRemovalHoldShutsDownStartedPanesAndDisablesFinalWorkspaceRemoval()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -7565,7 +7711,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             StubSeededPaneLifecycle(window);
             window.Show();
             await WaitForDefaultStartupAsync(window);
-            var removedTab = window.Tabs[1];
+            var removedTab = window.Tabs[0];
             var shutdowns = new List<string>();
             foreach (var pane in removedTab.Panes)
             {
@@ -7576,19 +7722,21 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 };
             }
 
-            var removeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to remove workspace Workspace B"));
+            var removeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to remove workspace Workspace A"));
+            Assert.True(removeButton.IsEnabled);
             removeButton.BeginHoldForTesting();
 
             await WaitUntilAsync(() => window.Tabs.Count == 1);
 
             Assert.Equal(removedTab.Panes.Select(pane => pane.Id), shutdowns);
-            Assert.Equal("Workspace A", window.ActiveTab.Title);
+            Assert.Equal("Workspace B", window.ActiveTab.Title);
             Assert.DoesNotContain(removedTab, window.Tabs);
-            var finalRemove = Assert.IsType<HoldToCloseButton>(FindButton(window, "Cannot remove primary workspace Workspace A"));
+            var finalRemove = Assert.IsType<HoldToCloseButton>(FindButton(window, "Cannot remove final workspace Workspace B"));
             Assert.False(finalRemove.IsEnabled);
-            Assert.Contains("Removed workspace Workspace B", window.StatusText, StringComparison.Ordinal);
+            Assert.False(await window.RemoveWorkspaceAsync(window.ActiveTab.Id));
+            Assert.Contains("at least one workspace is required", window.StatusText, StringComparison.Ordinal);
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -7683,19 +7831,24 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => third.Panes[0].IsStarted);
 
             window.SelectTab(2);
-            Assert.False(await window.RemoveWorkspaceAsync(window.Tabs[0].Id));
-            Assert.Contains("primary workspace", window.StatusText, StringComparison.OrdinalIgnoreCase);
-            Assert.True(await window.RemoveWorkspaceAsync(window.Tabs[1].Id));
+            var originalFirstTab = window.Tabs[0];
+            var originalSecondTab = window.Tabs[1];
+            Assert.True(await window.RemoveWorkspaceAsync(originalFirstTab.Id));
 
             Assert.Equal("Workspace 3", window.ActiveTab.Title);
             Assert.Equal(2, window.Tabs.Count);
+            Assert.DoesNotContain(originalFirstTab, window.Tabs);
+            Assert.Equal(originalSecondTab.Id, window.ExportShellStateForTesting().PrimaryWorkspaceId);
 
             Assert.True(await window.RemoveWorkspaceAsync(window.ActiveTab.Id));
 
-            Assert.Equal("Workspace A", window.ActiveTab.Title);
+            Assert.Equal("Workspace B", window.ActiveTab.Title);
             Assert.Equal(1, window.Tabs.Count);
+            Assert.Equal(originalSecondTab.Id, window.ExportShellStateForTesting().PrimaryWorkspaceId);
+            Assert.False(await window.RemoveWorkspaceAsync(window.ActiveTab.Id));
+            Assert.Contains("at least one workspace is required", window.StatusText, StringComparison.Ordinal);
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -10128,6 +10281,25 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             () => window.RenderGenerationForTesting != generation || window.HydratedRenderGenerationForTesting >= generation,
             TimeSpan.FromSeconds(30));
         await Task.Delay(10);
+    }
+
+    private static async Task CloseShownWindowAndDrainAsync(Window window)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnClosed(object? sender, EventArgs e) => closed.TrySetResult();
+
+        window.Closed += OnClosed;
+        try
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+        finally
+        {
+            window.Closed -= OnClosed;
+        }
     }
 
     private static T FindControl<T>(Control root, string automationName)

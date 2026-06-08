@@ -53,6 +53,24 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
+    public void WslHostProcessWorkingDirectoryUsesExecutableDirectoryWhenAvailable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "oca-wsl-host-cwd-" + Guid.NewGuid().ToString("N"));
+        var system32 = Path.Combine(root, "Windows", "System32");
+        Directory.CreateDirectory(system32);
+        var wslExe = Path.Combine(system32, "wsl.exe");
+        File.WriteAllText(wslExe, string.Empty);
+        try
+        {
+            Assert.Equal(system32, OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void BinaryLaunchUsesEnvironmentRootOwnedSidecarConfigDataCacheStateAndPluginMetadata()
     {
         var root = Path.Combine(Path.GetTempPath(), "oca-runtime-test-" + Guid.NewGuid().ToString("N"));

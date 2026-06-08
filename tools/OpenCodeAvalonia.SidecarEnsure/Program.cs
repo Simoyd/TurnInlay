@@ -301,7 +301,7 @@ internal static class Program
         }
 
         var packageSource = await ResolveManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, devVersion, layout, parentGitlink).ConfigureAwait(false);
-        var packageDirectory = Path.Combine(targetDirectory, "opencode-runtime", ManagedWslRuntimeIdentifier);
+        var packageDirectory = Path.Combine(targetDirectory, "runtimes", ManagedWslRuntimeIdentifier, "native");
         var archivePath = Path.Combine(packageDirectory, layout.AssetName);
         var manifestPath = Path.Combine(packageDirectory, ManagedWslPackageManifestFileName);
 
@@ -2443,7 +2443,7 @@ Options:
   --repo-root                    Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
   --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.16.2-avalonia.dev.
   --force                        Rebuild even when cache stamp and executable hash are current.
-  --include-managed-wsl-package  Also emit opencode-runtime/linux-x64 archive/manifest for packaged Ubuntu WSL use.
+  --include-managed-wsl-package  Also emit runtimes/linux-x64/native archive/manifest for packaged Ubuntu WSL use.
   --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.
   --managed-wsl-package-source   Trusted raw Linux-x64 opencode executable source to package. Archive sources are rejected. If omitted, the stamped repo-local linux-x64 dev cache is reused or auto-built from WSL build tools.
   --managed-wsl-build-distro     Ubuntu WSL 2 distro to use for auto-building the default linux-x64 package source. If omitted, the WSL checkout distro, default Ubuntu, or sole Ubuntu distro is selected conservatively.

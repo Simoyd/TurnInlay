@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: Zellij headless fast-suite triage complete. Parent `HEAD:upstream/opencode` records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and that commit is published/fetchable from `https://github.com/Simoyd/opencode.git` branch `avalonia/opencode-1-16-2`.
+- Phase: Latest `origin/dev` merge validation complete. Parent `HEAD:upstream/opencode` records final upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`, and that commit is published/fetchable from `https://github.com/Simoyd/opencode.git` branch `avalonia/opencode-1-16-2`.
 - Last updated: 2026-06-08.
-- Current confidence: high for target/ref selection, upstream route/typecheck proof, upstream fetchability, current-RID `1.16.2-avalonia.dev` artifact proof from committed parent state, and clean parent `Speed!=Slow` validation after a narrow headless test-infrastructure fix.
-- Next action: create the local follow-up parent handoff commit for this triage lane; keep release-asset/provenance claims blocked until separately published/proven.
+- Current confidence: high for target/ref selection, upstream route/typecheck proof, upstream fetchability, current-RID `1.16.2-avalonia.dev` artifact proof from committed parent state, clean parent `Speed!=Slow` validation after the headless test-infrastructure fixes, and post-merge build/fast/runtime-risk validation after integrating `origin/dev` commit `96dea5aa828ab36ac630caee99100cbb7d5a4f6d`.
+- Next action: create the local parent merge handoff commit for the `origin/dev` integration lane; keep release-asset/provenance claims blocked until separately published/proven.
 
 ## Goal
 
@@ -351,6 +351,9 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - [x] Zellij headless triage lane reproduced the hydration failures at Zellij assembly scope and confirmed the changed `v1.16.2` sidecar source was not the cause; the update commit only changed Zellij test sidecar identity strings.
 - [x] Added a narrow headless test-infrastructure fix: serialize shared Avalonia.Headless sessions within a VSTest process, keep project-reference builds non-parallel, and give render-hydration waits a broad-run-safe timeout.
 - [x] Reran exact failed Zellij tests, the Zellij fast assembly, and the solution-level `Speed!=Slow` fast suite successfully after the fix.
+- [x] Fetched latest integration authority and merged `origin/dev` commit `96dea5aa828ab36ac630caee99100cbb7d5a4f6d` into task branch `ai/opencode-1-16-2-plan` inside the assigned worktree.
+- [x] Resolved merge conflicts in `docs/playbooks/test-selection.md` and `tests/OpenCodeAvalonia.Testing/SharedHeadlessTestSession.cs` by preserving `origin/dev`'s explicit `-m:1` fast-suite policy and dispatch/drain wrapper while preserving this branch's `BuildInParallel=false` and AppDomain-wide Avalonia.Headless semaphore safeguards.
+- [x] Ran post-merge hygiene checks, no-sidecar-ensure build, serialized fast suite, live current-RID `Risk=RuntimeSidecar` proof, and `Risk=RuntimePolling` successfully after the merge; the first sidecar-risk attempt failed only because the artifact root env var was relative and was rerun with the absolute path.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -474,3 +477,20 @@ Treat these as future/deferred unless needed to preserve current behavior or exp
 - Passed after fix: `git diff --check` returned no output; conflict-marker scan found no real merge markers, with the known false-positive Setext heading underline in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeMarkdownRendererTests.cs`.
 - Not applicable: upstream source changes, live sidecar rebuild, `Risk=RuntimeSidecar`, and `Risk=RuntimePolling`; this lane changed only parent test infrastructure/docs/plan and did not alter runtime sidecar behavior.
 - Blocked/not run: release asset/provenance proof remains blocked exactly as in the post-commit validation lane; no release publication, push, merge, cleanup, GUI launch, or interactive smoke was performed.
+
+## Validation For 2026-06-08 Merge From `origin/dev` Lane
+
+- Passed: preflight in assigned task worktree reported root `/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan`, branch `ai/opencode-1-16-2-plan`, and clean parent/submodule status before fetching and merging.
+- Passed/fetched: `git fetch origin` updated `origin/dev` to `96dea5aa828ab36ac630caee99100cbb7d5a4f6d`.
+- Required conflict resolution: `git merge --no-edit origin/dev` auto-merged the branch but conflicted in `docs/playbooks/test-selection.md` and `tests/OpenCodeAvalonia.Testing/SharedHeadlessTestSession.cs`.
+- Passed review gate: two read-only conflict-intent review lanes inspected `HEAD` `d3e6d3bffbe6c1d58b55bd056a0bb9f3a6ee97dd`, `MERGE_HEAD`/`origin/dev` `96dea5aa828ab36ac630caee99100cbb7d5a4f6d`, and common base `3c780c1a1bb9ee5d7be36a2e61ca0e88659459f2`; both recommended preserving remote `-m:1`/dispatch-drain fixes plus task-side `BuildInParallel=false`/AppDomain semaphore fixes.
+- Resolved: `docs/playbooks/test-selection.md` now documents explicit `-m:1` as the reliable solution-level fast-suite serialization and `BuildInParallel=false` as an additional repo-local project-reference guard.
+- Resolved: `SharedHeadlessTestSession` now combines the remote `PerTest` dispatch/drain wrapper with the task-side AppDomain-wide headless session semaphore lease and release-on-constructor-failure/dispose behavior.
+- Passed: no unresolved files remained after staging conflict resolutions.
+- Passed: post-resolution `git diff --check`, `git diff --cached --check`, and changed-file conflict-marker scans returned no output.
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` completed in `00:00:30.36` with `0 Warning(s)` and `0 Error(s)`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed Core.Tests `16`, Runtime.Tests `552`, Controls.Tests `343`, DebugHost.Tests `74`, ZellijSampleHost.Tests `265`, and LspBroker.Tests `13`.
+- Failed due command/env error, then rerun-qualified: first `Risk=RuntimeSidecar` attempt used relative `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native`; runtime tests resolved it under their bin directory and failed `11` artifact-root checks while passing `34` tests.
+- Passed: rerun `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=/home/operator/source/repos/worktrees/OpenCodeAvalonia-opencode-1-16-2-plan/samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native`, `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, isolated XDG/plugin roots under `/tmp/opencode/oca-opencode-1-16-2-merge-validation`, `-m:1`, and `-p:OpenCodeAvaloniaEnsureDevSidecar=false` passed Runtime.Tests `45`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` passed Runtime.Tests `2`.
+- Blocked/not run: release asset/provenance proof for `1.16.2-avalonia.20260608.1` remains blocked exactly as before this merge lane; no release publication, parent push, integration push, cleanup, GUI launch, or interactive smoke was performed.

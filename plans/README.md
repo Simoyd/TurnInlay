@@ -29,7 +29,7 @@ Plans are dated execution records. They are not automatically current authority 
 | RC broad research synthesis after WU1-5 | `plans/2026-05-03-rc-broad-research-synthesis-plan.md` |
 | Pre-manual-validation RC sequence for WU7/WU10, WU9, and WU8 | `plans/2026-05-21-pre-manual-validation-rc-sequence-plan.md` |
 | Pre-publication secret/local-data scan | `plans/2026-06-06-pre-publication-secret-local-data-scan-plan.md` |
-| Portable versioned extracted app packaging | `plans/2026-06-07-portable-versioned-packaging-plan.md` |
+| Portable versioned extracted app packaging | `plans/2026-06-07-portable-versioned-packaging-plan.md`; framework-dependent installed-.NET cleanup route in `plans/2026-06-08-framework-dependent-portable-package-plan.md`; current locked runtime asset layout cleanup in `plans/2026-06-08-portable-runtime-layout-plan.md` |
 | Transcript copy side-action bottom alignment | `plans/2026-05-01-transcript-copy-bottom-align-plan.md` |
 | Transcript message context actions and undo visual parity | `plans/2026-06-04-message-context-actions-undo-plan.md` |
 | Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
