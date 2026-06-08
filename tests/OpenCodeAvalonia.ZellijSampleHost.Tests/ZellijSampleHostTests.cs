@@ -5567,6 +5567,74 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task AddAndRemovePaneReuseMountedHostsForUnchangedVisibleControls()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            try
+            {
+                StubSeededPaneLifecycle(window);
+                window.Show();
+                await WaitForDefaultStartupAsync(window);
+                await WaitForRenderHydrationAsync(window);
+
+                var operatorPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
+                var reviewerPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
+                var operatorHost = Assert.IsType<Border>(operatorPane.Control.Parent);
+                var reviewerHost = Assert.IsType<Border>(reviewerPane.Control.Parent);
+                var operatorAttached = 0;
+                var operatorDetached = 0;
+                var reviewerAttached = 0;
+                var reviewerDetached = 0;
+                operatorPane.Control.AttachedToVisualTree += (_, _) => operatorAttached++;
+                operatorPane.Control.DetachedFromVisualTree += (_, _) => operatorDetached++;
+                reviewerPane.Control.AttachedToVisualTree += (_, _) => reviewerAttached++;
+                reviewerPane.Control.DetachedFromVisualTree += (_, _) => reviewerDetached++;
+
+                var addedPane = Assert.IsType<ZellijSamplePane>(window.AddPaneToActiveTab());
+                StubPaneLifecycle(addedPane);
+                await WaitForRenderHydrationAsync(window);
+                await WaitUntilAsync(() => window.GetVisualDescendants().OfType<OpenCodeControl>().Contains(addedPane.Control));
+
+                Assert.Same(operatorHost, operatorPane.Control.Parent);
+                Assert.Same(reviewerHost, reviewerPane.Control.Parent);
+                Assert.Equal(0, operatorDetached);
+                Assert.Equal(0, operatorAttached);
+                Assert.Equal(0, reviewerDetached);
+                Assert.Equal(0, reviewerAttached);
+                Assert.Contains(operatorPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(reviewerPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(addedPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+                await window.ClosePaneAsync(addedPane.Id);
+                await WaitForRenderHydrationAsync(window);
+
+                Assert.Same(operatorHost, operatorPane.Control.Parent);
+                Assert.Same(reviewerHost, reviewerPane.Control.Parent);
+                Assert.Equal(0, operatorDetached);
+                Assert.Equal(0, operatorAttached);
+                Assert.Equal(0, reviewerDetached);
+                Assert.Equal(0, reviewerAttached);
+                Assert.Contains(operatorPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.Contains(reviewerPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+                Assert.DoesNotContain(addedPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+            }
+            finally
+            {
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HiddenWorkspaceSessionActivityDoesNotRenderWorkspaceBadgeOrHydratePane()
     {
         using var workspace = TemporaryDirectory.Create();

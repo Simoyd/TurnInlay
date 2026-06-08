@@ -98,6 +98,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             var linuxWorkspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "LinuxWorkspacePathBox");
             var storageBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "StorageRootBox");
             var appendButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
+            var remountProbeButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RunRemountProbeButton");
             var copyButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "CopyDiagnosticsButton");
 
             Assert.Equal("Debug host runtime target", AutomationProperties.GetName(targetSelector));
@@ -106,10 +107,12 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             Assert.Equal("Linux workspace path", AutomationProperties.GetName(linuxWorkspaceBox));
             Assert.Equal("Debug host storage root", AutomationProperties.GetName(storageBox));
             Assert.Equal("Append visible context", AutomationProperties.GetName(appendButton));
+            Assert.Equal("Run OpenCodeControl remount performance probe", AutomationProperties.GetName(remountProbeButton));
             Assert.Equal("Copy redacted diagnostic JSON", AutomationProperties.GetName(copyButton));
             Assert.NotNull(ToolTip.GetTip(workspaceBox));
             Assert.NotNull(ToolTip.GetTip(linuxWorkspaceBox));
             Assert.NotNull(ToolTip.GetTip(appendButton));
+            Assert.Equal("Temporarily detach and reattach the existing OpenCodeControl to measure remount cost. Use after appending visible context or growing a transcript.", ToolTip.GetTip(remountProbeButton));
 
             var startupCopy = window.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
             Assert.Contains(startupCopy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
@@ -322,6 +325,95 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
             Assert.Equal(1, window.StartCount);
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("visible context append failed: no active session in test", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DebugHostRemountProbePreservesControlAndSessionAndLogsTiming()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var probeGateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var session = new RemountProbeTestSession();
+            var window = new RemountProbeTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false })
+            {
+                ProbeSchedulingDelay = () =>
+                {
+                    probeGateEntered.TrySetResult();
+                    return releaseProbe.Task;
+                },
+            };
+            window.Show();
+            await Task.Delay(50);
+            window.ControlSurface.Session = session;
+            var control = window.ControlSurface;
+            var parent = control.Parent;
+            var button = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RunRemountProbeButton");
+
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await probeGateEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.False(button.IsEnabled);
+            Assert.DoesNotContain(control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+            releaseProbe.SetResult();
+            await WaitUntilAsync(
+                () => window.DebugLogEntries.Any(entry => entry.Contains("remount probe completed", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Same(control, window.ControlSurface);
+            Assert.Same(session, window.ControlSurface.Session);
+            Assert.Same(parent, control.Parent);
+            Assert.True(button.IsEnabled);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("transcriptRows=2", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("activeSession=ses-remount-probe-test", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sameControl=True", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sameSession=True", StringComparison.Ordinal));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Name == "SampleStatusText"
+                && block.Text?.Contains("Remount probe completed", StringComparison.Ordinal) == true);
+
+            window.Close();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DebugHostRemountProbeReattachesControlWhenSchedulingWaitFails()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new RemountProbeTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false })
+            {
+                ProbeSchedulingDelay = () => throw new InvalidOperationException("probe scheduling fault"),
+            };
+            window.Show();
+            await Task.Delay(50);
+            var control = window.ControlSurface;
+            var parent = control.Parent;
+            var button = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RunRemountProbeButton");
+
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(
+                () => window.DebugLogEntries.Any(entry => entry.Contains("remount probe failed: probe scheduling fault", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Same(control, window.ControlSurface);
+            Assert.Same(parent, control.Parent);
+            Assert.Contains(control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+            Assert.True(button.IsEnabled);
 
             window.Close();
             return true;
@@ -575,6 +667,11 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             window.Show();
             await Task.Delay(50);
             SetNonPublicField(window, "_activeSessionId", "ses-parent");
+            var remountProbeButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RunRemountProbeButton");
+            var firstNavigationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFirstNavigation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.StartNavigationGate = firstNavigationEntered;
+            window.ReleaseStartNavigation = releaseFirstNavigation;
             InvokeSessionNavigationRequested(
                 window.ControlSurface,
                 new OpenCodeSessionNavigationRequest(
@@ -582,7 +679,12 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
                     OpenCodeSessionNavigationDirection.Specific,
                     "test"));
 
-            await WaitUntilAsync(() => window.StartNavigationCount == 1, TimeSpan.FromSeconds(2));
+            await firstNavigationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(remountProbeButton.IsEnabled);
+            releaseFirstNavigation.SetResult();
+            await WaitUntilAsync(
+                () => window.DebugLogEntries.Any(entry => entry.Contains("opened existing session: ses-child", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
 
             Assert.Equal(1, window.ResetNavigationCount);
             Assert.Equal("ses-child", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
@@ -590,17 +692,28 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("navigation requested: Specific ses-child", StringComparison.Ordinal));
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("opened existing session: ses-child", StringComparison.Ordinal));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.Contains("back stack 1", StringComparison.Ordinal) == true);
+            Assert.True(remountProbeButton.IsEnabled);
 
             var backButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Back"));
             Assert.NotNull(backButton);
             Assert.True(backButton!.IsEnabled);
+            var secondNavigationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseSecondNavigation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.StartNavigationGate = secondNavigationEntered;
+            window.ReleaseStartNavigation = releaseSecondNavigation;
             backButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
-            await WaitUntilAsync(() => window.StartNavigationCount == 2, TimeSpan.FromSeconds(2));
+            await secondNavigationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(remountProbeButton.IsEnabled);
+            releaseSecondNavigation.SetResult();
+            await WaitUntilAsync(
+                () => window.DebugLogEntries.Any(entry => entry.Contains("opened existing session: ses-parent", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
             Assert.Equal(2, window.ResetNavigationCount);
             Assert.Equal("ses-parent", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("opened existing session: ses-parent", StringComparison.Ordinal));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.Contains("back stack 0", StringComparison.Ordinal) == true);
+            Assert.True(remountProbeButton.IsEnabled);
 
             window.Close();
             return true;
@@ -1101,16 +1214,24 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
         public int StartNavigationCount { get; private set; }
 
+        public TaskCompletionSource? StartNavigationGate { get; set; }
+
+        public TaskCompletionSource? ReleaseStartNavigation { get; set; }
+
         protected override Task ResetControlForNavigationAsync()
         {
             ResetNavigationCount++;
             return Task.CompletedTask;
         }
 
-        protected override Task StartControlForNavigationAsync()
+        protected override async Task StartControlForNavigationAsync()
         {
             StartNavigationCount++;
-            return Task.CompletedTask;
+            StartNavigationGate?.TrySetResult();
+            if (ReleaseStartNavigation is { } release)
+            {
+                await release.Task;
+            }
         }
     }
 
@@ -1151,6 +1272,21 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
         {
             ShutdownCount++;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RemountProbeTestWindow : MainWindow
+    {
+        public RemountProbeTestWindow(DebugHostSettings settings)
+            : base(settings)
+        {
+        }
+
+        public Func<Task>? ProbeSchedulingDelay { get; set; }
+
+        protected override Task WaitForRemountProbeSchedulingAsync()
+        {
+            return ProbeSchedulingDelay?.Invoke() ?? base.WaitForRemountProbeSchedulingAsync();
         }
     }
 
@@ -1234,6 +1370,65 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
             return Task.CompletedTask;
         }
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class RemountProbeTestSession : IOpenCodeSession
+    {
+        private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+        public string SessionId { get; } = "ses-remount-probe-test";
+
+        public string? Title => "Remount probe";
+
+        public OpenCodeSessionState State { get; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; } = "Ready";
+
+        public bool IsBusy => false;
+
+        public bool CanCancel => false;
+
+        public string? LastError => null;
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; } =
+        [
+            new OpenCodeMessage("msg-remount-user", OpenCodeMessageRole.User, Now, [new OpenCodeTextMessagePart("probe prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            new OpenCodeMessage("msg-remount-assistant", OpenCodeMessageRole.Assistant, Now.AddSeconds(1), [new OpenCodeTextMessagePart("probe answer")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+        ];
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; } = Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval => null;
+
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+
+        public OpenCodeSessionCapabilities Capabilities { get; } = new();
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

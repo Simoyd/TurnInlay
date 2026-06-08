@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
@@ -43,6 +45,7 @@ public partial class MainWindow : Window
     private readonly Button _resetButton;
     private readonly Button _backButton;
     private readonly Button _appendVisibleContextButton;
+    private readonly Button _runRemountProbeButton;
     private readonly Button _copyDiagnosticsButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
@@ -52,6 +55,7 @@ public partial class MainWindow : Window
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
     private bool _configurationEnabled = true;
+    private bool _remountProbeRunning;
 
     public MainWindow()
         : this(DebugHostSettings.CreateDefault())
@@ -90,6 +94,7 @@ public partial class MainWindow : Window
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
         _appendVisibleContextButton = this.FindControl<Button>("AppendVisibleContextButton") ?? throw new InvalidOperationException("AppendVisibleContextButton was not found.");
+        _runRemountProbeButton = this.FindControl<Button>("RunRemountProbeButton") ?? throw new InvalidOperationException("RunRemountProbeButton was not found.");
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
@@ -367,6 +372,7 @@ public partial class MainWindow : Window
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
         _appendVisibleContextButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
         _copyDiagnosticsButton.IsEnabled = false;
         SetSampleStatus("Shutting down control...");
         AppendDebugEntry("host close requested; shutting down control");
@@ -404,6 +410,7 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
         SetSampleStatus("Restarting control with pending debug-host configuration...");
         AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
             $"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
@@ -423,12 +430,14 @@ public partial class MainWindow : Window
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
         }
         catch (Exception ex)
         {
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
             SetSampleStatus($"Start failed: {ex.Message}");
             AppendDebugEntry($"start failed: {ex.Message}");
         }
@@ -439,6 +448,7 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
         SetSampleStatus("Resetting control...");
         AppendDebugEntry("reset requested by debug host");
 
@@ -450,6 +460,7 @@ public partial class MainWindow : Window
             UpdateNavigationStatus();
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
             ControlSurface.HeaderTitle = null;
             ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
             SetSampleStatus("Reset complete. Adjust debug-host settings and use Start / Restart to start again.");
@@ -460,6 +471,7 @@ public partial class MainWindow : Window
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
             SetSampleStatus($"Reset failed: {ex.Message}");
             AppendDebugEntry($"reset failed: {ex.Message}");
         }
@@ -519,6 +531,7 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         _appendVisibleContextButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
         SetSampleStatus($"Appending {FormatByteCount(byteCount)} of visible generated context to conversation history...");
         AppendDebugEntry($"visible context append requested: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}");
 
@@ -551,6 +564,7 @@ public partial class MainWindow : Window
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _appendVisibleContextButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
         }
     }
 
@@ -570,6 +584,161 @@ public partial class MainWindow : Window
         ApplyPendingConfiguration(pendingConfiguration!);
         await StartControlAndTrackStateAsync();
         await ControlSurface.AppendVisibleContextAsync(visibleContext);
+    }
+
+    private async void OnRunRemountProbeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_remountProbeRunning || _shutdownStarted || _controlStartupState == DebugControlStartupState.Starting)
+        {
+            return;
+        }
+
+        _remountProbeRunning = true;
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        _appendVisibleContextButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
+        SetSampleStatus("Running OpenCodeControl remount performance probe...");
+        AppendDebugEntry("remount probe requested");
+
+        try
+        {
+            var result = await RunRemountProbeAsync();
+            var sessionText = string.IsNullOrWhiteSpace(result.ActiveSessionId) ? "none" : result.ActiveSessionId;
+            var message = $"Remount probe completed in {result.Elapsed.TotalMilliseconds.ToString("N1", CultureInfo.InvariantCulture)} ms; transcriptRows={result.TranscriptRowCount.ToString(CultureInfo.InvariantCulture)}; activeSession={sessionText}; sameControl={result.SameControl}; sameSession={result.SameSession}.";
+            SetSampleStatus(message);
+            AppendDebugEntry(message.Replace("Remount", "remount", StringComparison.Ordinal));
+        }
+        catch (Exception ex)
+        {
+            SetSampleStatus($"Remount probe failed: {ex.Message}");
+            AppendDebugEntry($"remount probe failed: {ex.Message}");
+        }
+        finally
+        {
+            _remountProbeRunning = false;
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _resetButton.IsEnabled = _controlStartupState is DebugControlStartupState.Started;
+            _appendVisibleContextButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = !_shutdownStarted;
+        }
+    }
+
+    private async Task<DebugHostRemountProbeResult> RunRemountProbeAsync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return await Dispatcher.UIThread.InvokeAsync(RunRemountProbeAsync, DispatcherPriority.Normal);
+        }
+
+        var sessionBefore = ControlSurface.Session;
+        var controlBefore = ControlSurface;
+        var activeSessionBefore = ControlSurface.ActiveSessionId;
+        var transcriptRows = sessionBefore?.Messages.Count ?? 0;
+        var restoreControlFocus = IsFocusedWithin(ControlSurface);
+        var parent = ControlSurface.Parent;
+        var stopwatch = Stopwatch.StartNew();
+        switch (parent)
+        {
+            case Panel parentPanel:
+                var index = parentPanel.Children.IndexOf(ControlSurface);
+                if (index < 0)
+                {
+                    throw new InvalidOperationException("OpenCodeControl is not a child of its panel parent.");
+                }
+
+                var panelReattached = false;
+                try
+                {
+                    parentPanel.Children.RemoveAt(index);
+                    await WaitForRemountProbeSchedulingAsync();
+                    ReattachToPanel(parentPanel, index);
+                    panelReattached = true;
+                }
+                finally
+                {
+                    if (!panelReattached && ControlSurface.Parent is null)
+                    {
+                        ReattachToPanel(parentPanel, index);
+                    }
+                }
+
+                break;
+            case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, ControlSurface):
+                var decoratorReattached = false;
+                try
+                {
+                    parentDecorator.Child = null;
+                    await WaitForRemountProbeSchedulingAsync();
+                    parentDecorator.Child = ControlSurface;
+                    decoratorReattached = true;
+                }
+                finally
+                {
+                    if (!decoratorReattached && ControlSurface.Parent is null && parentDecorator.Child is null)
+                    {
+                        parentDecorator.Child = ControlSurface;
+                    }
+                }
+
+                break;
+            case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, ControlSurface):
+                var contentControlReattached = false;
+                try
+                {
+                    parentContentControl.Content = null;
+                    await WaitForRemountProbeSchedulingAsync();
+                    parentContentControl.Content = ControlSurface;
+                    contentControlReattached = true;
+                }
+                finally
+                {
+                    if (!contentControlReattached && ControlSurface.Parent is null && parentContentControl.Content is null)
+                    {
+                        parentContentControl.Content = ControlSurface;
+                    }
+                }
+
+                break;
+            default:
+                throw new InvalidOperationException("OpenCodeControl remount probe requires a Panel, Decorator, or ContentControl parent.");
+        }
+
+        await WaitForRemountProbeSchedulingAsync();
+        stopwatch.Stop();
+
+        if (restoreControlFocus)
+        {
+            ControlSurface.FocusComposer();
+        }
+
+        return new DebugHostRemountProbeResult(
+            stopwatch.Elapsed,
+            transcriptRows,
+            ControlSurface.ActiveSessionId,
+            ReferenceEquals(controlBefore, ControlSurface),
+            ReferenceEquals(sessionBefore, ControlSurface.Session)
+                && string.Equals(activeSessionBefore, ControlSurface.ActiveSessionId, StringComparison.Ordinal));
+    }
+
+    private void ReattachToPanel(Panel parentPanel, int index)
+    {
+        if (index <= parentPanel.Children.Count)
+        {
+            parentPanel.Children.Insert(index, ControlSurface);
+        }
+        else
+        {
+            parentPanel.Children.Add(ControlSurface);
+        }
+    }
+
+    protected virtual async Task WaitForRemountProbeSchedulingAsync()
+    {
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Render);
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
     }
 
     private async void OnBackClick(object? sender, RoutedEventArgs e)
@@ -725,6 +894,7 @@ public partial class MainWindow : Window
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
         _appendVisibleContextButton.IsEnabled = enabled;
+        _runRemountProbeButton.IsEnabled = enabled && !_shutdownStarted && !_remountProbeRunning && _controlStartupState != DebugControlStartupState.Starting;
         _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
     }
 
@@ -991,6 +1161,7 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
+        _runRemountProbeButton.IsEnabled = false;
         SetSampleStatus(statusMessage);
         AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
             $"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
@@ -1007,12 +1178,14 @@ public partial class MainWindow : Window
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
         }
         catch (Exception ex)
         {
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
             SetSampleStatus($"Start failed: {ex.Message}");
             AppendDebugEntry($"{logPrefix} failed: {ex.Message}");
         }
@@ -1041,6 +1214,12 @@ public partial class MainWindow : Window
     private static string FormatByteCount(long byteCount)
     {
         return byteCount.ToString("N0", CultureInfo.InvariantCulture) + " bytes";
+    }
+
+    private static bool IsFocusedWithin(Control control)
+    {
+        return control.IsFocused
+            || control.GetVisualDescendants().OfType<Control>().Any(static descendant => descendant.IsFocused);
     }
 
     private static string BuildContextPayload(long byteCount)
@@ -1138,6 +1317,13 @@ public partial class MainWindow : Window
         string? StorageRoot,
         OpenCodePersistenceOptions PersistenceOptions,
         bool RoutePendingRequestsToHostBridge);
+
+    internal sealed record DebugHostRemountProbeResult(
+        TimeSpan Elapsed,
+        int TranscriptRowCount,
+        string? ActiveSessionId,
+        bool SameControl,
+        bool SameSession);
 
     private enum DebugControlStartupState
     {

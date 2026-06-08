@@ -144,6 +144,13 @@
                       AutomationProperties.Name="Append visible context"
                       ToolTip.Tip="Append generated visible history without starting an assistant run." />
                 </Grid>
+                <Button
+                    x:Name="RunRemountProbeButton"
+                    Classes="debug-action"
+                    Click="OnRunRemountProbeClick"
+                    Content="Run remount probe"
+                    AutomationProperties.Name="Run OpenCodeControl remount performance probe"
+                    ToolTip.Tip="Temporarily detach and reattach the existing OpenCodeControl to measure remount cost. Use after appending visible context or growing a transcript." />
               </StackPanel>
             </Border>
 
