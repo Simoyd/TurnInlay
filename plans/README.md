@@ -65,7 +65,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Control workspace/type-first startup and Zellij startup follow-up | Implemented locally by `plans/2026-05-29-control-workspace-type-first-startup-plan.md`; narrower predecessor `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` is planning evidence for the Zellij catalog/pane-startup sub-slice |
 | Async UI reactivity and pane hydration scheduling | `plans/2026-05-31-async-ui-reactivity-plan.md` |
 | Zellij SampleHost panel movement, fork-to-panel, and subagent panel routing | `plans/2026-06-05-panel-fork-subagent-panels-plan.md` |
-| Zellij SampleHost Subagent Panels menu and live child discovery follow-up | `plans/2026-06-06-subagent-panels-live-menu-plan.md` |
+| Zellij SampleHost Subagent Panels menu and live child discovery follow-up | `plans/2026-06-06-subagent-panels-live-menu-plan.md`; lingering two-panel/3+ active-population investigation and fix route in `plans/2026-06-08-subagent-panel-two-cap-investigation-plan.md` |
 | Zellij SampleHost responsive workspace/layout/pane refresh planning | `plans/2026-05-29-zellij-responsive-refresh-plan.md` |
 | Variant picker `Default` option | `plans/2026-05-25-variant-default-option-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
