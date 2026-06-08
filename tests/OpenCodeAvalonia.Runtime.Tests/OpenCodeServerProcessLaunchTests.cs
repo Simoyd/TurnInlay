@@ -523,6 +523,18 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_environment_root\" 'managed WSL state root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_home\" 'managed WSL HOME root'", script, StringComparison.Ordinal);
+        Assert.Contains("export HOME=\"$sidecar_home\"", script, StringComparison.Ordinal);
+        Assert.Contains("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", script, StringComparison.Ordinal);
+        Assert.Contains("setsid -- \"$sidecar\" serve", script, StringComparison.Ordinal);
+        Assert.True(
+            script.IndexOf("verify_native_state_path \"$sidecar_home\" 'managed WSL HOME root'", StringComparison.Ordinal) <
+            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal));
+        Assert.True(
+            script.IndexOf("export HOME=\"$sidecar_home\"", StringComparison.Ordinal) <
+            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal));
+        Assert.True(
+            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal) <
+            script.IndexOf("setsid -- \"$sidecar\" serve", StringComparison.Ordinal));
         Assert.Contains("verify_native_state_path \"$sidecar_config_root\" 'managed WSL config root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_data_root\" 'managed WSL data root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_cache_root\" 'managed WSL cache root'", script, StringComparison.Ordinal);
@@ -653,6 +665,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
                 "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
                 "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "printf 'PWD_PHYSICAL=%s\\n' \"$(pwd -P)\"\n" +
                 "printf '" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
@@ -686,6 +699,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
             Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
             Assert.Equal(sidecarEnvironmentRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["PWD_PHYSICAL"]);
             Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
             Assert.DoesNotContain("/mnt/c", sidecarEnv["OPENCODE_DB"], StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(windowsRoot, sidecarEnv["OPENCODE_DB"], StringComparison.Ordinal);

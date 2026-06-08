@@ -199,6 +199,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "verify_native_state_path \"$sidecar_state_root\" 'managed WSL state child root'",
             "chmod 700 \"$sidecar_environment_root\" \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_home\" 2>/dev/null || true",
             "export HOME=\"$sidecar_home\"",
+            "cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'",
             "export XDG_CONFIG_HOME=\"$sidecar_config_root\"",
             "export XDG_DATA_HOME=\"$sidecar_data_root\"",
             "export XDG_CACHE_HOME=\"$sidecar_cache_root\"",
