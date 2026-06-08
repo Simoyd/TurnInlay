@@ -24,11 +24,11 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
         ? "OpenCodeAvalonia"
         : "opencodeavalonia";
 
-    private readonly HeadlessUnitTestSession _session;
+    private readonly SharedHeadlessTestSession _session;
 
     public DebugHostTests(HeadlessFixture fixture)
     {
-        _session = fixture.Headless.Session;
+        _session = fixture.Headless;
     }
 
     public sealed class HeadlessFixture : IDisposable
