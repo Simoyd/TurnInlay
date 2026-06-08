@@ -988,7 +988,20 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", runScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvaloniaEnsureDevSidecar=true", runScript, StringComparison.Ordinal);
         Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
+        Assert.Contains("dotnet publish \"tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("--artifacts-path \"%ARTIFACT_ROOT%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("-r win-x64", runScript, StringComparison.Ordinal);
+        Assert.Contains("--self-contained false", runScript, StringComparison.Ordinal);
+        Assert.Contains("-o \"%SIDECAR_TARGET_DIR%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCode launcher helper publish failed", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.dll", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.deps.json", runScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json", runScript, StringComparison.Ordinal);
         Assert.Contains("ZELLIJ_EXE", runScript, StringComparison.Ordinal);
+        Assert.Contains("LAUNCHER_HELPER_EXE", runScript, StringComparison.Ordinal);
+        Assert.Contains("%ARTIFACT_ROOT%", runScript, StringComparison.Ordinal);
+        Assert.Contains("%SIDECAR_TARGET_DIR%", runScript, StringComparison.Ordinal);
         Assert.Contains("start \"OpenCodeAvalonia.ZellijSampleHost\" /wait", runScript, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", runScript, StringComparison.Ordinal);
         Assert.Contains("must be Ubuntu or Ubuntu-*", runScript, StringComparison.Ordinal);
@@ -998,6 +1011,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain("--include-managed-wsl-package", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("OpenCodeAvaloniaEnsureDevSidecar=false", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet run --project \"samples\\OpenCodeAvalonia.ZellijSampleHost", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("tools\\OpenCodeAvalonia.OpenCodeLauncher\\bin", runScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("tools\\OpenCodeAvalonia.OpenCodeLauncher\\obj", runScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" -- %*", runScript, StringComparison.Ordinal);
 
         var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd"));
@@ -1111,12 +1126,16 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         AssertScriptOrder(
             devScript,
-            @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)",
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)",
             "$profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths");
         AssertScriptOrder(
             devScript,
             "$profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel",
-            @"$resolved = Invoke-LauncherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
+        AssertScriptOrder(
+            devScript,
+            "$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory",
+            @"$resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @(""resolve-current"", ""--root"", $targetDirectory)");
         Assert.Contains("Captured helper output", devScript, StringComparison.Ordinal);
         AssertDevLauncherHelperCaptureIsGuarded(devScript);
         Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root", devScript, StringComparison.Ordinal);
@@ -1127,7 +1146,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         AssertScriptOrder(
             devScript,
             @"$managedArgs = @(""resolve-managed-wsl"", ""--package-root"", $targetDirectory, ""--state-label"", $profileLabel)",
-            "$managed = Invoke-LauncherHelper -Arguments $managedArgs");
+            "$managed = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments $managedArgs");
         AssertScriptOrder(
             packageScript,
             @"$managedArgs = @(""resolve-managed-wsl"", ""--package-root"", $packageRoot, ""--state-label"", $profileLabel)",
@@ -1138,6 +1157,17 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("run-windows.cmd", devScript, StringComparison.Ordinal);
         Assert.Contains("source-dev", devScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvalonia/dotnet-artifacts/run-windows", devScript, StringComparison.Ordinal);
+        Assert.Contains("Assert-StagedLauncherHelper", devScript, StringComparison.Ordinal);
+        Assert.Contains("$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.dll", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.deps.json", devScript, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json", devScript, StringComparison.Ordinal);
+        Assert.Contains("Source-dev OpenCode launcher helper is missing or incomplete", devScript, StringComparison.Ordinal);
+        Assert.Contains("does not build the helper from source at launch time", devScript, StringComparison.Ordinal);
+        Assert.Contains("& $launcherHelper @launchArgs", devScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet run --project", devScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvalonia.OpenCodeLauncher.csproj", devScript, StringComparison.Ordinal);
 
         Assert.Contains("opencodeavalonia-package.json", packageScript, StringComparison.Ordinal);
         Assert.Contains("will not fall back to source-dev", packageScript, StringComparison.Ordinal);
@@ -1261,7 +1291,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
     private static void AssertDevLauncherHelperCaptureIsGuarded(string script)
     {
-        const string command = "& dotnet run --project $helperProject -- @Arguments 2>&1";
+        const string command = "& $HelperPath @Arguments 2>&1";
         var commandIndex = script.IndexOf(command, StringComparison.Ordinal);
         Assert.True(commandIndex >= 0, $"Script did not contain '{command}'.");
 
@@ -1272,11 +1302,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         var exitCodeIndex = script.IndexOf("$exitCode = $LASTEXITCODE", commandIndex, StringComparison.Ordinal);
         var restorePreferenceIndex = script.IndexOf("$ErrorActionPreference = $previousErrorActionPreference", commandIndex, StringComparison.Ordinal);
-        Assert.True(exitCodeIndex > commandIndex, "Dev launcher helper capture must capture LASTEXITCODE after dotnet run.");
+        Assert.True(exitCodeIndex > commandIndex, "Dev launcher helper capture must capture LASTEXITCODE after staged helper execution.");
         Assert.True(restorePreferenceIndex > exitCodeIndex, "Dev launcher helper capture must restore ErrorActionPreference after capturing LASTEXITCODE.");
 
         Assert.Contains("Format-LauncherFailureOutput -Output $output", script, StringComparison.Ordinal);
-        Assert.Contains("OpenCode launcher helper failed with exit code $exitCode", script, StringComparison.Ordinal);
+        Assert.Contains("Staged OpenCode launcher helper failed with exit code $exitCode", script, StringComparison.Ordinal);
         Assert.Contains("Captured helper output: $context", script, StringComparison.Ordinal);
     }
 

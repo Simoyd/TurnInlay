@@ -29,18 +29,44 @@ function Read-LauncherOutputMap {
     return $map
 }
 
+function Assert-StagedLauncherHelper {
+    param([string]$TargetDirectory)
+    $required = @(
+        "OpenCodeAvalonia.OpenCodeLauncher.exe",
+        "OpenCodeAvalonia.OpenCodeLauncher.dll",
+        "OpenCodeAvalonia.OpenCodeLauncher.deps.json",
+        "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json"
+    )
+    $missing = @()
+    foreach ($name in $required) {
+        $path = Join-Path $TargetDirectory $name
+        if (-not (Test-Path -Path $path -PathType Leaf)) {
+            $missing += $path
+            continue
+        }
+        $item = Get-Item -Path $path
+        if ($item.Length -le 0) {
+            $missing += "$path (empty)"
+        }
+    }
+    if ($missing.Count -gt 0) {
+        $detail = [string]::Join("; ", $missing)
+        throw "Source-dev OpenCode launcher helper is missing or incomplete under '$TargetDirectory'. Missing required helper file(s): $detail. Run run-windows.cmd from Windows PowerShell first so the source-dev staging route publishes OpenCodeAvalonia.OpenCodeLauncher.exe into the Windows-local artifact directory. This provider launcher does not build the helper from source at launch time."
+    }
+    return Join-Path $TargetDirectory "OpenCodeAvalonia.OpenCodeLauncher.exe"
+}
+
 function Invoke-LauncherHelper {
     param(
+        [string]$HelperPath,
         [string[]]$Arguments,
         [hashtable]$Environment = @{}
     )
-    $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-    $helperProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
     $previousErrorActionPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"
         $output = Invoke-WithLauncherEnvironment -Environment $Environment -ScriptBlock {
-            & dotnet run --project $helperProject -- @Arguments 2>&1
+            & $HelperPath @Arguments 2>&1
         }
         $exitCode = $LASTEXITCODE
     }
@@ -49,7 +75,7 @@ function Invoke-LauncherHelper {
     }
     if ($exitCode -ne 0) {
         $context = Format-LauncherFailureOutput -Output $output
-        throw "OpenCode launcher helper failed with exit code $exitCode. Run run-windows.cmd first if source-dev sidecar artifacts are missing or stale. Captured helper output: $context"
+        throw "Staged OpenCode launcher helper failed with exit code $exitCode. Run run-windows.cmd first if source-dev helper or sidecar artifacts are missing, stale, or incompletely staged. helper=$HelperPath Captured helper output: $context"
     }
     return Read-LauncherOutputMap -Lines @($output | ForEach-Object { $_.ToString() })
 }
@@ -176,10 +202,11 @@ $targetDirectory = Get-DevArtifactTargetDirectory
 if (-not (Test-Path -Path $targetDirectory -PathType Container)) {
     throw "Source-dev OpenCode artifacts are missing at '$targetDirectory'. Run run-windows.cmd from Windows PowerShell first so SidecarEnsure/build stages the repo-selected custom OpenCode artifacts."
 }
+$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory
 
 if ($Target -eq "Windows") {
     $profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel
-    $resolved = Invoke-LauncherHelper -Arguments @("resolve-current", "--root", $targetDirectory) -Environment @{ OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root }
+    $resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @("resolve-current", "--root", $targetDirectory) -Environment @{ OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root }
     $opencode = $resolved["executablePath"]
     if ([string]::IsNullOrWhiteSpace($opencode)) {
         $keys = [string]::Join(",", @($resolved.Keys | Sort-Object))
@@ -198,7 +225,7 @@ if ($Target -eq "Windows") {
 
 $managedArgs = @("resolve-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel)
 if (-not [string]::IsNullOrWhiteSpace($Distro)) { $managedArgs += @("--distro", $Distro) }
-$managed = Invoke-LauncherHelper -Arguments $managedArgs
+$managed = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments $managedArgs
 $resolvedDistro = $managed["distro"]
 $linuxOpencode = $managed["linuxExecutablePath"]
 if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpace($linuxOpencode) -or -not $linuxOpencode.StartsWith('/')) {
@@ -209,5 +236,5 @@ if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpa
 $launchArgs = @("launch-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel, "--target", $Target, "--resolved-distro", $resolvedDistro, "--linux-executable-path", $linuxOpencode)
 $launchArgs += @("--")
 $launchArgs += $OpenCodeArgs
-& dotnet run --project (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")) "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj") -- @launchArgs
+& $launcherHelper @launchArgs
 exit $LASTEXITCODE
