@@ -16,7 +16,7 @@ function Assert-ReleaseId {
         [AllowNull()][string]$Value
     )
 
-    $message = "Release ID is required as the first argument and must be 1..64 chars of lowercase ASCII letters, digits, '.', '_', or '-', start with a letter/digit, not end with '.', not be '.' or '..', not be 'source-dev', and not be a Windows reserved device name such as CON, PRN, AUX, NUL, COM1-COM9, or LPT1-LPT9 including extensions."
+    $message = "Release ID is required as the first argument. Input is normalized to lowercase before validation/use; after normalization it must be 1..64 chars of lowercase ASCII letters, digits, '.', '_', or '-', start with a letter/digit, not end with '.', not be '.' or '..', not be 'source-dev', and not be a Windows reserved device name such as CON, PRN, AUX, NUL, COM1-COM9, or LPT1-LPT9 including extensions."
     if ([string]::IsNullOrEmpty($Value)) {
         throw $message
     }
@@ -36,7 +36,9 @@ function Assert-ReleaseId {
     return $Value
 }
 
-$InstallId = Assert-ReleaseId -Value $ReleaseId
+$normalizedReleaseId = if ($null -eq $ReleaseId) { $null } else { $ReleaseId.ToLowerInvariant() }
+$InstallId = Assert-ReleaseId -Value $normalizedReleaseId
+$RuntimeIdentifier = if ($null -eq $RuntimeIdentifier) { $null } else { $RuntimeIdentifier.ToLowerInvariant() }
 
 if ($RuntimeIdentifier -ne "win-x64") {
     throw "This local/manual alpha portable packaging route supports only win-x64."
@@ -62,9 +64,9 @@ $commit = (& git -C $repoRoot rev-parse HEAD).Trim()
 $shortCommit = (& git -C $repoRoot rev-parse --short=12 HEAD).Trim()
 $dirty = -not [string]::IsNullOrWhiteSpace((& git -C $repoRoot status --porcelain))
 $artifactKind = if ($dirty -or $AllowDevOverrides) { "dev-snapshot" } else { "local-alpha" }
-$zipName = "OpenCodeAvalonia.ZellijSampleHost-$appVersion-$RuntimeIdentifier-$artifactKind-$shortCommit.zip"
+$zipName = "opencodeavalonia-$InstallId.$RuntimeIdentifier.zip"
 $zipPath = Join-Path $artifactsRoot $zipName
-$zipChecksumPath = Join-Path $artifactsRoot "SHA256SUMS-$RuntimeIdentifier.txt"
+$zipChecksumPath = Join-Path $artifactsRoot "$zipName.sha256"
 
 function Format-CommandForError {
     param(
@@ -341,7 +343,7 @@ function Assert-StagedSidecarAssets {
     }
 
     if ($RequireManagedWslPackage) {
-        $managedWslPackageDirectory = Join-Path $publishRoot "opencode-runtime/linux-x64"
+        $managedWslPackageDirectory = Join-Path $publishRoot "runtimes/linux-x64/native"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-linux-x64-baseline.tar.gz") -Description "Managed Ubuntu WSL linux-x64 sidecar package archive"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-wsl-sidecar.manifest.json") -Description "Managed Ubuntu WSL linux-x64 sidecar package manifest"
     }
@@ -392,14 +394,14 @@ Assert-FrameworkDependentPackage
 Get-ChildItem -Path $publishRoot -Recurse -File -Filter "*.pdb" | Remove-Item -Force
 
 $sidecarIdentity = if ($SkipSidecarEnsure) {
-    "local/dev-sidecar-dependent; sidecar ensure was skipped, so inspect app-local runtimes/$RuntimeIdentifier/native and opencode-runtime/linux-x64 before claiming sidecar availability"
+    "local/dev-sidecar-dependent; sidecar ensure was skipped, so inspect app-local runtimes/$RuntimeIdentifier/native and runtimes/linux-x64/native before claiming sidecar availability"
 } else {
-    "repo-selected custom sidecar staged by SidecarEnsure; required app-local runtimes/$RuntimeIdentifier/native and opencode-runtime/linux-x64 assets were present before ZIP creation"
+    "repo-selected custom sidecar staged by SidecarEnsure; required app-local runtimes/$RuntimeIdentifier/native and managed WSL runtimes/linux-x64/native assets were present before ZIP creation"
 }
 $sidecarReadme = if ($SkipSidecarEnsure) {
-    "This package route skipped sidecar staging and did not assert sidecar assets. Treat the artifact as local/dev-sidecar-dependent until a Windows/PowerShell-capable run stages and proves app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/``."
+    "This package route skipped sidecar staging and did not assert sidecar assets. Treat the artifact as local/dev-sidecar-dependent until a Windows/PowerShell-capable run stages and proves app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``runtimes/linux-x64/native/``."
 } else {
-    "SidecarEnsure staged the repo-selected custom app-local Windows sidecar under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``opencode-runtime/linux-x64/`` before ZIP creation. If a later inspection finds those files absent, discard the artifact instead of claiming release sidecar availability."
+    "SidecarEnsure staged the repo-selected custom app-local Windows sidecar under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``runtimes/linux-x64/native/`` before ZIP creation. If a later inspection finds those files absent, discard the artifact instead of claiming release sidecar availability."
 }
 
 $marker = [ordered]@{
@@ -440,7 +442,7 @@ Direct EXE launch reads `opencodeavalonia-package.json` next to the executable. 
 Manual provider setup launchers are included next to the executable:
 
 - `opencode-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/sidecar-state/` OpenCode config/data/cache/state, `HOME`, neutral cwd, and `OPENCODE_DISABLE_AUTOUPDATE=1`.
-- `opencode-package-wsl.cmd` provisions/resolves the packaged `opencode-runtime/linux-x64` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- `opencode-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
 
 Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through `serve`, do not use ambient `opencode` from `PATH`, and accept raw OpenCode CLI arguments only when invoked with the explicit `-Cli` switch; no-argument launch opens the OpenCode TUI.
 

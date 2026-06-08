@@ -84,6 +84,27 @@ public sealed class OpenCodeManagedWslWorkspaceSupportTests
         Assert.Equal(new[] { "--list", "--verbose" }, startInfo.ArgumentList);
     }
 
+    [Fact]
+    public void WorkspaceProcessRunnerUsesHostLocalWslWorkingDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "oca-workspace-wsl-cwd-" + Guid.NewGuid().ToString("N"));
+        var system32 = Path.Combine(root, "Windows", "System32");
+        Directory.CreateDirectory(system32);
+        var wslExe = Path.Combine(system32, "wsl.exe");
+        File.WriteAllText(wslExe, string.Empty);
+        try
+        {
+            var startInfo = OpenCodeManagedWslWorkspaceProcessRunner.CreateStartInfo(wslExe, ["--list", "--verbose"]);
+
+            Assert.Equal(system32, startInfo.WorkingDirectory);
+            Assert.Equal(new[] { "--list", "--verbose" }, startInfo.ArgumentList);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class FakeWorkspaceCommandRunner : IOpenCodeManagedWslWorkspaceCommandRunner
     {
         private readonly Func<IReadOnlyList<string>, OpenCodeManagedWslWorkspaceCommandResult> _handler;
