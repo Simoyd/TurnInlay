@@ -2,6 +2,10 @@
 
 Date: 2026-06-07
 
+## Supersession Note
+
+The portable package runtime asset layout details in this plan are historical after `plans/2026-06-08-portable-runtime-layout-plan.md`. Current product/runtime/package behavior uses `runtimes/<rid>/native` for package assets and does not emit, require, or probe the old `opencode-runtime/linux-x64` package layout.
+
 ## Status
 
 - Phase: required package release-ID argument and marker validation patched in task worktree; focused SampleHost marker/settings tests and bash parse/early-fail checks passed in this lane; live Windows CMD/PowerShell/package execution and manual Windows/GUI/WSL proof remain pending/not authorized

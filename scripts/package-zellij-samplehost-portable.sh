@@ -19,7 +19,8 @@ Windows/PowerShell-capable route stages sidecars.
 
 Arguments:
   <release-id>                 Required package release ID/profile label used in the package marker and mutable state root.
-                               Must be 1..64 chars: lowercase ASCII letters, digits, '.', '_', '-'; start with letter/digit;
+                               Input is normalized to lowercase before validation/use. After normalization, must be
+                               1..64 chars: lowercase ASCII letters, digits, '.', '_', '-'; start with letter/digit;
                                not end with '.', not be source-dev, and not be a Windows reserved device name.
 
 Options:
@@ -36,7 +37,7 @@ validate_release_id() {
   local value="$1"
   local reserved_base
   if ! [[ "$value" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || [[ "$value" == *. ]] || [[ "$value" == "source-dev" ]]; then
-    printf 'Release ID is required as the first argument and must be 1..64 chars of lowercase ASCII letters, digits, . _ -, start with a letter/digit, not end with ., not be source-dev, and not be a Windows reserved device name.\n' >&2
+    printf 'Release ID is required as the first argument. Input is normalized to lowercase before validation/use; after normalization it must be 1..64 chars of lowercase ASCII letters, digits, . _ -, start with a letter/digit, not end with ., not be source-dev, and not be a Windows reserved device name.\n' >&2
     exit 2
   fi
 
@@ -67,7 +68,7 @@ case "$1" in
     ;;
 esac
 
-install_id="$1"
+install_id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
 validate_release_id "$install_id"
 shift
 
@@ -105,6 +106,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+runtime_identifier="$(printf '%s' "$runtime_identifier" | tr '[:upper:]' '[:lower:]')"
 if [ "$runtime_identifier" != "win-x64" ]; then
   printf 'This local/manual alpha portable packaging route supports only win-x64.\n' >&2
   exit 2
@@ -163,9 +165,9 @@ if [ "$dirty" = "true" ] || [ "$allow_dev_overrides" = "true" ]; then
   artifact_kind="dev-snapshot"
 fi
 
-zip_name="OpenCodeAvalonia.ZellijSampleHost-$app_version-$runtime_identifier-$artifact_kind-$short_commit.zip"
+zip_name="opencodeavalonia-$install_id.$runtime_identifier.zip"
 zip_path="$artifacts_root/$zip_name"
-zip_checksum_path="$artifacts_root/SHA256SUMS-$runtime_identifier.txt"
+zip_checksum_path="$artifacts_root/$zip_name.sha256"
 
 rm -f "$zip_path" "$zip_checksum_path"
 
@@ -351,7 +353,7 @@ manifest = {
     'commit': commit,
     'channel': channel,
     'runtimeIdentifier': rid,
-    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and opencode-runtime/linux-x64 when separately staged',
+    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and managed WSL runtimes/linux-x64/native when separately staged',
     'allowDevOverrides': allow_dev == 'true',
     'validationCaveats': 'WSL local/manual alpha artifact; Windows current-RID sidecar not staged by this script; CI not run by this script; checksums are corruption evidence, not signing or attestation',
 }
@@ -385,11 +387,11 @@ Direct EXE launch reads \`opencodeavalonia-package.json\` next to the executable
 Manual provider setup launchers are included next to the executable:
 
 - \`opencode-package-windows.cmd\` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated \`%LOCALAPPDATA%/OpenCodeAvalonia/$install_id/sidecar-state/\` OpenCode config/data/cache/state, \`HOME\`, neutral cwd, and \`OPENCODE_DISABLE_AUTOUPDATE=1\`.
-- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`opencode-runtime/linux-x64\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`runtimes/linux-x64/native\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
 
 Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through \`serve\`, do not use ambient \`opencode\` from \`PATH\`, and accept raw OpenCode CLI arguments only when invoked with the explicit \`-Cli\` switch; no-argument launch opens the OpenCode TUI.
 
-This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must keep the existing \`opencode-runtime/linux-x64/\` layout.
+This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must use the package \`runtimes/linux-x64/native/\` layout.
 
 Checksums in \`SHA256SUMS.txt\` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
 README

@@ -30,6 +30,23 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         Assert.Equal("opencode", asset.ExecutableRelativePath);
     }
 
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void PackageAssetLookupRejectsLegacyOpencodeRuntimeLayout()
+    {
+        using var package = ManagedWslPackageFixture.CreateLegacyPackageLayout();
+        Assert.True(File.Exists(package.ArchivePath), package.ArchivePath);
+        Assert.True(File.Exists(package.ManifestPath), package.ManifestPath);
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeManagedWslSidecarProvisioner.LocateAndValidatePackageAsset(
+                package.Root,
+                OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset));
+
+        Assert.Contains("No package-provided Ubuntu WSL linux-x64", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("runtimes/linux-x64/native", exception.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [Trait("Risk", "RuntimeSidecar")]
     [InlineData("version", "1.15.10")]
@@ -411,6 +428,15 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 useRootWithSpaces: true);
         }
 
+        public static ManagedWslPackageFixture CreateLegacyPackageLayout()
+        {
+            var executableBytes = Encoding.UTF8.GetBytes("selected custom linux sidecar");
+            return CreateWithArchive(
+                writer => WriteRegularEntry(writer, "opencode", executableBytes),
+                executableBytes,
+                useLegacyPackageLayout: true);
+        }
+
         public static ManagedWslPackageFixture CreateArchive(string entryName, TarEntryType entryType, int unsafeModeBits)
         {
             var executableBytes = Encoding.UTF8.GetBytes("selected custom linux sidecar");
@@ -474,12 +500,15 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             byte[] expectedExecutableBytes,
             string? mutation = null,
             string? value = null,
-            bool useRootWithSpaces = false)
+            bool useRootWithSpaces = false,
+            bool useLegacyPackageLayout = false)
         {
             var root = useRootWithSpaces
                 ? Path.Combine(Path.GetTempPath(), "OpenCode Avalonia", "managed wsl packages", Guid.NewGuid().ToString("N"))
                 : Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "managed-wsl-packages", Guid.NewGuid().ToString("N"));
-            var assetRoot = Path.Combine(root, "opencode-runtime", "linux-x64");
+            var assetRoot = useLegacyPackageLayout
+                ? Path.Combine(root, "opencode-runtime", "linux-x64")
+                : Path.Combine(root, "runtimes", "linux-x64", "native");
             Directory.CreateDirectory(assetRoot);
             var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
             using (var file = File.Create(archivePath))

@@ -40,7 +40,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ]).ConfigureAwait(false);
 
         Assert.Equal(0, exitCode);
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         Assert.True(File.Exists(archivePath), archivePath);
@@ -88,7 +88,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
@@ -119,7 +119,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -155,7 +155,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         File.WriteAllText(archivePath, "not a valid archive", Encoding.UTF8);
 
@@ -189,7 +189,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -230,7 +230,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         };
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
 
-        var archivePath = Path.Combine(output, "opencode-runtime", "linux-x64", "opencode-linux-x64-baseline.tar.gz");
+        var archivePath = Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-linux-x64-baseline.tar.gz");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
 
@@ -305,7 +305,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var message = error.ToString();
         Assert.Contains("archive package sources are not accepted", message, StringComparison.Ordinal);
         Assert.Contains("raw repo-selected Linux opencode executable", message, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(output, "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain(scripts, script => script.Contains("pkill", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(scripts, script => script.Contains("rm -rf -- /", StringComparison.Ordinal));
 
-        var assetRoot = Path.Combine(output, "opencode-runtime", "linux-x64");
+        var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         Assert.True(File.Exists(archivePath), archivePath);
@@ -639,7 +639,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("does not download/bootstrap", message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
-        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(root, "app", "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -704,7 +704,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
         Assert.Equal(0, fakeRunner.BuildCopyCount);
-        Assert.False(File.Exists(Path.Combine(root, "app", "opencode-runtime", "linux-x64", "opencode-wsl-sidecar.manifest.json")));
+        Assert.False(File.Exists(Path.Combine(root, "app", "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
     }
 
     [Fact]
@@ -1166,7 +1166,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("opencode-package-windows.cmd", script, StringComparison.Ordinal);
             Assert.Contains("opencode-package-wsl.cmd", script, StringComparison.Ordinal);
             Assert.Contains("open-opencode-package.ps1", script, StringComparison.Ordinal);
-            Assert.Contains("opencode-runtime/linux-x64", script, StringComparison.Ordinal);
+            Assert.Contains("runtimes/linux-x64/native", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("opencode-runtime", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("OpenCodeAvalonia.ZellijSampleHost-", script, StringComparison.Ordinal);
             Assert.Contains("sidecar-state", script, StringComparison.Ordinal);
             Assert.Contains(".opencode", script, StringComparison.Ordinal);
             Assert.Contains("opencode.db", script, StringComparison.Ordinal);
@@ -1178,7 +1180,17 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         Assert.Contains("--self-contained false", packageSh, StringComparison.Ordinal);
+        Assert.Contains("Input is normalized to lowercase before validation/use", packageSh, StringComparison.Ordinal);
+        Assert.Contains("install_id=\"$(printf '%s' \"$1\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("runtime_identifier=\"$(printf '%s' \"$runtime_identifier\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("zip_name=\"opencodeavalonia-$install_id.$runtime_identifier.zip\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("zip_checksum_path=\"$artifacts_root/$zip_name.sha256\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("Input is normalized to lowercase before validation/use", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$normalizedReleaseId = if ($null -eq $ReleaseId) { $null } else { $ReleaseId.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$RuntimeIdentifier = if ($null -eq $RuntimeIdentifier) { $null } else { $RuntimeIdentifier.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$zipName = \"opencodeavalonia-$InstallId.$RuntimeIdentifier.zip\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("$zipChecksumPath = Join-Path $artifactsRoot \"$zipName.sha256\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("dotnet restore \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("dotnet clean \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("if dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);

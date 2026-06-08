@@ -723,7 +723,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         yield return Path.Combine(root, asset.ExecutableName);
         yield return Path.Combine(root, asset.RuntimeIdentifier, asset.ExecutableName);
         yield return Path.Combine(root, "runtimes", asset.RuntimeIdentifier, "native", asset.ExecutableName);
-        yield return Path.Combine(root, "opencode-runtime", asset.RuntimeIdentifier, asset.ExecutableName);
     }
 
     private static void EnsureExecutablePermissions(string executablePath)
