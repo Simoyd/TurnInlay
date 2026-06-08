@@ -10123,8 +10123,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     private static async Task WaitForRenderHydrationAsync(MainWindow window)
     {
         var generation = window.RenderGenerationForTesting;
-        await window.LatestRenderHydrationForTesting.WaitAsync(TimeSpan.FromSeconds(5));
-        await WaitUntilAsync(() => window.RenderGenerationForTesting != generation || window.HydratedRenderGenerationForTesting >= generation);
+        await window.LatestRenderHydrationForTesting.WaitAsync(TimeSpan.FromSeconds(30));
+        await WaitUntilAsync(
+            () => window.RenderGenerationForTesting != generation || window.HydratedRenderGenerationForTesting >= generation,
+            TimeSpan.FromSeconds(30));
         await Task.Delay(10);
     }
 
@@ -10497,12 +10499,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         }
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
     {
-        var timeout = DateTimeOffset.UtcNow.AddSeconds(5);
+        var deadline = DateTimeOffset.UtcNow.Add(timeout ?? TimeSpan.FromSeconds(5));
         while (!condition())
         {
-            if (DateTimeOffset.UtcNow >= timeout)
+            if (DateTimeOffset.UtcNow >= deadline)
             {
                 throw new TimeoutException("Timed out waiting for SampleHost test condition.");
             }

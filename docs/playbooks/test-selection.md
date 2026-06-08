@@ -34,7 +34,7 @@ Run the default fast suite during normal edit loops:
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
 ```
 
-The repository includes `Directory.Build.rsp` to serialize command-line MSBuild nodes for invocations launched under this repo, including solution-level builds/tests. Keep the default command above unchanged; the response file prevents shared project-output races while preserving the user-facing fast-test route.
+The repository includes `Directory.Build.rsp` and repo-wide `BuildInParallel=false` to serialize command-line MSBuild nodes and project-reference builds for invocations launched under this repo, including solution-level builds/tests. Keep the default command above unchanged; the repo-local MSBuild settings prevent shared project-output races while preserving the user-facing fast-test route.
 
 Prefer the measured wrapper when running tests manually from PowerShell so the elapsed wall-clock time is visible without extra ceremony:
 
