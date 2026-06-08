@@ -48,8 +48,8 @@ function Clear-OpenCodeEnvironment {
 }
 
 function Set-ProcessHomeEnvironment {
-    param([string]$Home)
-    $homeRoot = [System.IO.Path]::GetPathRoot($Home)
+    param([string]$ProcessHomePath)
+    $homeRoot = [System.IO.Path]::GetPathRoot($ProcessHomePath)
     if ([string]::IsNullOrWhiteSpace($homeRoot)) { throw "Unable to split isolated Windows OpenCode HOME into HOMEDRIVE/HOMEPATH." }
     if ($homeRoot.Length -ge 2 -and $homeRoot[1] -eq ':') {
         $homeDrive = $homeRoot.Substring(0, 2)
@@ -58,11 +58,11 @@ function Set-ProcessHomeEnvironment {
         $homeDrive = $homeRoot.TrimEnd([char[]]@('\', '/'))
     }
     if ([string]::IsNullOrWhiteSpace($homeDrive)) { $homeDrive = $homeRoot }
-    $homePath = $Home.Substring([Math]::Min($homeDrive.Length, $Home.Length))
+    $homePath = $ProcessHomePath.Substring([Math]::Min($homeDrive.Length, $ProcessHomePath.Length))
     if ([string]::IsNullOrEmpty($homePath)) { $homePath = "\" }
     if ($homePath[0] -ne '\' -and $homePath[0] -ne '/') { $homePath = "\$homePath" }
-    $env:HOME = $Home
-    $env:USERPROFILE = $Home
+    $env:HOME = $ProcessHomePath
+    $env:USERPROFILE = $ProcessHomePath
     $env:HOMEDRIVE = $homeDrive
     $env:HOMEPATH = $homePath
 }
@@ -77,9 +77,9 @@ function Set-WindowsProfileEnvironment {
     $data = Join-Path $root "data"
     $cache = Join-Path $root "cache"
     $state = Join-Path $root "state"
-    $home = Join-Path $root "home"
-    New-Item -ItemType Directory -Force -Path $config, $data, $cache, $state, $home | Out-Null
-    Set-ProcessHomeEnvironment -Home $home
+    $profileHome = Join-Path $root "home"
+    New-Item -ItemType Directory -Force -Path $config, $data, $cache, $state, $profileHome | Out-Null
+    Set-ProcessHomeEnvironment -ProcessHomePath $profileHome
     $env:XDG_CONFIG_HOME = $config
     $env:XDG_DATA_HOME = $data
     $env:XDG_CACHE_HOME = $cache
@@ -89,71 +89,7 @@ function Set-WindowsProfileEnvironment {
     $env:OPENCODE_PLUGIN_META_FILE = Join-Path $state "plugin-meta.json"
     $env:OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $root
     $env:OPENCODE_DISABLE_AUTOUPDATE = "1"
-    return $home
-}
-
-function Resolve-WslExe {
-    $windowsRoot = $env:SystemRoot
-    if ([string]::IsNullOrWhiteSpace($windowsRoot)) { $windowsRoot = $env:WINDIR }
-    if ([string]::IsNullOrWhiteSpace($windowsRoot)) { throw "SystemRoot/WINDIR is required to resolve wsl.exe; ambient PATH lookup is not used." }
-    $candidates = @(
-        (Join-Path $windowsRoot "System32/wsl.exe"),
-        (Join-Path $windowsRoot "Sysnative/wsl.exe")
-    )
-    foreach ($candidate in $candidates) {
-        if (Test-Path -Path $candidate -PathType Leaf) { return $candidate }
-    }
-    throw "Could not resolve wsl.exe from System32 or Sysnative under '$windowsRoot'; ambient PATH lookup is not used."
-}
-
-function Get-WslInteractiveScript {
-    return @'
-set -eu
-sidecar=$1
-state_label=$2
-shift 2
-fail() { printf '%s\n' "$1" >&2; exit 1; }
-case "$sidecar" in /*) ;; *) fail 'OpenCodeAvalonia WSL launcher requires an absolute Linux OpenCode path.' ;; esac
-case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'OpenCodeAvalonia WSL launcher state label is invalid.' ;; esac
-command -v realpath >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires realpath.'
-command -v stat >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires stat.'
-command -v sed >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires sed to scrub inherited OpenCode environment.'
-clear_opencode_environment() { opencode_env_names=$(env | sed -n 's/^\(OPENCODE_[A-Za-z0-9_]*\)=.*/\1/p'); for opencode_env_name in $opencode_env_names; do unset "$opencode_env_name"; done; }
-verify_native_state_path() { state_path=$1; state_description=$2; [ -d "$state_path" ] || fail "OpenCodeAvalonia WSL launcher requires $state_description to name an existing native Linux directory."; resolved_state_path=$(realpath "$state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; [ -n "$resolved_state_path" ] || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; case "$resolved_state_path" in /mnt|/mnt/*) fail "OpenCodeAvalonia WSL launcher refuses mutable state under /mnt or DrvFs. Path: $state_description." ;; esac; state_path_fs=$(stat -f -c %T "$resolved_state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; [ -n "$state_path_fs" ] || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; case "$state_path_fs" in drvfs|9p) fail "OpenCodeAvalonia WSL launcher refuses mutable state on DrvFs/9p filesystems. Path: $state_description." ;; esac; }
-verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e "$current_path" ]; do parent_path=${current_path%/*}; [ -n "$parent_path" ] && [ "$parent_path" != "$current_path" ] || fail 'OpenCodeAvalonia WSL launcher could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path "$current_path" 'native state root ancestor'; }
-clear_opencode_environment
-native_home=${HOME:-}
-[ -n "$native_home" ] || fail 'OpenCodeAvalonia WSL launcher requires HOME to resolve native Linux state storage.'
-case "$native_home" in /*) ;; *) fail 'OpenCodeAvalonia WSL launcher requires HOME to be an absolute native Linux path.' ;; esac
-verify_native_state_path "$native_home" 'HOME'
-sidecar_environment_root=$native_home/.local/state/opencodeavalonia/$state_label/sidecar-state
-sidecar_config_root=$sidecar_environment_root/config
-sidecar_data_root=$sidecar_environment_root/data
-sidecar_cache_root=$sidecar_environment_root/cache
-sidecar_state_root=$sidecar_environment_root/state
-sidecar_home=$sidecar_environment_root/home
-verify_existing_state_ancestors "$sidecar_environment_root"
-mkdir -p "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_home"
-verify_native_state_path "$sidecar_environment_root" 'OpenCodeAvalonia WSL sidecar state root'
-verify_native_state_path "$sidecar_home" 'OpenCodeAvalonia WSL sidecar HOME root'
-verify_native_state_path "$sidecar_config_root" 'OpenCodeAvalonia WSL sidecar config root'
-verify_native_state_path "$sidecar_data_root" 'OpenCodeAvalonia WSL sidecar data root'
-verify_native_state_path "$sidecar_cache_root" 'OpenCodeAvalonia WSL sidecar cache root'
-verify_native_state_path "$sidecar_state_root" 'OpenCodeAvalonia WSL sidecar state child root'
-chmod 700 "$sidecar_environment_root" "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_home" 2>/dev/null || true
-export HOME="$sidecar_home"
-cd "$sidecar_home" || fail 'OpenCodeAvalonia WSL launcher could not enter isolated HOME.'
-export XDG_CONFIG_HOME="$sidecar_config_root"
-export XDG_DATA_HOME="$sidecar_data_root"
-export XDG_CACHE_HOME="$sidecar_cache_root"
-export XDG_STATE_HOME="$sidecar_state_root"
-export OPENCODE_CONFIG_DIR="$sidecar_config_root"
-export OPENCODE_DB="$sidecar_data_root/opencode.db"
-export OPENCODE_PLUGIN_META_FILE="$sidecar_state_root/plugin-meta.json"
-export OPENCODE_AVALONIA_ENVIRONMENT_ROOT="$sidecar_environment_root"
-export OPENCODE_DISABLE_AUTOUPDATE=1
-exec "$sidecar" "$@"
-'@
+    return $profileHome
 }
 
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {
@@ -169,11 +105,14 @@ if (-not (Test-Path -Path $targetDirectory -PathType Container)) {
 }
 
 if ($Target -eq "Windows") {
-    $home = Set-WindowsProfileEnvironment -Label $profileLabel
+    $profileHome = Set-WindowsProfileEnvironment -Label $profileLabel
     $resolved = Invoke-LauncherHelper -Arguments @("resolve-current", "--root", $targetDirectory)
     $opencode = $resolved["executablePath"]
-    if ([string]::IsNullOrWhiteSpace($opencode)) { throw "Launcher helper did not return a Windows OpenCode executable path." }
-    Push-Location $home
+    if ([string]::IsNullOrWhiteSpace($opencode)) {
+        $keys = [string]::Join(",", @($resolved.Keys | Sort-Object))
+        throw "Launcher helper did not return a Windows OpenCode executable path. target=$Target profileLabel=$profileLabel root=$targetDirectory helperKeys=$keys executablePathKeyPresent=$($resolved.ContainsKey('executablePath'))."
+    }
+    Push-Location $profileHome
     try {
         & $opencode @OpenCodeArgs
         exit $LASTEXITCODE
@@ -188,10 +127,13 @@ if (-not [string]::IsNullOrWhiteSpace($Distro)) { $managedArgs += @("--distro", 
 $managed = Invoke-LauncherHelper -Arguments $managedArgs
 $resolvedDistro = $managed["distro"]
 $linuxOpencode = $managed["linuxExecutablePath"]
-if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpace($linuxOpencode)) {
-    throw "Launcher helper did not return a managed WSL distro and Linux OpenCode executable path."
+if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpace($linuxOpencode) -or -not $linuxOpencode.StartsWith('/')) {
+    $keys = [string]::Join(",", @($managed.Keys | Sort-Object))
+    throw "Launcher helper did not return a managed WSL distro and Linux OpenCode executable path. target=$Target profileLabel=$profileLabel root=$targetDirectory helperKeys=$keys distroKeyPresent=$($managed.ContainsKey('distro')) linuxExecutablePathKeyPresent=$($managed.ContainsKey('linuxExecutablePath')) linuxExecutablePathEmpty=$([string]::IsNullOrWhiteSpace($linuxOpencode)) linuxExecutablePathRelative=$(-not [string]::IsNullOrWhiteSpace($linuxOpencode) -and -not $linuxOpencode.StartsWith('/'))."
 }
 
-$wsl = Resolve-WslExe
-& $wsl --distribution $resolvedDistro --exec /bin/sh -lc (Get-WslInteractiveScript) oca-opencode-launcher $linuxOpencode $profileLabel @OpenCodeArgs
+$launchArgs = @("launch-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel, "--target", $Target, "--resolved-distro", $resolvedDistro, "--linux-executable-path", $linuxOpencode)
+$launchArgs += @("--")
+$launchArgs += $OpenCodeArgs
+& dotnet run --project (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")) "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj") -- @launchArgs
 exit $LASTEXITCODE
