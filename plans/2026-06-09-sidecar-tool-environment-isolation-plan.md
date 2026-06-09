@@ -14,6 +14,7 @@ Fix the design gap where OpenCodeAvalonia sidecar state isolation can leak into 
 The intended boundary is:
 
 - OpenCode sidecar/runtime-owned configuration, database, plugin metadata, cache, and state may be isolated under OpenCodeAvalonia-owned roots.
+- The OpenCode sidecar process itself should run in the correct platform-native user environment so shell commands and tools inherit the expected user context by default.
 - User tools executed by OpenCode, including `gh`, must use the normal user environment for the target platform unless the host explicitly overrides that tool environment.
 - No manual `GH_CONFIG_DIR` or tool-specific operator workaround is accepted as the product fix.
 
@@ -21,7 +22,7 @@ The intended boundary is:
 
 Observed Windows symptom: GitHub CLI creates or reads state under an OpenCodeAvalonia sidecar state root such as `%LOCALAPPDATA%/OpenCodeAvalonia/<label>/sidecar-state/state/gh`, and sidecar-executed `gh auth status` can report unauthenticated even when a normal Windows `cmd.exe` for the same user is authenticated.
 
-That means the sidecar launch environment is currently too broad for the desired boundary: generic process-wide variables such as XDG roots can be inherited by downstream tools, so sidecar state isolation affects more than OpenCode-owned state.
+That means the sidecar launch environment is currently too broad for the desired boundary: generic process-wide variables such as XDG roots can be inherited by downstream tools, so sidecar state isolation affects more than OpenCode-owned state. The target model is not "launch OpenCode in an isolated fake environment and then repair tools later." The target model is "launch OpenCode in the normal user environment, and make OpenCode itself explicitly route only its own internal files to OpenCodeAvalonia-owned roots."
 
 This is a product/runtime design gap, not a GitHub CLI setup problem.
 
@@ -30,12 +31,14 @@ This is a product/runtime design gap, not a GitHub CLI setup problem.
 ### Windows sidecar path
 
 - Sidecar-owned OpenCode state may remain under the Windows OpenCodeAvalonia environment root.
+- The Windows OpenCode sidecar process should start with the normal Windows user environment rather than a sidecar-scoped `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, XDG root, or tool config root.
 - Tools launched by the sidecar must see the normal Windows user tool environment: normal `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, PATH/credential stores, and default per-user tool config locations.
 - A Windows-authenticated `gh` in a normal user terminal should be the same auth context seen by sidecar-executed `gh`, without asking the operator to set `GH_CONFIG_DIR` manually.
 
 ### Managed WSL sidecar path
 
 - Sidecar-owned OpenCode state may remain under OpenCodeAvalonia-managed WSL sidecar roots.
+- The WSL OpenCode sidecar process should start with the target distro user's normal environment rather than an isolated sidecar `HOME`/XDG/tool config environment.
 - Tools launched by the WSL sidecar must use the user's normal WSL environment, not an isolated sidecar `HOME`/XDG/tool config space.
 - A `gh` authenticated in the target WSL distro's normal user shell should be the same auth context seen by sidecar-executed `gh`, without copying credentials between Windows and WSL and without tool-specific env overrides.
 
@@ -43,14 +46,15 @@ This is a product/runtime design gap, not a GitHub CLI setup problem.
 
 The correct fix is probably not a `gh` special case.
 
-Preferred direction:
+Preferred direction, locked by user decision on 2026-06-09:
 
-1. Keep OpenCode-owned state isolated with the narrowest OpenCode-specific variables possible.
-2. Prevent generic isolation variables from becoming the ambient environment for third-party tool execution.
-3. If OpenCode itself requires generic variables or isolated `HOME` during sidecar startup, add a sidecar/tool-execution boundary that restores or reconstructs the user's platform-native environment before invoking shell commands and tools.
-4. Treat `gh` as a regression probe, not as the only affected tool.
+1. Launch the OpenCode sidecar process in the correct platform-native user environment.
+2. Stop using generic process environment remapping such as `HOME`/XDG roots as the main way to isolate OpenCodeAvalonia sidecar state.
+3. Make OpenCode itself explicitly route its own internal config, lock files, databases, plugin metadata, cache, and state to OpenCodeAvalonia-owned paths through narrow OpenCode-specific settings, variables, arguments, or runtime configuration.
+4. Ensure shell/tool subprocesses inherit the normal user environment by default, not the OpenCode internal-state roots.
+5. Treat `gh` as a regression probe, not as the only affected tool.
 
-Important implication: because OpenCode is the process that invokes tools, the final fix may need to land in the repo-selected custom OpenCode sidecar, not only in the Avalonia launcher. Avalonia can control the sidecar process environment; it cannot directly control every child process environment after OpenCode has inherited broad isolation unless the sidecar provides or already has an execution-environment seam.
+Important implication: this is likely more than an Avalonia launcher cleanup. If upstream OpenCode currently decides its own internal paths by reading generic `HOME`/XDG process variables, the repo-selected custom OpenCode sidecar needs a narrow internal-state configuration seam so OpenCode-owned files can move without changing the whole process environment seen by tools.
 
 ## Non-Goals
 
@@ -64,6 +68,7 @@ Important implication: because OpenCode is the process that invokes tools, the f
 
 - Windows: sidecar-executed probes show `gh` using the normal Windows user's GitHub CLI auth/config/state, with no new `gh` state under the OpenCodeAvalonia sidecar state/config/cache roots.
 - Managed WSL: sidecar-executed probes show `gh` using the target WSL user's normal GitHub CLI auth/config/state, with no new `gh` state under the OpenCodeAvalonia sidecar state/config/cache roots.
+- Sidecar launch probes show OpenCode starts with the platform-native user environment for ordinary shell/tool variables while OpenCode-owned files still resolve to OpenCodeAvalonia-owned roots.
 - Tool-environment handling is generic: validation includes at least one non-`gh` XDG/HOME-sensitive probe or fixture so the fix is not a GitHub-only exception.
 - OpenCode-owned state remains isolated under the intended OpenCodeAvalonia roots.
 - Existing sidecar startup/security guarantees remain intact: selected custom sidecar only, loopback-only endpoint handling, generated auth, and fail-closed unsafe launch behavior.
@@ -73,8 +78,9 @@ Important implication: because OpenCode is the process that invokes tools, the f
 
 - Which generic variables does the repo-selected custom OpenCode sidecar actually require for its own config/state isolation on Windows and WSL?
 - Does the OpenCode code path that executes shell/tool commands already have an environment-construction seam?
-- Can Avalonia launch OpenCode with OpenCode-specific variables only on Windows, or does OpenCode still depend on generic XDG roots there?
-- For managed WSL, can the runner start OpenCode with isolated OpenCode state while preserving enough of the real WSL user environment for tool execution, or must the custom sidecar explicitly restore user env for child processes?
+- Can Avalonia launch OpenCode in the normal Windows/WSL user environment while passing only narrow OpenCode-specific internal-state roots?
+- Does custom OpenCode need new internal path-resolution seams so it no longer depends on generic XDG/HOME remapping for its own files?
+- For managed WSL, can the runner preserve the target distro user's normal `HOME`, XDG defaults, PATH, and shell environment while still giving OpenCode explicit OpenCodeAvalonia-owned internal state paths?
 - What source/runtime tests can prove the boundary without reading or printing real credentials?
 
 ## Flat Done Ledger
@@ -83,6 +89,7 @@ Important implication: because OpenCode is the process that invokes tools, the f
 - [x] Recorded the managed WSL design gap: sidecar-isolated `HOME`/XDG state must not become the ambient tool environment for WSL user tools.
 - [x] Locked out manual `GH_CONFIG_DIR` or tool-specific operator setup as the accepted product fix.
 - [x] Recorded likely need for a generic tool-execution environment boundary, potentially inside the custom OpenCode sidecar.
+- [x] Locked the preferred direction: OpenCode runs in the normal user environment; OpenCode itself explicitly routes only its own internal files to OpenCodeAvalonia-owned roots.
 - [ ] Investigate exact sidecar/tool execution environment construction points.
 - [ ] Choose implementation strategy.
 - [ ] Implement and validate in a later slice.
