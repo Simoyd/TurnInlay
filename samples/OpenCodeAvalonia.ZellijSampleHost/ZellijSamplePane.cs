@@ -75,6 +75,8 @@ public sealed class ZellijSamplePane
 
     internal ZellijSamplePaneOperationKind OperationKind { get; set; }
 
+    internal bool PendingStartupReconfigure { get; set; }
+
     public bool StartupFailed { get; set; }
 
     internal ZellijSampleStartupFailureKind StartupFailureKind { get; set; }

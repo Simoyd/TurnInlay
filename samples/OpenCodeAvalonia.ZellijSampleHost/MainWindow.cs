@@ -1996,6 +1996,7 @@ public sealed class MainWindow : Window
 
     private static void AssignSubagentSlot(ZellijSamplePane sourcePane, ZellijSamplePane slot, OpenCodeSessionReference reference, long activationOrdinal)
     {
+        var previousRestoredSessionId = slot.RestoredSessionId;
         var startedSessionChanged = slot.IsStarted
             && !slot.IsOperationInProgress
             && !string.Equals(slot.RestoredSessionId, reference.SessionId, StringComparison.Ordinal);
@@ -2011,6 +2012,13 @@ public sealed class MainWindow : Window
             slot.IsStarted = false;
             slot.StartupFailed = false;
             slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
+        }
+
+        if (slot.IsOperationInProgress
+            && slot.OperationKind == ZellijSamplePaneOperationKind.Starting
+            && !string.Equals(previousRestoredSessionId, reference.SessionId, StringComparison.Ordinal))
+        {
+            slot.PendingStartupReconfigure = true;
         }
     }
 
@@ -5328,10 +5336,114 @@ public sealed class MainWindow : Window
         }
         finally
         {
+            try
+            {
+                if (pane.IsSubagentSlot)
+                {
+                    await ReconfigureSubagentSlotAfterStartupAssignmentChangesAsync(ownerTabId, paneId, operationGeneration, cancellationToken).ConfigureAwait(true);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                _statusText = $"Canceled reassigned startup restart for {pane.Title}.";
+            }
+            catch (Exception ex)
+            {
+                if (TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out var currentPane))
+                {
+                    currentPane.IsStarted = false;
+                    MarkPaneRuntimeStartupFailed(currentPane, ex);
+                    _statusText = $"Failed to restart {currentPane.Title} for reassigned subagent session: {ex.Message}";
+                }
+            }
+
             EndPaneOperation(pane, operationGeneration);
             var statusBeforeRender = _statusText;
             RequestRender("pane startup finished");
             _statusText = statusBeforeRender;
+        }
+    }
+
+    private async Task ReconfigureSubagentSlotAfterStartupAssignmentChangesAsync(
+        string ownerTabId,
+        string paneId,
+        long operationGeneration,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out var pane)
+                || !pane.PendingStartupReconfigure
+                || !pane.IsSubagentSlot
+                || pane.SubagentSessionReference is null)
+            {
+                return;
+            }
+
+            pane.PendingStartupReconfigure = false;
+            if (pane.IsStarted)
+            {
+                await pane.ShutdownControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+                if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+                {
+                    StaleHydrationDropCountForTesting++;
+                    return;
+                }
+
+                pane.IsStarted = false;
+            }
+
+            ReassertSubagentSlotStartupTarget(pane);
+            if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
+            {
+                _statusText = errorMessage ?? string.Empty;
+                return;
+            }
+
+            await pane.ResetControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
+            await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
+            {
+                StaleHydrationDropCountForTesting++;
+                return;
+            }
+
+            pane.IsStarted = true;
+            ClearPaneStartupFailure(pane);
+            pane.HasRaisedError = false;
+            pane.LastRaisedErrorMessage = null;
+            TrackPaneSessionIdentity(pane);
+            MarkShellStateDirty($"subagent pane startup reassigned {pane.Id}", ShellStateSaveUrgency.Immediate);
+            _statusText = $"Restarted {pane.Title} for reassigned subagent session {pane.RestoredSessionId}.";
+        }
+    }
+
+    private void ReassertSubagentSlotStartupTarget(ZellijSamplePane slot)
+    {
+        if (!slot.IsSubagentSlot || slot.SubagentSessionReference is not { } reference)
+        {
+            return;
+        }
+
+        slot.RestoredSessionId = reference.SessionId;
+        slot.SessionRunTarget = ToRunTargetState(reference);
+        if (!string.IsNullOrWhiteSpace(slot.SubagentSourcePaneId)
+            && TryFindPaneById(slot.SubagentSourcePaneId, out var sourcePane)
+            && sourcePane.RestoredSessionBinding is not null)
+        {
+            slot.RestoredSessionBinding = sourcePane.RestoredSessionBinding;
+            return;
+        }
+
+        if (TryFindPaneOwner(slot, out var ownerTab))
+        {
+            slot.RestoredSessionBinding = CreateSessionBindingForWorkspace(GetEffectiveWorkspaceReference(ownerTab, slot));
         }
     }
 

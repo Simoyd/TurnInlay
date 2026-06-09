@@ -3073,6 +3073,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 ? "properties.sessionId"
                 : null;
         var sessionMatched = hasProperties && IsCurrentSessionEvent(properties);
+        var parentChildSessionEventMatched = hasProperties
+            && !sessionMatched
+            && IsCurrentSessionParentChildLifecycleEvent(type, properties, managedGlobalDirectoryMatched);
         var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched);
         var receiveState = receiveAction switch
         {
@@ -3121,6 +3124,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (!sessionMatched)
         {
+            if (parentChildSessionEventMatched)
+            {
+                QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-parent-child-event", CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile));
+            }
+
             return;
         }
 
@@ -3384,6 +3392,50 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var sessionId = GetPreferredEventSessionId(properties);
         return string.Equals(sessionId, SessionId, StringComparison.Ordinal);
+    }
+
+    private bool IsCurrentSessionParentChildLifecycleEvent(string type, JsonElement properties, bool? managedGlobalDirectoryMatched)
+    {
+        if (type is not "session.created" and not "session.updated" and not "session.deleted"
+            || !HasActiveSession
+            || managedGlobalDirectoryMatched == false)
+        {
+            return false;
+        }
+
+        var childSessionId = GetPreferredEventSessionId(properties);
+        if (string.IsNullOrWhiteSpace(childSessionId)
+            || string.Equals(childSessionId.Trim(), SessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parentSessionId = GetParentSessionIdFromEventProperties(properties);
+        return !string.IsNullOrWhiteSpace(parentSessionId)
+            && string.Equals(parentSessionId.Trim(), SessionId, StringComparison.Ordinal);
+    }
+
+    private static string? GetParentSessionIdFromEventProperties(JsonElement properties)
+    {
+        if (properties.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object)
+        {
+            var parentSessionId = GetParentSessionIdFromEventObject(info);
+            if (!string.IsNullOrWhiteSpace(parentSessionId))
+            {
+                return parentSessionId;
+            }
+        }
+
+        return GetParentSessionIdFromEventObject(properties);
+    }
+
+    private static string? GetParentSessionIdFromEventObject(JsonElement element)
+    {
+        return GetOptionalString(element, "parentSessionID")
+               ?? GetOptionalString(element, "parentSessionId")
+               ?? GetOptionalString(element, "parentID")
+               ?? GetOptionalString(element, "parentId")
+               ?? GetOptionalString(element, "parent_id");
     }
 
     private static string? GetPreferredEventSessionId(JsonElement properties)

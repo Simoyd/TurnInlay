@@ -822,6 +822,72 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ChildSessionLifecycleEventWithParentInfoRefreshesActiveParentChildren()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-parent-child-event");
+        server.SetSessionInfo("ses-parent", workspace);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-parent",
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        Assert.Empty(session.Capabilities.ChildSessions);
+
+        server.SetChildSessions("ses-parent", new object[]
+        {
+            new { id = "ses-child", parentID = "ses-parent", title = "Child", directory = workspace },
+        });
+        server.PushGlobalEvent(workspace, "session.created", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = "ses-parent" },
+        });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(child => child.SessionId == "ses-child"),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
+    [InlineData("ses-other-parent", true)]
+    [InlineData(null, true)]
+    [InlineData("ses-parent", false)]
+    public async Task ChildSessionLifecycleEventDoesNotRefreshParentChildrenWithoutDeterministicSameDirectoryParent(string? parentSessionId, bool sameDirectory)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-parent-child-negative");
+        server.SetSessionInfo("ses-parent", workspace);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-parent",
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.SetChildSessions("ses-parent", new object[]
+        {
+            new { id = "ses-child", parentID = "ses-parent", title = "Child", directory = workspace },
+        });
+
+        object properties = parentSessionId is null
+            ? new { sessionID = "ses-child", info = new { id = "ses-child" } }
+            : new { sessionID = "ses-child", info = new { id = "ses-child", parentID = parentSessionId } };
+        server.PushGlobalEvent(sameDirectory ? workspace : Path.Combine(workspace, "other"), "session.created", properties);
+
+        await Task.Delay(300);
+        Assert.Empty(session.Capabilities.ChildSessions);
+    }
+
+    [Fact]
     public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
     {
         using var server = new MultiSessionOpenCodeServer();
