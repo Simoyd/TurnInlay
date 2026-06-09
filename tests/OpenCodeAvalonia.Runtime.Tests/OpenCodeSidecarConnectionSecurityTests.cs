@@ -128,6 +128,11 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         startInfo.Environment["OPENCODE_AUTO_SHARE"] = "1";
         startInfo.Environment["OPENCODE_CONFIG_DIR"] = "/tmp/host-config";
         startInfo.Environment["OPENCODE_DB"] = "/tmp/host-db.sqlite";
+        startInfo.Environment["OPENCODE_PLUGIN_META_FILE"] = "/tmp/plugin-meta.json";
+        startInfo.Environment["OPENCODE_CONFIG"] = "/tmp/config.json";
+        startInfo.Environment["OPENCODE_CONFIG_CONTENT"] = "{}";
+        startInfo.Environment["OPENCODE_AUTH_CONTENT"] = "{}";
+        startInfo.Environment["OPENCODE_API_KEY"] = "provider-key";
         startInfo.Environment["OPENCODE_EXPERIMENTAL"] = "1";
         startInfo.Environment["OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"] = "1";
         startInfo.Environment["OPENCODE_WORKSPACE_ID"] = "workspace-from-host";
@@ -143,6 +148,11 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_AUTO_SHARE"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_DB"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_PLUGIN_META_FILE"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG_CONTENT"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_AUTH_CONTENT"));
+        Assert.Equal("provider-key", startInfo.Environment["OPENCODE_API_KEY"]);
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_WORKSPACE_ID"));

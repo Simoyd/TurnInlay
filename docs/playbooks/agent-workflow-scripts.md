@@ -96,13 +96,13 @@ Portable Zellij SampleHost packages include `opencode-package-windows.cmd`, `ope
 
 Launcher defaults:
 
-- no arguments opens the OpenCode TUI in an isolated profile-owned home/cwd for provider setup;
+- no arguments opens the OpenCode TUI for provider setup while preserving the normal user/tool environment;
 - raw OpenCode CLI arguments require the explicit PowerShell `-Cli` switch;
 - `serve`, `--print-logs`, managed WSL runner readiness markers, redirected runtime process IO, `start /wait`, official sidecars, old caches, and ambient `PATH` OpenCode executables are not launcher execution paths;
 - Windows source-dev state is `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/sidecar-state/`; Windows package state is `%LOCALAPPDATA%/OpenCodeAvalonia/<installId>/sidecar-state/`;
 - WSL state uses the same logical label but a separate native Linux store: `$HOME/.local/state/opencodeavalonia/<label>/sidecar-state/` inside the selected Ubuntu WSL distro;
 - Windows and WSL credentials/config are profile-label aligned but physically separate; launchers do not copy credentials between stores;
-- launchers set isolated `HOME`, Windows `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`, XDG/OpenCode config/data/cache/state roots, `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, and `OPENCODE_DISABLE_AUTOUPDATE=1`, scrub all inherited `OPENCODE_*` variables before setting only launcher-owned OpenCode variables, and verify each WSL mutable child root is native/non-DrvFs before exec.
+- launchers set only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` and `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation, scrub unsupported legacy OpenCode state/control variables while preserving provider/user variables, and verify each WSL mutable child root is native/non-DrvFs before exec.
 
 Close DebugHost/Zellij SampleHost before running provider setup for the same profile unless a future task adds a real same-profile lock. Provider setup mutates auth/config/DB state and requires operator-owned credentials; report it as manual validation when not explicitly run.
 

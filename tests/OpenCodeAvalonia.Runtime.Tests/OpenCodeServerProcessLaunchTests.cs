@@ -71,7 +71,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void BinaryLaunchUsesEnvironmentRootOwnedSidecarConfigDataCacheStateAndPluginMetadata()
+    public void BinaryLaunchUsesOnlyEnvironmentRootForOpenCodeOwnedStateIsolation()
     {
         var root = Path.Combine(Path.GetTempPath(), "oca-runtime-test-" + Guid.NewGuid().ToString("N"));
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
@@ -87,18 +87,15 @@ public sealed class OpenCodeServerProcessLaunchTests
                 streamDiagnosticsEnabled: false,
                 Path.Combine(root, "sidecar-state"));
 
-            Assert.Equal(Path.Combine(root, "sidecar-state", "config"), launch.StartInfo.Environment["XDG_CONFIG_HOME"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "data"), launch.StartInfo.Environment["XDG_DATA_HOME"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "cache"), launch.StartInfo.Environment["XDG_CACHE_HOME"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "state"), launch.StartInfo.Environment["XDG_STATE_HOME"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "config"), launch.StartInfo.Environment["OPENCODE_CONFIG_DIR"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "data", "opencode.db"), launch.StartInfo.Environment["OPENCODE_DB"]);
-            Assert.Equal(Path.Combine(root, "sidecar-state", "state", "plugin-meta.json"), launch.StartInfo.Environment["OPENCODE_PLUGIN_META_FILE"]);
             Assert.Equal(Path.Combine(root, "sidecar-state"), launch.StartInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
-            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "config")));
-            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "data")));
-            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "cache")));
-            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state", "state")));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("XDG_CONFIG_HOME"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("XDG_DATA_HOME"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("XDG_CACHE_HOME"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("XDG_STATE_HOME"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_DB"));
+            Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_PLUGIN_META_FILE"));
+            Assert.True(Directory.Exists(Path.Combine(root, "sidecar-state")));
         }
         finally
         {
@@ -177,7 +174,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     }
 
     [Fact]
-    public void LeaseKeyFingerprintIncludesInheritedMutableSidecarStateRoots()
+    public void LeaseKeyFingerprintIgnoresInheritedGenericMutableRoots()
     {
         var originalConfigHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         var originalDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
@@ -215,8 +212,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
 
-            Assert.NotEqual(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
-            Assert.NotEqual(keyA, keyB);
+            Assert.Equal(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
+            Assert.Equal(keyA, keyB);
         }
         finally
         {
@@ -231,7 +228,7 @@ public sealed class OpenCodeServerProcessLaunchTests
     [Theory]
     [InlineData("XDG_STATE_HOME", "/tmp/oca-state-a", "/tmp/oca-state-b")]
     [InlineData("OPENCODE_PLUGIN_META_FILE", "/tmp/oca-plugin-a/plugin-meta.json", "/tmp/oca-plugin-b/plugin-meta.json")]
-    public void LeaseKeyFingerprintIncludesInheritedStateAndPluginMetadataRoots(string variable, string valueA, string valueB)
+    public void LeaseKeyFingerprintIgnoresInheritedStateAndPluginMetadataRoots(string variable, string valueA, string valueB)
     {
         var original = Environment.GetEnvironmentVariable(variable);
         try
@@ -257,8 +254,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
 
-            Assert.NotEqual(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
-            Assert.NotEqual(keyA, keyB);
+            Assert.Equal(keyA.LaunchEnvironmentFingerprint, keyB.LaunchEnvironmentFingerprint);
+            Assert.Equal(keyA, keyB);
         }
         finally
         {
@@ -530,6 +527,10 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
         Assert.Contains("state_environment_label=${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
+        Assert.Contains("unset OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL", script, StringComparison.Ordinal);
+        Assert.True(
+            script.IndexOf("state_environment_label=${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + ":-}", StringComparison.Ordinal) <
+            script.IndexOf("unset OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL", StringComparison.Ordinal));
         Assert.Contains("sidecar_environment_root=$native_home/.local/state/opencodeavalonia/$state_environment_label/sidecar-state", script, StringComparison.Ordinal);
         Assert.Contains("runtime_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/opencodeavalonia/managed-wsl-runner", script, StringComparison.Ordinal);
         Assert.DoesNotContain("/opencode-avalonia/", script, StringComparison.Ordinal);
@@ -540,23 +541,20 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("command -v stat", script, StringComparison.Ordinal);
         Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_environment_root\" 'managed WSL state root'", script, StringComparison.Ordinal);
-        Assert.Contains("verify_native_state_path \"$sidecar_home\" 'managed WSL HOME root'", script, StringComparison.Ordinal);
-        Assert.Contains("export HOME=\"$sidecar_home\"", script, StringComparison.Ordinal);
-        Assert.Contains("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("sidecar_home=", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("export HOME=", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("export XDG_CONFIG_HOME", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("export OPENCODE_CONFIG_DIR", script, StringComparison.Ordinal);
+        Assert.Contains("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", script, StringComparison.Ordinal);
         Assert.Contains("setsid -- \"$sidecar\" serve", script, StringComparison.Ordinal);
         Assert.True(
-            script.IndexOf("verify_native_state_path \"$sidecar_home\" 'managed WSL HOME root'", StringComparison.Ordinal) <
-            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal));
-        Assert.True(
-            script.IndexOf("export HOME=\"$sidecar_home\"", StringComparison.Ordinal) <
-            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal));
-        Assert.True(
-            script.IndexOf("cd \"$sidecar_home\" || fail 'Managed WSL runner could not change to isolated sidecar HOME.'", StringComparison.Ordinal) <
+            script.IndexOf("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", StringComparison.Ordinal) <
             script.IndexOf("setsid -- \"$sidecar\" serve", StringComparison.Ordinal));
         Assert.Contains("verify_native_state_path \"$sidecar_config_root\" 'managed WSL config root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_data_root\" 'managed WSL data root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_cache_root\" 'managed WSL cache root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_state_root\" 'managed WSL state child root'", script, StringComparison.Ordinal);
+        Assert.Contains("verify_native_state_path \"$sidecar_locks_root\" 'managed WSL locks root'", script, StringComparison.Ordinal);
         Assert.Contains("Managed WSL runner refuses to place mutable state under /mnt or DrvFs.", script, StringComparison.Ordinal);
         Assert.Contains("Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems.", script, StringComparison.Ordinal);
         Assert.DoesNotContain("wslpath", script, StringComparison.Ordinal);
@@ -605,6 +603,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
                 "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
                 "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "printf '" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "-__unset__}\"\n" +
                 "printf 'OPENCODE_CONFIG=%s\\n' \"${OPENCODE_CONFIG-__unset__}\"\n" +
                 "printf 'OPENCODE_CONFIG_CONTENT=%s\\n' \"${OPENCODE_CONFIG_CONTENT-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
@@ -620,22 +619,23 @@ public sealed class OpenCodeServerProcessLaunchTests
             var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
                 .Select(static line => line.Split('=', 2))
                 .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(root, sidecarEnv["HOME"]);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_CONFIG_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_DATA_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_CACHE_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_STATE_HOME"], StringComparison.Ordinal);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_DB"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
             Assert.Equal(sidecarEnvironmentRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
+            Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable]);
             Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG"]);
             Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG_CONTENT"]);
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "locks")));
         }
         finally
         {
@@ -683,6 +683,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB-__unset__}\"\n" +
                 "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE-__unset__}\"\n" +
                 "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT-__unset__}\"\n" +
+                "printf '" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "-__unset__}\"\n" +
                 "printf 'PWD_PHYSICAL=%s\\n' \"$(pwd -P)\"\n" +
                 "printf '" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
@@ -708,24 +709,25 @@ public sealed class OpenCodeServerProcessLaunchTests
             var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
                 .Select(static line => line.Split('=', 2))
                 .ToDictionary(static parts => parts[0], static parts => parts.Length == 2 ? parts[1] : string.Empty, StringComparer.Ordinal);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["XDG_CONFIG_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data"), sidecarEnv["XDG_DATA_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "cache"), sidecarEnv["XDG_CACHE_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state"), sidecarEnv["XDG_STATE_HOME"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "config"), sidecarEnv["OPENCODE_CONFIG_DIR"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db"), sidecarEnv["OPENCODE_DB"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json"), sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
+            Assert.Equal(root, sidecarEnv["HOME"]);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_CONFIG_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_DATA_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_CACHE_HOME"], StringComparison.Ordinal);
+            Assert.DoesNotContain(sidecarEnvironmentRoot, sidecarEnv["XDG_STATE_HOME"], StringComparison.Ordinal);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG_DIR"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_DB"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_PLUGIN_META_FILE"]);
             Assert.Equal(sidecarEnvironmentRoot, sidecarEnv["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
-            Assert.Equal(Path.Combine(sidecarEnvironmentRoot, "home"), sidecarEnv["PWD_PHYSICAL"]);
+            Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable]);
+            Assert.Equal(root, sidecarEnv["PWD_PHYSICAL"]);
             Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable]);
             Assert.DoesNotContain("/mnt/c", sidecarEnv["OPENCODE_DB"], StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(windowsRoot, sidecarEnv["OPENCODE_DB"], StringComparison.Ordinal);
-            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "home")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
+            Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "locks")));
         }
         finally
         {

@@ -52,21 +52,38 @@ internal static class OpenCodeSidecarConnectionSecurity
     public const string UsernameEnvironmentVariable = "OPENCODE_SERVER_USERNAME";
     public const string PasswordEnvironmentVariable = "OPENCODE_SERVER_PASSWORD";
     public const string DisableWorkspaceRoutingEnvironmentVariable = "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING";
+    public const string SidecarEnvironmentRootEnvironmentVariable = "OPENCODE_AVALONIA_ENVIRONMENT_ROOT";
     private static readonly string[] UnsupportedInheritedEnvironmentKeys =
     [
         "OPENCODE_AUTO_SHARE",
         "OPENCODE_CLIENT",
+        "OPENCODE_AUTH_CONTENT",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_CONTENT",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_DB",
         "OPENCODE_DISABLE_CHANNEL_DB",
+        "OPENCODE_SERVER_PASSWORD",
+        "OPENCODE_SERVER_USERNAME",
+        "OPENCODE_AVALONIA_BUN_PATH",
+        DisableWorkspaceRoutingEnvironmentVariable,
+        "OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH",
         OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable,
         OpenCodeManagedWslRunnerSupervisor.ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable,
         OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable,
         "OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION",
         "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH",
-        "OPENCODE_CONFIG_DIR",
-        "OPENCODE_DB",
+        "OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT",
+        OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName,
+        "OPENCODE_AVALONIA_UPSTREAM_ROOT",
+        "OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH",
+        "OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT",
+        SidecarEnvironmentRootEnvironmentVariable,
         "OPENCODE_EXPERIMENTAL",
         "OPENCODE_PERMISSION",
+        "OPENCODE_PLUGIN_META_FILE",
         "OPENCODE_PURE",
+        "OPENCODE_TUI_CONFIG",
         "OPENCODE_WORKSPACE_ID",
     ];
 
@@ -240,7 +257,7 @@ internal static class OpenCodeSidecarConnectionSecurity
         }
     }
 
-    private static void ScrubUnsupportedInheritedEnvironment(ProcessStartInfo startInfo)
+    internal static void ScrubUnsupportedInheritedEnvironment(ProcessStartInfo startInfo)
     {
         foreach (var key in startInfo.Environment.Keys.Where(IsUnsupportedInheritedEnvironmentKey).ToArray())
         {
@@ -250,8 +267,8 @@ internal static class OpenCodeSidecarConnectionSecurity
 
     private static bool IsUnsupportedInheritedEnvironmentKey(string key)
     {
-        return UnsupportedInheritedEnvironmentKeys.Contains(key, StringComparer.Ordinal)
-               || UnsupportedInheritedEnvironmentPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal));
+        return UnsupportedInheritedEnvironmentKeys.Contains(key, StringComparer.OrdinalIgnoreCase)
+               || UnsupportedInheritedEnvironmentPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
     public static void ApplyAuthorization(HttpClient client, OpenCodeSidecarConnectionCredentials? credentials)

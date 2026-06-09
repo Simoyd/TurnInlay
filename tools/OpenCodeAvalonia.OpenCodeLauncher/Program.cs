@@ -221,11 +221,10 @@ case "$sidecar" in /*) ;; *) fail 'OpenCodeAvalonia WSL launcher requires an abs
 case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'OpenCodeAvalonia WSL launcher state label is invalid.' ;; esac
 command -v realpath >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires realpath.'
 command -v stat >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires stat.'
-command -v sed >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires sed to scrub inherited OpenCode environment.'
-clear_opencode_environment() { opencode_env_names=$(env | sed -n 's/^\(OPENCODE_[A-Za-z0-9_]*\)=.*/\1/p'); for opencode_env_name in $opencode_env_names; do unset "$opencode_env_name"; done; }
+clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_STREAM_DIAGNOSTICS OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID; }
 verify_native_state_path() { state_path=$1; state_description=$2; [ -d "$state_path" ] || fail "OpenCodeAvalonia WSL launcher requires $state_description to name an existing native Linux directory."; resolved_state_path=$(realpath "$state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; [ -n "$resolved_state_path" ] || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; case "$resolved_state_path" in /mnt|/mnt/*) fail "OpenCodeAvalonia WSL launcher refuses mutable state under /mnt or DrvFs. Path: $state_description." ;; esac; state_path_fs=$(stat -f -c %T "$resolved_state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; [ -n "$state_path_fs" ] || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; case "$state_path_fs" in drvfs|9p) fail "OpenCodeAvalonia WSL launcher refuses mutable state on DrvFs/9p filesystems. Path: $state_description." ;; esac; }
 verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e "$current_path" ]; do parent_path=${current_path%/*}; [ -n "$parent_path" ] && [ "$parent_path" != "$current_path" ] || fail 'OpenCodeAvalonia WSL launcher could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path "$current_path" 'native state root ancestor'; }
-clear_opencode_environment
+clear_unsupported_opencode_environment
 native_home=${HOME:-}
 [ -n "$native_home" ] || fail 'OpenCodeAvalonia WSL launcher requires HOME to resolve native Linux state storage.'
 case "$native_home" in /*) ;; *) fail 'OpenCodeAvalonia WSL launcher requires HOME to be an absolute native Linux path.' ;; esac
@@ -235,25 +234,17 @@ sidecar_config_root=$sidecar_environment_root/config
 sidecar_data_root=$sidecar_environment_root/data
 sidecar_cache_root=$sidecar_environment_root/cache
 sidecar_state_root=$sidecar_environment_root/state
-sidecar_home=$sidecar_environment_root/home
+sidecar_locks_root=$sidecar_environment_root/locks
 verify_existing_state_ancestors "$sidecar_environment_root"
-mkdir -p "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_home"
+mkdir -p "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_locks_root"
 verify_native_state_path "$sidecar_environment_root" 'OpenCodeAvalonia WSL sidecar state root'
-verify_native_state_path "$sidecar_home" 'OpenCodeAvalonia WSL sidecar HOME root'
 verify_native_state_path "$sidecar_config_root" 'OpenCodeAvalonia WSL sidecar config root'
 verify_native_state_path "$sidecar_data_root" 'OpenCodeAvalonia WSL sidecar data root'
 verify_native_state_path "$sidecar_cache_root" 'OpenCodeAvalonia WSL sidecar cache root'
 verify_native_state_path "$sidecar_state_root" 'OpenCodeAvalonia WSL sidecar state child root'
-chmod 700 "$sidecar_environment_root" "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_home" 2>/dev/null || true
-export HOME="$sidecar_home"
-cd "$sidecar_home" || fail 'OpenCodeAvalonia WSL launcher could not enter isolated HOME.'
-export XDG_CONFIG_HOME="$sidecar_config_root"
-export XDG_DATA_HOME="$sidecar_data_root"
-export XDG_CACHE_HOME="$sidecar_cache_root"
-export XDG_STATE_HOME="$sidecar_state_root"
-export OPENCODE_CONFIG_DIR="$sidecar_config_root"
-export OPENCODE_DB="$sidecar_data_root/opencode.db"
-export OPENCODE_PLUGIN_META_FILE="$sidecar_state_root/plugin-meta.json"
+verify_native_state_path "$sidecar_locks_root" 'OpenCodeAvalonia WSL sidecar locks root'
+chmod 700 "$sidecar_environment_root" "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_locks_root" 2>/dev/null || true
+cd "$native_home" || fail 'OpenCodeAvalonia WSL launcher could not enter native HOME.'
 export OPENCODE_AVALONIA_ENVIRONMENT_ROOT="$sidecar_environment_root"
 export OPENCODE_DISABLE_AUTOUPDATE=1
 exec "$sidecar" "$@"

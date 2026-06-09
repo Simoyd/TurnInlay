@@ -128,30 +128,42 @@ function Format-LauncherFailureOutput {
 }
 
 function Clear-OpenCodeEnvironment {
-    $names = @(Get-ChildItem Env: | Where-Object { $_.Name.StartsWith("OPENCODE_", [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.Name })
+    $unsupportedNames = @(
+        "OPENCODE_AUTO_SHARE",
+        "OPENCODE_CLIENT",
+        "OPENCODE_AUTH_CONTENT",
+        "OPENCODE_AVALONIA_BUN_PATH",
+        "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
+        "OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH",
+        "OPENCODE_AVALONIA_ENVIRONMENT_ROOT",
+        "OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT",
+        "OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS",
+        "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL",
+        "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH",
+        "OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION",
+        "OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT",
+        "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS",
+        "OPENCODE_AVALONIA_UPSTREAM_ROOT",
+        "OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH",
+        "OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_CONTENT",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_DB",
+        "OPENCODE_DISABLE_CHANNEL_DB",
+        "OPENCODE_EXPERIMENTAL",
+        "OPENCODE_PERMISSION",
+        "OPENCODE_PLUGIN_META_FILE",
+        "OPENCODE_PURE",
+        "OPENCODE_SERVER_PASSWORD",
+        "OPENCODE_SERVER_USERNAME",
+        "OPENCODE_TUI_CONFIG",
+        "OPENCODE_WORKSPACE_ID"
+    )
+    $names = @(Get-ChildItem Env: | Where-Object { $unsupportedNames -contains $_.Name -or $_.Name.StartsWith("OPENCODE_EXPERIMENTAL_", [System.StringComparison]::Ordinal) } | ForEach-Object { $_.Name })
     foreach ($name in $names) {
         Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
     }
-}
-
-function Set-ProcessHomeEnvironment {
-    param([string]$ProcessHomePath)
-    $homeRoot = [System.IO.Path]::GetPathRoot($ProcessHomePath)
-    if ([string]::IsNullOrWhiteSpace($homeRoot)) { throw "Unable to split isolated Windows OpenCode HOME into HOMEDRIVE/HOMEPATH." }
-    if ($homeRoot.Length -ge 2 -and $homeRoot[1] -eq ':') {
-        $homeDrive = $homeRoot.Substring(0, 2)
-    }
-    else {
-        $homeDrive = $homeRoot.TrimEnd([char[]]@('\', '/'))
-    }
-    if ([string]::IsNullOrWhiteSpace($homeDrive)) { $homeDrive = $homeRoot }
-    $homePath = $ProcessHomePath.Substring([Math]::Min($homeDrive.Length, $ProcessHomePath.Length))
-    if ([string]::IsNullOrEmpty($homePath)) { $homePath = "\" }
-    if ($homePath[0] -ne '\' -and $homePath[0] -ne '/') { $homePath = "\$homePath" }
-    $env:HOME = $ProcessHomePath
-    $env:USERPROFILE = $ProcessHomePath
-    $env:HOMEDRIVE = $homeDrive
-    $env:HOMEPATH = $homePath
 }
 
 function Initialize-WindowsProfilePaths {
@@ -163,32 +175,23 @@ function Initialize-WindowsProfilePaths {
     $data = Join-Path $root "data"
     $cache = Join-Path $root "cache"
     $state = Join-Path $root "state"
-    $profileHome = Join-Path $root "home"
-    New-Item -ItemType Directory -Force -Path $config, $data, $cache, $state, $profileHome | Out-Null
+    $locks = Join-Path $root "locks"
+    New-Item -ItemType Directory -Force -Path $config, $data, $cache, $state, $locks | Out-Null
     return [pscustomobject]@{
         Root = $root
         Config = $config
         Data = $data
         Cache = $cache
         State = $state
-        ProfileHome = $profileHome
     }
 }
 
 function Set-WindowsProfileEnvironment {
     param([object]$ProfilePaths)
     Clear-OpenCodeEnvironment
-    Set-ProcessHomeEnvironment -ProcessHomePath $ProfilePaths.ProfileHome
-    $env:XDG_CONFIG_HOME = $ProfilePaths.Config
-    $env:XDG_DATA_HOME = $ProfilePaths.Data
-    $env:XDG_CACHE_HOME = $ProfilePaths.Cache
-    $env:XDG_STATE_HOME = $ProfilePaths.State
-    $env:OPENCODE_CONFIG_DIR = $ProfilePaths.Config
-    $env:OPENCODE_DB = Join-Path $ProfilePaths.Data "opencode.db"
-    $env:OPENCODE_PLUGIN_META_FILE = Join-Path $ProfilePaths.State "plugin-meta.json"
     $env:OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $ProfilePaths.Root
     $env:OPENCODE_DISABLE_AUTOUPDATE = "1"
-    return $ProfilePaths.ProfileHome
+    return [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
 }
 
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {

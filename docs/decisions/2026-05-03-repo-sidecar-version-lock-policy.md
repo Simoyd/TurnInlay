@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the 2026-06-08 OpenCode `v1.16.2` update branch selects release `1.16.2-avalonia.20260608.1`, stamped dev `1.16.2-avalonia.dev`, and upstream commit `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
+Accepted. Supersession note: the 2026-06-09 isolated tool-environment branch selects release `1.16.2-avalonia.20260608.1`, stamped dev `1.16.2-avalonia.dev`, and upstream commit `b790269ffb4f201a38514865ce12a53e16271d56`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Decision
 

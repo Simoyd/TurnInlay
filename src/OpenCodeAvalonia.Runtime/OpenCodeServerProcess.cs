@@ -637,23 +637,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         var root = Path.GetFullPath(sidecarEnvironmentRoot);
-        var configRoot = Path.Combine(root, "config");
-        var dataRoot = Path.Combine(root, "data");
-        var cacheRoot = Path.Combine(root, "cache");
-        var stateRoot = Path.Combine(root, "state");
-        Directory.CreateDirectory(configRoot);
-        Directory.CreateDirectory(dataRoot);
-        Directory.CreateDirectory(cacheRoot);
-        Directory.CreateDirectory(stateRoot);
+        Directory.CreateDirectory(root);
 
-        startInfo.Environment["XDG_CONFIG_HOME"] = configRoot;
-        startInfo.Environment["XDG_DATA_HOME"] = dataRoot;
-        startInfo.Environment["XDG_CACHE_HOME"] = cacheRoot;
-        startInfo.Environment["XDG_STATE_HOME"] = stateRoot;
-        startInfo.Environment["OPENCODE_CONFIG_DIR"] = configRoot;
-        startInfo.Environment["OPENCODE_DB"] = Path.Combine(dataRoot, "opencode.db");
-        startInfo.Environment["OPENCODE_PLUGIN_META_FILE"] = Path.Combine(stateRoot, "plugin-meta.json");
-        startInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = root;
+        startInfo.Environment[OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable] = root;
     }
 
     private static string CreateLaunchLabel()
@@ -773,10 +759,15 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                    Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "middleware", "workspace-routing.ts"),
                    "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
                    "x-opencode-directory")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "core", "src", "flag", "flag.ts"),
-                   "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
-                   "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS");
+                && FileContains(
+                    Path.Combine(candidate, "packages", "core", "src", "flag", "flag.ts"),
+                    "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
+                    "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS")
+                && FileContains(
+                    Path.Combine(candidate, "packages", "core", "src", "environment.ts"),
+                    "OPENCODE_AVALONIA_ENVIRONMENT_ROOT",
+                    "scrubUserToolEnv",
+                    "isolatedPaths");
     }
 
     private static bool HasOpencodePackageVersion(string upstreamRoot, string expectedVersion)
