@@ -50,11 +50,41 @@ Preferred direction, locked by user decision on 2026-06-09:
 
 1. Launch the OpenCode sidecar process in the correct platform-native user environment.
 2. Stop using generic process environment remapping such as `HOME`/XDG roots as the main way to isolate OpenCodeAvalonia sidecar state.
-3. Make OpenCode itself explicitly route its own internal config, lock files, databases, plugin metadata, cache, and state to OpenCodeAvalonia-owned paths through narrow OpenCode-specific settings, variables, arguments, or runtime configuration.
+3. Make OpenCode itself explicitly route its own internal config, lock files, databases, plugin metadata, cache, and state to OpenCodeAvalonia-owned paths through a narrow OpenCode-specific isolated-root setting rather than generic process environment variables.
 4. Ensure shell/tool subprocesses inherit the normal user environment by default, not the OpenCode internal-state roots.
 5. Treat `gh` as a regression probe, not as the only affected tool.
 
 Important implication: this is likely more than an Avalonia launcher cleanup. If upstream OpenCode currently decides its own internal paths by reading generic `HOME`/XDG process variables, the repo-selected custom OpenCode sidecar needs a narrow internal-state configuration seam so OpenCode-owned files can move without changing the whole process environment seen by tools.
+
+### Locked isolated-root shape
+
+The preferred OpenCode-side seam is a two-mode model:
+
+1. **Normal mode:** when no OpenCode-specific isolated root is set, OpenCode uses the normal user environment and its normal platform-specific directories.
+2. **Isolated-root mode:** when one OpenCode-specific isolated-root variable or equivalent setting is set, OpenCode treats that value as the OpenCode-owned root and derives every OpenCode-owned config/data/cache/state/plugin/lock path from it.
+
+The isolated-root mode should be all-or-none. Do not add host/user-facing partial overrides for individual OpenCode folders unless source investigation proves an existing product requirement. OpenCodeAvalonia's use case is not a split profile with config in one arbitrary location, cache in another, and state in a third; it is either normal user profile behavior or one isolated OpenCode-owned root.
+
+The isolated root is already the OpenCode namespace. Therefore its derived layout should avoid redundant app-name nesting unless a concrete collision or sharing reason exists. Preferred concise shape:
+
+```text
+<isolated-root>/config/...
+<isolated-root>/data/...
+<isolated-root>/cache/...
+<isolated-root>/state/...
+<isolated-root>/plugins/...
+<isolated-root>/locks/...
+```
+
+Avoid this shape unless investigation finds a true reason for the extra layer:
+
+```text
+<isolated-root>/config/opencode/...
+<isolated-root>/data/opencode/...
+<isolated-root>/state/opencode/...
+```
+
+If OpenCode already has legacy specific variables such as config/database/plugin-file overrides, the next implementation plan must define precedence or conflict behavior. OpenCodeAvalonia should prefer setting only the single isolated-root seam once it exists.
 
 ## Non-Goals
 
@@ -71,6 +101,8 @@ Important implication: this is likely more than an Avalonia launcher cleanup. If
 - Sidecar launch probes show OpenCode starts with the platform-native user environment for ordinary shell/tool variables while OpenCode-owned files still resolve to OpenCodeAvalonia-owned roots.
 - Tool-environment handling is generic: validation includes at least one non-`gh` XDG/HOME-sensitive probe or fixture so the fix is not a GitHub-only exception.
 - OpenCode-owned state remains isolated under the intended OpenCodeAvalonia roots.
+- OpenCodeAvalonia uses a single OpenCode-specific isolated-root seam for isolated OpenCode-owned files rather than generic `HOME`/XDG/%APPDATA%-style process remapping or many host-facing per-folder overrides.
+- Isolated-root layout is concise and avoids redundant `opencode` nesting inside derived child folders unless a concrete collision/sharing reason is documented.
 - Existing sidecar startup/security guarantees remain intact: selected custom sidecar only, loopback-only endpoint handling, generated auth, and fail-closed unsafe launch behavior.
 - Current docs record the distinction between OpenCode-owned sidecar state and user tool environment.
 
@@ -80,6 +112,8 @@ Important implication: this is likely more than an Avalonia launcher cleanup. If
 - Does the OpenCode code path that executes shell/tool commands already have an environment-construction seam?
 - Can Avalonia launch OpenCode in the normal Windows/WSL user environment while passing only narrow OpenCode-specific internal-state roots?
 - Does custom OpenCode need new internal path-resolution seams so it no longer depends on generic XDG/HOME remapping for its own files?
+- Can custom OpenCode support a single isolated-root setting that derives all OpenCode-owned internal paths without adding unnecessary `opencode` subfolders under every derived directory?
+- Which existing OpenCode-specific per-path overrides, if any, must be deprecated, ignored, or precedence-ordered when the single isolated-root setting is present?
 - For managed WSL, can the runner preserve the target distro user's normal `HOME`, XDG defaults, PATH, and shell environment while still giving OpenCode explicit OpenCodeAvalonia-owned internal state paths?
 - What source/runtime tests can prove the boundary without reading or printing real credentials?
 
@@ -90,6 +124,8 @@ Important implication: this is likely more than an Avalonia launcher cleanup. If
 - [x] Locked out manual `GH_CONFIG_DIR` or tool-specific operator setup as the accepted product fix.
 - [x] Recorded likely need for a generic tool-execution environment boundary, potentially inside the custom OpenCode sidecar.
 - [x] Locked the preferred direction: OpenCode runs in the normal user environment; OpenCode itself explicitly routes only its own internal files to OpenCodeAvalonia-owned roots.
+- [x] Locked the preferred OpenCode-side seam as one all-or-none isolated-root setting, not many host-facing per-folder overrides.
+- [x] Locked the isolated-root layout preference: direct concise child folders under the isolated root, with no redundant `opencode` nesting unless investigation proves a concrete need.
 - [ ] Investigate exact sidecar/tool execution environment construction points.
 - [ ] Choose implementation strategy.
 - [ ] Implement and validate in a later slice.
@@ -104,6 +140,6 @@ Important implication: this is likely more than an Avalonia launcher cleanup. If
 
 ## Validation Results
 
-- Passed: `git diff --check`.
-- Passed: changed-file conflict-marker scan `git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<<|=======$|>>>>>>>)"` returned no matches.
+- Passed: `git diff --check` after locking the single isolated-root and concise-layout decisions.
+- Passed: changed-file conflict-marker scan for `^(<<<<<<<|=======$|>>>>>>>)` returned no matches after locking the single isolated-root and concise-layout decisions.
 - Not applicable: product build/tests; this slice is plan-only and intentionally does not implement code changes.
