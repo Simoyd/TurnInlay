@@ -187,7 +187,7 @@ For this boundary, “output” should mean the **parent task tool row output/er
   1. enqueue the event on the source-pane orchestration queue;
   2. create or update one monitor pane for that task key;
   3. configure it as `InteractionMode=Monitor` and attach to the child session;
-  4. insert it immediately after the parent/source pane. Default visual order is most-recent nearest the parent unless the user later specifies a different order.
+  4. insert it immediately after the parent/source pane. Visual order is latest task first/closest to the parent, pushing older active task panes rightward/downward to mirror Fixed Recent slot ordering.
 - On task-finished event:
   1. mark the task terminal;
   2. cancel any active/start renewal state;
@@ -232,6 +232,7 @@ None required for this planning pass. Conservative defaults selected:
 - task events are narrow `OpenCodeControl` host signals, not a task-management API;
 - All Active panes are transient and reconstruct from current deterministic task snapshot on enable/restore;
 - five-second close delay follows the user prompt, superseding the current sample's ten-second grace for the redesign.
+- All Active insertion order is latest-first, immediately after the parent/source pane, pushing older active panes rightward/downward like Fixed Recent.
 
 ## Gaps, Concerns, And Blockers
 
@@ -253,6 +254,7 @@ None required for this planning pass. Conservative defaults selected:
 - Ambiguous/missing/mismatched/background task mappings fail closed without guessing.
 - Source pane close/reset/workspace change/mode switch invalidates stale delayed closes and task events.
 - Restore preserves Fixed Recent logical slots and exact child session bindings when valid; restore drops transient All Active panes unless a fresh/current parent snapshot reports active tasks after reattach.
+- All Active latest-started tasks render closest to the parent/source pane and older active panes shift rightward/downward.
 - No new visible UI chrome is required.
 
 ## Validation Strategy For A Later Implementation
@@ -280,3 +282,4 @@ This planning turn will not run product build/test validation beyond docs-only c
 - 2026-06-09: Ran five read-only investigate/xhigh boundary lanes: control/render, runtime/lifecycle, sample orchestration, concurrency/state, and contract/product.
 - 2026-06-09: Synthesized missing boundaries and conservative redesign direction without product/sample/test implementation.
 - 2026-06-09: Locked in restore ownership and source-pane generation/stale-event guard clarification from follow-up discussion.
+- 2026-06-09: Locked in All Active latest-first pane ordering after user confirmation.
