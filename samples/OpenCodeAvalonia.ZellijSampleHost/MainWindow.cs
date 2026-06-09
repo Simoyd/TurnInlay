@@ -1452,7 +1452,16 @@ public sealed class MainWindow : Window
 
             if (lifecycle.IsFinished)
             {
-                _activeAllActiveSubagentKeys.Remove(CreateAllActiveSubagentKey(sourcePane, lifecycle));
+                var key = CreateAllActiveSubagentKey(sourcePane, lifecycle);
+                if (IsAllActiveSubagentKeyBackedByActiveSlot(sourcePane, key))
+                {
+                    _activeAllActiveSubagentKeys.Add(key);
+                    CancelAllActiveGraceTimer(key);
+                    CancelAllActiveCloseIntent(key);
+                    continue;
+                }
+
+                _activeAllActiveSubagentKeys.Remove(key);
                 StartAllActiveGraceTimer(sourcePane, lifecycle);
             }
         }
@@ -1472,6 +1481,13 @@ public sealed class MainWindow : Window
             .Where(key => IsAllActiveSubagentKeyForSource(sourcePane.Id, key) && !activeSnapshotKeys.Contains(key))
             .ToArray())
         {
+            if (IsAllActiveSubagentKeyBackedByActiveSlot(sourcePane, key))
+            {
+                CancelAllActiveGraceTimer(key);
+                CancelAllActiveCloseIntent(key);
+                continue;
+            }
+
             _activeAllActiveSubagentKeys.Remove(key);
             if (!finishedSnapshotKeys.Contains(key) && !_allActiveSubagentGraceTimers.ContainsKey(key))
             {
@@ -1484,6 +1500,7 @@ public sealed class MainWindow : Window
     {
         var key = CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId);
         return _activeAllActiveSubagentKeys.Contains(key)
+            || IsAllActiveSubagentPaneActivelyBusy(slot)
             || _allActiveSubagentGraceTimers.ContainsKey(key)
             || (currentLifecycleFacts is not null
                 && currentLifecycleFacts.Any(lifecycle => lifecycle.IsActive
@@ -1601,6 +1618,12 @@ public sealed class MainWindow : Window
                 return;
             }
 
+            if (IsAllActiveSubagentPaneActivelyBusy(slot))
+            {
+                _activeAllActiveSubagentKeys.Add(key);
+                return;
+            }
+
             await CloseAllActiveSubagentSlotWithIntentAsync(sourcePane, slot, key).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
@@ -1699,7 +1722,8 @@ public sealed class MainWindow : Window
         return _allActiveSubagentCloseIntentGenerations.TryGetValue(key, out var currentGeneration)
             && currentGeneration == closeIntentGeneration
             && IsCurrentAllActiveSubagentSlot(sourcePaneId, slot, key)
-            && !_activeAllActiveSubagentKeys.Contains(key);
+            && !_activeAllActiveSubagentKeys.Contains(key)
+            && !IsAllActiveSubagentPaneActivelyBusy(slot);
     }
 
     private bool IsRenewedActiveAllActiveSlot(string sourcePaneId, ZellijSamplePane slot, string key)
@@ -1719,6 +1743,58 @@ public sealed class MainWindow : Window
     {
         return string.Equals(slot.SubagentSourcePaneId, sourcePaneId, StringComparison.Ordinal)
             && string.Equals(CreateAllActiveSubagentKey(sourcePaneId, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId), key, StringComparison.Ordinal);
+    }
+
+    private bool IsAllActiveSubagentKeyBackedByActiveSlot(ZellijSamplePane sourcePane, string key)
+    {
+        return FindSubagentSlots(sourcePane)
+            .Any(slot => IsAllActiveSubagentSlotIdentity(sourcePane.Id, slot, key)
+                && IsAllActiveSubagentPaneActivelyBusy(slot));
+    }
+
+    private void ObserveAllActiveSubagentSlotActivity(ZellijSamplePane slot)
+    {
+        if (!slot.IsSubagentSlot
+            || slot.SubagentSessionReference is null
+            || string.IsNullOrWhiteSpace(slot.SubagentSourcePaneId)
+            || !TryFindPaneById(slot.SubagentSourcePaneId, out var sourcePane)
+            || GetEffectiveSubagentPanelsMode(sourcePane) != ZellijSampleSubagentPanelsMode.AllActive)
+        {
+            return;
+        }
+
+        var key = CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.SessionId, slot.SubagentSessionReference?.SourceToolCallId);
+        if (IsAllActiveSubagentPaneActivelyBusy(slot))
+        {
+            _activeAllActiveSubagentKeys.Add(key);
+            CancelAllActiveGraceTimer(key);
+            CancelAllActiveCloseIntent(key);
+            return;
+        }
+
+        if (!_activeAllActiveSubagentKeys.Remove(key)
+            || HasCurrentActiveAllActiveLifecycleForKey(sourcePane, key)
+            || _allActiveSubagentGraceTimers.ContainsKey(key))
+        {
+            return;
+        }
+
+        StartAllActiveMissingSnapshotGraceTimer(sourcePane, key);
+    }
+
+    private static bool IsAllActiveSubagentPaneActivelyBusy(ZellijSamplePane pane)
+    {
+        return pane.LastKnownSessionState == OpenCodeSessionState.WaitingForApproval
+            || IsPaneRunningOrThinking(pane)
+            || pane.HasPendingApprovalRequest
+            || pane.HasPendingQuestionRequest;
+    }
+
+    private bool HasCurrentActiveAllActiveLifecycleForKey(ZellijSamplePane sourcePane, string key)
+    {
+        return sourcePane.Control.ChildTaskLifecycles.Any(lifecycle => lifecycle.IsActive
+            && IsSupportedAllActiveLifecycle(sourcePane, lifecycle)
+            && string.Equals(key, CreateAllActiveSubagentKey(sourcePane, lifecycle), StringComparison.Ordinal));
     }
 
     private bool ShouldCompleteExplicitAllActiveCleanupClose(string sourcePaneId, ZellijSamplePane slot, string key, long closeIntentGeneration)
@@ -5383,13 +5459,6 @@ public sealed class MainWindow : Window
             pane.PendingStartupReconfigure = false;
             if (pane.IsStarted)
             {
-                await pane.ShutdownControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
-                if (!TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out _, out pane))
-                {
-                    StaleHydrationDropCountForTesting++;
-                    return;
-                }
-
                 pane.IsStarted = false;
             }
 
@@ -7916,6 +7985,7 @@ public sealed class MainWindow : Window
             }
 
             ObserveSourcePaneAllActiveChildSessions(pane, pane.Control.ChildSessions);
+            ObserveAllActiveSubagentSlotActivity(pane);
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.ApprovalRequested += (_, args) =>
@@ -7928,6 +7998,7 @@ public sealed class MainWindow : Window
                 MarkShellStateDirty($"approval requested for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
 
+            ObserveAllActiveSubagentSlotActivity(pane);
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.ErrorRaised += (_, args) =>

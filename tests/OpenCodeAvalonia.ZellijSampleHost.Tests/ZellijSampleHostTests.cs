@@ -6853,6 +6853,72 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task FixedRecentSubagentPanelsPendingStartupReconfigureResetsWithoutShutdownPoisoningControl()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var firstStartupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            var starts = new List<string?>();
+            var shutdowns = 0;
+            window.SubagentSlotCreatedForTesting = slot =>
+            {
+                SetControlStartSessionFactoryForTesting(slot.Control, async (configuration, _, _, token) =>
+                {
+                    starts.Add(configuration.ExistingSessionId);
+                    if (starts.Count == 1)
+                    {
+                        firstStartupEntered.TrySetResult();
+                        await releaseFirstStartup.Task.WaitAsync(token);
+                    }
+
+                    return new ZellijTestSession(configuration.ExistingSessionId!);
+                });
+                slot.ResetControlAsync = static (control, token) => control.ResetAsync(token);
+                slot.StartControlAsync = static (control, token) => control.StartAsync(token);
+                slot.ShutdownControlAsync = (control, token) =>
+                {
+                    shutdowns++;
+                    return control.ShutdownAsync(token);
+                };
+            };
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 1));
+            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            var child1 = new OpenCodeSessionReference("child-1", null, "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var child2 = new OpenCodeSessionReference("child-2", null, "Child Two", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
+
+            window.ObserveChildSessionsForTesting(source.Id, child1);
+            await firstStartupEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal("child-1", Assert.Single(starts));
+            Assert.True(slot.IsOperationInProgress);
+            Assert.Equal(ZellijSamplePaneOperationKind.Starting, slot.OperationKind);
+
+            window.ObserveChildSessionsForTesting(source.Id, child1, child2);
+            releaseFirstStartup.SetResult();
+
+            await WaitUntilAsync(() => slot.IsStarted
+                && !slot.IsOperationInProgress
+                && starts.Count == 2
+                && string.Equals(slot.Control.RuntimeConfiguration?.ExistingSessionId, "child-2", StringComparison.Ordinal));
+
+            Assert.Equal(new string?[] { "child-1", "child-2" }, starts);
+            Assert.Equal(0, shutdowns);
+            Assert.False(slot.StartupFailed);
+            Assert.Equal("child-2", slot.Control.ActiveSessionId);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FixedRecentSubagentPanelsConvergeThreeSlotsAfterSequentialDiscoveriesDuringStartup()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -6958,6 +7024,131 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal(1, shutdowns);
             Assert.Equal(ZellijSampleSubagentPanelsMode.AllActive, source.SubagentPanelsMode);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllActiveSubagentPanelsChildBusyStateCancelsGraceAndClosesAfterInactiveGrace()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var graceDelays = new List<TaskCompletionSource>();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.AllActiveSubagentPanelGraceDelayForTesting = (_, token) =>
+            {
+                var delay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                graceDelays.Add(delay);
+                return delay.Task.WaitAsync(token);
+            };
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            source.Control.Session = new ZellijTestSession("parent-1");
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var completed = running with { Status = OpenCodeToolStatus.Completed };
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
+            await WaitUntilAsync(() => slot.IsStarted);
+            var childSession = new ZellijTestSession("child-1");
+            slot.Control.Session = childSession;
+            var shutdowns = 0;
+            slot.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
+            await WaitUntilAsync(() => graceDelays.Count == 1);
+            childSession.SetState(OpenCodeSessionState.WaitingForApproval, "Waiting for approval");
+            graceDelays[0].SetResult();
+            await Task.Delay(50);
+
+            Assert.Contains(slot, window.ActiveTab.Panes);
+            Assert.Equal(0, shutdowns);
+            Assert.Single(graceDelays);
+
+            childSession.SetState(OpenCodeSessionState.Ready, "Ready");
+            await WaitUntilAsync(() => graceDelays.Count == 2);
+            graceDelays[1].SetResult();
+            await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
+
+            Assert.Equal(1, shutdowns);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllActiveSubagentPanelsPendingApprovalRequestCancelsGraceAndClosesAfterInactiveGrace()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var graceDelays = new List<TaskCompletionSource>();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.AllActiveSubagentPanelGraceDelayForTesting = (_, token) =>
+            {
+                var delay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                graceDelays.Add(delay);
+                return delay.Task.WaitAsync(token);
+            };
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            source.Control.Session = new ZellijTestSession("parent-1");
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var completed = running with { Status = OpenCodeToolStatus.Completed };
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
+            await WaitUntilAsync(() => slot.IsStarted);
+            var childSession = new ZellijTestSession("child-1");
+            slot.Control.Session = childSession;
+            var shutdowns = 0;
+            slot.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
+            await WaitUntilAsync(() => graceDelays.Count == 1);
+            childSession.SetPendingApprovalRequestOnly("approval-1");
+            graceDelays[0].SetResult();
+            await Task.Delay(50);
+
+            Assert.Contains(slot, window.ActiveTab.Panes);
+            Assert.Equal(0, shutdowns);
+            Assert.Single(graceDelays);
+
+            childSession.SetState(OpenCodeSessionState.WaitingForTool, "Tool still running");
+            childSession.SetState(OpenCodeSessionState.Ready, "Ready");
+            await WaitUntilAsync(() => graceDelays.Count == 2);
+            graceDelays[1].SetResult();
+            await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
+
+            Assert.Equal(1, shutdowns);
 
             window.Close();
             return true;
@@ -11433,6 +11624,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         pane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
     }
 
+    private static void SetControlStartSessionFactoryForTesting(
+        OpenCodeControl control,
+        Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>> factory)
+    {
+        var field = typeof(OpenCodeControl).GetField("_startBuiltInSessionAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field.SetValue(control, factory);
+    }
+
     private static OpenCodeMessage CreateAssistantTaskMessage(string messageId, string toolCallId, OpenCodeToolStatus status, string? metadata = null)
     {
         var details = string.IsNullOrWhiteSpace(metadata)
@@ -11925,6 +12125,19 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             State = OpenCodeSessionState.WaitingForApproval;
             StatusText = "Waiting for approval";
             Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Approval));
+        }
+
+        public void SetPendingApprovalRequestOnly(string requestId)
+        {
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "tool",
+                ["*"],
+                null,
+                null,
+                new Dictionary<string, string>());
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Approval));
         }
 
         public void RaiseError(string message)
