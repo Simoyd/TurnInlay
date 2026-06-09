@@ -6077,7 +6077,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task FixedRecentSubagentPanelsApplyReplaysKnownChildSessionsAndStartsSlots()
+    public async Task FixedRecentSubagentPanelsApplyAssignsSlotsFromTaskStarts()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -6085,36 +6085,30 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
-            var starts = new List<string>();
-            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
-                slot,
-                startOverride: (pane, _, _) =>
-                {
-                    starts.Add(pane.Id);
-                    return Task.CompletedTask;
-                });
             window.Show();
             await WaitForRenderHydrationAsync(window);
             var source = window.ActiveTab.Panes[0];
-            source.Control.Session = new ZellijTestSession("parent-1");
-            var child1 = new OpenCodeSessionReference("child-1", "parent-1", "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var child2 = new OpenCodeSessionReference("child-2", "parent-1", "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
-            var child3 = new OpenCodeSessionReference("child-3", "parent-1", "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
-            var sourceSession = Assert.IsType<ZellijTestSession>(source.Control.Session);
-            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
-            {
-                SupportsChildSessions = true,
-                ChildSessions = [child1, child2, child3],
-            });
-            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await WaitUntilAsync(() => source.LastKnownChildSessions.Count == 3);
+            var parentSessionId = source.Control.ActiveSessionId ?? "parent-1";
+            source.RestoredSessionId = parentSessionId;
+            source.Control.Session = new ZellijTestSession(parentSessionId);
+            await WaitUntilAsync(() => string.Equals(source.Control.ActiveSessionId, parentSessionId, StringComparison.Ordinal));
+            var child1 = new OpenCodeSessionReference("child-1", parentSessionId, "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var child2 = new OpenCodeSessionReference("child-2", parentSessionId, "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
+            var child3 = new OpenCodeSessionReference("child-3", parentSessionId, "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
 
             Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 3));
 
             var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
-            await WaitUntilAsync(() => starts.Count == 3 && slots.All(slot => slot.IsStarted));
+            parentSessionId = source.Control.ActiveSessionId ?? source.RestoredSessionId ?? parentSessionId;
+            source.RestoredSessionId = parentSessionId;
+            child1 = child1 with { ParentSessionId = parentSessionId };
+            child2 = child2 with { ParentSessionId = parentSessionId };
+            child3 = child3 with { ParentSessionId = parentSessionId };
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child1, parentSessionId, "msg-1", "tool-1"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child2, parentSessionId, "msg-2", "tool-2"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child3, parentSessionId, "msg-3", "tool-3"));
+            await WaitUntilAsync(() => slots.All(slot => slot.SubagentSessionReference is not null));
             Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
-            Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.Control.RuntimeConfiguration!.ExistingSessionId).ToArray());
             Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.RestoredSessionId).ToArray());
 
             window.Close();
@@ -6123,7 +6117,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task SessionMenuSubagentPanelsSectionAppliesCountFourAndPopulatesKnownChildren()
+    public async Task SessionMenuSubagentPanelsSectionAppliesCountFourAndAssignsStartedTasks()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -6131,32 +6125,17 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
-            var starts = new List<string>();
-            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
-                slot,
-                startOverride: (pane, _, _) =>
-                {
-                    starts.Add(pane.Id);
-                    return Task.CompletedTask;
-                });
             window.Show();
             await WaitForRenderHydrationAsync(window);
             var source = window.ActiveTab.Panes[0];
-            source.Control.Session = new ZellijTestSession("parent-1");
-            var sourceSession = Assert.IsType<ZellijTestSession>(source.Control.Session);
-            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
-            {
-                SupportsChildSessions = true,
-                ChildSessions =
-                [
-                    new OpenCodeSessionReference("child-1", "parent-1", "First child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1"),
-                    new OpenCodeSessionReference("child-2", "parent-1", "Second child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2"),
-                    new OpenCodeSessionReference("child-3", "parent-1", "Third child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3"),
-                    new OpenCodeSessionReference("child-4", "parent-1", "Fourth child", null, "agent-d", new OpenCodeModelSelection("provider", "model-d"), "msg-4", "tool-4"),
-                ],
-            });
-            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await WaitUntilAsync(() => source.LastKnownChildSessions.Count == 4);
+            var parentSessionId = source.Control.ActiveSessionId ?? "parent-1";
+            source.RestoredSessionId = parentSessionId;
+            source.Control.Session = new ZellijTestSession(parentSessionId);
+            await WaitUntilAsync(() => string.Equals(source.Control.ActiveSessionId, parentSessionId, StringComparison.Ordinal));
+            var child1 = new OpenCodeSessionReference("child-1", parentSessionId, "First child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var child2 = new OpenCodeSessionReference("child-2", parentSessionId, "Second child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
+            var child3 = new OpenCodeSessionReference("child-3", parentSessionId, "Third child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
+            var child4 = new OpenCodeSessionReference("child-4", parentSessionId, "Fourth child", null, "agent-d", new OpenCodeModelSelection("provider", "model-d"), "msg-4", "tool-4");
 
             var detailGrid = Assert.IsType<Grid>(source.Control.ToolbarDetailContent);
             var fixedRecent = detailGrid.GetLogicalDescendants().OfType<RadioButton>().Single(control => AutomationProperties.GetName(control) == "Subagent Panels fixed recent for Operator");
@@ -6172,9 +6151,19 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
             Assert.Equal(4, slots.Length);
             Assert.Equal(ZellijSampleSubagentPanelsMode.FixedRecent, source.SubagentPanelsMode);
-            await WaitUntilAsync(() => starts.Count == 4 && slots.All(slot => slot.IsStarted));
+            parentSessionId = source.Control.ActiveSessionId ?? source.RestoredSessionId ?? parentSessionId;
+            source.RestoredSessionId = parentSessionId;
+            child1 = child1 with { ParentSessionId = parentSessionId };
+            child2 = child2 with { ParentSessionId = parentSessionId };
+            child3 = child3 with { ParentSessionId = parentSessionId };
+            child4 = child4 with { ParentSessionId = parentSessionId };
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child1, parentSessionId, "msg-1", "tool-1"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child2, parentSessionId, "msg-2", "tool-2"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child3, parentSessionId, "msg-3", "tool-3"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child4, parentSessionId, "msg-4", "tool-4"));
+            await WaitUntilAsync(() => slots.All(slot => slot.SubagentSessionReference is not null));
             Assert.Equal(new[] { "child-4", "child-3", "child-2", "child-1" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
-            Assert.Equal(new[] { "child-4", "child-3", "child-2", "child-1" }, slots.Select(slot => slot.Control.RuntimeConfiguration!.ExistingSessionId).ToArray());
+            Assert.Equal(new[] { "child-4", "child-3", "child-2", "child-1" }, slots.Select(slot => slot.RestoredSessionId).ToArray());
             Assert.Null(Assert.IsType<Button>(FindControl<Button>(Assert.IsType<Grid>(source.Control.ToolbarDetailContent), "Workspace for Operator")).ContextMenu);
 
             window.Close();
@@ -6183,7 +6172,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task SessionMenuFixedRecentApplyReplaysKnownChildSessionsAndStartsSlots()
+    public async Task SessionMenuFixedRecentApplyAssignsSlotsFromTaskStarts()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -6191,31 +6180,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
-            var starts = new List<string>();
-            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
-                slot,
-                startOverride: (pane, _, _) =>
-                {
-                    starts.Add(pane.Id);
-                    return Task.CompletedTask;
-                });
             window.Show();
             await WaitForRenderHydrationAsync(window);
             var source = window.ActiveTab.Panes[0];
-            source.Control.Session = new ZellijTestSession("parent-1");
-            var sourceSession = Assert.IsType<ZellijTestSession>(source.Control.Session);
-            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
-            {
-                SupportsChildSessions = true,
-                ChildSessions =
-                [
-                    new OpenCodeSessionReference("child-1", "parent-1", "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1"),
-                    new OpenCodeSessionReference("child-2", "parent-1", "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2"),
-                    new OpenCodeSessionReference("child-3", "parent-1", "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3"),
-                ],
-            });
-            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await WaitUntilAsync(() => source.LastKnownChildSessions.Count == 3);
+            var parentSessionId = source.Control.ActiveSessionId ?? "parent-1";
+            source.RestoredSessionId = parentSessionId;
+            source.Control.Session = new ZellijTestSession(parentSessionId);
+            await WaitUntilAsync(() => string.Equals(source.Control.ActiveSessionId, parentSessionId, StringComparison.Ordinal));
+            var child1 = new OpenCodeSessionReference("child-1", parentSessionId, "Beta child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            var child2 = new OpenCodeSessionReference("child-2", parentSessionId, "Alpha child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
+            var child3 = new OpenCodeSessionReference("child-3", parentSessionId, "Gamma child", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
 
             var detailGrid = Assert.IsType<Grid>(source.Control.ToolbarDetailContent);
             detailGrid.GetLogicalDescendants().OfType<RadioButton>().Single(control => AutomationProperties.GetName(control) == "Subagent Panels fixed recent for Operator").IsChecked = true;
@@ -6224,7 +6198,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             await WaitUntilAsync(() => source.SubagentPanelsFixedRecentCount == 3);
             var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
-            await WaitUntilAsync(() => starts.Count == 3 && slots.All(slot => slot.IsStarted));
+            parentSessionId = source.Control.ActiveSessionId ?? source.RestoredSessionId ?? parentSessionId;
+            source.RestoredSessionId = parentSessionId;
+            child1 = child1 with { ParentSessionId = parentSessionId };
+            child2 = child2 with { ParentSessionId = parentSessionId };
+            child3 = child3 with { ParentSessionId = parentSessionId };
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child1, parentSessionId, "msg-1", "tool-1"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child2, parentSessionId, "msg-2", "tool-2"));
+            window.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child3, parentSessionId, "msg-3", "tool-3"));
+            await WaitUntilAsync(() => slots.All(slot => slot.SubagentSessionReference is not null));
             Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
 
             window.Close();
@@ -6449,6 +6431,159 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.False(recoveredSlot.Control.AllowUserInput);
             Assert.Equal("agent-a", recoveredSlot.SessionRunTarget!.Agent);
             Assert.Equal("model-a", recoveredSlot.SessionRunTarget.ModelId);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RestoredFixedRecentTaskStartForSameChildDoesNotDuplicateOrPromoteActivation()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "subagent-restored-stable-key-state.json");
+        var binding = new ZellijSampleSessionBindingState(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, null, Path.GetFullPath(workspace.Path));
+        var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+        var stableKey = new OpenCodeSessionBoundTaskKey("parent-1", "msg-1", "tool-1").StableId;
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "parent-1")
+                        {
+                            SessionBinding = binding,
+                            SubagentPanelsFixedRecentCount = 2,
+                            SubagentPanelsMode = ZellijSampleSubagentPanelsMode.FixedRecent,
+                            SubagentActivationRegistry = [new ZellijSampleSubagentActivationState(child, 5)],
+                        },
+                        new ZellijSampleShellPaneState("a-1-subagent-slot-1", "Subagent 1", null, "child-1")
+                        {
+                            SessionBinding = binding,
+                            SubagentSourcePaneId = "a-1",
+                            SubagentSlotIndex = 0,
+                            SubagentSessionReference = child,
+                            SubagentActivationOrdinal = 5,
+                        },
+                        new ZellijSampleShellPaneState("a-1-subagent-slot-2", "Subagent 2", null, null)
+                        {
+                            SubagentSourcePaneId = "a-1",
+                            SubagentSlotIndex = 1,
+                        },
+                    ]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var source = recovered.Tabs[0].Panes.Single(pane => string.Equals(pane.Id, "a-1", StringComparison.Ordinal));
+            source.Control.Session = new ZellijTestSession("parent-1");
+            var slots = recovered.Tabs[0].Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+
+            Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
+            Assert.Equal(["child-1", null], slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+
+            recovered.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child, "parent-1", "msg-1", "tool-1"));
+            await Task.Delay(50);
+
+            slots = recovered.Tabs[0].Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
+            Assert.Equal(5, Assert.Single(source.SubagentActivationRegistry.Values).ActivationOrdinal);
+            Assert.Equal(["child-1", null], slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(1, slots.Count(slot => string.Equals(slot.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RestoredFixedRecentSubagentChildSessionsChangedForSameChildDoesNotDuplicateOrPromoteActivation()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "subagent-restored-stable-key-child-snapshot-state.json");
+        var binding = new ZellijSampleSessionBindingState(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, null, Path.GetFullPath(workspace.Path));
+        var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+        var stableKey = new OpenCodeSessionBoundTaskKey("parent-1", "msg-1", "tool-1").StableId;
+        var state = new ZellijSampleShellState(
+            ZellijSampleShellState.CurrentSchemaVersion,
+            "tab-a",
+            WorkspaceHeadersOnLeft: false,
+            NextWorkspaceOrdinal: 2,
+            [
+                new ZellijSampleShellTabState(
+                    "tab-a",
+                    "Recovered A",
+                    workspace.Path,
+                    "test1",
+                    2,
+                    new Dictionary<string, string>(),
+                    [
+                        new ZellijSampleShellPaneState("a-1", "Operator", null, "parent-1")
+                        {
+                            SessionBinding = binding,
+                            SubagentPanelsFixedRecentCount = 2,
+                            SubagentPanelsMode = ZellijSampleSubagentPanelsMode.FixedRecent,
+                            SubagentActivationRegistry = [new ZellijSampleSubagentActivationState(child, 5)],
+                        },
+                        new ZellijSampleShellPaneState("a-1-subagent-slot-1", "Subagent 1", null, "child-1")
+                        {
+                            SessionBinding = binding,
+                            SubagentSourcePaneId = "a-1",
+                            SubagentSlotIndex = 0,
+                            SubagentSessionReference = child,
+                            SubagentActivationOrdinal = 5,
+                        },
+                        new ZellijSampleShellPaneState("a-1-subagent-slot-2", "Subagent 2", null, null)
+                        {
+                            SubagentSourcePaneId = "a-1",
+                            SubagentSlotIndex = 1,
+                        },
+                    ]),
+            ]);
+        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        await _session.Dispatch(async () =>
+        {
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var source = recovered.Tabs[0].Panes.Single(pane => string.Equals(pane.Id, "a-1", StringComparison.Ordinal));
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
+            var slots = recovered.Tabs[0].Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
+            Assert.All(slots, slot => StubPaneLifecycle(slot));
+
+            Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
+            Assert.Equal(["child-1", null], slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+
+            sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child with { Title = "Child One refreshed", SourceMessageId = null, SourceToolCallId = null }],
+            });
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+
+            await WaitUntilAsync(() => string.Equals(source.Control.ChildSessions.SingleOrDefault()?.Title, "Child One refreshed", StringComparison.Ordinal));
+            await WaitUntilAsync(() => string.Equals(slots[0].SubagentSessionReference?.Title, "Child One refreshed", StringComparison.Ordinal));
+
+            Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
+            Assert.Equal(5, Assert.Single(source.SubagentActivationRegistry.Values).ActivationOrdinal);
+            Assert.Equal("Child One refreshed", Assert.Single(source.SubagentActivationRegistry.Values).Reference.Title);
+            Assert.Equal("msg-1", Assert.Single(source.SubagentActivationRegistry.Values).Reference.SourceMessageId);
+            Assert.Equal("tool-1", Assert.Single(source.SubagentActivationRegistry.Values).Reference.SourceToolCallId);
+            Assert.Equal(["child-1", null], slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(1, slots.Count(slot => string.Equals(slot.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
 
             recovered.Close();
             return true;
@@ -7172,8 +7307,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             session.ChildTaskLifecycles = [running];
+            session.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
             source.Control.Session = session;
-            await WaitUntilAsync(() => source.Control.ChildTaskLifecycles.Count == 1);
+            await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
 
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
@@ -7219,8 +7355,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                     .Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal))
                     .All(pane => pane.IsStarted));
             var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
-            Assert.Equal(new[] { "child-1", "child-2", "child-3" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
-            Assert.Equal(new[] { "tool-1", "tool-2", "tool-3" }, slots.Select(slot => slot.SubagentSessionReference?.SourceToolCallId).ToArray());
+            Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(new[] { "tool-3", "tool-2", "tool-1" }, slots.Select(slot => slot.SubagentSessionReference?.SourceToolCallId).ToArray());
             Assert.All(slots, slot =>
             {
                 Assert.True(slot.IsSubagentSlot);
@@ -7236,7 +7372,53 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task AllActiveSubagentPanelsOpenFromChildSessionsAndActiveTaskWhenLifecycleFactsAreAbsent()
+    public async Task AllActiveSubagentPanelsExportAndRestoreDropTransientSlots()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "all-active-transient-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            source.Control.Session = new ZellijTestSession("parent-1");
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
+            window.ObserveChildTaskLifecyclesForTesting(
+                source.Id,
+                new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
+
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+
+            var exported = window.ExportShellStateForTesting();
+            var exportedSource = exported.Tabs[0].Panes.Single(pane => string.Equals(pane.Id, source.Id, StringComparison.Ordinal));
+            Assert.Equal(ZellijSampleSubagentPanelsMode.AllActive, exportedSource.SubagentPanelsMode);
+            Assert.DoesNotContain(exported.Tabs[0].Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            Assert.Empty(exportedSource.SubagentActivationRegistry);
+            await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(exported, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            window.Close();
+
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            var recoveredSource = recovered.Tabs[0].Panes.Single(pane => string.Equals(pane.Id, source.Id, StringComparison.Ordinal));
+            Assert.Equal(ZellijSampleSubagentPanelsMode.AllActive, recoveredSource.SubagentPanelsMode);
+            Assert.Equal(0, recoveredSource.SubagentPanelsFixedRecentCount);
+            Assert.DoesNotContain(recovered.Tabs[0].Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
+            Assert.Empty(recoveredSource.SubagentActivationRegistry);
+
+            recovered.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllActiveSubagentPanelsDoNotOpenFromChildSessionsAndTaskRowsWhenSessionBoundFactsAreAbsent()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -7264,12 +7446,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             await WaitUntilAsync(() => source.Control.ChildSessions.Count == 1);
             Assert.Empty(source.Control.ChildTaskLifecycles);
-            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
+            Assert.Empty(source.Control.SessionBoundTasks);
+            await Task.Delay(50);
 
-            var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
-            Assert.True(slot.IsSubagentSlot);
-            Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
-            Assert.Equal("tool-1", slot.SubagentSessionReference?.SourceToolCallId);
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -7277,7 +7457,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task AllActiveSubagentPanelsOpenThreeFromChildSessionsAndActiveTasksWhenLifecycleFactsAreAbsent()
+    public async Task AllActiveSubagentPanelsDoNotOpenThreeFromChildSessionsAndTaskRowsWhenSessionBoundFactsAreAbsent()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -7312,20 +7492,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             await WaitUntilAsync(() => source.Control.ChildSessions.Count == 3);
             Assert.Empty(source.Control.ChildTaskLifecycles);
-            await WaitUntilAsync(() =>
-                window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)) == 3
-                && window.ActiveTab.Panes
-                    .Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal))
-                    .All(pane => pane.IsStarted));
+            Assert.Empty(source.Control.SessionBoundTasks);
+            await Task.Delay(50);
 
-            var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
-            Assert.Equal(new[] { "child-1", "child-2", "child-3" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
-            Assert.Equal(new[] { "tool-1", "tool-2", "tool-3" }, slots.Select(slot => slot.SubagentSessionReference?.SourceToolCallId).ToArray());
-            Assert.All(slots, slot =>
-            {
-                Assert.True(slot.IsSubagentSlot);
-                Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
-            });
+            Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -7361,6 +7531,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
             Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
 
+            var running = new OpenCodeChildTaskLifecycle(child with { Title = "Child One Live" }, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            sourceSession.ChildTaskLifecycles = [running];
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
             sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
             {
@@ -7369,6 +7541,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             });
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
 
+            await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
             await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
             var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
             Assert.True(slot.IsSubagentSlot);
@@ -7749,7 +7922,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)) == 3
                 && window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).All(pane => pane.IsStarted && !pane.IsOperationInProgress));
             slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
-            Assert.Equal(new[] { "child-1", "child-2", "child-3" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            Assert.Equal(new[] { "child-3", "child-2", "child-1" }, slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
             Assert.Equal(3, slots.Select(slot => slot.Id).Distinct(StringComparer.Ordinal).Count());
             Assert.All(slots, slot =>
             {
@@ -11702,6 +11875,25 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeSessionBoundTask CreateSessionBoundTask(
+        OpenCodeSessionReference childSession,
+        string parentSessionId,
+        string sourceMessageId,
+        string toolCallId,
+        OpenCodeToolStatus status = OpenCodeToolStatus.Running,
+        DateTimeOffset? timestamp = null)
+    {
+        return new OpenCodeSessionBoundTask(
+            new OpenCodeSessionBoundTaskKey(parentSessionId, sourceMessageId, toolCallId),
+            childSession,
+            status,
+            childSession.Title,
+            childSession.Description,
+            null,
+            null,
+            timestamp ?? DateTimeOffset.UtcNow);
     }
 
     private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection model, string? agent = null)

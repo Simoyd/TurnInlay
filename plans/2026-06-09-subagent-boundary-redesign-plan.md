@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: planning / boundary investigation complete
+- Phase: handoff validation passed / local task-branch commit pending
 - Last updated: 2026-06-09
-- Current confidence: high for boundary model; no implementation authorized
-- Next action: human review of boundaries, then a separate explicit implementation prompt if accepted
-- Implementation: explicitly out of scope for this plan turn
+- Current confidence: high for source/tests; final broad validation and risk-targeted control validation passed, with GUI smoke and live sidecar proof explicitly not run/blocked
+- Next action: local task-branch handoff commit only; no push, merge, cleanup, or GUI/manual smoke from this lane
+- Implementation: authorized by follow-up prompt; do not push/merge/cleanup from this lane
 
 ## Goal
 
@@ -32,6 +32,10 @@ Reframe Subagent Panels around the simplest durable boundaries before any new im
 - GUI/manual launches or live sidecar proof.
 - Changing public contract docs beyond this planning record unless separately promoted.
 - Pushing, merging, or cleanup.
+
+## Implementation Lane Addendum
+
+The follow-up 2026-06-09 implementation prompt supersedes the planning-only scope above for this lane only. Authorized writes are limited to the approved control/runtime/sample boundary implementation, focused tests, docs, and this active ledger. GUI/app launch, push/merge/cleanup, new visible chrome, sample orchestration layers, fake capability behavior, and official/ambient sidecar support remain out of scope.
 
 ## Authority Inputs
 
@@ -271,10 +275,17 @@ This planning turn will not run product build/test validation beyond docs-only c
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| GUI/manual validation | not authorized | Planning-only turn; no app launch. |
-| Live current-RID sidecar proof | not authorized | Planning-only turn; no sidecar proof. |
-| Implementation | out of scope | Requires separate explicit implementation prompt. |
+| GUI/manual validation | not run | User did not authorize GUI/app launch/manual UI smoke. |
+| Live current-RID sidecar proof | blocked / not run | No existing DebugHost `runtimes/*/native/*opencode*` artifact was present, and validation lane was not authorized to perform live sidecar setup. |
+| Implementation | handoff pending | Follow-up implementation/review/validation lanes completed; current handoff lane is authorized only to correct this ledger if needed and create the local task-branch commit. |
 | Public API decision | defaulted | Use narrow public `OpenCodeControl` events/read model unless user overrides. |
+| Focused sample subagent suite | passed | 2026-06-09 follow-up triaged the 11 failures as stale raw-child-session replay expectations, latest-first All Active ordering expectations, lifecycle-helper ambiguity masking, and one real source-generation reapply gap. After correction, `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-build --filter "FullyQualifiedName~SubagentPanels\|FullyQualifiedName~Subagent" -m:1` passed with 52/52. |
+| Review-gap focused validation | passed | 2026-06-09 review-gap lane reran `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionBoundTask" -m:1` (4/4), `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~SubagentPanels\|FullyQualifiedName~Subagent" -m:1` (53/53), and prior-lane runtime focus `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch\|FullyQualifiedName~GlobalEventFanoutDoesNotUseLowercaseSessionIdForDirectoryMismatchFallback\|FullyQualifiedName~GlobalHubDiagnosticsKeepReceiveMetadataWithoutCrossSessionAttribution" -m:1` (3/3) after repairing the three independent-review findings. |
+| Remaining Fixed Recent restore hydration blocker | passed | 2026-06-09 remaining-blocker lane reran `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~RestoredFixedRecentSubagentChildSessionsChangedForSameChildDoesNotDuplicateOrPromoteActivation" -m:1` (1/1) and `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~SubagentPanels\|FullyQualifiedName~Subagent" -m:1` (54/54) after wiring production child-session hydration through stable-key-aware upsert. |
+| Final diff whitespace check | passed | 2026-06-09 handoff evidence: `git diff --check` passed. |
+| Final conflict-marker scan | passed | 2026-06-09 handoff evidence: strict scan `git grep -n -E '^(<<<<<<< .+|=======$|>>>>>>> .+)$' -- ':!upstream/opencode'` passed. |
+| Fast non-slow suite | passed | 2026-06-09 broad validation: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed; Core 16/16, Runtime 562/562, Controls 348/348, DebugHost 74/74, ZellijSampleHost 292/292, LspBroker 13/13. |
+| Control rich surface risk suite | passed | 2026-06-09 risk validation: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` passed; Controls 15/15. |
 
 ## Flat Done Ledger
 
@@ -283,3 +294,12 @@ This planning turn will not run product build/test validation beyond docs-only c
 - 2026-06-09: Synthesized missing boundaries and conservative redesign direction without product/sample/test implementation.
 - 2026-06-09: Locked in restore ownership and source-pane generation/stale-event guard clarification from follow-up discussion.
 - 2026-06-09: Locked in All Active latest-first pane ordering after user confirmation.
+- 2026-06-09: Added Core `OpenCodeSessionBoundTask`/key contracts plus `OpenCodeControl.SessionBoundTasks`, `TaskStarted`, and `TaskFinished` first implementation slice.
+- 2026-06-09: Updated Runtime/Control focused tests for terminal task output/error and session-bound task event/snapshot behavior; focused control/runtime task tests passed.
+- 2026-06-09: Updated Zellij SampleHost production pane path to consume task events/snapshot, latest-first All Active insertion, five-second All Active close grace, transient All Active export/restore, and initial source-generation stale-close guard.
+- 2026-06-09: Validation found serialized build passed after an initial parallel file-lock failure; first focused sample subagent suite run found 11 failures requiring stale-test and edge-behavior triage.
+- 2026-06-09: Corrected SampleHost focused tests for session-bound task facts, All Active latest-first ordering, invalid raw child fact fail-closed behavior, and fixed source-generation reapply handling; focused SampleHost subagent suite passed 52/52 with both build and exact no-build reruns.
+- 2026-06-09: Applied independent-review gap repairs: `TaskStarted` dedupe now survives transient missing/ambiguous snapshots for a stable task key, Fixed Recent restore normalizes activations to stable task keys when parent/source/tool metadata exists and dedupes same-child legacy fallbacks, and same-timestamp session-bound task ordering now preserves transcript/tool-part order instead of lexicographic stable-key fallback.
+- 2026-06-09: Added review-gap regressions for transient disappearance/reappearance without duplicate `TaskStarted`, non-lexical same-timestamp transcript ordering, restored Fixed Recent duplicate task start without duplicate/promotion, and All Active transient export/restore dropping slots; focused control and SampleHost validation passed in this lane.
+- 2026-06-09: Repaired the remaining Fixed Recent restore/hydration blocker by routing production `ChildSessionsChanged` fallback hydration through stable-key-aware upsert, preserving restored activation ordinal/key and preventing same-child legacy duplicate/promotion; added the production-event regression and reran focused SampleHost subagent validation.
+- 2026-06-09: Final validation evidence recorded for `git diff --check`, strict conflict-marker scan, fast non-slow suite, `Risk=ControlRichSurface`, prior focused Controls SessionBoundTask 4/4, Runtime focused 3/3, and SampleHost SubagentPanels/Subagent 54/54; GUI/manual smoke remains not run and live current-RID sidecar proof remains blocked/not run by missing artifact and no setup authorization.

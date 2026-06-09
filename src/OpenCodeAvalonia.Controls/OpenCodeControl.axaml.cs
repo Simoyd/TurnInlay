@@ -245,6 +245,9 @@ public partial class OpenCodeControl : UserControl
     private string? _lastPublishedQuestionRequestId;
     private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
     private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
+    private IReadOnlyList<OpenCodeSessionBoundTask> _lastPublishedSessionBoundTasks = Array.AsReadOnly(Array.Empty<OpenCodeSessionBoundTask>());
+    private readonly HashSet<string> _startedSessionBoundTaskKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _finishedSessionBoundTaskKeys = new(StringComparer.Ordinal);
     private OpenCodeSessionState _lastPublishedState;
     private string? _lastPublishedStatusText;
     private string? _lastRaisedErrorText;
@@ -412,6 +415,10 @@ public partial class OpenCodeControl : UserControl
     public event EventHandler<OpenCodeChildSessionsChangedEventArgs>? ChildSessionsChanged;
 
     public event EventHandler<OpenCodeChildTaskLifecyclesChangedEventArgs>? ChildTaskLifecyclesChanged;
+
+    public event EventHandler<OpenCodeTaskStartedEventArgs>? TaskStarted;
+
+    public event EventHandler<OpenCodeTaskFinishedEventArgs>? TaskFinished;
 
     public event EventHandler<OpenCodeErrorRaisedEventArgs>? ErrorRaised;
 
@@ -1208,6 +1215,8 @@ public partial class OpenCodeControl : UserControl
     public IReadOnlyList<OpenCodeSessionReference> ChildSessions => _viewModel.ChildSessions.ToArray();
 
     public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => _lastPublishedChildTaskLifecycles;
+
+    public IReadOnlyList<OpenCodeSessionBoundTask> SessionBoundTasks => _lastPublishedSessionBoundTasks;
 
     private bool IsInteractive => InteractionMode == OpenCodeControlInteractionMode.Interactive;
 

@@ -349,6 +349,79 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task TerminalTaskToolMetadataPreservesParentRowOutputAndErrorFacts()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "completed",
+                    title = "Completed subagent",
+                    input = new { prompt = "inspect" },
+                    output = "parent row output",
+                },
+                metadata = new
+                {
+                    sessionId = "child-live",
+                    parentSessionId = session.SessionId,
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Any(lifecycle => lifecycle.Status == OpenCodeToolStatus.Completed), TimeSpan.FromSeconds(3));
+        var completedTool = session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()).Single(part => part.CallId == "call-task-live");
+        Assert.Equal(OpenCodeToolStatus.Completed, completedTool.Status);
+        Assert.Equal("parent row output", completedTool.Summary);
+        Assert.Contains("inspect", completedTool.Input, StringComparison.Ordinal);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-error",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-error",
+                tool = "task",
+                state = new
+                {
+                    status = "error",
+                    title = "Errored subagent",
+                    error = "parent row error",
+                },
+                metadata = new
+                {
+                    sessionId = "child-error",
+                    parentSessionId = session.SessionId,
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Any(lifecycle => lifecycle.Status == OpenCodeToolStatus.Error), TimeSpan.FromSeconds(3));
+        var erroredTool = session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()).Single(part => part.CallId == "call-task-error");
+        Assert.Equal(OpenCodeToolStatus.Error, erroredTool.Status);
+        Assert.Equal("parent row error", erroredTool.ErrorText);
+    }
+
+    [Fact]
     public async Task RunningTaskToolWithoutMetadataInfersLifecycleFromDeterministicChildReference()
     {
         using var server = new FakeOpenCodeServer();

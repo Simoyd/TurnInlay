@@ -295,6 +295,35 @@ public sealed record OpenCodeChildTaskLifecycle(
     public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
 }
 
+public sealed record OpenCodeSessionBoundTaskKey(
+    string ParentSessionId,
+    string SourceMessageId,
+    string ToolCallId)
+{
+    public string StableId => $"{ParentSessionId}\u001f{SourceMessageId}\u001f{ToolCallId}";
+}
+
+public sealed record OpenCodeSessionBoundTask(
+    OpenCodeSessionBoundTaskKey TaskKey,
+    OpenCodeSessionReference ChildSession,
+    OpenCodeToolStatus Status,
+    string? Title,
+    string? Input,
+    string? Output,
+    string? ErrorText,
+    DateTimeOffset Timestamp)
+{
+    public string ParentSessionId => TaskKey.ParentSessionId;
+
+    public string SourceMessageId => TaskKey.SourceMessageId;
+
+    public string ToolCallId => TaskKey.ToolCallId;
+
+    public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
+
+    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+}
+
 public sealed record OpenCodeSessionNavigationRequest(
     OpenCodeSessionReference Target,
     OpenCodeSessionNavigationDirection Direction,

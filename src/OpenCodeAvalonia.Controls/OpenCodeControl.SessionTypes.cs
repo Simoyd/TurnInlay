@@ -90,6 +90,26 @@ public partial class OpenCodeControl
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; }
     }
 
+    public sealed class OpenCodeTaskStartedEventArgs : EventArgs
+    {
+        public OpenCodeTaskStartedEventArgs(OpenCodeSessionBoundTask task)
+        {
+            Task = task ?? throw new ArgumentNullException(nameof(task));
+        }
+
+        public OpenCodeSessionBoundTask Task { get; }
+    }
+
+    public sealed class OpenCodeTaskFinishedEventArgs : EventArgs
+    {
+        public OpenCodeTaskFinishedEventArgs(OpenCodeSessionBoundTask task)
+        {
+            Task = task ?? throw new ArgumentNullException(nameof(task));
+        }
+
+        public OpenCodeSessionBoundTask Task { get; }
+    }
+
     public sealed class OpenCodeErrorRaisedEventArgs : EventArgs
     {
         public OpenCodeErrorRaisedEventArgs(string message)

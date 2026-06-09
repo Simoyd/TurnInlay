@@ -86,6 +86,8 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskFinishedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskStartedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControlInteractionMode",
                 "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
                 "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
@@ -206,6 +208,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, control.InteractionMode);
             Assert.False(control.HasRecordedUserMessage);
             Assert.Empty(control.ChildSessions);
+            Assert.Empty(control.SessionBoundTasks);
             Assert.Equal("Ask about your code, paste files/images, or attach context", control.PlaceholderText);
             Assert.Null(control.HeaderTitle);
             Assert.Null(control.HeaderContent);
@@ -290,6 +293,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ChildSessions))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ChildTaskLifecycles))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.SessionBoundTasks))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
@@ -321,6 +325,8 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildSessionsChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildTaskLifecyclesChanged))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskStarted))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskFinished))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
@@ -502,6 +508,167 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("child-1", Assert.Single(args.ChildTaskLifecycles).ChildSession.SessionId);
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionBoundTaskEventsWaitForChildSessionAndPublishParentToolFacts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", "Investigate", "agent", new OpenCodeModelSelection("provider", "model"), "msg-task", "tool-1");
+            var runningLifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            var finished = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            control.TaskFinished += (_, args) => finished.Add(args.Task);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(50);
+            Assert.Empty(started);
+            Assert.Empty(control.SessionBoundTasks);
+
+            session.ChildTaskLifecycles = [runningLifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var startedTask = Assert.Single(started);
+            Assert.Equal("parent-1", startedTask.ParentSessionId);
+            Assert.Equal("msg-task", startedTask.SourceMessageId);
+            Assert.Equal("tool-1", startedTask.ToolCallId);
+            Assert.Equal("child-1", startedTask.ChildSession.SessionId);
+            Assert.Equal(OpenCodeToolStatus.Running, startedTask.Status);
+            Assert.Equal("Explore", startedTask.Title);
+            Assert.Equal("{\"prompt\":\"inspect\"}", startedTask.Input);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Explore", "{\"prompt\":\"inspect\"}", "done", null)];
+            session.ChildTaskLifecycles = [runningLifecycle with { Status = OpenCodeToolStatus.Completed }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var finishedTask = Assert.Single(finished);
+            Assert.Equal(OpenCodeToolStatus.Completed, finishedTask.Status);
+            Assert.Equal("done", finishedTask.Output);
+            Assert.Null(finishedTask.ErrorText);
+            Assert.Single(control.SessionBoundTasks);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionBoundTaskDuplicateStartsUpdateSnapshotWithoutRepromotingEvent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "First", "input", null, null)];
+            session.ChildTaskLifecycles = [lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Second", "input", null, null)];
+            session.ChildTaskLifecycles = [lifecycle with { ChildSession = child with { Title = "Child updated" } }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Single(started);
+            Assert.Equal("Second", Assert.Single(control.SessionBoundTasks).Title);
+            Assert.Equal("Child updated", Assert.Single(control.SessionBoundTasks).ChildSession.Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionBoundTaskTransientDisappearanceDoesNotReRaiseStarted()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            var finished = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            control.TaskFinished += (_, args) => finished.Add(args.Task);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "First", "input", null, null)];
+            session.ChildTaskLifecycles = [lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            session.ChildTaskLifecycles = [];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(control.SessionBoundTasks);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Restored", "input", null, null)];
+            session.ChildTaskLifecycles = [lifecycle with { ChildSession = child with { Title = "Child restored" } }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Restored", "input", "done", null)];
+            session.ChildTaskLifecycles = [lifecycle with { Status = OpenCodeToolStatus.Completed }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Single(started);
+            Assert.Single(finished);
+            Assert.Equal("Restored", Assert.Single(control.SessionBoundTasks).Title);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionBoundTasksPreserveTranscriptTaskOrderForSameTimestamps()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var timestamp = DateTimeOffset.UtcNow;
+            var childLaterInTranscript = new OpenCodeSessionReference("child-later", "parent-1", "Later", null, "agent", null, "msg-a", "tool-a");
+            var childFirstInTranscript = new OpenCodeSessionReference("child-first", "parent-1", "First", null, "agent", null, "msg-z", "tool-z");
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+
+            session.Messages =
+            [
+                CreateTaskMessage("msg-z", "tool-z", OpenCodeToolStatus.Running, "First in transcript", "input-z", null, null),
+                CreateTaskMessage("msg-a", "tool-a", OpenCodeToolStatus.Running, "Later in transcript", "input-a", null, null),
+            ];
+            session.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(childLaterInTranscript, "parent-1", "msg-a", "tool-a", OpenCodeToolStatus.Running, timestamp),
+                new OpenCodeChildTaskLifecycle(childFirstInTranscript, "parent-1", "msg-z", "tool-z", OpenCodeToolStatus.Running, timestamp),
+            ];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Equal(["child-first", "child-later"], control.SessionBoundTasks.Select(task => task.ChildSession.SessionId).ToArray());
+            Assert.Equal(["child-first", "child-later"], started.Select(task => task.ChildSession.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static OpenCodeMessage CreateTaskMessage(string messageId, string toolCallId, OpenCodeToolStatus status, string? title, string? input, string? output, string? error)
+    {
+        return new OpenCodeMessage(
+            messageId,
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeToolMessagePart(toolCallId, "task", status, title, output, error) { Input = input }],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.Copy);
     }
 
     [Fact]
