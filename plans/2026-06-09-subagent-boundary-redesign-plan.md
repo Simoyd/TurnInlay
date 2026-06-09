@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: follow-up All Active durability fix implemented / validation evidence recorded / local task-branch handoff commit authorized
+- Phase: follow-up All Active durability fix implemented / deferred manual diagnostics recorded / merge-to-`origin/dev` closeout authorized
 - Last updated: 2026-06-09
-- Current confidence: high for focused SampleHost All Active/Subagent coverage and final broad fast/risk reruns; GUI smoke is explicitly not run and live sidecar proof is not applicable for this SampleHost state/docs/test fix
-- Next action: local task-branch handoff commit only, then coordinator review; no push, merge, cleanup, or GUI/manual smoke from this lane
-- Implementation: authorized by follow-up prompt; this handoff lane is authorized only to correct the stale ledger wording, record final validation/intermittent-failure evidence, run lightweight safety checks, and create the local task-branch commit
+- Current confidence: high for focused SampleHost All Active/Subagent coverage and final broad fast/risk reruns; manual All Active live proof is still unresolved and deferred by user request; GUI smoke is not agent-run unless explicitly authorized
+- Next action: commit diagnostic-tracking docs, push task branch to `origin/dev`, then fast-forward the protected root `dev`; no task-worktree cleanup unless separately requested
+- Implementation: authorized by follow-up prompt; user explicitly deferred further diagnosis and authorized pushing this branch to `dev` and syncing the protected root
 
 ## Goal
 
@@ -36,6 +36,10 @@ Reframe Subagent Panels around the simplest durable boundaries before any new im
 ## Implementation Lane Addendum
 
 The follow-up 2026-06-09 implementation prompt supersedes the planning-only scope above for this lane only. Authorized writes are limited to the approved control/runtime/sample boundary implementation, focused tests, docs, and this active ledger. GUI/app launch, push/merge/cleanup, new visible chrome, sample orchestration layers, fake capability behavior, and official/ambient sidecar support remain out of scope.
+
+## Merge Closeout Addendum
+
+The later 2026-06-09 user instruction supersedes the prior no-push/no-merge scope for closeout only. The branch may be pushed by fast-forwarding `origin/dev` from this task branch, and the protected WSL root may be fast-forwarded to the resulting `dev` tip. Manual GUI diagnostics remain deferred and must not be agent-run as part of this closeout.
 
 ## Authority Inputs
 
@@ -277,7 +281,8 @@ This planning turn will not run product build/test validation beyond docs-only c
 | --- | --- | --- |
 | GUI/manual validation | not run | User did not authorize GUI/app launch/manual UI smoke. |
 | Live current-RID sidecar proof / `Risk=RuntimeSidecar` | not applicable | This follow-up is limited to SampleHost All Active state, docs, and tests; it does not change runtime sidecar behavior, and live sidecar setup remains out of scope. |
-| Implementation | local commit authorized | Follow-up implementation/review/validation lanes completed; current handoff lane is authorized only to correct this ledger, run lightweight safety checks, and create the local task-branch commit. |
+| Implementation | committed | Follow-up implementation/review/validation lanes completed and task-branch commits exist for the task-event boundary and All Active durability follow-up. |
+| Manual All Active live symptom | deferred | After the follow-up fix, the user still reported the same manual symptom before the task branch was pushed to `dev`; read-only investigation found the fixes were only on local `ai/subagent-cap-plan` and not on protected root/origin `dev`, so the first diagnostic is to rerun from the pushed/root-synced `dev` build. If the symptom persists on the pushed build, capture source pane id/session id, Subagent Panels mode, `ChildSessions.Count`, `SessionBoundTasks.Count`, each task key/status/child id, each All Active pane insert/slot id, and `ActiveTab.Panes` versus rendered visible/hidden panes for one manual run. |
 | Public API decision | defaulted | Use narrow public `OpenCodeControl` events/read model unless user overrides. |
 | Focused sample subagent suite | passed | 2026-06-09 follow-up triaged the 11 failures as stale raw-child-session replay expectations, latest-first All Active ordering expectations, lifecycle-helper ambiguity masking, and one real source-generation reapply gap. After correction, `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-build --filter "FullyQualifiedName~SubagentPanels\|FullyQualifiedName~Subagent" -m:1` passed with 52/52. |
 | Review-gap focused validation | passed | 2026-06-09 review-gap lane reran `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionBoundTask" -m:1` (4/4), `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~SubagentPanels\|FullyQualifiedName~Subagent" -m:1` (53/53), and prior-lane runtime focus `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch\|FullyQualifiedName~GlobalEventFanoutDoesNotUseLowercaseSessionIdForDirectoryMismatchFallback\|FullyQualifiedName~GlobalHubDiagnosticsKeepReceiveMetadataWithoutCrossSessionAttribution" -m:1` (3/3) after repairing the three independent-review findings. |
@@ -305,3 +310,5 @@ This planning turn will not run product build/test validation beyond docs-only c
 - 2026-06-09: Repaired the remaining Fixed Recent restore/hydration blocker by routing production `ChildSessionsChanged` fallback hydration through stable-key-aware upsert, preserving restored activation ordinal/key and preventing same-child legacy duplicate/promotion; added the production-event regression and reran focused SampleHost subagent validation.
 - 2026-06-09: Final validation evidence recorded for `git diff --check`, strict conflict-marker scan, fast non-slow suite, `Risk=ControlRichSurface`, prior focused Controls SessionBoundTask 4/4, Runtime focused 3/3, and SampleHost SubagentPanels/Subagent 54/54; GUI/manual smoke remains not run and live current-RID sidecar proof / `Risk=RuntimeSidecar` is not applicable for this SampleHost state/docs/test follow-up.
 - 2026-06-09: Implemented the follow-up diagnosis-backed All Active durability fix: All Active now keeps started session-bound tasks desired across missing/partial snapshots, treats snapshot omissions as non-terminal, retries close only for explicit terminal task facts after busy protection, updates stale missing-snapshot close tests to terminal-only close semantics, and adds a delayed-monitor-start regression proving three started panes survive partial/empty snapshots. Focused All Active/Subagent validation passed; this handoff lane is authorized to create the local task-branch commit and leave push/merge/cleanup out of scope.
+- 2026-06-09: Merged latest `origin/dev` into `ai/subagent-cap-plan` at `fb39745`; aligned `upstream/opencode` to merged gitlink `b790269ffb4f201a38514865ce12a53e16271d56`; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed after the merge.
+- 2026-06-09: Investigated unchanged manual All Active symptom with three read-only lanes. Highest-confidence finding: the fixes were present only on local `ai/subagent-cap-plan` and not on protected root/origin `dev`, so the app may have been launched from stale protected-root or packaged bits. If the pushed/root-synced build still reproduces, use the manual instrumentation checklist in the blocker ledger to locate whether the issue is missing `SessionBoundTasks`, wrong source pane, pane creation, or layout visibility.
