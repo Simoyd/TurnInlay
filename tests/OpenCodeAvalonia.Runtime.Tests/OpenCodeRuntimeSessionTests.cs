@@ -400,6 +400,52 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SessionDiffRefreshesMessagesWhenChildrenNeedTaskLifecycleInference()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn three subagents"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+        Assert.Empty(session.ChildTaskLifecycles);
+
+        var messageRequestsBeforeDiff = server.CountRequests($"/session/{session.SessionId}/message");
+        server.SetChildrenPayload(new object[]
+        {
+            new { id = "child-live-1", parentSessionId = session.SessionId, title = "Child 1", messageID = "msg-task", callID = "call-task-1" },
+            new { id = "child-live-2", parentSessionId = session.SessionId, title = "Child 2", messageID = "msg-task", callID = "call-task-2" },
+            new { id = "child-live-3", parentSessionId = session.SessionId, title = "Child 3", messageID = "msg-task", callID = "call-task-3" },
+        });
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn three subagents"),
+            CreateAssistantMessageWithTaskParts("msg-task", "msg-user", 3),
+        ]);
+
+        server.PushEvent("session.diff", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Count(reference => reference.SessionId.StartsWith("child-live-", StringComparison.Ordinal)) == 3
+                && session.ChildTaskLifecycles.Count == 3,
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/message") > messageRequestsBeforeDiff);
+        Assert.Equal(
+            ["child-live-1", "child-live-2", "child-live-3"],
+            session.ChildTaskLifecycles.Select(item => item.ChildSession.SessionId).OrderBy(static id => id).ToArray());
+        Assert.All(session.ChildTaskLifecycles, lifecycle =>
+        {
+            Assert.Equal(session.SessionId, lifecycle.ParentSessionId);
+            Assert.Equal("msg-task", lifecycle.SourceMessageId);
+            Assert.Equal(OpenCodeToolStatus.Running, lifecycle.Status);
+            Assert.StartsWith("call-task-", lifecycle.ToolCallId, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public async Task RunningTaskToolWithoutMetadataWithMultipleChildReferencesForSameTaskCallFailsClosed()
     {
         using var server = new FakeOpenCodeServer();
@@ -11812,6 +11858,43 @@ public sealed class OpenCodeRuntimeSessionTests
             null,
             Array.Empty<OpenCodeSnapshotCheckpointReference>(),
             Array.Empty<OpenCodeSnapshotNotice>());
+    }
+
+    private static object CreateAssistantMessageWithTaskParts(string messageId, string parentId, int taskCount)
+    {
+        return new
+        {
+            info = new
+            {
+                id = messageId,
+                role = "assistant",
+                parentID = parentId,
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                model = new
+                {
+                    providerID = "opencode",
+                    modelID = "gpt-5-nano",
+                },
+            },
+            parts = Enumerable.Range(1, taskCount)
+                .Select(index => new
+                {
+                    id = $"part-task-{index.ToString(CultureInfo.InvariantCulture)}",
+                    type = "tool",
+                    callID = $"call-task-{index.ToString(CultureInfo.InvariantCulture)}",
+                    tool = "task",
+                    state = new
+                    {
+                        status = "running",
+                        title = $"Running subagent {index.ToString(CultureInfo.InvariantCulture)}",
+                    },
+                })
+                .ToArray(),
+        };
     }
 
     private static OpenCodeSessionSnapshot CreateUnsafeOwnedMetadataSnapshot(string unsafeField)

@@ -3126,7 +3126,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             if (parentChildSessionEventMatched)
             {
-                QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-parent-child-event", CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile));
+                QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-parent-child-event", CreateChildLifecycleReconcilePlan());
             }
 
             return;
@@ -3249,8 +3249,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return;
             case "session.created":
             case "session.deleted":
-            case "session.diff":
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile));
+                return;
+            case "session.diff":
+                QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateChildLifecycleReconcilePlan());
                 return;
             case "session.compacted":
                 QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State, "sse-event", CreateTranscriptBoundaryRepairPlan());
@@ -5638,6 +5640,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return new RuntimeRefreshPlan(
             RuntimeRefreshPlanKind.FinalReconcile,
             RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.WorkBoundary);
+    }
+
+    private static RuntimeRefreshPlan CreateChildLifecycleReconcilePlan()
+    {
+        return CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile)
+            .Union(CreateRefreshPlan(RuntimeRefreshPlanKind.FastTranscriptRepair));
     }
 
     private RuntimeRefreshPlan CreateSubmittedPromptRepairPlan()
