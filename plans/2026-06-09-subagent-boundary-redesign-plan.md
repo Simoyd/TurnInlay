@@ -155,7 +155,7 @@ For this boundary, “output” should mean the **parent task tool row output/er
 9. **Mode mapping boundary.** Fixed Recent and All Active should consume the same task edge/snapshot stream but maintain different host-owned mapping state:
    - Fixed Recent: stable logical slots with shift-on-start assignments;
    - All Active: one transient pane record per task key, closed after terminal event plus delay.
-10. **Persistence boundary.** Fixed Recent slot configuration/valid exact session bindings may persist. All Active panes should default to transient/reconstruct-from-current-task-snapshot on restore, not durable zombie panes. Invalid restored subagent state continues to fail closed.
+10. **Persistence/restore boundary.** The host persists pane layout, subagent mode/count, logical fixed slot assignments, child session references, and activation/order metadata. The control/runtime persists or restores session/conversation data only through existing session persistence and `ExistingSessionId` attach; it does not persist host pane policy or slot identity. Fixed Recent slot configuration and valid exact child session bindings may restore. All Active panes are transient: on host restart they should be dropped/closed by default because formerly active tasks are expected to be dead/canceled/inactive; if the reattached parent control later reports current deterministic active task facts, the host may reconstruct All Active panes from that snapshot. Invalid restored subagent state continues to fail closed.
 11. **Product contract boundary.** Task lifecycle events belong on `OpenCodeControl` as narrow shell-navigation/lifecycle signals, not as a task-management API. The host still owns panes, routing, storage policy, assignment policy, and layout.
 
 ## Redesign Direction
@@ -194,6 +194,23 @@ For this boundary, “output” should mean the **parent task tool row output/er
   3. enqueue a close intent after **five seconds**;
   4. when the delayed intent reaches the queue, close the matching pane only if the source/mode/task generation still matches and no newer start/update superseded it.
 - Pane startup/close/reassignment should be serialized per source pane, not protected by many independent timers/dictionaries.
+
+### Restore Direction
+
+- The host persists subagent pane policy and shell state; the control/runtime persists session state only.
+- Fixed Recent restore:
+  - restore source pane mode/count;
+  - restore stable logical slot assignments from persisted exact child session references and activation/order metadata;
+  - start monitor controls with `ExistingSessionId` for those child sessions;
+  - fail closed for invalid, unavailable, wrong-workspace, or ambiguous child session bindings without guessing replacements.
+- All Active restore:
+  - do not persist/reopen transient active-only panes as durable panes after host restart;
+  - close/drop prior All Active monitor panes during restore;
+  - after the parent control reattaches and publishes a current deterministic active-task snapshot, recreate panes only for tasks still reported active.
+- Source-pane generation guard:
+  - every delayed close, queued pane operation, or task event captures the source pane identity plus current parent session/mode/workspace generation;
+  - when it executes, it must no-op if the source pane was closed, reset, retargeted, switched modes, or bound to a different parent session;
+  - this is the concrete race-safety mechanism behind the user-described synchronization requirement, not a new visible feature.
 
 ### Likely Current-Code Reduction Targets In A Later Implementation
 
@@ -235,6 +252,7 @@ None required for this planning pass. Conservative defaults selected:
 - All Active handles bursts by serializing source-pane pane operations; adding or closing two panes close together does not drop either operation.
 - Ambiguous/missing/mismatched/background task mappings fail closed without guessing.
 - Source pane close/reset/workspace change/mode switch invalidates stale delayed closes and task events.
+- Restore preserves Fixed Recent logical slots and exact child session bindings when valid; restore drops transient All Active panes unless a fresh/current parent snapshot reports active tasks after reattach.
 - No new visible UI chrome is required.
 
 ## Validation Strategy For A Later Implementation
@@ -261,3 +279,4 @@ This planning turn will not run product build/test validation beyond docs-only c
 - 2026-06-09: Created fresh boundary-redesign plan artifact.
 - 2026-06-09: Ran five read-only investigate/xhigh boundary lanes: control/render, runtime/lifecycle, sample orchestration, concurrency/state, and contract/product.
 - 2026-06-09: Synthesized missing boundaries and conservative redesign direction without product/sample/test implementation.
+- 2026-06-09: Locked in restore ownership and source-pane generation/stale-event guard clarification from follow-up discussion.
