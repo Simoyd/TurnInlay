@@ -649,21 +649,22 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     [Fact]
     public void LeaseEnvironmentFingerprintIncludesAllowedInheritedSidecarInputs()
     {
-        var original = Environment.GetEnvironmentVariable("OPENCODE_AUTH_CONTENT");
+        const string key = "OPENCODE_DISABLE_PROJECT_CONFIG";
+        var original = Environment.GetEnvironmentVariable(key);
         try
         {
             var request = CreateRequest("workspace-a");
-            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", null);
+            Environment.SetEnvironmentVariable(key, null);
             var baseline = CreateLeaseKey(request);
 
-            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", "{\"test\":true}");
+            Environment.SetEnvironmentVariable(key, "1");
             var changed = CreateLeaseKey(request);
 
             Assert.NotEqual(baseline.LaunchEnvironmentFingerprint, changed.LaunchEnvironmentFingerprint);
         }
         finally
         {
-            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", original);
+            Environment.SetEnvironmentVariable(key, original);
         }
     }
 
