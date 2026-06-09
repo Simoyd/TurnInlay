@@ -69,18 +69,19 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         }
 
         var capture = await File.ReadAllTextAsync(capturePath).ConfigureAwait(false);
-        Assert.Contains($"HOME={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"USERPROFILE={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"XDG_CONFIG_HOME={Path.Combine(sidecarEnvironmentRoot, "config")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"XDG_DATA_HOME={Path.Combine(sidecarEnvironmentRoot, "data")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"XDG_CACHE_HOME={Path.Combine(sidecarEnvironmentRoot, "cache")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"XDG_STATE_HOME={Path.Combine(sidecarEnvironmentRoot, "state")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"OPENCODE_CONFIG_DIR={Path.Combine(sidecarEnvironmentRoot, "config")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"OPENCODE_DB={Path.Combine(sidecarEnvironmentRoot, "data", "opencode.db")}", capture, StringComparison.Ordinal);
-        Assert.Contains($"OPENCODE_PLUGIN_META_FILE={Path.Combine(sidecarEnvironmentRoot, "state", "plugin-meta.json")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"HOME={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"USERPROFILE={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"XDG_CONFIG_HOME={Path.Combine(sidecarEnvironmentRoot, "config")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"XDG_DATA_HOME={Path.Combine(sidecarEnvironmentRoot, "data")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"XDG_CACHE_HOME={Path.Combine(sidecarEnvironmentRoot, "cache")}", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain($"XDG_STATE_HOME={Path.Combine(sidecarEnvironmentRoot, "state")}", capture, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_CONFIG_DIR=", capture, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_DB=", capture, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_PLUGIN_META_FILE=", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain(sidecarEnvironmentRoot + Path.DirectorySeparatorChar, capture, StringComparison.Ordinal);
         Assert.Contains($"OPENCODE_AVALONIA_ENVIRONMENT_ROOT={sidecarEnvironmentRoot}", capture, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_SHOULD_NOT_FLOW=unset", capture, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_SHOULD_NOT_FLOW=real-profile-value", capture, StringComparison.Ordinal);
     }
 
     public void Dispose()

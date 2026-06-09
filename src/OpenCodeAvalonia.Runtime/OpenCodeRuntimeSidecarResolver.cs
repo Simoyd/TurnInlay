@@ -12,7 +12,7 @@ internal static class OpenCodeRuntimeSidecarResolver
     private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "d1b30fa52bb9225e936bd3fa65deb0662d76ba65";
+    private const string ExpectedForkCommit = "b790269ffb4f201a38514865ce12a53e16271d56";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
@@ -618,17 +618,9 @@ internal static class OpenCodeRuntimeSidecarResolver
             return;
         }
 
-        foreach (var key in startInfo.Environment.Keys.Where(static key => key.StartsWith("OPENCODE_", StringComparison.OrdinalIgnoreCase)).ToArray())
-        {
-            startInfo.Environment.Remove(key);
-        }
-
         var root = Path.GetFullPath(sidecarEnvironmentRoot);
-        var homeRoot = Path.Combine(root, "home");
-        Directory.CreateDirectory(homeRoot);
+        OpenCodeSidecarConnectionSecurity.ScrubUnsupportedInheritedEnvironment(startInfo);
         OpenCodeServerProcess.ApplySidecarStateEnvironment(startInfo, root);
-        startInfo.Environment["HOME"] = homeRoot;
-        startInfo.Environment["USERPROFILE"] = homeRoot;
         startInfo.Environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1";
     }
 

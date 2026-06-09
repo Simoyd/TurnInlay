@@ -2,12 +2,12 @@
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for implementation planning, with no product/code implementation in this slice
+- Phase: re-review no-env CrossSpawn fix applied; local upstream follow-up commit and parent expected SHA/gitlink now point at `b790269ffb4f201a38514865ce12a53e16271d56`; final parent handoff commit still pending
 - Last updated: 2026-06-09
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-sidecar-tool-env-plan`
 - Branch: `ai/sidecar-tool-env-plan`
-- Current confidence: high for direction; implementation still requires authorized upstream/custom-sidecar source work and live artifact proof.
-- Next action: start a separate implementation-planning or implementation slice that initializes/inspects `upstream/opencode`, designs the isolated-root seam, updates parent runtime launch paths, then validates with source tests plus selected-artifact Windows/WSL proof.
+- Current confidence: high for source/runtime direction; live selected-artifact and real Windows/WSL tool proof still required.
+- Next action: re-review/handoff lane should inspect the uncommitted parent diff, verify the local submodule commit/pointer, make the parent handoff commit if in scope, and keep parent integration blocked until the submodule commit is published/fetchable from the approved upstream ref.
 
 ## Goal
 
@@ -176,9 +176,13 @@ Recommended next implementation sequence:
 - [x] Locked the isolated-root layout preference: direct concise child folders under the isolated root, with no redundant `opencode` nesting unless investigation proves a concrete need.
 - [x] Ran five read-only max-confidence review lanes and recorded task/session IDs, scopes, synthesis, defaults, and human-decision state.
 - [x] Confirmed no current human decision is needed before the next implementation-planning slice; conservative defaults are recorded above.
-- [ ] Investigate exact sidecar/tool execution environment construction points.
-- [ ] Choose implementation strategy.
-- [ ] Implement and validate in a later slice.
+- [x] Investigated and consumed the upstream seam commit `67f75e20cdc0b242908519c3c515c9a12a8cc696` (`OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, conflict handling, tool env scrub helper), added follow-up upstream commit `dd5e18cc05e7d4c8a924ec5eb422ce8aa45ad783` for review-gap tool subprocess scrubbing, then added no-env CrossSpawn default env scrub commit `b790269ffb4f201a38514865ce12a53e16271d56`.
+- [x] Chose the single-root parent strategy: parent launch/probe paths set only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` plus generated auth/routing/diagnostic/disable-autoupdate controls, while scrubbing unsupported legacy OpenCode state overrides.
+- [x] Migrated current-RID binary launch, dev-source launch, current-RID version probe, managed WSL runner launch, managed WSL provisioning/version probes, manual package/source launchers, lease fingerprinting, tests, and docs away from generic sidecar HOME/XDG/OpenCode-path rewrites.
+- [x] Closed review gaps for override reintroduction, LSP subprocess envs, Effect `extendEnv` subprocess envs, no-env CrossSpawn default subprocess envs, managed WSL runner state-label leakage, adjacent launcher stale sidecar-control scrubbing, docs wording, and actual non-`gh` child-process tests.
+- [x] Recorded parent submodule gitlink movement to upstream commit `b790269ffb4f201a38514865ce12a53e16271d56`.
+- [x] Validated parent runtime/build/test changes in this lane where not blocked by the intentionally uncommitted parent gitlink movement.
+- [ ] Final parent handoff commit is intentionally out of scope for this lane and remains coordinator-owned.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -186,12 +190,25 @@ Recommended next implementation sequence:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Real Windows `gh` auth proof | Prove sidecar-executed `gh` sees normal Windows user auth without leaking into sidecar state | Operator-owned Windows user environment with authenticated `gh` | Agent cannot safely inspect or print credentials and is not authorized to run GUI/app smoke here | Use redacted `gh auth status` and filesystem location probes only when authorized | User rejected manual env workaround and promoted product fix | Manual-gated for implementation slice | Design validation that proves status/location without exposing tokens. |
 | Real WSL `gh` auth proof | Prove managed WSL sidecar tools see normal WSL user auth | Target WSL distro with authenticated `gh` | Agent must not copy credentials between Windows and WSL; live WSL proof needs authorized environment | Use redacted WSL `gh auth status` and location probes when authorized | User explicitly requires WSL normal-user environment behavior | Manual-gated for implementation slice | Add WSL proof route after implementation strategy is chosen. |
-| Custom sidecar source availability | Determine exact OpenCode path-resolution and tool-subprocess seams | Authorized implementation/upstream-submodule slice that can initialize/inspect `upstream/opencode` in the assigned task worktree | Max-confidence review was read-only and could not initialize the currently empty submodule | Review lanes used parent source plus read-only selected-commit evidence where available | User asked for max-confidence only, not implementation | Open | Initialize/inspect the submodule only after explicit implementation/upstream work begins. |
-| Adjacent manual/package launcher scope | Avoid silently leaving the same tool-env bug in direct OpenCode launcher paths | Implementation-scope classification of scripts/manual launchers that execute repo-selected custom OpenCode with isolated state | The plan slice is not implementing or fully auditing launcher behavior | Default: include in investigation and update when the same seam applies; otherwise document as a known limitation | No separate user decision needed for planning | Open | Classify during implementation planning before claiming full fix. |
+| Custom sidecar source availability | Determine exact OpenCode path-resolution and tool-subprocess seams | Authorized implementation/upstream-submodule slice that can initialize/inspect `upstream/opencode` in the assigned task worktree | Max-confidence review was read-only and could not initialize the currently empty submodule | Consumed upstream seam commit `67f75e20cdc0b242908519c3c515c9a12a8cc696`, added local follow-up commit `dd5e18cc05e7d4c8a924ec5eb422ce8aa45ad783`, and added no-env CrossSpawn fix commit `b790269ffb4f201a38514865ce12a53e16271d56` | User authorized implementation using existing upstream seam | Resolved for source integration; live artifact proof still open | Handoff lane should commit the parent gitlink/expected-SHA update. |
+| Adjacent manual/package launcher scope | Avoid silently leaving the same tool-env bug in direct OpenCode launcher paths | Implementation-scope classification of scripts/manual launchers that execute repo-selected custom OpenCode with isolated state | Launchers are side-effecting and cannot be live-run here | Source/package/manual launchers were migrated to the same isolated-root seam; interactive provider setup proof remains manual | No separate user decision needed for implementation | Source migrated; manual proof open | Include launcher source-test coverage and leave live provider setup to operator. |
+| Submodule publish/fetchability | Parent integration cannot safely record an unreachable submodule gitlink | Approval to publish the local upstream branch/commit to the approved upstream remote/ref | This lane is explicitly forbidden to push | Local submodule commit exists and parent working tree points at it; no parent integration push should occur until reachability is proven | User explicitly said do not push | Blocked for integration, not for local handoff | Publish/verify `b790269ffb4f201a38514865ce12a53e16271d56` in a later authorized lane before parent integration. |
 
 ## Validation Results
 
-- Passed: `git diff --check` after locking the single isolated-root and concise-layout decisions.
-- Passed: changed-file conflict-marker scan for `^(<<<<<<<|=======$|>>>>>>>)` returned no matches after locking the single isolated-root and concise-layout decisions.
+- Passed: `git diff --check` after parent implementation changes.
+- Passed: changed-file conflict-marker scan for `^(<<<<<<<|=======$|>>>>>>>)` returned no matches after parent implementation changes.
+- Passed: parent `git diff --check` after no-env CrossSpawn SHA/doc updates.
+- Passed: parent changed-file conflict-marker scan `^(<<<<<<< .+|=======$|>>>>>>> .+)` after no-env CrossSpawn SHA/doc updates.
 - Passed: five read-only max-confidence review lanes completed and were synthesized into this plan.
-- Not applicable: product build/tests; this slice is plan-only and intentionally does not implement code changes.
+- Passed: submodule `git diff --check` before committing follow-up commit `dd5e18cc05e7d4c8a924ec5eb422ce8aa45ad783`.
+- Passed: submodule `git diff --check` before committing no-env CrossSpawn fix commit `b790269ffb4f201a38514865ce12a53e16271d56`.
+- Blocked: targeted upstream `bun test packages/core/test/process/process.test.ts` from the upstream root failed immediately because the root test guard points at `do-not-run-tests-from-root`.
+- Blocked: targeted upstream `bun test test/process/process.test.ts` from `packages/core` failed before running the process tests because package `effect` was not found in the current dependency/runtime environment.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeServerProcessLaunchTests.ManagedWslRunnerScriptContainsTargetedReadinessAndCleanupShape|FullyQualifiedName~OpenCodeServerProcessLaunchTests.ManagedWslRunnerShellAppliesIsolatedSidecarEnvironmentRoot|FullyQualifiedName~OpenCodeServerProcessLaunchTests.ManagedWslRunnerShellIgnoresLegacyWindowsEnvironmentRootAndUsesNativeStateRoot|FullyQualifiedName~SidecarEnsureManagedWslPackageTests.InteractiveOpenCodeLaunchersUseDirectExecAndProfileIsolation|FullyQualifiedName~OpenCodeSidecarConnectionSecurityTests" -m:1` passed `31` tests after the review-gap fixes.
+- Failed/blocked: upstream `bun test packages/core/test/environment.test.ts packages/core/test/process/process.test.ts packages/opencode/test/util/process.test.ts` from the upstream root failed immediately because the root test guard points at `do-not-run-tests-from-root`.
+- Failed/blocked: upstream `bun test test/environment.test.ts test/process/process.test.ts` from `packages/core` failed in the current dependency/runtime environment (`Context.Service is not a function` during `global.ts` import and missing package `effect`).
+- Failed/blocked: upstream `bun test test/util/process.test.ts` from `packages/opencode` failed before running tests because preload `@opentui/solid/preload` was not found.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeServerProcessLaunchTests|FullyQualifiedName~OpenCodeRuntimeSidecarResolverIsolationTests|FullyQualifiedName~OpenCodeManagedWslSidecarProvisionerTests|FullyQualifiedName~OpenCodeSidecarConnectionSecurityTests" -m:1` passed `92` tests after excluding gitlink-HEAD-dependent SidecarEnsure package tests.
+- Failed/commit-dependent: broader targeted runtime command including `SidecarEnsureManagedWslPackageTests` compiled but failed `9` tests because `OpenCodeAvalonia.SidecarEnsure` compares repo-selected expected commit `b790269ffb4f201a38514865ce12a53e16271d56` with the parent branch's currently committed `HEAD:upstream/opencode` gitlink `d1b30fa52bb9225e936bd3fa65deb0662d76ba65`; this lane is intentionally not making the final parent handoff commit, so the failure is expected until the commit records the gitlink movement.
+- Not run in this lane: live selected-artifact Windows/WSL sidecar proof, real `gh` auth probes, GUI/app smokes, `gh` CLI operations, push/merge/cleanup, and final parent handoff commit.

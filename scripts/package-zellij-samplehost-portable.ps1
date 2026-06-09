@@ -441,8 +441,8 @@ Direct EXE launch reads `opencodeavalonia-package.json` next to the executable. 
 
 Manual provider setup launchers are included next to the executable:
 
-- `opencode-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/sidecar-state/` OpenCode config/data/cache/state, `HOME`, neutral cwd, and `OPENCODE_DISABLE_AUTOUPDATE=1`.
-- `opencode-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- `opencode-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO and normal user/tool environment, setting only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` to `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/sidecar-state/` plus `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation.
+- `opencode-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with normal WSL user/tool environment and isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` OpenCode state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
 
 Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through `serve`, do not use ambient `opencode` from `PATH`, and accept raw OpenCode CLI arguments only when invoked with the explicit `-Cli` switch; no-argument launch opens the OpenCode TUI.
 
