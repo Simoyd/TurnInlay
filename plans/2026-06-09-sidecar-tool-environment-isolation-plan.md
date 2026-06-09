@@ -1,0 +1,102 @@
+# Sidecar Tool Environment Isolation Plan
+
+## Status
+
+- Phase: planning locked; no implementation in this slice
+- Last updated: 2026-06-09
+- Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-sidecar-tool-env-plan`
+- Branch: `ai/sidecar-tool-env-plan`
+
+## Goal
+
+Fix the design gap where OpenCodeAvalonia sidecar state isolation can leak into non-OpenCode tools executed by the sidecar.
+
+The intended boundary is:
+
+- OpenCode sidecar/runtime-owned configuration, database, plugin metadata, cache, and state may be isolated under OpenCodeAvalonia-owned roots.
+- User tools executed by OpenCode, including `gh`, must use the normal user environment for the target platform unless the host explicitly overrides that tool environment.
+- No manual `GH_CONFIG_DIR` or tool-specific operator workaround is accepted as the product fix.
+
+## Locked Problem Statement
+
+Observed Windows symptom: GitHub CLI creates or reads state under an OpenCodeAvalonia sidecar state root such as `%LOCALAPPDATA%/OpenCodeAvalonia/<label>/sidecar-state/state/gh`, and sidecar-executed `gh auth status` can report unauthenticated even when a normal Windows `cmd.exe` for the same user is authenticated.
+
+That means the sidecar launch environment is currently too broad for the desired boundary: generic process-wide variables such as XDG roots can be inherited by downstream tools, so sidecar state isolation affects more than OpenCode-owned state.
+
+This is a product/runtime design gap, not a GitHub CLI setup problem.
+
+## Platform Boundary To Preserve
+
+### Windows sidecar path
+
+- Sidecar-owned OpenCode state may remain under the Windows OpenCodeAvalonia environment root.
+- Tools launched by the sidecar must see the normal Windows user tool environment: normal `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, PATH/credential stores, and default per-user tool config locations.
+- A Windows-authenticated `gh` in a normal user terminal should be the same auth context seen by sidecar-executed `gh`, without asking the operator to set `GH_CONFIG_DIR` manually.
+
+### Managed WSL sidecar path
+
+- Sidecar-owned OpenCode state may remain under OpenCodeAvalonia-managed WSL sidecar roots.
+- Tools launched by the WSL sidecar must use the user's normal WSL environment, not an isolated sidecar `HOME`/XDG/tool config space.
+- A `gh` authenticated in the target WSL distro's normal user shell should be the same auth context seen by sidecar-executed `gh`, without copying credentials between Windows and WSL and without tool-specific env overrides.
+
+## Likely Fix Direction
+
+The correct fix is probably not a `gh` special case.
+
+Preferred direction:
+
+1. Keep OpenCode-owned state isolated with the narrowest OpenCode-specific variables possible.
+2. Prevent generic isolation variables from becoming the ambient environment for third-party tool execution.
+3. If OpenCode itself requires generic variables or isolated `HOME` during sidecar startup, add a sidecar/tool-execution boundary that restores or reconstructs the user's platform-native environment before invoking shell commands and tools.
+4. Treat `gh` as a regression probe, not as the only affected tool.
+
+Important implication: because OpenCode is the process that invokes tools, the final fix may need to land in the repo-selected custom OpenCode sidecar, not only in the Avalonia launcher. Avalonia can control the sidecar process environment; it cannot directly control every child process environment after OpenCode has inherited broad isolation unless the sidecar provides or already has an execution-environment seam.
+
+## Non-Goals
+
+- Do not require users to manually set `GH_CONFIG_DIR`, `XDG_*`, `HOME`, or other tool-specific variables.
+- Do not copy credentials between Windows and WSL.
+- Do not make GitHub CLI authentication an OpenCodeAvalonia-managed credential store.
+- Do not remove OpenCode-owned sidecar state isolation.
+- Do not widen support to arbitrary/official sidecars; this remains within the repo-selected custom sidecar path.
+
+## Acceptance Criteria
+
+- Windows: sidecar-executed probes show `gh` using the normal Windows user's GitHub CLI auth/config/state, with no new `gh` state under the OpenCodeAvalonia sidecar state/config/cache roots.
+- Managed WSL: sidecar-executed probes show `gh` using the target WSL user's normal GitHub CLI auth/config/state, with no new `gh` state under the OpenCodeAvalonia sidecar state/config/cache roots.
+- Tool-environment handling is generic: validation includes at least one non-`gh` XDG/HOME-sensitive probe or fixture so the fix is not a GitHub-only exception.
+- OpenCode-owned state remains isolated under the intended OpenCodeAvalonia roots.
+- Existing sidecar startup/security guarantees remain intact: selected custom sidecar only, loopback-only endpoint handling, generated auth, and fail-closed unsafe launch behavior.
+- Current docs record the distinction between OpenCode-owned sidecar state and user tool environment.
+
+## Investigation Questions For Next Slice
+
+- Which generic variables does the repo-selected custom OpenCode sidecar actually require for its own config/state isolation on Windows and WSL?
+- Does the OpenCode code path that executes shell/tool commands already have an environment-construction seam?
+- Can Avalonia launch OpenCode with OpenCode-specific variables only on Windows, or does OpenCode still depend on generic XDG roots there?
+- For managed WSL, can the runner start OpenCode with isolated OpenCode state while preserving enough of the real WSL user environment for tool execution, or must the custom sidecar explicitly restore user env for child processes?
+- What source/runtime tests can prove the boundary without reading or printing real credentials?
+
+## Flat Done Ledger
+
+- [x] Recorded the Windows design gap: sidecar state isolation must not redirect normal Windows tool config/state/auth.
+- [x] Recorded the managed WSL design gap: sidecar-isolated `HOME`/XDG state must not become the ambient tool environment for WSL user tools.
+- [x] Locked out manual `GH_CONFIG_DIR` or tool-specific operator setup as the accepted product fix.
+- [x] Recorded likely need for a generic tool-execution environment boundary, potentially inside the custom OpenCode sidecar.
+- [ ] Investigate exact sidecar/tool execution environment construction points.
+- [ ] Choose implementation strategy.
+- [ ] Implement and validate in a later slice.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Real Windows `gh` auth proof | Prove sidecar-executed `gh` sees normal Windows user auth without leaking into sidecar state | Operator-owned Windows user environment with authenticated `gh` | Agent cannot safely inspect or print credentials and is not authorized to run GUI/app smoke here | Use redacted `gh auth status` and filesystem location probes only when authorized | User rejected manual env workaround and promoted product fix | Manual-gated for implementation slice | Design validation that proves status/location without exposing tokens. |
+| Real WSL `gh` auth proof | Prove managed WSL sidecar tools see normal WSL user auth | Target WSL distro with authenticated `gh` | Agent must not copy credentials between Windows and WSL; live WSL proof needs authorized environment | Use redacted WSL `gh auth status` and location probes when authorized | User explicitly requires WSL normal-user environment behavior | Manual-gated for implementation slice | Add WSL proof route after implementation strategy is chosen. |
+| Custom sidecar seam decision | Determine whether fix belongs in Avalonia launcher, custom OpenCode sidecar, or both | Source investigation of OpenCode tool execution path | Not performed in this plan-only slice | None | Pending later discussion | Open | Investigate before implementation. |
+
+## Validation Results
+
+- Passed: `git diff --check`.
+- Passed: changed-file conflict-marker scan `git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<<|=======$|>>>>>>>)"` returned no matches.
+- Not applicable: product build/tests; this slice is plan-only and intentionally does not implement code changes.
