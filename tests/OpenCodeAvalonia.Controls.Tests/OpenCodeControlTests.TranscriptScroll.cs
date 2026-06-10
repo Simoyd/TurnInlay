@@ -645,6 +645,103 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TaskProgressPanelLayoutChangesPreserveTranscriptScrollMode()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(70);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.TodoItems = Enumerable.Range(0, 18)
+                .Select(index => new OpenCodeTodoItem(
+                    $"Todo row {index:D2}",
+                    index == 2 ? OpenCodeTodoStatus.InProgress : index < 2 ? OpenCodeTodoStatus.Completed : OpenCodeTodoStatus.Pending,
+                    OpenCodeTodoPriority.Medium))
+                .ToArray();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(4);
+
+            var panel = control.FindControl<Button>("TaskProgressPanel");
+            Assert.NotNull(panel);
+            Assert.True(panel!.IsVisible);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(4);
+
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Finished", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Cancelled", OpenCodeTodoStatus.Cancelled, OpenCodeTodoPriority.Low),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(4);
+
+            Assert.False(panel.IsVisible);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.35, settle: true);
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            fakeSession.TodoItems = Enumerable.Range(0, 16)
+                .Select(index => new OpenCodeTodoItem($"Off-bottom todo {index:D2}", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium))
+                .ToArray();
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(4);
+
+            Assert.True(panel.IsVisible);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore!.Value, before, 20);
+
+            panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(4);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Finished again", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Cancelled again", OpenCodeTodoStatus.Cancelled, OpenCodeTodoPriority.Low),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(4);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowSurvivesBurstyTailResizeUpdates()

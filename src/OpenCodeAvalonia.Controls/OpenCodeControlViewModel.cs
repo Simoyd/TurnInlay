@@ -83,6 +83,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showChildSessionOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
+    private bool _isTaskProgressExpanded;
+    private IReadOnlyList<OpenCodeTodoItemViewItem> _allTaskProgressRows = Array.Empty<OpenCodeTodoItemViewItem>();
+    private OpenCodeTodoItemViewItem? _currentTaskProgressRow;
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
@@ -125,6 +128,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
     public ObservableCollection<OpenCodeTodoItemViewItem> TodoItems { get; } = new();
+
+    public ObservableCollection<OpenCodeTodoItemViewItem> TaskProgressRows { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
 
@@ -482,8 +487,39 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool ShowTaskProgress
     {
         get => _showTaskProgress;
-        private set => SetField(ref _showTaskProgress, value);
+        private set
+        {
+            if (SetField(ref _showTaskProgress, value))
+            {
+                OnPropertyChanged(nameof(TaskProgressAutomationName));
+                OnPropertyChanged(nameof(TaskProgressHelpText));
+            }
+        }
     }
+
+    public bool IsTaskProgressExpanded
+    {
+        get => _isTaskProgressExpanded;
+        private set
+        {
+            if (SetField(ref _isTaskProgressExpanded, value))
+            {
+                OnPropertyChanged(nameof(TaskProgressDisclosureGlyph));
+                OnPropertyChanged(nameof(TaskProgressAutomationName));
+                OnPropertyChanged(nameof(TaskProgressHelpText));
+            }
+        }
+    }
+
+    public string TaskProgressDisclosureGlyph => IsTaskProgressExpanded ? "v" : ">";
+
+    public string TaskProgressAutomationName => IsTaskProgressExpanded
+        ? "Read-only task progress, expanded"
+        : "Read-only task progress, collapsed";
+
+    public string TaskProgressHelpText => IsTaskProgressExpanded
+        ? "Read-only task progress. Expanded to show all todo rows. Activate to collapse."
+        : "Read-only task progress. Collapsed to the current todo row. Activate to expand.";
 
     public string ContextSizeText
     {
@@ -636,7 +672,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                     .ToArray());
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress))
+        if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
             SyncTaskProgress(session, toggles);
         }
@@ -1723,7 +1759,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ? string.Empty
             : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
-        ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
@@ -1762,8 +1797,57 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             items = taskProgressSession.TodoItems;
         }
 
-        SyncCollection(TodoItems, items.Select(OpenCodeTodoItemViewItem.Create).ToArray());
-        ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
+        var rows = items.Select(OpenCodeTodoItemViewItem.Create).ToArray();
+        SyncCollection(TodoItems, rows);
+        _allTaskProgressRows = rows;
+        _currentTaskProgressRow = ResolveCurrentTaskProgressRow(rows);
+
+        var shouldShowTaskProgress = toggles.ShowTaskProgress
+            && session.Capabilities.SupportsTaskProgress
+            && _currentTaskProgressRow is not null;
+        if (!shouldShowTaskProgress)
+        {
+            IsTaskProgressExpanded = false;
+            ShowTaskProgress = false;
+            SyncCollection(TaskProgressRows, Array.Empty<OpenCodeTodoItemViewItem>());
+            return;
+        }
+
+        ShowTaskProgress = true;
+        RefreshVisibleTaskProgressRows();
+    }
+
+    public void ToggleTaskProgressPanel()
+    {
+        if (!ShowTaskProgress)
+        {
+            return;
+        }
+
+        IsTaskProgressExpanded = !IsTaskProgressExpanded;
+        RefreshVisibleTaskProgressRows();
+    }
+
+    private void RefreshVisibleTaskProgressRows()
+    {
+        var currentRow = _currentTaskProgressRow;
+        if (!ShowTaskProgress || currentRow is null)
+        {
+            SyncCollection(TaskProgressRows, Array.Empty<OpenCodeTodoItemViewItem>());
+            return;
+        }
+
+        SyncCollection(
+            TaskProgressRows,
+            IsTaskProgressExpanded
+                ? _allTaskProgressRows
+                : new[] { currentRow });
+    }
+
+    private static OpenCodeTodoItemViewItem? ResolveCurrentTaskProgressRow(IReadOnlyList<OpenCodeTodoItemViewItem> rows)
+    {
+        return rows.FirstOrDefault(static row => row.IsInProgress)
+            ?? rows.FirstOrDefault(static row => !row.IsFinished);
     }
 
     private void SyncStagedContext(IOpenCodeSession session)

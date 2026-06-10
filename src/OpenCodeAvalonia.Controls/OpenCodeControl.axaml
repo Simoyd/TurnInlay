@@ -24,7 +24,7 @@
 
   <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="{DynamicResource OpenCodeControlChromePadding}" ClipToBounds="True">
     <Grid>
-      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,*,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
+      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
       <StackPanel x:Name="TopChromeRows" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
       <ContentPresenter x:Name="HeaderPresenter" IsVisible="False" />
 
@@ -121,36 +121,6 @@
                                        automation:AutomationProperties.Name="Child session overflow summary" />
                            </StackPanel>
 
-                          <Border x:Name="TaskProgressPanel"
-                                  Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"
-                                  Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
-                                  BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
-                                  BorderThickness="1"
-                                  CornerRadius="{DynamicResource OpenCodeControlTaskProgressCornerRadius}"
-                                  IsVisible="{Binding ShowTaskProgress}"
-                                  automation:AutomationProperties.Name="Read-only task progress">
-                            <StackPanel Spacing="{DynamicResource OpenCodeControlHeaderTaskProgressGap}">
-                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Task progress" />
-                              <ItemsControl ItemsSource="{Binding TodoItems}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal" />
-                                  </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                   <DataTemplate x:DataType="controls:OpenCodeTodoItemViewItem">
-                                    <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{StaticResource OpenCodeControlToolBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}">
-                                      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
-                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding StatusText}" />
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding PriorityText}" />
-                                      </StackPanel>
-                                    </Border>
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                            </StackPanel>
-                          </Border>
                         </StackPanel>
                       </ScrollViewer>
                     </Border>
@@ -177,9 +147,62 @@
       </Border>
       </StackPanel>
 
+       <Button x:Name="TaskProgressPanel"
+               Classes="ocaChrome taskProgressPanel"
+               Grid.Row="1"
+               Click="OnTaskProgressPanelClick"
+               IsVisible="{Binding ShowTaskProgress}"
+               ToolTip.Tip="{Binding TaskProgressHelpText}"
+               automation:AutomationProperties.Name="{Binding TaskProgressAutomationName}"
+              automation:AutomationProperties.HelpText="{Binding TaskProgressHelpText}">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTaskProgressGap}">
+          <TextBlock Classes="ocaChrome"
+                     Width="12"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Top"
+                     FontFamily="Cascadia Mono,Consolas,monospace"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                     Text="{Binding TaskProgressDisclosureGlyph}" />
+          <ScrollViewer Grid.Column="1"
+                        MaxHeight="{DynamicResource OpenCodeControlTaskProgressExpandedMaxHeight}"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding TaskProgressRows}">
+              <ItemsControl.ItemTemplate>
+                 <DataTemplate x:DataType="controls:OpenCodeTodoItemViewItem">
+                  <Grid ColumnDefinitions="Auto,*,Auto"
+                        ColumnSpacing="{DynamicResource OpenCodeControlChipContentGap}"
+                        MinHeight="20">
+                    <TextBlock Classes="ocaChrome"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}"
+                               Text="{Binding StatusText}" />
+                    <TextBlock Grid.Column="1"
+                               Classes="ocaChrome"
+                               FontSize="12"
+                               Foreground="{DynamicResource OpenCodeControlTextBrush}"
+                               Text="{Binding Content}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Content}" />
+                    <TextBlock Grid.Column="2"
+                               Classes="ocaChrome"
+                               FontSize="12"
+                               Foreground="{DynamicResource OpenCodeControlTextFaintBrush}"
+                               Text="{Binding PriorityText}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Button>
+
       <ScrollViewer x:Name="TranscriptScrollViewer"
                     Classes="ocaChrome"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto"
                     AllowAutoHide="False"
@@ -637,7 +660,7 @@
         </Border>
       </ScrollViewer>
 
-      <StackPanel x:Name="ComposerRoot" Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+      <StackPanel x:Name="ComposerRoot" Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"

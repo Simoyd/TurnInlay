@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: ready for separate implementation prompt.
-- Last updated: 2026-06-09 after max-confidence review.
-- Current confidence: high for implementation planning; runtime/build/UI proof still belongs to the later implementation slice.
+- Phase: control-local implementation review fixes are applied in the assigned worktree; implementation remains uncommitted pending coordinator review and handoff commit.
+- Last updated: 2026-06-09 after implementation review fix for Space activation, ledger wording, and focused validation.
+- Current confidence: high for implemented control-local behavior; manual visual/screen-reader proof remains operator-owned/not run.
 - Human decisions: none.
-- Next action: implement in a separate prompt/work slice; do not change transcript `todowrite`/thinking/tool transcript rendering in this slice.
+- Next action: coordinator review, optional additional visual/manual validation, and implementation handoff commit; do not change transcript `todowrite`/thinking/tool transcript rendering in this slice.
 
 ## Authority Inputs
 
@@ -171,21 +171,36 @@ Suggested placement:
 - [x] Ran read-only subagent investigation for layout and behavior risks.
 - [x] Created exclusive task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-top-todo-panel-plan` on branch `ai/top-todo-panel-plan` from fetched `origin/dev`.
 - [x] Documented the agreed plan in this file.
-- [x] Run docs-only validation checks.
-- [x] Review diff/status and create local task-branch commit.
+- [x] Ran docs-only validation checks for the prior plan-only commit.
+- [x] Reviewed diff/status and created the prior local task-branch commit for the docs-only plan, not the current implementation handoff.
 - [x] Ran max-confidence review with 4 read-only `investigate` lanes.
 - [x] Synthesized max-confidence findings into this plan.
+- [x] Implemented the top task-progress/todo disclosure panel in `OpenCodeControl` without adding host-facing public APIs.
+- [x] Removed the duplicate task-progress rendering from the three-dot session menu.
+- [x] Added/updated headless control tests for collapsed/current-row selection, expanded source-order rows, hidden/reset states, click and keyboard toggle paths, read-only row semantics, no duplicate menu rendering, and transcript scroll stability.
+- [x] Updated current-state, control-contract, and accessibility reference docs for the new top-panel behavior.
+- [x] Removed custom Space-key toggling from the panel so the `Button` owns normal Enter/Space keyboard activation.
+- [x] Updated the keyboard test to exercise the full Space key-down/key-up sequence and prove Space toggles exactly once.
+- [x] Corrected this ledger to distinguish the prior docs-only plan commit from the current uncommitted implementation state.
 
 ## Manual Blocker And Bypass Ledger
 
-- Manual UI validation: not applicable for this docs-only plan. Future implementation should report manual UI validation separately unless explicitly authorized.
-- Runtime/provider credentials: not needed for this docs-only plan.
+- Manual UI validation: not run in the implementation slice; GUI/manual smoke commands were not authorized and remain operator-owned.
+- Runtime/provider credentials: not needed for this control-local implementation slice; runtime/provider auth paths were not touched.
 - Product decision: transcript rendering changes are intentionally deferred to a separate lane.
 - Upstream/opencode changes: out of scope.
-- Human decisions: none remain before implementation.
+- Human decisions: none remain for these review fixes.
 
 ## Validation Evidence
 
-- passed: `git diff --check`.
-- passed: `rg "^(<<<<<<<|=======|>>>>>>>)" "AGENTS.md" "README.md" "docs" "plans" "samples" -g "*.md"`.
-- not run: build/test/manual UI validation; not applicable to this docs-only max-confidence update and reserved for the later implementation slice.
+- passed before implementation: `git diff --check`.
+- passed before implementation: `rg "^(<<<<<<<|=======|>>>>>>>)" "AGENTS.md" "README.md" "docs" "plans" "samples" -g "*.md"`.
+- failed during implementation, then fixed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled|FullyQualifiedName~ControlHidesTaskProgressWhenUnsupportedOrDisabled|FullyQualifiedName~TaskProgressPanelTogglesWithKeyboardAndResetsOnlyWhenHidden|FullyQualifiedName~TaskProgressPanelLayoutChangesPreserveTranscriptScrollMode|FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows"` initially failed because Space did not toggle the panel from the headless key path.
+- passed after fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled|FullyQualifiedName~ControlHidesTaskProgressWhenUnsupportedOrDisabled|FullyQualifiedName~TaskProgressPanelTogglesWithKeyboardAndResetsOnlyWhenHidden|FullyQualifiedName~TaskProgressPanelLayoutChangesPreserveTranscriptScrollMode|FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface"`.
+- passed after implementation review fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TaskProgressPanelTogglesWithKeyboardAndResetsOnlyWhenHidden"`.
+- passed after implementation review fix: `git diff --check`.
+- passed after implementation review fix: conflict-marker scan for Markdown files with pattern `^(<<<<<<<|=======|>>>>>>>)`.
+- not run: manual GUI/assistive-technology validation; not authorized for this implementation lane.

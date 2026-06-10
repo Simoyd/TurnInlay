@@ -10,8 +10,8 @@ Current policy: accessibility remains a repo value, and obvious accessibility af
 - Complements automated tests; it does not replace manual assistive-technology checks.
 
 ## Automated Criteria
-- Primary interactive controls expose stable, non-empty automation names: composer input, send/stop, approvals/questions, command palette, model/agent/run-target controls, transcript disclosure rows, copy/open actions, diagnostics, and startup/reset surfaces.
-- Keyboard-only operation can reach and use composer submit, cancellation, approvals/questions, command palette, suggestion navigation, transcript disclosure toggles, and message/tool copy/open affordances without relying on hover-only UI.
+- Primary interactive controls expose stable, non-empty automation names: composer input, send/stop, approvals/questions, command palette, model/agent/run-target controls, the read-only task-progress disclosure panel, transcript disclosure rows, copy/open actions, diagnostics, and startup/reset surfaces.
+- Keyboard-only operation can reach and use composer submit, cancellation, approvals/questions, command palette, suggestion navigation, the task-progress disclosure panel, transcript disclosure toggles, and message/tool copy/open affordances without relying on hover-only UI.
 - Pending approval and question states make normal composer entry unavailable and expose named decision actions.
 - Transcript disclosure controls preserve focusable/toggleable behavior for reasoning, tool details, `Working`, generated-context rows, and expandable `Compacted - <summary preview>` archive rows.
 - Diagnostics remain reachable by keyboard/focus and do not become the only way to access required operator actions.

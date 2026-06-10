@@ -26,15 +26,33 @@ internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string 
 
 
 
-internal sealed record OpenCodeTodoItemViewItem(string Content, string StatusText, string PriorityText)
+internal sealed record OpenCodeTodoItemViewItem(
+    string Content,
+    OpenCodeTodoStatus Status,
+    string? RawStatus,
+    string StatusText,
+    OpenCodeTodoPriority Priority,
+    string? RawPriority,
+    string PriorityText)
 
 {
+
+    public bool IsInProgress => Status == OpenCodeTodoStatus.InProgress;
+
+    public bool IsFinished => Status is OpenCodeTodoStatus.Completed or OpenCodeTodoStatus.Cancelled;
 
     public static OpenCodeTodoItemViewItem Create(OpenCodeTodoItem item)
 
     {
 
-        return new OpenCodeTodoItemViewItem(item.Content, FormatStatus(item), FormatPriority(item));
+        return new OpenCodeTodoItemViewItem(
+            item.Content,
+            item.Status,
+            item.RawStatus,
+            FormatStatus(item),
+            item.Priority,
+            item.RawPriority,
+            FormatPriority(item));
 
     }
 
