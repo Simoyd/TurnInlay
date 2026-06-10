@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: corrective implementation committed, but manual live validation still fails; next task is diagnostics planning/investigation
+- Phase: corrective implementation committed, manual live validation still fails, and deep diagnostics planning has been recorded for the next diagnostics-only slice
 - Last updated: 2026-06-10
-- Current confidence: high that commit `599d55c` solved the duplicate-history symptom by removing the wrong affordance; manual feedback shows it lost required navigation from the pane menu
-- Next action: after compaction, investigate what diagnostics/debug-host support is needed to capture live task/session projection data without turning Zellij SampleHost into the diagnostic surface
+- Current confidence: high that live `task Running` chips prove transcript/tool activity truth exists while deterministic control-level `SessionBoundTasks` navigation truth is absent, dropped, or not projected for the real current-RID/provider event shape
+- Next action: implement a future dev-only, off-by-default, redacted task-truth/join-matrix diagnostic capture before attempting another product navigation fix
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -31,7 +31,7 @@ Investigate why the session menu at the top of a pane continues to show child ta
 
 - SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control menu projection.
 - New icons, new shell chrome, SampleHost pane redesign, or duplicate active-child task lists.
-- Runtime sidecar changes or live sidecar proof.
+- Runtime sidecar changes, live sidecar proof, diagnostics implementation, product fixes, test changes, forwarding/permissions scope, or new Zellij SampleHost product features.
 - GUI/manual app launch.
 - Pushing, merging, or task-worktree cleanup.
 
@@ -85,6 +85,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Handoff commit `530621c` (`fix: navigate from active task tools`) created after focused validation and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed.
 - 2026-06-10: User manually ran the task worktree branch and reported active `task Running` chips are still not clickable and expanded transcript task details still do not show `Open child session`.
 - 2026-06-10: Source-level advice concluded this means live `ToolActivities` / transcript task rows exist, but the deterministic `SessionBoundTasks` navigation target is not being produced or joined for real runtime data.
+- 2026-06-10: Deep investigation synthesis recorded below: candidate truth sources, protocol/timing model, failure theory tree, redacted diagnostics schema, drop-reason ladder, capture point map, operator runbook, and proof strategy for a future diagnostics-only implementation.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
 
@@ -153,6 +154,273 @@ Capture a redacted snapshot at the moment the menu shows `task Running` but navi
 - Do not attempt another navigation fix until live diagnostic data is captured.
 - Start the next task with read-only/design investigation of DebugHost capability and existing diagnostics/logging seams.
 - Then plan a small diagnostics-only implementation if needed, likely under DebugHost or a dev-only control diagnostic export surface, with clear redaction and manual-run instructions.
+
+## Deep Investigation Synthesis For Future Diagnostics
+
+This section is a planning record only. It does not implement diagnostics, product fixes, forwarding, permissions, navigation changes, tests, or SampleHost features.
+
+### Candidate Truth Sources And Roles
+
+- Transcript `task` tool parts are the visible source for task/tool activity. When parsed, they can expose message id, part id, call id, tool name, status, title, and details/metadata shape.
+- `IOpenCodeSession.ToolActivities` is derived from transcript tool parts and can drive active chips even when child-session navigation truth is missing.
+- `Capabilities.ChildSessions` is cumulative child-session reference truth merged from `/children`, transcript/subtask references, and task metadata. It may prove that a child session exists, but it may not include source message id or source tool call id.
+- `ChildTaskLifecycles` is runtime-computed truth from explicit task metadata or deterministic inference from child-session references.
+- Control `SessionBoundTasks` is the strict navigation/event truth used by active task chips and transcript `Open child session` actions.
+- View-model active chips and task details only become navigable when the view model can match them to a deterministic `SessionBoundTask` target.
+
+### Current Failure Interpretation
+
+- A live `task Running` chip that is visible but not clickable means transcript/tool-activity truth is present while deterministic `SessionBoundTasks` target truth is absent, dropped, or not projected.
+- The live failure is therefore not primarily a click-handler or XAML binding problem.
+- Existing source tests passed because they supplied idealized `SessionBoundTasks` or fake-server metadata. They did not prove the real current-RID custom sidecar/provider event shape, order, or metadata names produce deterministic child navigation targets.
+
+### Protocol And Timing Model To Prove
+
+1. The upstream `task` tool can create a child session and publish `session.created` first.
+2. `/session/{parent}/children` can later list child sessions with parent id, but may omit source message id and source tool call id.
+3. A later parent `message.part.updated` should carry task metadata such as `sessionId`, `parentSessionId`, source message/tool ids, or equivalent supported fields.
+4. The runtime must merge metadata and route facts into child references/lifecycles.
+5. The control must project those facts into `SessionBoundTasks`.
+6. A race or metadata-shape mismatch can leave active task chips visible while no deterministic child target exists.
+
+### Theory Tree
+
+#### A. Runtime never produces deterministic child lifecycle truth
+
+- A1: task metadata is missing, unparseable, or under unsupported field names.
+- A2: `/children` child references lack source message/tool ids.
+- A3: child session arrives before task metadata and no later repair/merge happens.
+- A4: multiple children for the same task key fail closed.
+- A5: background, self-parent, or parent-mismatch metadata is filtered out.
+
+#### B. Runtime has lifecycle truth but control drops it
+
+- B1: source message id or tool call id does not match the transcript task part used by the control.
+- B2: lifecycle parent id does not match the active control session id.
+- B3: lifecycle status and transcript tool status diverge while the task is running.
+- B4: normalization sees ambiguity and fails closed.
+
+#### C. Control has tasks but the view loses the target
+
+- C1: active chip comes from `ToolActivities` fallback without a source message id.
+- C2: task is treated as terminal or non-active before navigation target is attached.
+- C3: transcript/task detail decoration is not rerun after the target arrives.
+- C4: render/cache state leaves stale non-navigable view models in place.
+
+## Future Task-Truth Diagnostic Plan
+
+### Diagnostic Scope And Surface
+
+- Add a future development-only, off-by-default, redacted task-truth/join-matrix diagnostic. This is a diagnostic/proof tool, not the product fix.
+- Prefer DebugHost diagnostics HTTP and Copy JSON because DebugHost embeds the same reusable control/runtime path and already has loopback/token/redaction diagnostics patterns.
+- Avoid making Zellij SampleHost the canonical diagnostics UI. Use Zellij only if DebugHost cannot reproduce foreground `task` tools, and record that as a limitation before choosing an alternate host-neutral export.
+- Recommended artifact route for a later implementation: copyable JSON and/or ignored `artifacts/debug-host-diagnostics/<timestamp>-task-truth.json`.
+- Existing DebugHost Copy Diagnostics currently uses bounded `IncludeText=true` behavior for its general diagnostics surface. A future task-truth export must use the no-text defaults in this plan and must not inherit that text-inclusive Copy Diagnostics behavior.
+
+### Capture Sections
+
+Each capture should include these sections, with all identifiers represented by stable capture-local tokens/hashes by default. Identifier tokenization must be stable across the full T0-T6 diagnostic window/operator pass, not remapped independently within each snapshot:
+
+1. Envelope.
+2. Host/session context.
+3. Runtime raw task sources.
+4. Runtime lifecycle extraction.
+5. Control projection and normalization.
+6. View projection.
+7. Join matrix.
+
+Every candidate row in runtime/control/view diagnostics must end in exactly one accepted state or terminal drop reason.
+
+### Redaction And Data Minimization
+
+- Capture only ids/statuses/counts/booleans/drop reasons/field presence and capture-local tokenized identifiers.
+- Do not capture prompts, full raw outputs, tool inputs, auth tokens, headers, environment variables, filesystem paths, full raw payloads, or provider account details.
+- Use settings equivalent to `includeText=false`, `includeToolInputs=false`, `includePaths=false`, and `includeRawPayload=false` by default.
+- Use one pass-scoped token map for the T0-T6 diagnostic window so the same underlying identifier receives the same redacted token throughout the operator pass, while still avoiding raw ids in default output.
+- Keep task-truth export redaction independent from existing DebugHost Copy Diagnostics defaults; do not copy the general bounded `IncludeText=true` diagnostics behavior into this task-truth surface.
+- Keep history/debug limits bounded, around 300 rows unless a future implementation proves a smaller or larger bound is needed.
+
+### Timeline Capture Points
+
+- T0: baseline capture before sending the prompt.
+- T1: prompt submitted; record only that a short non-secret foreground-task trigger was submitted, not the prompt text.
+- T2: first visible `task` chip/task detail capture.
+- T3: child evidence capture, or timeout after about 10 seconds if no child evidence appears.
+- T4: bug-moment capture after expanding task detail when the chip is visible but not navigable or `Open child session` is absent.
+- T5: terminal output/status capture.
+- T6: final settle/latest/export capture.
+
+### Diagnostic DTO Sections And Fields
+
+#### Envelope
+
+- `schemaVersion`.
+- `captureId`.
+- `capturedAtUtc`.
+- `trigger`.
+- `redaction`.
+- `historyLimit`.
+- `sequenceWatermarks`.
+
+#### Host/session context
+
+- DebugHost/control/runtime session id tokens.
+- Session state/status.
+- Counts for messages, tool activities, child sessions, lifecycles, session-bound tasks, active chips, and task details.
+
+#### Runtime raw task sources
+
+- `taskToolParts`.
+- `childSessionParts` / subtask refs.
+- `capabilityChildSessions`.
+- `toolActivities`.
+- Include message/part/call id tokens, tool/status, metadata-shape booleans/key presence, origin route/source, and timestamps/watermarks where available.
+
+#### Runtime lifecycle extraction
+
+- `lifecycleCandidates`.
+- `candidateGroups`.
+- Source classification such as `explicit-metadata` or `inferred-child-session`.
+- Task key token, child token, accepted bool, and one terminal drop reason.
+
+#### Control projection
+
+- `projectSessionBoundTaskDecisions`.
+- `normalizationGroups`.
+- `publishedSessionBoundTasks`.
+
+#### View projection
+
+- `activeTranscriptToolCandidates`.
+- `toolActivityFallbackCandidates`.
+- `activeChips`.
+- `transcriptTaskDetails`.
+
+#### Join matrix
+
+- One row per `(parentSessionId, sourceMessageId, toolCallId)` plus child id token if known.
+- Columns: raw tool present, metadata child present, capability child present, lifecycle accepted, session-bound task projected, normalized/published, chip present/navigable, transcript detail/action visible, `firstDropLayer`, and `dropReasons`.
+
+### Drop Reason Ladder
+
+Use a controlled vocabulary so captures can be compared across runs.
+
+#### Raw parse/source reasons
+
+- `raw.no-event-type`.
+- `raw.unsupported-event-type`.
+- `raw.session-mismatch`.
+- `raw.part-unknown-type`.
+- `raw.tool-missing-call-id`.
+- `raw.tool-not-task`.
+- `raw.metadata-missing`.
+- `raw.metadata-json-invalid`.
+- `raw.metadata-background`.
+- `raw.metadata-missing-child-id`.
+- `raw.metadata-missing-parent-id`.
+- `raw.metadata-parent-mismatch`.
+- `raw.child-reference-missing-id`.
+
+#### Capability/merge reasons
+
+- `capability.route-not-run`.
+- `capability.route-unsupported`.
+- `capability.route-failed`.
+- `capability.workspace-filtered`.
+- `capability.reference-missing-source-message`.
+- `capability.reference-missing-source-tool`.
+- `capability.merge-dedup`.
+- `capability.conflicting-source`.
+- `capability.no-deterministic-child-reference`.
+
+#### Lifecycle reasons
+
+- `lifecycle.no-task-tool`.
+- `lifecycle.explicit-metadata-invalid`.
+- `lifecycle.metadata-background`.
+- `lifecycle.self-parent`.
+- `lifecycle.expected-parent-mismatch`.
+- `lifecycle.infer-no-child-sessions`.
+- `lifecycle.metadata-incompatible`.
+- `lifecycle.nondeterministic-child`.
+- `lifecycle.ambiguous-multiple-children`.
+- `lifecycle.accepted-explicit`.
+- `lifecycle.accepted-inferred`.
+
+#### Control reasons
+
+- `control.no-active-session-id`.
+- `control.no-lifecycles`.
+- `control.lifecycle-parent-not-active`.
+- `control.child-parent-source-mismatch`.
+- `control.transcript-tool-not-found`.
+- `control.status-mismatch`.
+- `control.invalid-session-bound-task`.
+- `control.normalized-ambiguous-child`.
+- `control.published`.
+
+#### Chip reasons
+
+- `chip.transcript-tool-not-active`.
+- `chip.non-task-status-only`.
+- `chip.task-no-session-bound-task`.
+- `chip.target-found`.
+- `chip.fallback-suppressed-by-call-id`.
+- `chip.fallback-no-source-message`.
+- `chip.fallback-status-only`.
+
+#### Decoration reasons
+
+- `decoration.no-rendered-tool-detail`.
+- `decoration.tool-not-task`.
+- `decoration.message-or-call-id-missing`.
+- `decoration.no-session-bound-task`.
+- `decoration.target-set`.
+- `decoration.target-cleared`.
+- `decoration.detail-collapsed`.
+- `decoration.action-not-realized`.
+- `decoration.action-visible`.
+
+### Capture Point Map
+
+- DebugHost diagnostics endpoint/export/copy surface.
+- Runtime parse path for messages, tool parts, and subtask/child-session references.
+- Runtime SSE/refresh path and `/children` route application.
+- Runtime capability merge and child lifecycle extraction.
+- Control `ProjectSessionBoundTasks`, `TryCreateSessionBoundTask`, normalization, and publish paths.
+- View-model `CreateActiveToolActivityChips` and `SyncToolChildSessionNavigationTargets` paths.
+- Rendered view-model state for chips and task details.
+
+### Operator Runbook Summary
+
+- Operator manually launches DebugHost with diagnostics enabled. Agents do not launch GUI apps without explicit authorization for that exact launch.
+- Enable no-text diagnostic settings: `includeText=false`, `includeToolInputs=false`, `includePaths=false`, `includeRawPayload=false`, with history/debug limits around 300.
+- Confirm the task-truth export is using the plan's no-text defaults rather than the existing DebugHost Copy Diagnostics bounded `IncludeText=true` behavior.
+- Use a single pass-scoped identifier tokenization map for T0 through T6 so repeated message/session/tool/call identifiers can be compared across captures without exposing raw identifiers.
+- T0 baseline capture.
+- T1 send one short non-secret foreground-task trigger prompt; do not store prompt text.
+- T2 capture when the first task becomes visible.
+- T3 capture when child evidence appears, or after a 10 second timeout.
+- T4 expand task detail and capture the bug moment.
+- T5 capture terminal task output/status.
+- T6 capture final settle/latest/export state.
+- Hard stop after one primary prompt plus at most one explicit retry. Do not repeat prompt/capture loops.
+- If DebugHost cannot produce foreground `task` behavior, record that blocker and plan an optional attach-existing-session or host-neutral structural export instead of making Zellij canonical.
+
+### Validation And Proof Strategy
+
+- Diagnostics-only implementation acceptance should require schema tests, redaction tests, drop-reason coverage tests, and proof that every candidate is either accepted or dropped with exactly one terminal reason.
+- Diagnostics-only implementation acceptance should also prove no raw sensitive data is emitted and that any endpoint is off by default, token-protected, and loopback-only.
+- Future diagnostics docs/runbook should be updated in the same diagnostics-only slice.
+- Future truth-fix acceptance must start with diagnostic reproduction of the live failure, then add deterministic tests for the captured real shape/race, focused runtime/control tests, the fast suite, and live current-RID custom sidecar/provider proof or an explicit blocker.
+- Fake-server/source tests cannot prove live sidecar metadata/order/provider task behavior. They are useful only after the live shape is captured or as supplemental regression tests.
+- Product tests are not run for this plan-only update.
+
+### Current Diagnostic Decisions And Blockers
+
+- No human product decision is currently needed; the default is DebugHost-first diagnostics.
+- Runtime/live proof remains blocked until the diagnostics are implemented and the operator runs a DebugHost/provider scenario.
+- No forwarding, permissions, arbitrary sidecar negotiation, or Zellij SampleHost product feature should be added as part of this diagnostics plan.
 
 ## Corrective Plan After Manual UX Feedback
 
@@ -401,6 +669,10 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Committed corrective implementation as `530621c` after focused and fast-suite validation.
 - [x] Recorded manual live validation failure on the task branch: active task chips are visible but not clickable, and transcript task details do not show `Open child session`.
 - [x] Recorded next-task diagnostics goal: determine what DebugHost/control/runtime data capture is needed to inspect real task/tool/session joins without turning Zellij SampleHost into a diagnostics surface.
+- [x] Recorded deep investigation findings for candidate truth sources, live failure interpretation, protocol/timing model, and runtime/control/view theory tree.
+- [x] Recorded future diagnostics plan with redacted schema sections, join matrix, capture timeline, drop reason ladder, capture point map, and operator runbook.
+- [x] Recorded validation/proof strategy distinguishing diagnostics-only acceptance from future truth-fix acceptance.
+- [x] Recorded that no product fix is claimed by the diagnostics plan update and that product tests are not run for this docs-only update.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -412,3 +684,6 @@ Do not use this section as the next implementation plan except as historical con
 - Corrective visible UI implementation is unblocked by the UI Affordance Precedent Brief Addendum above, but manual GUI/accessibility validation remains not run unless explicitly authorized.
 - Commit `530621c` is a local handoff commit with passing source tests but live manual behavior is still incomplete; do not treat it as user-accepted until diagnostics explain the missing real navigation targets.
 - Next task may require operator-run DebugHost or app capture; agent-run GUI launch remains blocked unless explicitly authorized for that exact launch.
+- Runtime/live proof remains blocked until the redacted diagnostics are implemented and an operator runs a DebugHost/provider scenario.
+- No human product decision is currently needed for the diagnostic direction; the default is DebugHost-first diagnostics.
+- This docs-only plan update intentionally does not implement diagnostics, product fixes, forwarding/permissions behavior, tests, or Zellij SampleHost product features.
