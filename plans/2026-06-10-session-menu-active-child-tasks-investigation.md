@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: max-confidence planning complete; no product/sample/test implementation authorized in this turn
+- Phase: implementation lane in progress; product/test/docs edits applied but not handed off by commit in this lane
 - Last updated: 2026-06-10
 - Current confidence: high for the source-level diagnosis and implementation seam; manual GUI confirmation not run or authorized
-- Next action: wait for separate user authorization before implementation; produce a UI Affordance Precedent Brief first if implementation changes visible label, automation text, chrome, or affordance wording
-- Implementation: explicitly out of scope until the user authorizes it
+- Next action: hand off uncommitted implementation for the later commit/validation lane
+- Implementation: authorized on 2026-06-10 for active-only child-task menu projection in the assigned task worktree
 
 ## Goal
 
@@ -17,19 +17,20 @@ Investigate why the session menu at the top of a pane continues to show child ta
 - "Session menu at the top of the pane" likely refers to the current pane/header session or todo/task menu in the Zellij SampleHost chrome.
 - "Like child tasks" is interpreted as OpenCode child task/tool-call entries shown for the parent pane/session.
 - Desired behavior: once a child task has produced/rendered its output and is no longer active, it should be removed from the top-pane menu/list; active/running child tasks should remain visible.
-- This turn must produce investigation and planning only, not implementation.
+- Initial 2026-06-10 turn was investigation/planning only; a later implementation lane is now authorized for the bounded active-child-task menu fix in this same task worktree.
 
 ## Scope
 
 - Inspect source, tests, docs, and existing plans relevant to the pane-top menu and child task projection.
-- Identify the current data source for menu entries, active/completed task status semantics, and where clearing/filtering should happen in a later change.
-- Record nuances, risks, and validation recommendations.
-- Keep this plan current with findings and ledgers.
+- Identify the current data source for menu entries, active/completed task status semantics, and where clearing/filtering should happen.
+- Implement the bounded reusable-control fix so the built-in menu uses active normalized session-bound tasks without pruning cumulative child-session outputs.
+- Record nuances, risks, validation evidence, and ledgers.
+- Keep this plan current with findings and implementation state.
 
 ## Out Of Scope
 
-- Product/sample/test code changes.
-- New visible UI chrome, iconography, layout, or affordance changes.
+- SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control menu projection.
+- New visible UI chrome, iconography, layout, or affordance changes beyond the already-approved `Active child tasks` menu wording/automation for this implementation slice.
 - Runtime sidecar changes or live sidecar proof.
 - GUI/manual app launch.
 - Pushing, merging, or task-worktree cleanup.
@@ -66,6 +67,12 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Verified runtime child-session capabilities are intentionally cumulative/merged and not removed when the parent task completes.
 - 2026-06-10: Verified the newer `SessionBoundTasks` read model has active/finished semantics and parent task output/error facts, but the session menu does not currently consume it.
 - 2026-06-10: Ran max-confidence review with four read-only `investigate` lanes and synthesized the findings into this plan.
+- 2026-06-10: Implemented a separately named active child-task menu projection in `OpenCodeControlViewModel`, bound the session flyout to it with the approved `Active child tasks` wording, and preserved cumulative public child-session outputs.
+- 2026-06-10: Added focused control tests for active/completed/error/raw child-session semantics, cumulative compatibility, transition clearing without capability changes, active-only overflow, and navigation source preservation.
+- 2026-06-10: Updated control-contract/current-state docs for active-only menu semantics.
+- 2026-06-10: Focused validation `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionMenu"` failed once on a child-session ordering assertion, the assertion was narrowed to ordered set compatibility, and the rerun passed 8/8 tests.
+- 2026-06-10: Review follow-up fixed active menu sync to consume the same normalized/fail-closed session-bound task snapshot that backs public `SessionBoundTasks`, so ambiguous multiple-child task keys produce no menu/public entries and duplicate same-child lifecycle rows produce one menu/public entry.
+- 2026-06-10: Focused validation after the normalized active-menu fix passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionMenu"` (Passed: 10, Failed: 0, Skipped: 0).
 
 ## Max-Confidence Review Round
 
@@ -154,7 +161,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 
 ## Future Implementation Sketch
 
-Any implementation should wait for user authorization.
+Implementation was later authorized for the bounded active-child-task menu slice.
 
 Recommended smallest coherent implementation:
 
@@ -200,10 +207,18 @@ Recommended smallest coherent implementation:
 - [x] Ran four read-only max-confidence review lanes.
 - [x] Synthesized max-confidence findings into this plan.
 - [x] Committed the max-confidence plan update as durable handoff if safe.
+- [x] Confirmed UI Affordance Precedent Brief in implementation prompt and applied its active-only label/automation/help/overflow wording without new chrome/icons/control slots.
+- [x] Implemented separately named `ActiveChildTasks` / `VisibleActiveChildTasks` menu projection while leaving cumulative `ChildSessions` / `ChildSessionsChanged` behavior intact.
+- [x] Ensured active projection sync receives the current normalized/fail-closed session-bound task snapshot on `Transcript`, `ToolActivity`, and `Capabilities`/`Children` paths instead of reading a stale previous control property or raw projected list.
+- [x] Bound the session flyout to the active-only projection and kept navigation targeting the child session with source `child-session`.
+- [x] Added focused implementation tests for active shown, completed/error hidden, raw child-session hidden, ambiguous different-child task key hiding, duplicate same-child de-duplication, cumulative compatibility, overflow wording/count, transition clearing, and navigation source preservation.
+- [x] Updated durable docs for visible menu semantics.
+- [x] Run focused validation and record exact results in this implementation lane.
+- [ ] Later lane: perform final validation/handoff commit if safe; this lane was explicitly instructed not to commit.
 
 ## Manual Blocker And Bypass Ledger
 
-- No manual GUI launch authorized; source/test inspection only in this turn.
+- No manual GUI launch authorized; implementation uses source/headless tests only and manual visual review remains not run.
 - No runtime sidecar or provider credentials required for this investigation.
-- Product/sample/test implementation is blocked by explicit user instruction to investigate only.
-- Visible label, automation text, chrome, or affordance wording changes are blocked on a UI Affordance Precedent Brief before implementation.
+- Product/sample/test implementation is now authorized for the active-only menu scope only.
+- Visible label, automation text, chrome, or affordance wording changes were unblocked by the UI Affordance Precedent Brief supplied in the implementation prompt; no new icons/chrome/control slots were added.

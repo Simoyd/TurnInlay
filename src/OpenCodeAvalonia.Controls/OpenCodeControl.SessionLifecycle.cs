@@ -94,7 +94,7 @@ public partial class OpenCodeControl
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
@@ -283,7 +283,7 @@ public partial class OpenCodeControl
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
@@ -292,7 +292,17 @@ public partial class OpenCodeControl
             return;
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+        IReadOnlyList<OpenCodeChildTaskLifecycle>? childTaskLifecycles = null;
+        IReadOnlyList<OpenCodeSessionBoundTask>? normalizedSessionBoundTasks = null;
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            childTaskLifecycles = activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
+                ? lifecycleSession.ChildTaskLifecycles
+                : Array.Empty<OpenCodeChildTaskLifecycle>();
+            normalizedSessionBoundTasks = NormalizeSessionBoundTasks(ProjectSessionBoundTasks(activeSession, childTaskLifecycles));
+        }
+
+        _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
@@ -301,11 +311,8 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            var childTaskLifecycles = activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
-                ? lifecycleSession.ChildTaskLifecycles
-                : Array.Empty<OpenCodeChildTaskLifecycle>();
-            PublishChildTaskLifecyclesIfChanged(childTaskLifecycles, force: false);
-            PublishSessionBoundTasksIfChanged(ProjectSessionBoundTasks(activeSession, childTaskLifecycles), force: false);
+            PublishChildTaskLifecyclesIfChanged(childTaskLifecycles ?? Array.Empty<OpenCodeChildTaskLifecycle>(), force: false);
+            PublishNormalizedSessionBoundTasksIfChanged(normalizedSessionBoundTasks ?? Array.Empty<OpenCodeSessionBoundTask>(), force: false);
         }
 
         ApplyPropertyState();
@@ -570,13 +577,12 @@ public partial class OpenCodeControl
 
     private void PublishSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> tasks, bool force)
     {
-        var normalized = tasks
-            .Where(static task => IsValidSessionBoundTask(task))
-            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
-            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
-            .Select(static group => group.Last())
-            .OrderBy(static task => task.Timestamp)
-            .ToArray();
+        PublishNormalizedSessionBoundTasksIfChanged(NormalizeSessionBoundTasks(tasks), force);
+    }
+
+    private void PublishNormalizedSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> normalizedTasks, bool force)
+    {
+        var normalized = normalizedTasks.ToArray();
         if (!force && SessionBoundTaskListsEqual(_lastPublishedSessionBoundTasks, normalized))
         {
             return;
@@ -596,6 +602,17 @@ public partial class OpenCodeControl
                 RaiseOnUiThread(TaskFinished, new OpenCodeTaskFinishedEventArgs(task));
             }
         }
+    }
+
+    private static IReadOnlyList<OpenCodeSessionBoundTask> NormalizeSessionBoundTasks(IReadOnlyList<OpenCodeSessionBoundTask> tasks)
+    {
+        return tasks
+            .Where(static task => IsValidSessionBoundTask(task))
+            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
+            .Select(static group => group.Last())
+            .OrderBy(static task => task.Timestamp)
+            .ToArray();
     }
 
     private static IReadOnlyList<OpenCodeSessionBoundTask> ProjectSessionBoundTasks(

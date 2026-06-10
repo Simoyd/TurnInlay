@@ -81,6 +81,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showShellCommands;
     private bool _showChildSessions;
     private bool _showChildSessionOverflow;
+    private bool _showActiveChildTasks;
+    private bool _showActiveChildTaskOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private bool _isTaskProgressExpanded;
@@ -90,6 +92,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
     private string _childSessionOverflowText = string.Empty;
+    private string _activeChildTaskOverflowText = string.Empty;
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -124,6 +127,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeSessionReference> VisibleChildSessions { get; } = new();
+
+    public ObservableCollection<OpenCodeSessionBoundTask> ActiveChildTasks { get; } = new();
+
+    public ObservableCollection<OpenCodeSessionBoundTask> VisibleActiveChildTasks { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
@@ -478,6 +485,24 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _childSessionOverflowText, value);
     }
 
+    public bool ShowActiveChildTasks
+    {
+        get => _showActiveChildTasks;
+        private set => SetField(ref _showActiveChildTasks, value);
+    }
+
+    public bool ShowActiveChildTaskOverflow
+    {
+        get => _showActiveChildTaskOverflow;
+        private set => SetField(ref _showActiveChildTaskOverflow, value);
+    }
+
+    public string ActiveChildTaskOverflowText
+    {
+        get => _activeChildTaskOverflowText;
+        private set => SetField(ref _activeChildTaskOverflowText, value);
+    }
+
     public bool ShowRuntimeActions
     {
         get => _showRuntimeActions;
@@ -605,6 +630,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void SyncFromSession(
         IOpenCodeSession session,
         OpenCodeControlSyncScope scope,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
         bool allowUserInput,
@@ -672,6 +698,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                     .ToArray());
         }
 
+        if ((scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+                || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
+            && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            SyncActiveChildTasks(session, toggles, sessionBoundTasks);
+        }
+
         if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
             SyncTaskProgress(session, toggles);
@@ -679,7 +712,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncCapabilities(session, toggles, diagnosticsEnabled);
+            SyncCapabilities(session, toggles, diagnosticsEnabled, sessionBoundTasks);
             SyncTaskProgress(session, toggles);
         }
 
@@ -1682,7 +1715,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             .Select(detail => detail!);
     }
 
-    private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
+    private void SyncCapabilities(
+        IOpenCodeSession session,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
     {
         _allAvailableModels = session.Capabilities.AvailableModels
             .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
@@ -1758,12 +1795,35 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ChildSessionOverflowText = hiddenChildSessionCount == 0
             ? string.Empty
             : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
+        SyncActiveChildTasks(session, toggles, sessionBoundTasks);
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
         RefreshContextSizeText();
+    }
+
+    private void SyncActiveChildTasks(
+        IOpenCodeSession session,
+        OpenCodeFeatureToggles toggles,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
+    {
+        var activeChildTasks = sessionBoundTasks
+            .Where(static task => task.IsActive)
+            .ToArray();
+
+        SyncCollection(ActiveChildTasks, activeChildTasks);
+        SyncCollection(VisibleActiveChildTasks, activeChildTasks.Take(MaxVisibleChildSessionsInMenu).ToArray());
+
+        ShowActiveChildTasks = toggles.ShowChildSessions
+            && session.Capabilities.SupportsChildSessions
+            && ActiveChildTasks.Count > 0;
+        var hiddenActiveChildTaskCount = Math.Max(0, ActiveChildTasks.Count - VisibleActiveChildTasks.Count);
+        ShowActiveChildTaskOverflow = ShowActiveChildTasks && hiddenActiveChildTaskCount > 0;
+        ActiveChildTaskOverflowText = hiddenActiveChildTaskCount == 0
+            ? string.Empty
+            : $"+{hiddenActiveChildTaskCount.ToString(CultureInfo.InvariantCulture)} more active child tasks";
     }
 
     private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)

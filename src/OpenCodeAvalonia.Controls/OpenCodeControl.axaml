@@ -97,28 +97,34 @@
                             </ItemsControl>
                           </StackPanel>
 
-                          <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowChildSessions}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Child sessions" />
-                             <ItemsControl x:Name="ChildSessionItems"
-                                           IsVisible="{Binding ShowChildSessions}"
-                                           ItemsSource="{Binding VisibleChildSessions}"
-                                           automation:AutomationProperties.Name="Child session navigation">
+                          <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowActiveChildTasks}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Active child tasks" />
+                              <ItemsControl x:Name="ChildSessionItems"
+                                            IsVisible="{Binding ShowActiveChildTasks}"
+                                            ItemsSource="{Binding VisibleActiveChildTasks}"
+                                            automation:AutomationProperties.Name="Active child task navigation">
                               <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                   <WrapPanel Orientation="Horizontal" />
                                 </ItemsPanelTemplate>
                               </ItemsControl.ItemsPanel>
                               <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="core:OpenCodeSessionReference">
-                                  <Button Classes="ocaChrome ghost headerAction" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
+                                <DataTemplate x:DataType="core:OpenCodeSessionBoundTask">
+                                  <Button Classes="ocaChrome ghost headerAction"
+                                          Margin="{DynamicResource OpenCodeControlToolbarChipMargin}"
+                                          Click="OnChildSessionClick"
+                                          CommandParameter="{Binding ChildSession}"
+                                          Content="{Binding ChildSession.DisplayTitle}"
+                                          automation:AutomationProperties.Name="{Binding ChildSession.DisplayTitle, StringFormat='Open active child task: {0}'}"
+                                          automation:AutomationProperties.HelpText="Opens the child session for this pending or running child task." />
                                 </DataTemplate>
                                </ItemsControl.ItemTemplate>
                              </ItemsControl>
                             <TextBlock FontSize="11"
                                        Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
-                                       Text="{Binding ChildSessionOverflowText}"
-                                       IsVisible="{Binding ShowChildSessionOverflow}"
-                                       automation:AutomationProperties.Name="Child session overflow summary" />
+                                       Text="{Binding ActiveChildTaskOverflowText}"
+                                       IsVisible="{Binding ShowActiveChildTaskOverflow}"
+                                       automation:AutomationProperties.Name="Active child task overflow summary" />
                            </StackPanel>
 
                         </StackPanel>
