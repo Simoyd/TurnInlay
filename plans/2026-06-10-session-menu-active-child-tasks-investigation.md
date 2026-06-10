@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: diagnostics-only task-truth implementation in progress in the existing task worktree; manual live validation/proof remains blocked on an operator-run DebugHost/provider scenario
+- Phase: task-truth diagnostics lane remains source-proved/manual-live-blocked; current follow-up lane adds uncommitted SidecarEnsure Windows-local Bun workspace hardening in the existing task worktree
 - Last updated: 2026-06-10
 - Current confidence: high that live `task Running` chips prove transcript/tool activity truth exists while deterministic control-level `SessionBoundTasks` navigation truth is absent, dropped, or not projected for the real current-RID/provider event shape
-- Next action: finish validation/handoff of the dev-only, off-by-default, redacted task-truth/join-matrix diagnostic capture, then ask the operator to run the T0-T6 DebugHost live proof before attempting another product navigation fix
+- Next action: review the uncommitted SidecarEnsure hardening and have the operator rerun `debug-windows.cmd` after it lands; task-truth T0-T6 DebugHost live proof still remains the next product-navigation diagnostic action before attempting another navigation fix
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -93,6 +93,10 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Review-fix hygiene passed: `git diff --check`; conflict scan `git diff --name-only --diff-filter=U` returned no paths.
 - 2026-06-10: Updated `docs/playbooks/debug-host-live-diagnostics.md` and `docs/architecture/current-state.md` for the task-truth endpoints/action, no-text defaults, diagnostics-HTTP-gated copy action, bounded row collections, task-worktree freshness check, and T0-T6 operator runbook.
 - 2026-06-10: Final required diagnostics review fixes preserved full current-state active-chip/transcript-detail counts in watermarks under small `historyLimit`, added focused coverage for those full watermarks, narrowed plan validation wording to future acceptance/current limitations, and redacted task-truth HTTP/copy exception text to generic failure messages. Focused validation passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~TaskTruth"` (Passed: 8, Failed: 0, Skipped: 0). Hygiene passed: `git diff --check`.
+- 2026-06-10: Follow-up implementation lane scoped to SidecarEnsure tooling hardening after the operator-run `debug-windows.cmd` failed in a reused Windows-local Bun workspace because Vite's `dist/client/client.mjs` was missing under `node_modules/.bun`.
+- 2026-06-10: Implemented the minimal current-RID repair path: reused Windows-local copied Bun workspaces now retry once only after install/build failure by logging stale/corrupt workspace suspicion, deleting/recreating the copied workspace through the existing copy path, rerunning install/build once, and adding clear failure context if the retry also fails. Fresh workspaces are not retried and global Bun caches are untouched.
+- 2026-06-10: Added focused Runtime.Tests coverage for refresh-and-retry success on corrupt/stale reused workspace, one-refresh failure stop with clear message, and no retry for fresh workspace failure. The operator should retry `debug-windows.cmd` after this hardening lands; no GUI/Windows launcher proof is claimed in this lane.
+- 2026-06-10: SidecarEnsure hardening validation passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureWindowsBunWorkspace"` (Passed: 3, Failed: 0, Skipped: 0), `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests"` (Passed: 46, Failed: 0, Skipped: 0), and `git diff --check`.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
 
@@ -751,6 +755,12 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Ran focused diagnostics validation and recorded exact result.
 - [x] Applied review-required diagnostics corrections: diagnostics-HTTP-gated copy action, locked token map, status-mismatch/ambiguous/no-false-chip join reasons, history-limit row bounding, fixed validation wording, fixed non-runtime taxonomy, and no-store error responses.
 - [x] Applied final required diagnostics review fixes: full current-state view counts in watermarks despite bounded row collections, focused watermark coverage, future/current validation wording reconciliation, and generic task-truth exception failure text.
+- [x] Verified the assigned task worktree root/branch/status before the SidecarEnsure tooling-hardening lane.
+- [x] Added minimal internal SidecarEnsure test seams for current RID, Windows-host detection reuse, and temp-root isolation so Linux tests can exercise Windows-local Bun workspace logic without real Bun or Windows.
+- [x] Refactored current-RID Bun install/build into a helper and tracked whether the Windows-local copied workspace was reused versus refreshed/fresh.
+- [x] Implemented one refresh/retry for reused Windows-local Bun workspace install/build failures only, with clear stale/corrupt and retry-failure messages and no global Bun cache deletion.
+- [x] Added focused fast Runtime.Tests for corrupt reused workspace refresh/retry success, repeated failure stopping after one refresh, and fresh workspace failure not retrying.
+- [x] Updated current-state, workflow launcher playbook, and this active plan for the hardening and operator retry expectation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -769,3 +779,5 @@ Do not use this section as the next implementation plan except as historical con
 - The first task-truth slice records current-state candidates and repeated-capture T0-T6 evidence with stable DebugHost process tokens, but it does not yet retain a full append-only transition log; that limitation is recorded in the DTO/runbook and may need a later slice if repeated captures miss a short-lived race.
 - A full runtime fake-server-to-control task-truth integration test was not added in this slice; current tests exercise DebugHost endpoint safety plus a headless control-backed fake session with representative control/view join/drop rows. Add a runtime fake-server path after the live shape or a narrowed runtime fixture is available.
 - This final diagnostics review lane reran only the focused `FullyQualifiedName~TaskTruth` DebugHost test filter (Passed: 8, Failed: 0, Skipped: 0) and `git diff --check`; it did not rerun the full DebugHost test project or fast solution suite by user scope.
+- SidecarEnsure Windows-local Bun workspace hardening is source/test proved only in Linux-hosted fake-process tests. Live `debug-windows.cmd` and GUI proof remain not run because launchers are operator-owned unless explicitly authorized; the operator should rerun `debug-windows.cmd` after this lane lands.
+- The hardening intentionally does not implement task-truth/product navigation fixes, forwarding, permissions, sidecar negotiation, provider/account UI, Zellij UI, or launcher redesigns.
