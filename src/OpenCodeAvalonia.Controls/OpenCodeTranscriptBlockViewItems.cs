@@ -186,7 +186,7 @@ internal sealed record OpenCodeTranscriptTodoBlockViewItem(IReadOnlyList<OpenCod
         return new OpenCodeTranscriptTodoBlockViewItem(items.Select(OpenCodeTranscriptTodoLineViewItem.Create).ToArray());
     }
 }
-internal sealed record OpenCodeTranscriptTodoLineViewItem(string MarkerText, string Content, string? StatusSuffix)
+internal sealed record OpenCodeTranscriptTodoLineViewItem(string MarkerText, string Content, string? StatusSuffix, bool IsCompleted)
 {
     public string DisplayText => string.IsNullOrWhiteSpace(StatusSuffix) ? $"{MarkerText} {Content}" : $"{MarkerText} {Content} {StatusSuffix}";
     public string AutomationHelpText => string.IsNullOrWhiteSpace(StatusSuffix) ? Content : $"{Content} {StatusSuffix}";
@@ -207,7 +207,7 @@ internal sealed record OpenCodeTranscriptTodoLineViewItem(string MarkerText, str
             _ => null,
         };
         var content = string.IsNullOrWhiteSpace(item.Content) ? "Untitled todo" : item.Content.Trim();
-        return new OpenCodeTranscriptTodoLineViewItem(marker, content, suffix);
+        return new OpenCodeTranscriptTodoLineViewItem(marker, content, suffix, item.Status == OpenCodeTodoStatus.Completed);
     }
 }
 internal sealed record OpenCodeTranscriptActivityRowViewItem(string Kind, string Title, string StatusText, string? DetailText)

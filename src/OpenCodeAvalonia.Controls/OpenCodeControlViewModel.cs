@@ -1297,9 +1297,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
-        renderOptions = renderOptions with { QueuedUserMessageIds = queuedUserMessageIds };
+        renderOptions = renderOptions with
+        {
+            QueuedUserMessageIds = queuedUserMessageIds,
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities)),
+        };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        projected = ProjectTranscriptSupplements(session, projected, toggles, queuedUserMessageIds);
+        ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
+        ClearTodoProjectionBlocks();
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;

@@ -24,7 +24,7 @@ public sealed partial class OpenCodeControlTests
 {
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockRendersFromTaskProgressAndUpdatesInPlace()
+    public async Task TranscriptTodoWriteToolRendersCompactTodoDoodadAndUpdatesInPlace()
     {
         await _session.Dispatch(async () =>
         {
@@ -33,7 +33,7 @@ public sealed partial class OpenCodeControlTests
             fakeSession.Messages =
             [
                 CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Build todo parity")]),
-                CreateTestMessage("msg-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working on it")]),
+                CreateTestMessage("msg-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
             ];
             fakeSession.TodoItems =
             [
@@ -55,10 +55,24 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            var todoMessage = Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
-            var todoBlock = Assert.Single(ReadTranscriptBlocks(todoMessage));
-            Assert.Equal("TodoBlock", ReadEnumName(todoBlock, "Kind"));
-            var todoView = ReadProperty<object>(todoBlock, "TodoBlock");
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var assistant = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-assistant");
+            var toolBlock = Assert.Single(ReadTranscriptBlocks(assistant));
+            Assert.Equal("Tool", ReadEnumName(toolBlock, "Kind"));
+            var tool = ReadProperty<object>(toolBlock, "Tool");
+            Assert.StartsWith("Todos — 0/5 todos — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
+            var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            Assert.True(toolToggle.Focusable);
+            Assert.Equal("Todos — 0/5 todos — Running; collapsed", AutomationProperties.GetName(toolToggle));
+            Assert.Equal("Press Enter or Space to show or hide original tool details.", AutomationProperties.GetHelpText(toolToggle));
+            toolToggle.Focus();
+            await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(tool, "IsExpanded"));
+            Assert.Equal("Todos — 0/5 todos — Running; expanded", AutomationProperties.GetName(toolToggle));
+            var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal("# Todos", ReadProperty<string>(todoView, "HeaderText"));
             Assert.Equal(["[•] Inspect task progress", "[ ] Run controls tests", "[ ] Resolve blocker (failed)", "[ ] Cancel obsolete task (cancelled)", "[ ] Classify raw status (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
             Assert.Empty(window.GetVisualDescendants().OfType<CheckBox>().Where(IsEffectivelyVisible));
@@ -74,9 +88,12 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var updatedMessages = ReadViewModelMessages(control).ToArray();
-            var updatedTodoMessage = Assert.Single(updatedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
-            Assert.Same(todoMessage, updatedTodoMessage);
-            var updatedTodoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedTodoMessage)), "TodoBlock");
+            Assert.DoesNotContain(updatedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var updatedAssistant = Assert.Single(updatedMessages, message => ReadProperty<string>(message, "Id") == "msg-assistant");
+            Assert.Same(assistant, updatedAssistant);
+            var updatedTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedAssistant)), "Tool");
+            Assert.StartsWith("Todos — 1/2 todos — Running", ReadProperty<string>(updatedTool, "Header"), StringComparison.Ordinal);
+            var updatedTodoView = ReadProperty<object>(updatedTool, "TodoDetails");
             Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests"], ReadProperty<IEnumerable<object>>(updatedTodoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
 
             window.Close();
@@ -87,7 +104,95 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockFreezesAcrossNewTurnWithoutDuplicatingStaleList()
+    public async Task TranscriptTodoWriteLiveDetailsDoNotAttachToPriorCompletedRowAfterNewTurnWithoutTodoWrite()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completedMetadata = new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) };
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First turn")]),
+                CreateTestMessage("msg-assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo-old", "todowrite", OpenCodeToolStatus.Completed, "Update todos", null, null)], completedMetadata),
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn without todo write")]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Fresh later todo", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var priorAssistant = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-assistant-1");
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(priorAssistant)), "Tool");
+            Assert.Equal("Todos — Completed", ReadProperty<string>(tool, "Header"));
+            Assert.DoesNotContain("Todos — Todos", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            Assert.False(ReadProperty<bool>(tool, "HasTodoDetails"));
+            Assert.Null(ReadProperty<object?>(tool, "TodoDetails"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptMultipleCompletedTodoWritesRenderCompactDoodadsWithoutStandaloneTodoBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completedMetadata = new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) };
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First todo update")]),
+                CreateTestMessage("msg-todo-1", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo-1", "todowrite", OpenCodeToolStatus.Completed, "Update todos", null, null)], completedMetadata),
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second todo update")]),
+                CreateTestMessage("msg-todo-2", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo-2", "todowrite", OpenCodeToolStatus.Completed, "Update todos", null, null)], completedMetadata),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(["msg-user-1", "msg-todo-1", "msg-user-2", "msg-todo-2"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain("# Todos", VisibleText(window));
+
+            var todoTools = messages
+                .Where(message => ReadProperty<string>(message, "Id").StartsWith("msg-todo-", StringComparison.Ordinal))
+                .Select(message => ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(message)), "Tool"))
+                .ToArray();
+            Assert.Equal(2, todoTools.Length);
+            Assert.All(todoTools, tool =>
+            {
+                Assert.Equal("Todos — Completed", ReadProperty<string>(tool, "Header"));
+                Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
+                Assert.False(ReadProperty<bool>(tool, "HasTodoDetails"));
+            });
+            Assert.Equal(["Todos — Completed; collapsed", "Todos — Completed; collapsed"], control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)).Select(AutomationProperties.GetName).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoProgressWithoutTodoWriteDoesNotAppendFallbackRowsAcrossTurns()
     {
         await _session.Dispatch(async () =>
         {
@@ -109,7 +214,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
-            var initialTodo = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.Messages =
             [
@@ -120,20 +225,12 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var staleTurnMessages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(staleTurnMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
-            Assert.Same(initialTodo, staleTurnMessages.Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal)));
+            Assert.DoesNotContain(staleTurnMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Fresh second-turn todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
             await Task.Delay(100);
 
-            var refreshedTodoMessages = ReadViewModelMessages(control)
-                .Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal))
-                .ToArray();
-            Assert.Equal(2, refreshedTodoMessages.Length);
-            Assert.Contains(refreshedTodoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-1", StringComparison.Ordinal));
-            var activeSecondTurn = Assert.Single(refreshedTodoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-2", StringComparison.Ordinal));
-            var todoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(activeSecondTurn)), "TodoBlock");
-            Assert.Equal(["[ ] Fresh second-turn todo"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -143,7 +240,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlocksObeyTaskProgressGateAfterFreeze()
+    public async Task TranscriptTodoFallbackRowsRemainSuppressedWhenTaskProgressGateChanges()
     {
         await _session.Dispatch(async () =>
         {
@@ -173,7 +270,7 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Second gated todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
             await Task.Delay(100);
-            Assert.Equal(2, ReadViewModelMessages(control).Count(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal)));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false };
             await Task.Delay(100);
@@ -193,7 +290,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockIgnoresQueuedFollowUpAsActiveTurnBoundary()
+    public async Task TranscriptTodoFallbackRowsRemainSuppressedWithQueuedFollowUp()
     {
         await _session.Dispatch(async () =>
         {
@@ -214,7 +311,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
-            var initialTodo = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.Messages =
             [
@@ -225,15 +322,9 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            var todo = Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
-            Assert.Same(initialTodo, todo);
-            Assert.Contains("turn:msg-initial", ReadProperty<string>(todo, "Id"), StringComparison.Ordinal);
-            Assert.DoesNotContain("msg-follow-up", ReadProperty<string>(todo, "Id"), StringComparison.Ordinal);
             var followUp = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-follow-up");
             Assert.True(ReadBoolProperty(followUp, "IsQueued"));
-            var ids = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
-            Assert.Equal(Array.IndexOf(ids, "msg-assistant-streaming") + 1, Array.IndexOf(ids, ReadProperty<string>(todo, "Id")));
-            Assert.True(Array.IndexOf(ids, ReadProperty<string>(todo, "Id")) < Array.IndexOf(ids, "msg-follow-up"));
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -243,7 +334,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockRendersFreshTodoWriteTurnWithSameFingerprint()
+    public async Task TranscriptTodoWriteReplacementReceivesFreshLiveTodoItemsWithSameFingerprint()
     {
         await _session.Dispatch(async () =>
         {
@@ -267,7 +358,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
-            Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
             fakeSession.Messages =
@@ -279,13 +370,12 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await Task.Delay(100);
 
-            var todoMessages = ReadViewModelMessages(control)
-                .Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal))
-                .ToArray();
-            Assert.Equal(2, todoMessages.Length);
-            Assert.Contains(todoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-1", StringComparison.Ordinal));
-            var freshTodo = Assert.Single(todoMessages, message => ReadProperty<string>(message, "Id").Contains("tool:msg-todo-write:call-todo", StringComparison.Ordinal));
-            var todoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(freshTodo)), "TodoBlock");
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var freshTodo = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-todo-write");
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(freshTodo)), "Tool");
+            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal(["[ ] Repeatable checklist"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
 
             window.Close();
@@ -296,7 +386,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockAnchorsToTodoWriteWithoutDuplicatingLiveTodoItems()
+    public async Task TranscriptTodoWriteReplacementStaysInSourceMessageOrderWithoutDuplicateRows()
     {
         await _session.Dispatch(async () =>
         {
@@ -321,13 +411,10 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            var todoIndexes = messages
-                .Select((message, index) => (Id: ReadProperty<string>(message, "Id"), Index: index))
-                .Where(item => item.Id.StartsWith("oca-todos:", StringComparison.Ordinal))
-                .ToArray();
-            var todoIndex = Assert.Single(todoIndexes).Index;
-            Assert.Equal("msg-tools", ReadProperty<string>(messages[todoIndex - 1], "Id"));
-            Assert.Equal("msg-tail", ReadProperty<string>(messages[todoIndex + 1], "Id"));
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.Equal(["msg-user", "msg-tools", "msg-tail"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Tool");
+            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -337,7 +424,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTodoBlockAnchorsToTodoWriteHiddenInsideWorkingProjection()
+    public async Task TranscriptTodoWriteReplacementRendersInsideWorkingProjection()
     {
         await _session.Dispatch(async () =>
         {
@@ -369,8 +456,13 @@ public sealed partial class OpenCodeControlTests
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
             Assert.StartsWith("oca-working:", ReadProperty<string>(messages[1], "Id"), StringComparison.Ordinal);
-            Assert.StartsWith("oca-todos:tool:msg-todo-tool:call-todo", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
-            Assert.Equal("msg-final", ReadProperty<string>(messages[3], "Id"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var workingBlock = Assert.Single(ReadTranscriptBlocks(messages[1]));
+            var working = ReadProperty<object>(workingBlock, "Working");
+            var nestedMessages = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
+            var hiddenTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(nestedMessages))), "Tool");
+            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(hiddenTool, "Header"), StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -399,8 +491,8 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
-            Assert.Contains(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
-            Assert.Contains(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             await control.ResetAsync();
             await Task.Delay(100);
@@ -425,7 +517,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptActivityRowsRefreshFromToolActivityOnlyAndClearOnCompletion()
+    public async Task TranscriptActivityRowsAreSuppressedWhenOnlyToolActivityChanges()
     {
         await _session.Dispatch(async () =>
         {
@@ -446,21 +538,14 @@ public sealed partial class OpenCodeControlTests
             ]);
             await Task.Delay(100);
 
-            var activityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
-            var activityBlock = Assert.Single(ReadTranscriptBlocks(activityMessage));
-            Assert.Equal("ActivityRow", ReadEnumName(activityBlock, "Kind"));
-            var activity = ReadProperty<object>(activityBlock, "ActivityRow");
-            Assert.Equal("Active work: Checking repo — git status --short (Running)", ReadProperty<string>(activity, "DisplayText"));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             fakeSession.SetToolActivitiesForTest(
             [
                 new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "dotnet test", DateTimeOffset.UtcNow.AddSeconds(1)),
             ]);
             await Task.Delay(100);
-            var updatedActivityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
-            Assert.Same(activityMessage, updatedActivityMessage);
-            var updatedActivity = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedActivityMessage)), "ActivityRow");
-            Assert.Equal("Active work: Checking repo — dotnet test (Running)", ReadProperty<string>(updatedActivity, "DisplayText"));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             fakeSession.CompleteToolActivities();
             await Task.Delay(100);
@@ -474,7 +559,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptActivityRowsDoNotExposeLiveEmptyAssistantProtocolNotice()
+    public async Task SuppressedTranscriptActivityRowsDoNotExposeLiveEmptyAssistantProtocolNotice()
     {
         await _session.Dispatch(async () =>
         {
@@ -494,7 +579,7 @@ public sealed partial class OpenCodeControlTests
             var messages = ReadViewModelMessages(control).ToArray();
             var emptyAssistant = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-empty");
             Assert.Empty(ReadTranscriptBlocks(emptyAssistant));
-            Assert.Contains(messages, message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
             Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
 
             window.Close();
@@ -505,7 +590,7 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptTaskActivityRequiresDeterministicChildLifecycle()
+    public async Task TranscriptTaskReplacementRequiresDeterministicChildLifecycle()
     {
         await _session.Dispatch(async () =>
         {
@@ -538,9 +623,10 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await Task.Delay(100);
 
-            var activityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
-            var activity = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(activityMessage)), "ActivityRow");
-            Assert.Equal("Active work: Review implementation — review src (Running)", ReadProperty<string>(activity, "DisplayText"));
+            var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
 
             fakeSession.ChildTaskLifecycles =
             [
@@ -548,6 +634,9 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(100);
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.Equal("Tool — task: Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
 
             window.Close();

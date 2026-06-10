@@ -1864,15 +1864,17 @@ Safe paragraph.
             toolWindow.Show();
             await WaitForLayoutAsync(4);
 
-            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}"));
-            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1"));
-
-            var toolToggle = FindToolDetailToggle(toolWindow, "bash");
+            var toolToggle = FindToolDetailToggle(toolWindow, "Tool");
             Assert.NotNull(toolToggle);
             Assert.DoesNotContain(toolToggle!.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
             Assert.All(
                 toolToggle.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible),
                 AssertNoTranscriptSelectableHitArea);
+            toolToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "{\"command\":\"ls ..\"}"));
+            AssertTranscriptSelectableHitArea(AssertVisibleSelectableText(toolWindow, "AudioTunePipeline\nBlazorApp1"));
             AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Input"));
             AssertNoTranscriptSelectableHitArea(AssertVisibleNonSelectableText(toolWindow, "Output"));
 
@@ -2687,11 +2689,11 @@ Safe paragraph.
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
             Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
             Assert.Equal("Running", ReadProperty<string>(toolSegment, "StatusText"));
-            Assert.True(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
+            Assert.False(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
 
             var toolToggle = FindToolDetailToggle(window, "bash");
             Assert.NotNull(toolToggle);
-            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+            Assert.False(ReadBoolProperty(toolSegment, "IsExpanded"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2771,7 +2773,7 @@ Safe paragraph.
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
             Assert.Equal("apply_patch", ReadProperty<string>(toolSegment, "ToolName"));
-            Assert.Equal("Patch - Applying patch - 3 files, +3/-1", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Tool — apply_patch: Patch - Applying patch - 3 files, +3/-1 — Running", ReadProperty<string>(toolSegment, "Header"));
             Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
 
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
@@ -2852,7 +2854,7 @@ Safe paragraph.
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
-            Assert.Equal("Descriptor patch - Half done", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Tool — apply_patch: Descriptor title — Half done", ReadProperty<string>(toolSegment, "Header"));
             Assert.Equal("Descriptor title", ReadProperty<string>(toolSegment, "Title"));
             Assert.Equal("Half done", ReadProperty<string>(toolSegment, "StatusText"));
             Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
@@ -2908,7 +2910,7 @@ Safe paragraph.
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
-            Assert.Equal("Patch - Applying patch - 3 files, +3/-1", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Tool — apply_patch: Patch - Applying patch - 3 files, +3/-1 — Running", ReadProperty<string>(toolSegment, "Header"));
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
             Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
             Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
@@ -3520,6 +3522,10 @@ Safe paragraph.
 
             window.Show();
             await Task.Delay(100);
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
             foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (Equals(button.Content, "Open") || Equals(button.Content, "path"))).ToArray())
             {
                 button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

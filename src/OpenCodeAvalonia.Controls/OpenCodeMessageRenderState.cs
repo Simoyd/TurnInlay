@@ -12,7 +12,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowDiagnostics,
     bool ShowMessageActions,
     IReadOnlySet<string> CompleteFinalOutputMessageIds,
-    IReadOnlySet<string> QueuedUserMessageIds)
+    IReadOnlySet<string> QueuedUserMessageIds,
+    OpenCodeTranscriptToolReplacementContext ReplacementContext)
 {
     public static OpenCodeMessageRenderOptions Create(
         OpenCodeSessionCapabilities capabilities,
@@ -28,7 +29,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
             toggles.ShowMessageActions && capabilities.SupportsMessageActions,
             completeFinalOutputMessageIds,
-            new HashSet<string>(StringComparer.Ordinal));
+            new HashSet<string>(StringComparer.Ordinal),
+            OpenCodeTranscriptToolReplacementContext.Empty);
     }
 }
 
@@ -333,7 +335,7 @@ internal sealed class OpenCodeMessageRenderState
                     break;
                 case OpenCodeToolMessagePart toolPart:
                     FlushPendingTextParts();
-                    var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++);
+                    var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++, options.ReplacementContext);
                     restoreToolExpansionOverride(tool);
                     toolSegments.Add(tool);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTool(message.Id, tool));
@@ -664,6 +666,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(options.ShowCompactionRecall);
         hash.Add(options.ShowDiagnostics);
         hash.Add(options.ShowMessageActions);
+        hash.Add(options.ReplacementContext.Fingerprint, StringComparer.Ordinal);
 
         foreach (var part in message.Parts)
         {

@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for separate implementation prompt after UI affordance brief refresh
+- Phase: implementation lane complete for automated scope; manual visual validation still pending
 - Last updated: 2026-06-10
 - Current confidence: high for implementation direction under conservative defaults; visual parity still depends on the refreshed UI Affordance Precedent Brief and manual/operator validation
-- Next action: refresh the UI Affordance Precedent Brief, then implement replacement rendering under a separate implementation prompt
+- Next action: run broader transcript/rendering validation and manual visual validation when authorized
 - Human decisions: none under the conservative defaults recorded below
 
 ## Goal
@@ -181,11 +181,11 @@ Brief defaults from max-confidence review:
 - [x] Captured observed gap: no new tool/task doodad was visible during live task/subagent run.
 - [x] Captured investigation finding: `e9bf24c` implemented supplements, not replacement.
 - [x] Max-confidence review completed after compaction with four read-only `investigate` lanes.
-- [ ] UI Affordance Precedent Brief refreshed for replacement doodads.
+- [x] UI Affordance Precedent Brief refreshed for replacement doodads in the implementation prompt.
 - [x] Implementation plan refined after max-confidence synthesis.
-- [ ] Replacement rendering implemented.
-- [ ] Targeted controls tests added/updated.
-- [ ] Validation completed and recorded.
+- [x] Replacement rendering implemented.
+- [x] Targeted controls tests added/updated.
+- [x] Automated validation completed and recorded. Focused controls replacement tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Speed!=Slow` solution tests passed.
 
 ## Manual Blocker And Bypass Ledger
 
