@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: task-truth diagnostics lane remains source-proved/manual-live-blocked; current follow-up lane adds uncommitted SidecarEnsure Windows-local Bun workspace hardening in the existing task worktree
+- Phase: task-truth diagnostics captured live provider evidence; SidecarEnsure Windows-local Bun workspace hardening is committed; next lane should investigate OpenCode CLI/Desktop task-to-child binding source
 - Last updated: 2026-06-10
 - Current confidence: high that live `task Running` chips prove transcript/tool activity truth exists while deterministic control-level `SessionBoundTasks` navigation truth is absent, dropped, or not projected for the real current-RID/provider event shape
-- Next action: review the uncommitted SidecarEnsure hardening and have the operator rerun `debug-windows.cmd` after it lands; task-truth T0-T6 DebugHost live proof still remains the next product-navigation diagnostic action before attempting another navigation fix
+- Next action: inspect upstream OpenCode CLI and OpenCode Desktop to determine how they obtain or infer the mapping from a parent `task` tool invocation to the child session it created; do not invent a new OCA-only mapping until that precedent/source is understood
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -97,6 +97,57 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Implemented the minimal current-RID repair path: reused Windows-local copied Bun workspaces now retry once only after install/build failure by logging stale/corrupt workspace suspicion, deleting/recreating the copied workspace through the existing copy path, rerunning install/build once, and adding clear failure context if the retry also fails. Fresh workspaces are not retried and global Bun caches are untouched.
 - 2026-06-10: Added focused Runtime.Tests coverage for refresh-and-retry success on corrupt/stale reused workspace, one-refresh failure stop with clear message, and no retry for fresh workspace failure. The operator should retry `debug-windows.cmd` after this hardening lands; no GUI/Windows launcher proof is claimed in this lane.
 - 2026-06-10: SidecarEnsure hardening validation passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureWindowsBunWorkspace"` (Passed: 3, Failed: 0, Skipped: 0), `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests"` (Passed: 46, Failed: 0, Skipped: 0), and `git diff --check`.
+- 2026-06-10: Operator reran DebugHost successfully after SidecarEnsure hardening and captured task-truth snapshots at T0, T2, and T5 under `C:\Users\operator\Documents\diag\`. T4/T6 files were absent, but T2 was effectively the bug-moment capture because task details were already expanded and lacked `Open child session`.
+- 2026-06-10: Read-only analysis of T0/T2/T5 showed the exact failure shape: parent `task` tool parts exist with valid message/tool-call ids and child sessions exist with valid parent session id, but no child session row carries `sourceMessageId` or `sourceToolCallId`; therefore no `ChildTaskLifecycles`, no `SessionBoundTasks`, no clickable task chips, and no transcript `Open child session` action are produced.
+- 2026-06-10: Read-only query of `GET /debug/diagnostic-windows/latest` through Windows `curl.exe` confirmed the diagnostics-capable custom dev sidecar was active, but retained upstream details overflowed (`eventLossTree` classified as `insufficient/retention-overflow`, `droppedEventCount` about 97266), so the retained window did not prove whether upstream omitted task metadata or OCA failed to parse/merge it.
+
+## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
+
+### Captures Reviewed
+
+- `T0.txt`: baseline before prompt. No active session, no messages, no tool activities, no child sessions, no lifecycles, no session-bound tasks.
+- `T2.txt`: running-task/bug-moment capture. This is equivalent to T4 for this run because task details were already expanded and the missing `Open child session` action was already visible.
+- `T5.txt`: terminal-state capture after the parent resumed.
+- `T4.txt` and `T6.txt`: not present in the operator's folder.
+- `GET /debug/diagnostic-windows/latest`: queried read-only through Windows `curl.exe`; useful for sidecar provenance only, not raw child-task metadata, because retained upstream details overflowed.
+
+### T2 Running-State Facts
+
+- Host session state was `WaitingForTool`, busy/cancellable, with child-session and task-progress support enabled.
+- `messageCount = 2`, `toolActivityCount = 3`, `capabilityChildSessionCount = 3`, `childTaskLifecycleCount = 0`, `publishedSessionBoundTaskCount = 0`, `activeChipCount = 3`, `transcriptTaskDetailCount = 3`.
+- Three transcript `task` tool parts were `Running`; each had a valid redacted source message token and tool-call token.
+- Three child sessions existed; each had a valid child session id and valid parent session id pointing to the active parent session.
+- Every child session had `hasSourceMessageId = false` and `hasSourceToolCallId = false`, with terminal reason `capability.reference-missing-source-message`.
+- The active chips were transcript-derived, not random status fallback, but each had `canOpenChildSession = false` and terminal reason `chip.task-no-session-bound-task`.
+- The expanded transcript task details each had `canOpenChildSession = false` and terminal reason `decoration.no-session-bound-task`.
+- The join matrix had task-key rows for the three tool calls and orphan-capability-child rows for the three child sessions; no row could join a tool invocation to a child session.
+
+### T5 Terminal-State Facts
+
+- Host session returned to `Ready`; active chips cleared as expected.
+- Six task tool parts were now `Completed`, and six child sessions existed under the same parent session.
+- `childTaskLifecycleCount` and `publishedSessionBoundTaskCount` remained `0`.
+- All child sessions still lacked source message/tool-call ids and kept `capability.reference-missing-source-message`.
+- Completed transcript task details still lacked `Open child session`, with `decoration.no-session-bound-task`.
+
+### Deductions
+
+- The UI layer is not the current root cause: task chips/details are non-clickable because no deterministic target exists in normalized control state.
+- The control/runtime knows `child session -> parent session`.
+- The control/runtime does not know `child session -> parent task tool invocation`.
+- The missing deterministic binding is the source tuple `parentSessionId + sourceMessageId + sourceToolCallId + childSessionId`.
+- With multiple simultaneous parent `task` tool calls and multiple child sessions under the same parent, joining by parent session alone would be unsafe and can open the wrong child session.
+- The next root-cause split is upstream/raw, not UI: either OpenCode emits task metadata/source ids somewhere that OCA is not parsing/merging, or OpenCode's current child-session/session APIs do not expose that mapping and CLI/Desktop obtain it through a different local state path or inference.
+- The retained diagnostic window confirmed the custom diagnostics sidecar was active (`dev-artifact`, `win-x64`, expected fork commit `b790269ffb4f201a38514865ce12a53e16271d56`, diagnostics enabled), but overflow prevented proving the raw metadata path from that window.
+
+### Next Research Handoff: Do Not Reinvent The Mapping
+
+- Investigate upstream OpenCode CLI task/subagent rendering and navigation paths first.
+- Determine whether CLI has access to a direct mapping from task tool part to child session id, and if so where it comes from: tool part metadata, message part state, session store/database, in-memory task runner state, event payload, or `/children`/session APIs.
+- Investigate OpenCode Desktop for the same mapping, especially whether it opens/navigates child agents from task tool rows and what data source it trusts.
+- Compare CLI/Desktop source against OCA runtime parser expectations for metadata field names such as `sessionId`, `sessionID`, `parentSessionId`, `parentSessionID`, `messageId`/`messageID`, `callId`/`callID`, and source tool-call fields.
+- Only after CLI/Desktop precedent is understood should OCA choose between parser/merge fix, upstream-side metadata fix, or a conservative deterministic inference rule.
+- Do not implement a fallback that pairs N running tasks with N child sessions by order unless CLI/Desktop proves that ordering is a documented/authoritative invariant; parent-only membership is insufficient for safe navigation.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
 
@@ -761,6 +812,9 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Implemented one refresh/retry for reused Windows-local Bun workspace install/build failures only, with clear stale/corrupt and retry-failure messages and no global Bun cache deletion.
 - [x] Added focused fast Runtime.Tests for corrupt reused workspace refresh/retry success, repeated failure stopping after one refresh, and fresh workspace failure not retrying.
 - [x] Updated current-state, workflow launcher playbook, and this active plan for the hardening and operator retry expectation.
+- [x] Recorded live task-truth capture evidence from T0/T2/T5 and retained diagnostic-window query.
+- [x] Recorded the core deduction: OCA sees parent-child session membership but lacks the specific parent task tool invocation to child session mapping.
+- [x] Recorded next research handoff to inspect upstream OpenCode CLI and OpenCode Desktop before designing any OCA fallback.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -781,3 +835,5 @@ Do not use this section as the next implementation plan except as historical con
 - This final diagnostics review lane reran only the focused `FullyQualifiedName~TaskTruth` DebugHost test filter (Passed: 8, Failed: 0, Skipped: 0) and `git diff --check`; it did not rerun the full DebugHost test project or fast solution suite by user scope.
 - SidecarEnsure Windows-local Bun workspace hardening is source/test proved only in Linux-hosted fake-process tests. Live `debug-windows.cmd` and GUI proof remain not run because launchers are operator-owned unless explicitly authorized; the operator should rerun `debug-windows.cmd` after this lane lands.
 - The hardening intentionally does not implement task-truth/product navigation fixes, forwarding, permissions, sidecar negotiation, provider/account UI, Zellij UI, or launcher redesigns.
+- Live DebugHost task-truth proof has now narrowed the failure to missing child-session source message/tool-call binding; exact raw/upstream cause remains unresolved because retained diagnostic-window raw details overflowed.
+- Next lane should investigate OpenCode CLI/Desktop sources for the authoritative task-tool-to-child-session mapping and must not implement order-based parent-only guessing without precedent.
