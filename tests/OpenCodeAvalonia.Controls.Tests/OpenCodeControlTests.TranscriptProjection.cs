@@ -23,6 +23,540 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockRendersFromTaskProgressAndUpdatesInPlace()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Build todo parity")]),
+                CreateTestMessage("msg-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working on it")]),
+            ];
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Inspect task progress", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High),
+                new OpenCodeTodoItem("Run controls tests", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium),
+                new OpenCodeTodoItem("Resolve blocker", OpenCodeTodoStatus.Failed, OpenCodeTodoPriority.High),
+                new OpenCodeTodoItem("Cancel obsolete task", OpenCodeTodoStatus.Cancelled, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Classify raw status", OpenCodeTodoStatus.Unknown, OpenCodeTodoPriority.Unknown) { RawStatus = "blocked-upstream" },
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var todoMessage = Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            var todoBlock = Assert.Single(ReadTranscriptBlocks(todoMessage));
+            Assert.Equal("TodoBlock", ReadEnumName(todoBlock, "Kind"));
+            var todoView = ReadProperty<object>(todoBlock, "TodoBlock");
+            Assert.Equal("# Todos", ReadProperty<string>(todoView, "HeaderText"));
+            Assert.Equal(["[•] Inspect task progress", "[ ] Run controls tests", "[ ] Resolve blocker (failed)", "[ ] Cancel obsolete task (cancelled)", "[ ] Classify raw status (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+            Assert.Empty(window.GetVisualDescendants().OfType<CheckBox>().Where(IsEffectivelyVisible));
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(submitButton);
+            Assert.Equal("Send", submitButton!.Content);
+
+            fakeSession.SetTodoItemsForTest(
+            [
+                new OpenCodeTodoItem("Inspect task progress", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.High),
+                new OpenCodeTodoItem("Run controls tests", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.Medium),
+            ]);
+            await Task.Delay(100);
+
+            var updatedMessages = ReadViewModelMessages(control).ToArray();
+            var updatedTodoMessage = Assert.Single(updatedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.Same(todoMessage, updatedTodoMessage);
+            var updatedTodoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedTodoMessage)), "TodoBlock");
+            Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests"], ReadProperty<IEnumerable<object>>(updatedTodoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockFreezesAcrossNewTurnWithoutDuplicatingStaleList()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First turn")]),
+                CreateTestMessage("msg-assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working")], new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) }),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Carry retained todo", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var initialTodo = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            fakeSession.Messages =
+            [
+                .. fakeSession.Messages,
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn")]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+
+            var staleTurnMessages = ReadViewModelMessages(control).ToArray();
+            Assert.Single(staleTurnMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.Same(initialTodo, staleTurnMessages.Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal)));
+
+            fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Fresh second-turn todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
+            await Task.Delay(100);
+
+            var refreshedTodoMessages = ReadViewModelMessages(control)
+                .Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal))
+                .ToArray();
+            Assert.Equal(2, refreshedTodoMessages.Length);
+            Assert.Contains(refreshedTodoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-1", StringComparison.Ordinal));
+            var activeSecondTurn = Assert.Single(refreshedTodoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-2", StringComparison.Ordinal));
+            var todoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(activeSecondTurn)), "TodoBlock");
+            Assert.Equal(["[ ] Fresh second-turn todo"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlocksObeyTaskProgressGateAfterFreeze()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First turn")]),
+                CreateTestMessage("msg-assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working")], new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) }),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Initial gated todo", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            fakeSession.Messages =
+            [
+                .. fakeSession.Messages,
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn")]),
+            ];
+            fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Second gated todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
+            await Task.Delay(100);
+            Assert.Equal(2, ReadViewModelMessages(control).Count(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal)));
+
+            control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false };
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = false };
+            control.FeatureToggles = OpenCodeFeatureToggles.Default;
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockIgnoresQueuedFollowUpAsActiveTurnBoundary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Working");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
+                CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Keep active work anchored", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var initialTodo = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            fakeSession.Messages =
+            [
+                .. fakeSession.Messages,
+                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var todo = Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.Same(initialTodo, todo);
+            Assert.Contains("turn:msg-initial", ReadProperty<string>(todo, "Id"), StringComparison.Ordinal);
+            Assert.DoesNotContain("msg-follow-up", ReadProperty<string>(todo, "Id"), StringComparison.Ordinal);
+            var followUp = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-follow-up");
+            Assert.True(ReadBoolProperty(followUp, "IsQueued"));
+            var ids = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            Assert.Equal(Array.IndexOf(ids, "msg-assistant-streaming") + 1, Array.IndexOf(ids, ReadProperty<string>(todo, "Id")));
+            Assert.True(Array.IndexOf(ids, ReadProperty<string>(todo, "Id")) < Array.IndexOf(ids, "msg-follow-up"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockRendersFreshTodoWriteTurnWithSameFingerprint()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completedMetadata = new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) };
+            var todoItems = new[] { new OpenCodeTodoItem("Repeatable checklist", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium) };
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First turn")]),
+                CreateTestMessage("msg-assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Done")], completedMetadata),
+            ];
+            fakeSession.TodoItems = todoItems;
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages =
+            [
+                .. fakeSession.Messages,
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn")]),
+                CreateTestMessage("msg-todo-write", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+
+            var todoMessages = ReadViewModelMessages(control)
+                .Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal))
+                .ToArray();
+            Assert.Equal(2, todoMessages.Length);
+            Assert.Contains(todoMessages, message => ReadProperty<string>(message, "Id").Contains("turn:msg-user-1", StringComparison.Ordinal));
+            var freshTodo = Assert.Single(todoMessages, message => ReadProperty<string>(message, "Id").Contains("tool:msg-todo-write:call-todo", StringComparison.Ordinal));
+            var todoView = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(freshTodo)), "TodoBlock");
+            Assert.Equal(["[ ] Repeatable checklist"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockAnchorsToTodoWriteWithoutDuplicatingLiveTodoItems()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Plan the work")]),
+                CreateTestMessage("msg-tools", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
+                CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Continuing")]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Implement transcript todos", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var todoIndexes = messages
+                .Select((message, index) => (Id: ReadProperty<string>(message, "Id"), Index: index))
+                .Where(item => item.Id.StartsWith("oca-todos:", StringComparison.Ordinal))
+                .ToArray();
+            var todoIndex = Assert.Single(todoIndexes).Index;
+            Assert.Equal("msg-tools", ReadProperty<string>(messages[todoIndex - 1], "Id"));
+            Assert.Equal("msg-tail", ReadProperty<string>(messages[todoIndex + 1], "Id"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoBlockAnchorsToTodoWriteHiddenInsideWorkingProjection()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Plan with hidden todo")]),
+                CreateTestMessage("msg-todo-tool", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
+                CreateTestMessage("msg-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Continuing")]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Anchor under working row", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-todo-tool"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.StartsWith("oca-working:", ReadProperty<string>(messages[1], "Id"), StringComparison.Ordinal);
+            Assert.StartsWith("oca-todos:tool:msg-todo-tool:call-todo", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
+            Assert.Equal("msg-final", ReadProperty<string>(messages[3], "Id"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptSupplementsClearOnResetAndSessionRebind()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady("session-one");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages = [CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Do work")])];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Session one todo", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking", "git status", DateTimeOffset.UtcNow)]);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.Contains(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.Contains(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            await control.ResetAsync();
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            var otherSession = FakeSession.CreateReady("session-two");
+            otherSession.Messages = [CreateTestMessage("msg-other", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Other session")])];
+            otherSession.Capabilities = otherSession.Capabilities with { SupportsTaskProgress = true };
+            control.Session = otherSession;
+            await Task.Delay(100);
+
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            window.Close();
+            await otherSession.DisposeAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptActivityRowsRefreshFromToolActivityOnlyAndClearOnCompletion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages = [CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("List files")])];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            fakeSession.SetToolActivitiesForTest(
+            [
+                new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
+            ]);
+            await Task.Delay(100);
+
+            var activityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
+            var activityBlock = Assert.Single(ReadTranscriptBlocks(activityMessage));
+            Assert.Equal("ActivityRow", ReadEnumName(activityBlock, "Kind"));
+            var activity = ReadProperty<object>(activityBlock, "ActivityRow");
+            Assert.Equal("Active work: Checking repo — git status --short (Running)", ReadProperty<string>(activity, "DisplayText"));
+
+            fakeSession.SetToolActivitiesForTest(
+            [
+                new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "dotnet test", DateTimeOffset.UtcNow.AddSeconds(1)),
+            ]);
+            await Task.Delay(100);
+            var updatedActivityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
+            Assert.Same(activityMessage, updatedActivityMessage);
+            var updatedActivity = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedActivityMessage)), "ActivityRow");
+            Assert.Equal("Active work: Checking repo — dotnet test (Running)", ReadProperty<string>(updatedActivity, "DisplayText"));
+
+            fakeSession.CompleteToolActivities();
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptActivityRowsDoNotExposeLiveEmptyAssistantProtocolNotice()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, DateTimeOffset.UtcNow, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status", DateTimeOffset.UtcNow)]);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var emptyAssistant = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-empty");
+            Assert.Empty(ReadTranscriptBlocks(emptyAssistant));
+            Assert.Contains(messages, message => ReadProperty<string>(message, "Id") == "oca-activity:tool:call-bash");
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTaskActivityRequiresDeterministicChildLifecycle()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using task");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Delegate work")]),
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)
+                {
+                    Input = "review src",
+                }]),
+            ];
+            fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", now)]);
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var activityMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
+            var activity = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(activityMessage)), "ActivityRow");
+            Assert.Equal("Active work: Review implementation — review src (Running)", ReadProperty<string>(activity, "DisplayText"));
+
+            fakeSession.ChildTaskLifecycles =
+            [
+                fakeSession.ChildTaskLifecycles[0] with { ChildSession = fakeSession.ChildTaskLifecycles[0].ChildSession with { SourceToolCallId = "other-call" } },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PublicCompactionRecallReturnsReadOnlyRangeWithoutAppending()
     {
         await _session.Dispatch(async () =>

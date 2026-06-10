@@ -310,7 +310,9 @@ public partial class OpenCodeControl
 
         ApplyPropertyState();
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress))
         {
             QueueTranscriptAutoFollow();
         }

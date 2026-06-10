@@ -1087,6 +1087,19 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
         }
 
+        public void SetToolActivitiesForTest(IReadOnlyList<OpenCodeToolActivity> activities)
+        {
+            ToolActivities = activities;
+            RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+        }
+
+        public void SetTodoItemsForTest(IReadOnlyList<OpenCodeTodoItem> items)
+        {
+            TodoItems = items;
+            Capabilities = Capabilities with { TodoItems = items };
+            RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+        }
+
         public void ReplacePendingQuestion(string requestId)
         {
             PendingQuestion = new OpenCodeQuestionRequest(

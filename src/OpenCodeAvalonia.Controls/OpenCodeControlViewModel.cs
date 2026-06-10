@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -53,8 +54,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private const int MaxVisibleChildSessionsInMenu = 6;
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
+    private readonly List<FrozenTodoTranscriptBlock> _frozenTodoBlocks = new();
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
+    private string? _todoProjectionSessionId;
+    private string? _activeTodoTurnId;
+    private FrozenTodoTranscriptBlock? _activeTodoBlock;
+    private int _nextFrozenTodoSequence;
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
@@ -620,9 +626,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(session.PendingQuestion, PendingQuestion) : null;
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.State)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncMessages(session.Messages, GetWorkBoundaries(session), session.Capabilities, toggles, diagnosticsEnabled, session.State);
+            SyncMessages(session, GetWorkBoundaries(session), toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -1276,17 +1286,20 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     }
 
     private void SyncMessages(
-        IReadOnlyList<OpenCodeMessage> source,
+        IOpenCodeSession session,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
-        OpenCodeSessionCapabilities capabilities,
         OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled,
-        OpenCodeSessionState sessionState)
+        bool diagnosticsEnabled)
     {
+        var source = session.Messages;
+        var capabilities = session.Capabilities;
+        var sessionState = session.State;
+        var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
-        renderOptions = renderOptions with { QueuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState) };
+        renderOptions = renderOptions with { QueuedUserMessageIds = queuedUserMessageIds };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
+        projected = ProjectTranscriptSupplements(session, projected, toggles, queuedUserMessageIds);
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
@@ -1331,6 +1344,456 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
     }
+
+    private IReadOnlyList<OpenCodeMessage> ProjectTranscriptSupplements(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeFeatureToggles toggles,
+        IReadOnlySet<string> queuedUserMessageIds)
+    {
+        ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
+        var result = projected.ToList();
+        var source = session.Messages;
+        var todoItems = GetTaskProgressItems(session);
+        var canShowTaskProgress = CanShowTaskProgress(toggles, session.Capabilities);
+        if (canShowTaskProgress)
+        {
+            var todoContext = ResolveTodoContext(session, source, projected, queuedUserMessageIds);
+            var activeTodo = CreateActiveTodoBlock(todoContext, todoItems);
+            activeTodo = UpdateTodoFreezeState(activeTodo, todoContext?.TurnId);
+
+            foreach (var frozen in _frozenTodoBlocks.OrderBy(block => block.Sequence))
+            {
+                InsertAfterAnchor(result, frozen.AnchorMessageId, frozen.Message);
+            }
+
+            if (activeTodo is not null)
+            {
+                InsertAfterAnchor(result, activeTodo.AnchorMessageId, activeTodo.Message);
+            }
+        }
+        else
+        {
+            ClearTodoProjectionBlocks();
+        }
+
+        foreach (var activity in CreateActiveActivityMessages(session, toggles))
+        {
+            result.Add(activity);
+        }
+
+        return result;
+    }
+
+    private static bool CanShowTaskProgress(OpenCodeFeatureToggles toggles, OpenCodeSessionCapabilities capabilities)
+    {
+        return toggles.ShowTaskProgress && capabilities.SupportsTaskProgress;
+    }
+
+    private void ResetTranscriptSupplementStateIfSessionChanged(string? sessionId)
+    {
+        var normalizedSessionId = string.IsNullOrWhiteSpace(sessionId) ? string.Empty : sessionId.Trim();
+        if (string.Equals(_todoProjectionSessionId, normalizedSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _todoProjectionSessionId = normalizedSessionId;
+        _activeTodoTurnId = null;
+        _activeTodoBlock = null;
+        _frozenTodoBlocks.Clear();
+        _nextFrozenTodoSequence = 0;
+    }
+
+    private void ClearTodoProjectionBlocks()
+    {
+        _activeTodoTurnId = null;
+        _activeTodoBlock = null;
+        _frozenTodoBlocks.Clear();
+        _nextFrozenTodoSequence = 0;
+    }
+
+    private FrozenTodoTranscriptBlock? CreateActiveTodoBlock(
+        TodoProjectionContext? context,
+        IReadOnlyList<OpenCodeTodoItem> todoItems)
+    {
+        if (context is null
+            || todoItems.Count == 0)
+        {
+            return null;
+        }
+
+        var messageId = OpenCodeTranscriptProjectionKeys.CreateTodoBlockMessageId(context.Value.ProjectionKey);
+        var message = new OpenCodeMessage(
+            messageId,
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UnixEpoch,
+            [new OpenCodeTodoBlockMessagePart(todoItems)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+        return new FrozenTodoTranscriptBlock(
+            context.Value.ProjectionKey,
+            context.Value.TurnId,
+            context.Value.AnchorMessageId,
+            context.Value.HasFreshCurrentTurnSignal,
+            CreateTodoItemsFingerprint(todoItems),
+            message,
+            _nextFrozenTodoSequence);
+    }
+
+    private FrozenTodoTranscriptBlock? UpdateTodoFreezeState(FrozenTodoTranscriptBlock? activeTodo, string? currentTurnId)
+    {
+        var previousActiveTodo = _activeTodoBlock;
+        var turnChanged = previousActiveTodo is not null
+            && !string.IsNullOrWhiteSpace(currentTurnId)
+            && !string.Equals(_activeTodoTurnId, currentTurnId, StringComparison.Ordinal);
+        if (turnChanged
+            && previousActiveTodo is not null
+            && _frozenTodoBlocks.All(block => !string.Equals(block.Message.Id, previousActiveTodo.Message.Id, StringComparison.Ordinal)))
+        {
+            _frozenTodoBlocks.Add(previousActiveTodo with { Sequence = _nextFrozenTodoSequence++ });
+        }
+
+        if (activeTodo is null)
+        {
+            return null;
+        }
+
+        if (turnChanged
+            && previousActiveTodo is not null
+            && string.Equals(activeTodo.Fingerprint, previousActiveTodo.Fingerprint, StringComparison.Ordinal)
+            && !activeTodo.HasFreshCurrentTurnSignal)
+        {
+            return null;
+        }
+
+        _activeTodoTurnId = activeTodo.TurnId;
+        _activeTodoBlock = activeTodo;
+        return activeTodo;
+    }
+
+    private static TodoProjectionContext? ResolveTodoContext(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyList<OpenCodeMessage> projected,
+        IReadOnlySet<string> queuedUserMessageIds)
+    {
+        var latestNonQueuedMessageIndex = -1;
+        for (var index = source.Count - 1; index >= 0; index--)
+        {
+            if (!queuedUserMessageIds.Contains(source[index].Id))
+            {
+                latestNonQueuedMessageIndex = index;
+                break;
+            }
+        }
+
+        var latestUserIndex = -1;
+        for (var index = latestNonQueuedMessageIndex; index >= 0; index--)
+        {
+            if (source[index].Role == OpenCodeMessageRole.User
+                && !queuedUserMessageIds.Contains(source[index].Id)
+                && IsRealPromptMessage(source[index]))
+            {
+                latestUserIndex = index;
+                break;
+            }
+        }
+
+        var turnId = latestUserIndex >= 0
+            ? source[latestUserIndex].Id
+            : string.IsNullOrWhiteSpace(session.SessionId) ? null : session.SessionId.Trim();
+        if (string.IsNullOrWhiteSpace(turnId) && source.Count == 0)
+        {
+            return null;
+        }
+
+        for (var messageIndex = latestNonQueuedMessageIndex; messageIndex >= Math.Max(0, latestUserIndex); messageIndex--)
+        {
+            var message = source[messageIndex];
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>().Reverse())
+            {
+                if (IsTodoWriteToolName(toolPart.ToolName))
+                {
+                    var callKey = string.IsNullOrWhiteSpace(toolPart.CallId) ? "unknown" : toolPart.CallId.Trim();
+                    var projectedAnchor = ResolveProjectedAnchorMessageId(message.Id, projected);
+                    return new TodoProjectionContext(
+                        $"tool:{message.Id}:{callKey}",
+                        turnId ?? message.Id,
+                        projectedAnchor ?? message.Id,
+                        projectedAnchor is not null);
+                }
+            }
+        }
+
+        var anchor = latestNonQueuedMessageIndex >= 0 ? source[latestNonQueuedMessageIndex].Id : turnId;
+        var projectedFallbackAnchor = anchor is null
+            ? projected.LastOrDefault()?.Id
+            : ResolveProjectedAnchorMessageId(anchor, projected) ?? projected.LastOrDefault()?.Id ?? anchor;
+        return string.IsNullOrWhiteSpace(anchor)
+            ? null
+            : new TodoProjectionContext($"turn:{turnId ?? anchor}", turnId ?? anchor, projectedFallbackAnchor ?? anchor, false);
+    }
+
+    private static string? ResolveProjectedAnchorMessageId(string? rawAnchorMessageId, IReadOnlyList<OpenCodeMessage> projected)
+    {
+        if (string.IsNullOrWhiteSpace(rawAnchorMessageId))
+        {
+            return null;
+        }
+
+        foreach (var message in projected)
+        {
+            if (string.Equals(message.Id, rawAnchorMessageId, StringComparison.Ordinal))
+            {
+                return message.Id;
+            }
+        }
+
+        foreach (var message in projected)
+        {
+            if (message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal)))
+                || message.Parts.OfType<OpenCodeCompactionSummaryMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal))))
+            {
+                return message.Id;
+            }
+        }
+
+        return null;
+    }
+
+    private static string CreateTodoItemsFingerprint(IReadOnlyList<OpenCodeTodoItem> items)
+    {
+        var builder = new StringBuilder();
+        builder.Append(items.Count.ToString(CultureInfo.InvariantCulture));
+        foreach (var item in items)
+        {
+            AppendFingerprintValue(builder, item.Content);
+            AppendFingerprintValue(builder, ((int)item.Status).ToString(CultureInfo.InvariantCulture));
+            AppendFingerprintValue(builder, ((int)item.Priority).ToString(CultureInfo.InvariantCulture));
+            AppendFingerprintValue(builder, item.RawStatus);
+            AppendFingerprintValue(builder, item.RawPriority);
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendFingerprintValue(StringBuilder builder, string? value)
+    {
+        value ??= string.Empty;
+        builder.Append('|');
+        builder.Append(value.Length.ToString(CultureInfo.InvariantCulture));
+        builder.Append(':');
+        builder.Append(value);
+    }
+
+    private static bool IsTodoWriteToolName(string? toolName)
+    {
+        if (string.IsNullOrWhiteSpace(toolName))
+        {
+            return false;
+        }
+
+        var normalized = new string(toolName.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return string.Equals(normalized, "todowrite", StringComparison.Ordinal)
+               || string.Equals(normalized, "todo", StringComparison.Ordinal);
+    }
+
+    private static IReadOnlyList<OpenCodeTodoItem> GetTaskProgressItems(IOpenCodeSession session)
+    {
+        return session is IOpenCodeTaskProgressSession taskProgressSession
+            ? taskProgressSession.TodoItems
+            : session.Capabilities.TodoItems;
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> CreateActiveActivityMessages(IOpenCodeSession session, OpenCodeFeatureToggles toggles)
+    {
+        if (!toggles.ShowTaskProgress || !session.Capabilities.SupportsTaskProgress)
+        {
+            return Array.Empty<OpenCodeMessage>();
+        }
+
+        if (session.State is not (OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool))
+        {
+            return Array.Empty<OpenCodeMessage>();
+        }
+
+        var messages = new List<OpenCodeMessage>();
+        var activeTasks = ProjectActiveTranscriptTasks(session);
+        var activeTaskCallIds = activeTasks
+            .Select(task => task.ToolCallId)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var task in activeTasks)
+        {
+            var title = string.IsNullOrWhiteSpace(task.Title) ? task.ChildSession.DisplayTitle : task.Title.Trim();
+            var detail = string.IsNullOrWhiteSpace(task.Input) ? task.ChildSession.Description : task.Input;
+            messages.Add(CreateActivityMessage(
+                $"task:{task.TaskKey.StableId}",
+                "Task",
+                title,
+                FormatToolStatus(task.Status),
+                detail));
+        }
+
+        foreach (var activity in session.ToolActivities
+                     .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
+                     .GroupBy(static activity => activity.CallId, StringComparer.Ordinal)
+                     .Select(static group => group.OrderBy(item => item.Timestamp).Last())
+                     .OrderBy(static activity => activity.Timestamp))
+        {
+            if (IsTaskToolName(activity.ToolName))
+            {
+                if (!activeTaskCallIds.Contains(activity.CallId))
+                {
+                    continue;
+                }
+
+                continue;
+            }
+
+            var title = string.IsNullOrWhiteSpace(activity.Title) ? FormatToolName(activity.ToolName) : activity.Title.Trim();
+            messages.Add(CreateActivityMessage(
+                $"tool:{activity.CallId}",
+                "Tool",
+                title,
+                FormatToolStatus(activity.Status),
+                activity.Summary));
+        }
+
+        return messages;
+    }
+
+    private static OpenCodeMessage CreateActivityMessage(string activityKey, string kind, string title, string statusText, string? detailText)
+    {
+        return new OpenCodeMessage(
+            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activityKey),
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UnixEpoch,
+            [new OpenCodeActivityRowMessagePart(kind, title, statusText, string.IsNullOrWhiteSpace(detailText) ? null : detailText.Trim())],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
+    private static IReadOnlyList<OpenCodeSessionBoundTask> ProjectActiveTranscriptTasks(IOpenCodeSession session)
+    {
+        if (session is not IOpenCodeChildTaskLifecycleSession lifecycleSession
+            || lifecycleSession.ChildTaskLifecycles.Count == 0
+            || string.IsNullOrWhiteSpace(session.SessionId))
+        {
+            return Array.Empty<OpenCodeSessionBoundTask>();
+        }
+
+        var taskTools = new Dictionary<string, OpenCodeToolMessagePart>(StringComparer.Ordinal);
+        foreach (var message in session.Messages)
+        {
+            foreach (var tool in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (IsTaskToolName(tool.ToolName) && !string.IsNullOrWhiteSpace(tool.CallId))
+                {
+                    taskTools[$"{message.Id.Trim()}\u001f{tool.CallId.Trim()}"] = tool;
+                }
+            }
+        }
+
+        return lifecycleSession.ChildTaskLifecycles
+            .Where(static lifecycle => lifecycle.IsActive)
+            .Select(lifecycle => TryCreateActiveTranscriptTask(session.SessionId, lifecycle, taskTools, out var task) ? task : null)
+            .Where(static task => task is not null)
+            .Select(static task => task!)
+            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
+            .Select(static group => group.Last())
+            .OrderBy(static task => task.Timestamp)
+            .ToArray();
+    }
+
+    private static bool TryCreateActiveTranscriptTask(
+        string sessionId,
+        OpenCodeChildTaskLifecycle lifecycle,
+        IReadOnlyDictionary<string, OpenCodeToolMessagePart> taskTools,
+        out OpenCodeSessionBoundTask? task)
+    {
+        task = null;
+        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
+            || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
+            || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
+            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
+            || !string.Equals(lifecycle.ParentSessionId.Trim(), sessionId.Trim(), StringComparison.Ordinal)
+            || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
+            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
+                && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
+            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
+                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        if (!taskTools.TryGetValue($"{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}", out var tool)
+            || tool.Status != lifecycle.Status)
+        {
+            return false;
+        }
+
+        var key = new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId.Trim(), lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim());
+        var child = lifecycle.ChildSession with
+        {
+            SessionId = lifecycle.ChildSession.SessionId.Trim(),
+            ParentSessionId = key.ParentSessionId,
+            SourceMessageId = key.SourceMessageId,
+            SourceToolCallId = key.ToolCallId,
+        };
+        task = new OpenCodeSessionBoundTask(key, child, tool.Status, tool.Title, tool.Input, tool.Summary, tool.ErrorText, lifecycle.Timestamp);
+        return true;
+    }
+
+    private static bool IsTaskToolName(string? toolName)
+    {
+        return string.Equals(toolName, "task", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FormatToolName(string? toolName)
+    {
+        return string.IsNullOrWhiteSpace(toolName) ? "tool" : toolName.Trim();
+    }
+
+    private static string FormatToolStatus(OpenCodeToolStatus status)
+    {
+        return status switch
+        {
+            OpenCodeToolStatus.Pending => "Pending",
+            OpenCodeToolStatus.Running => "Running",
+            OpenCodeToolStatus.Completed => "Completed",
+            OpenCodeToolStatus.Error => "Error",
+            _ => status.ToString(),
+        };
+    }
+
+    private static void InsertAfterAnchor(List<OpenCodeMessage> messages, string? anchorMessageId, OpenCodeMessage message)
+    {
+        if (messages.Any(existing => string.Equals(existing.Id, message.Id, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        var anchorIndex = string.IsNullOrWhiteSpace(anchorMessageId)
+            ? -1
+            : messages.FindLastIndex(existing => string.Equals(existing.Id, anchorMessageId, StringComparison.Ordinal));
+        if (anchorIndex < 0)
+        {
+            messages.Add(message);
+            return;
+        }
+
+        messages.Insert(anchorIndex + 1, message);
+    }
+
+    private readonly record struct TodoProjectionContext(string ProjectionKey, string TurnId, string AnchorMessageId, bool HasFreshCurrentTurnSignal);
+
+    private sealed record FrozenTodoTranscriptBlock(string ProjectionKey, string TurnId, string AnchorMessageId, bool HasFreshCurrentTurnSignal, string Fingerprint, OpenCodeMessage Message, int Sequence);
 
     private static IReadOnlySet<string> GetQueuedUserMessageIds(
         IReadOnlyList<OpenCodeMessage> messages,
@@ -1567,8 +2030,24 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return null;
         }
 
-        var tail = projected[^1];
-        return tail.Role == OpenCodeMessageRole.Assistant ? tail.Id : null;
+        for (var index = projected.Count - 1; index >= 0; index--)
+        {
+            var candidate = projected[index];
+            if (IsSyntheticTranscriptSupplement(candidate))
+            {
+                continue;
+            }
+
+            return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
+        }
+
+        return null;
+    }
+
+    private static bool IsSyntheticTranscriptSupplement(OpenCodeMessage message)
+    {
+        return OpenCodeTranscriptProjectionKeys.IsSyntheticTodoBlockMessageId(message.Id)
+            || OpenCodeTranscriptProjectionKeys.IsSyntheticActivityMessageId(message.Id);
     }
 
     private static bool IsLiveAssistantTailState(OpenCodeSessionState state)

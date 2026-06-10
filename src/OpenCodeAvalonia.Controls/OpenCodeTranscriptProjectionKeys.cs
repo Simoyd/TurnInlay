@@ -7,6 +7,8 @@ internal static class OpenCodeTranscriptProjectionKeys
     public const string SyntheticWorkingMessagePrefix = "oca-working:";
     public const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
     public const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
+    public const string SyntheticTodoBlockMessagePrefix = "oca-todos:";
+    public const string SyntheticActivityMessagePrefix = "oca-activity:";
 
     public const string SpanPre = "pre";
     public const string SpanPost = "post";
@@ -35,6 +37,16 @@ internal static class OpenCodeTranscriptProjectionKeys
         return $"{SyntheticOriginalPromptMessagePrefix}{workId}";
     }
 
+    public static string CreateTodoBlockMessageId(string contextKey)
+    {
+        return $"{SyntheticTodoBlockMessagePrefix}{contextKey}";
+    }
+
+    public static string CreateActivityMessageId(string activityKey)
+    {
+        return $"{SyntheticActivityMessagePrefix}{activityKey}";
+    }
+
     public static bool IsSyntheticWorkingMessageId(string messageId)
     {
         return messageId.StartsWith(SyntheticWorkingMessagePrefix, StringComparison.Ordinal);
@@ -48,6 +60,16 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static bool IsSyntheticOriginalPromptMessageId(string messageId)
     {
         return messageId.StartsWith(SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsSyntheticTodoBlockMessageId(string messageId)
+    {
+        return messageId.StartsWith(SyntheticTodoBlockMessagePrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsSyntheticActivityMessageId(string messageId)
+    {
+        return messageId.StartsWith(SyntheticActivityMessagePrefix, StringComparison.Ordinal);
     }
 
     public static string CreateWorkingExpansionKey(string messageId)
@@ -136,6 +158,16 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static string CreateProtocolNoticeBlockKey(string messageId)
     {
         return $"{messageId}:protocol-notice";
+    }
+
+    public static string CreateTodoBlockKey(string messageId)
+    {
+        return $"{messageId}:todos";
+    }
+
+    public static string CreateActivityBlockKey(string messageId)
+    {
+        return $"{messageId}:activity";
     }
 
     private static string NormalizeMessageId(string messageId)

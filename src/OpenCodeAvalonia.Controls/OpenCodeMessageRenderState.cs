@@ -361,6 +361,16 @@ internal sealed class OpenCodeMessageRenderState
                     files.Add(file);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file));
                     break;
+                case OpenCodeTodoBlockMessagePart todoPart:
+                    FlushPendingTextParts();
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTodoBlock(message.Id, OpenCodeTranscriptTodoBlockViewItem.Create(todoPart.Items)));
+                    break;
+                case OpenCodeActivityRowMessagePart activityPart:
+                    FlushPendingTextParts();
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateActivityRow(
+                        message.Id,
+                        new OpenCodeTranscriptActivityRowViewItem(activityPart.Kind, activityPart.Title, activityPart.StatusText, activityPart.DetailText)));
+                    break;
             }
         }
 
@@ -634,6 +644,8 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add(IsSyntheticCompactionSummaryMessage(message));
         hash.Add(IsSyntheticOriginalPromptMessage(message));
+        hash.Add(OpenCodeTranscriptProjectionKeys.IsSyntheticTodoBlockMessageId(message.Id));
+        hash.Add(OpenCodeTranscriptProjectionKeys.IsSyntheticActivityMessageId(message.Id));
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
         hash.Add(message.Metadata.IsSummaryMessage);
@@ -735,6 +747,24 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(originalPrompt.SourceMessageId, StringComparer.Ordinal);
                     hash.Add(originalPrompt.Text, StringComparer.Ordinal);
                     hash.Add(originalPrompt.IsDisplayOnlyFallback);
+                    break;
+                case OpenCodeTodoBlockMessagePart todoBlock:
+                    hash.Add(11);
+                    foreach (var item in todoBlock.Items)
+                    {
+                        hash.Add(item.Content, StringComparer.Ordinal);
+                        hash.Add((int)item.Status);
+                        hash.Add((int)item.Priority);
+                        hash.Add(item.RawStatus, StringComparer.Ordinal);
+                        hash.Add(item.RawPriority, StringComparer.Ordinal);
+                    }
+                    break;
+                case OpenCodeActivityRowMessagePart activity:
+                    hash.Add(12);
+                    hash.Add(activity.Kind, StringComparer.Ordinal);
+                    hash.Add(activity.Title, StringComparer.Ordinal);
+                    hash.Add(activity.StatusText, StringComparer.Ordinal);
+                    hash.Add(activity.DetailText, StringComparer.Ordinal);
                     break;
             }
         }

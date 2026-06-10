@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready for implementation after max-confidence review
-- Last updated: 2026-06-09
-- Current confidence: high for transcript-only implementation shape; runtime/custom-sidecar artifact validation still belongs to implementation if runtime claims change
-- Next action: implement transcript projection/rendering and targeted controls tests in a separate implementation pass
+- Phase: second review material fixes applied; focused and requested risk validation passed in this lane, fast-suite validation still pending
+- Last updated: 2026-06-10
+- Current confidence: high for targeted transcript projection fixes; runtime/custom-sidecar artifact validation was not in scope and has not been claimed
+- Next action: coordinator/review lane should inspect the uncommitted implementation and run remaining fast-suite validation before handoff
 - Human decisions: none
 
 ## Goal
@@ -58,7 +58,7 @@ None.
 - **Todo source:** normalized `TodoItems` from task progress route/events are canonical for the current active todo block. `todowrite` tool parts are anchoring/history/de-duplication hints. If current `TodoItems` and tool metadata disagree during active work, prefer live normalized data for the active block.
 - **Anchoring:** if a visible `todowrite` tool part exists in the active turn, anchor the `# Todos` block there. Otherwise anchor it at the current active assistant/tail location after the latest user prompt.
 - **Update policy:** maintain one stable expanded todo block per active turn/tool-call context and update it in place. Freeze it when a new user turn/session starts. Do not append a new block for every `todo.updated` event.
-- **De-duplication:** use deterministic list fingerprints from ordered todo content/status/priority/raw values to avoid duplicate blocks when both tool metadata and `TodoItems` describe the same list.
+- **De-duplication:** use deterministic list fingerprints from ordered todo content/status/priority/raw values to avoid duplicate blocks when both tool metadata and `TodoItems` describe the same list. Suppress a same-fingerprint new-turn block only when the new turn has no explicit visible/mapped `todowrite` anchor or equivalent fresh current-turn signal; a fresh anchored `todowrite` turn may render the same list again because it is deliberate current-turn evidence.
 - **Status rendering:** `Completed` -> `[✓]`; `InProgress` -> `[•]`; `Pending` -> `[ ]`; `Cancelled`, `Failed`, and `Unknown` -> `[ ]` plus visible or automation/help status text so they do not silently masquerade as ordinary pending.
 - **Activity cadence:** show one compact stable current-work row per active tool call or deterministic session-bound task key. Update it in place for pending/running work; do not append rows for SSE/timer/spinner ticks.
 - **Task/subagent rows:** use deterministic parent `task` tool parts plus `SessionBoundTasks`/child lifecycle facts. If identity is ambiguous, render a generic active tool row or nothing; do not invent fake subagent lifecycle.
@@ -162,12 +162,21 @@ None.
 - [x] Max-confidence review lanes completed.
 - [x] Implementation plan refined after max-confidence synthesis.
 - [x] UI Affordance Precedent Brief captured for the supported pattern.
-- [ ] Transcript rendering implemented.
-- [ ] Targeted controls tests added/updated.
+- [x] Transcript rendering implemented in the active task worktree.
+- [x] Targeted controls tests added/updated for activity rows, todo transcript blocks, status labels, anchoring, reset/rebind cleanup, empty-assistant suppression, and new-turn stale-list de-duplication.
+- [x] Review-requested fixes applied for fingerprint-based stale todo suppression, synthetic-tail empty assistant suppression, and hidden work-boundary todo anchoring.
+- [x] Second-review material fixes applied for frozen todo task-progress gates, queued follow-up turn-boundary handling, and same-fingerprint fresh `todowrite` turns.
+- [x] Regression tests added for frozen gate suppression, queued follow-up active-turn anchoring, and same-fingerprint fresh `todowrite` rendering.
+- [x] Focused second-review validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptTodoBlocksObeyTaskProgressGateAfterFreeze|FullyQualifiedName~TranscriptTodoBlockIgnoresQueuedFollowUpAsActiveTurnBoundary|FullyQualifiedName~TranscriptTodoBlockRendersFreshTodoWriteTurnWithSameFingerprint"`.
+- [x] Requested risk validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll"`.
+- [x] Diff hygiene passed on 2026-06-10: `git diff --check`.
+- [x] Focused validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptTodoBlockFreezesAcrossNewTurnWithoutDuplicatingStaleList|FullyQualifiedName~TranscriptTodoBlockAnchorsToTodoWriteHiddenInsideWorkingProjection|FullyQualifiedName~TranscriptActivityRowsDoNotExposeLiveEmptyAssistantProtocolNotice|FullyQualifiedName~TranscriptSupplementsClearOnResetAndSessionRebind|FullyQualifiedName~TranscriptTodoBlockRendersFromTaskProgressAndUpdatesInPlace|FullyQualifiedName~TranscriptTodoBlockAnchorsToTodoWriteWithoutDuplicatingLiveTodoItems"`.
+- [x] Risk validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`.
 - [ ] Validation completed and recorded.
 
 ## Manual Blocker And Bypass Ledger
 
 - Agent-run interactive app/UI launch validation is blocked unless explicitly authorized for that exact launch.
 - Manual visual review is required before claiming visual parity for the final UI.
+- Fast-suite validation remains pending for the validation lane; implementation/fix lanes ran focused controls regression tests plus `Risk=TranscriptRendering` and `Risk=TranscriptScroll`.
 - No other manual blocker is known for implementation planning.

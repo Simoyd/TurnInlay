@@ -312,9 +312,40 @@
                               <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                              </StackPanel>
 
-                           <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
-                              <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
-                           </Border>
+                            <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
+                               <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
+                            </Border>
+
+                            <Border x:Name="TranscriptTodoBlock"
+                                    IsVisible="{Binding IsTodoBlock}"
+                                    Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}"
+                                    Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}"
+                                    BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}"
+                                    automation:AutomationProperties.Name="{Binding TodoBlock.AutomationName}"
+                                    automation:AutomationProperties.HelpText="{Binding TodoBlock.AutomationHelpText}">
+                              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding TodoBlock}">
+                                <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding HeaderText}" />
+                                <ItemsControl ItemsSource="{Binding Items}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="controls:OpenCodeTranscriptTodoLineViewItem">
+                                      <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" automation:AutomationProperties.HelpText="{Binding AutomationHelpText}" />
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </Border>
+
+                            <Border x:Name="TranscriptActivityRow"
+                                    IsVisible="{Binding IsActivityRow}"
+                                    Padding="{DynamicResource OpenCodeControlCompactionRowPadding}"
+                                    Background="Transparent"
+                                    CornerRadius="6"
+                                    automation:AutomationProperties.Name="{Binding ActivityRow.AutomationName}"
+                                    automation:AutomationProperties.HelpText="{Binding ActivityRow.AutomationHelpText}">
+                              <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ActivityRow.DisplayText}" TextWrapping="Wrap" />
+                            </Border>
 
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
                             <Border x:Name="QueuedFollowUpIndicator"
