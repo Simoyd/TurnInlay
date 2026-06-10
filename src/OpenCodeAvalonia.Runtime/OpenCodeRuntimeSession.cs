@@ -2752,16 +2752,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsSafeRoutedChildApprovalRequest(OpenCodeApprovalRequest request, OpenCodeSessionBoundTask task)
     {
-        return string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)
-            && string.Equals(request.ToolCallId, task.ToolCallId, StringComparison.Ordinal)
-            && string.Equals(request.MessageId, task.SourceMessageId, StringComparison.Ordinal);
+        return !string.IsNullOrWhiteSpace(request.RequestId)
+            && string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal);
     }
 
     private static bool IsSafeRoutedChildQuestionRequest(OpenCodeQuestionRequest request, OpenCodeSessionBoundTask task)
     {
-        return string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)
-            && string.Equals(request.ToolCallId, task.ToolCallId, StringComparison.Ordinal)
-            && string.Equals(request.MessageId, task.SourceMessageId, StringComparison.Ordinal);
+        return !string.IsNullOrWhiteSpace(request.RequestId)
+            && string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal);
     }
 
     private static bool SameRoutedApprovalRequest(OpenCodeApprovalRequest left, OpenCodeApprovalRequest right)
@@ -3210,6 +3208,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _refreshGeneration++;
         }
+
+        ClearRoutedChildPendingState();
 
         SessionId = sessionInfo.Id;
         _shareUri = sessionInfo.ShareUri;
@@ -9186,15 +9186,38 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     ? metadata.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.ToString(), StringComparer.Ordinal)
                     : new Dictionary<string, string>(StringComparer.Ordinal));
 
-            if (await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false))
-            {
-                continue;
-            }
-
             requests.Add(request);
             if (activeRequest is null && string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
             {
                 activeRequest = request;
+            }
+        }
+
+        var requestsToReuse = new List<OpenCodeApprovalRequest>();
+        if (activeRequest is not null)
+        {
+            requestsToReuse.Add(activeRequest);
+        }
+
+        foreach (var routedRequest in SelectSafeRoutedChildApprovals(requests))
+        {
+            if (requestsToReuse.All(existing => !SameRoutedApprovalRequest(existing, routedRequest)))
+            {
+                requestsToReuse.Add(routedRequest);
+            }
+        }
+
+        foreach (var request in requestsToReuse)
+        {
+            if (!await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            requests.RemoveAll(candidate => SameRoutedApprovalRequest(candidate, request));
+            if (activeRequest is not null && SameRoutedApprovalRequest(activeRequest, request))
+            {
+                activeRequest = null;
             }
         }
 
@@ -10678,6 +10701,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;
         _livePendingApproval = null;
         _livePendingQuestion = null;
+        ClearRoutedChildPendingState();
         _restoredPendingApproval = null;
         _restoredPendingQuestion = null;
         _restoredMessagePrefix.Clear();
@@ -10722,7 +10746,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _restoredMessagePrefix.Clear();
         _restoredPendingApproval = null;
         _restoredPendingQuestion = null;
+        ClearRoutedChildPendingState();
         RebuildCombinedState();
+    }
+
+    private void ClearRoutedChildPendingState()
+    {
+        _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
+        _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
+        _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
     }
 
     private static IReadOnlyList<OpenCodeToolActivity> ExtractToolActivities(IEnumerable<OpenCodeMessage> messages)

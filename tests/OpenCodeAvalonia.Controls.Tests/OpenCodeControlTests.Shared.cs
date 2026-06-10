@@ -92,7 +92,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeRoutedPendingInteractionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -166,7 +166,13 @@ console.log("markdown");
 
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
 
+        public OpenCodeApprovalDecision? LastRoutedApprovalDecision { get; private set; }
+
         public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
+
+        public OpenCodeQuestionResponse? LastRoutedQuestionResponse { get; private set; }
+
+        public string? LastRoutedQuestionRejectRequestId { get; private set; }
 
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
@@ -239,6 +245,14 @@ console.log("markdown");
         public TaskCompletionSource<bool>? LoadApprovalHistoryStarted { get; set; }
 
         public TaskCompletionSource<IReadOnlyList<OpenCodeApprovalHistoryRecord>>? LoadApprovalHistoryRelease { get; set; }
+
+        public OpenCodeApprovalRequest? RoutedChildApproval { get; private set; }
+
+        public OpenCodeQuestionRequest? RoutedChildQuestion { get; private set; }
+
+        public OpenCodeApprovalRequest? RoutedPendingApproval => RoutedChildApproval ?? PendingApproval;
+
+        public OpenCodeQuestionRequest? RoutedPendingQuestion => RoutedChildQuestion ?? PendingQuestion;
 
         public static FakeSession CreateBaseline()
         {
@@ -923,6 +937,28 @@ var value = {index};
             };
         }
 
+        public static FakeSession CreateWithRoutedChildApproval(string parentSessionId, string childSessionId, string requestId)
+        {
+            var session = CreateReady(parentSessionId);
+            session.RoutedChildApproval = new OpenCodeApprovalRequest(
+                requestId,
+                childSessionId,
+                "edit",
+                ["src/**"],
+                "call-child",
+                "msg-child",
+                new Dictionary<string, string>());
+            session.State = OpenCodeSessionState.WaitingForApproval;
+            session.StatusText = "Waiting for approval";
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsApprovalHandling = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            return session;
+        }
+
         public ValueTask DisposeAsync()
         {
             DisposeAsyncCallCount++;
@@ -1377,6 +1413,16 @@ var value = {index};
             return Task.CompletedTask;
         }
 
+        public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            LastRoutedApprovalDecision = decision;
+            RoutedChildApproval = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            return Task.CompletedTask;
+        }
+
         public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
         {
             LoadApprovalHistoryStarted?.TrySetResult(true);
@@ -1427,9 +1473,25 @@ var value = {index};
             return Task.CompletedTask;
         }
 
+        public Task RespondToRoutedQuestionAsync(OpenCodeQuestionRequest request, OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+        {
+            LastRoutedQuestionResponse = response;
+            RoutedChildQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
         {
             PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            LastRoutedQuestionRejectRequestId = request.RequestId;
+            RoutedChildQuestion = null;
             RaiseChanged(OpenCodeSessionChangeKind.Question);
             return Task.CompletedTask;
         }

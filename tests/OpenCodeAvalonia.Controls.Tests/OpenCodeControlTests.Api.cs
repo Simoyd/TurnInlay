@@ -852,6 +852,37 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task MonitorInteractionModeSuppressesRoutedChildPendingApprovalAndHostBridge()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildApproval("session-parent-monitor", "session-child-monitor", "approval-routed-monitor");
+            var bridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                HostBridge = bridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.Equal(0, bridge.ApprovalRequestCount);
+            Assert.Null(session.LastRoutedApprovalDecision);
+            Assert.Null(session.LastApprovalDecision);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MonitorInteractionModeToggleClearsPendingMutationAffordances()
     {
         await _session.Dispatch(async () =>

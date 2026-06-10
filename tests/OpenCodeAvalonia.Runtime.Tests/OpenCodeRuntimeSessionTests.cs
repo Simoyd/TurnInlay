@@ -951,7 +951,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-approval";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-approval", "call-child-approval", childSessionId, session.SessionId)]);
-        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child", "edit", "call-child-approval", "msg-task-approval", sessionId: childSessionId)]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child", "edit", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
             session,
@@ -996,7 +996,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-question";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-question", "call-child-question", childSessionId, session.SessionId)]);
-        server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child", childSessionId, "call-child-question", "msg-task-question")]);
+        server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child", childSessionId, "call-child-internal-question", "msg-child-internal-question")]);
 
         await InvokeRefreshAllAsync(
             session,
@@ -1015,6 +1015,92 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Equal(1, server.QuestionReplyCount);
         await WaitUntilAsync(() => routed.RoutedPendingQuestion is null, TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
+    [InlineData("orphan")]
+    [InlineData("background")]
+    [InlineData("cross-boundary")]
+    public async Task ApprovalHistoryAlwaysGrantDoesNotAutoReplyUnsafeChildRows(string unsafeBinding)
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var childSessionId = "ses-child-history";
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-seed", "call-task-seed", childSessionId, session.SessionId)]);
+                server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-seed", "edit", "call-child-seed", "msg-child-seed", sessionId: childSessionId)]);
+
+                await InvokeRefreshAllAsync(
+                    session,
+                    OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+                    CancellationToken.None);
+
+                var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+                var request = routed.RoutedPendingApproval;
+                Assert.NotNull(request);
+                await routed.RespondToRoutedApprovalAsync(request!, new OpenCodeApprovalDecision("perm-child-seed", OpenCodeApprovalReply.Always));
+            }
+
+            server.SetMessages(server.SessionId, unsafeBinding switch
+            {
+                "orphan" => Array.Empty<object>(),
+                "background" => new[] { server.CreateTaskMessage("msg-task-background", "call-task-background", childSessionId, server.SessionId, status: "completed") },
+                "cross-boundary" => new[] { server.CreateTaskMessage("msg-task-cross", "call-task-cross", childSessionId, "ses-other-parent") },
+                _ => throw new ArgumentOutOfRangeException(nameof(unsafeBinding)),
+            });
+            server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-reuse", "edit", "call-child-reuse", "msg-child-reuse", sessionId: childSessionId)]);
+            var replyCountBeforeUnsafeRefresh = server.PermissionReplyCount;
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+
+            await InvokeRefreshAllAsync(
+                restarted,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+                CancellationToken.None);
+
+            var restartedRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(restarted);
+            Assert.Equal(replyCountBeforeUnsafeRefresh, server.PermissionReplyCount);
+            Assert.Null(restarted.PendingApproval);
+            Assert.Null(restartedRouted.RoutedPendingApproval);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RoutedChildPendingStateClearsWhenActiveSessionStateClears()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-reset";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-reset", "call-task-reset", childSessionId, session.SessionId)]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-reset", "edit", "call-child-reset", "msg-child-reset", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.NotNull(routed.RoutedPendingApproval);
+
+        InvokeClearActiveSessionState(session);
+
+        Assert.Null(session.PendingApproval);
+        Assert.Null(routed.RoutedPendingApproval);
     }
 
     [Fact]
@@ -12397,6 +12483,15 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "EnsurePollingLoop",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, Array.Empty<object?>());
+    }
+
+    private static void InvokeClearActiveSessionState(OpenCodeRuntimeSession session)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "ClearActiveSessionState",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(session, Array.Empty<object?>());

@@ -1768,6 +1768,51 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ParentRoutedChildApprovalUsesParentHostBridgeAndRoutedReply()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var fakeSession = FakeSession.CreateWithRoutedChildApproval("session-parent", "session-child", "approval-routed");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            var window = new Window { Content = control };
+            OpenCodeControl.OpenCodeApprovalRequestedEventArgs? raised = null;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    raised = args;
+                }
+            };
+
+            control.Session = fakeSession;
+            window.Show();
+
+            var request = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-routed", request.RequestId);
+            Assert.Equal("session-child", request.SessionId);
+            Assert.NotNull(raised);
+            Assert.True(raised!.HandledByHostBridge);
+
+            hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-routed", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => fakeSession.LastRoutedApprovalDecision is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("approval-routed", fakeSession.LastRoutedApprovalDecision!.RequestId);
+            Assert.Null(fakeSession.LastApprovalDecision);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuestionRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingQuestion()
     {
         await _session.Dispatch(async () =>
