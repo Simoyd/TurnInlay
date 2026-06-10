@@ -603,7 +603,9 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public string AutomationName => $"{Header}; {(IsExpanded ? "expanded" : "collapsed")}";
 
-    public string AutomationHelpText => "Press Enter or Space to show or hide original tool details.";
+    public string AutomationHelpText => HasTodoDetails
+        ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
+        : "Press Enter or Space to show or hide original tool details.";
 
     public static OpenCodeToolDetailViewItem Create(
         OpenCodeToolMessagePart part,
@@ -649,7 +651,9 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     {
         if (IsTodoWriteToolName(toolName))
         {
-            var todoDetails = replacementContext.TryGetTodoItems(messageId, part.CallId, out var todoItems)
+            var todoDetails = TryCreateTodoDetailsFromToolPayload(part, out var sourceTodoItems)
+                ? OpenCodeTranscriptTodoBlockViewItem.Create(sourceTodoItems)
+                : replacementContext.TryGetTodoItems(messageId, part.CallId, out var todoItems)
                 ? OpenCodeTranscriptTodoBlockViewItem.Create(todoItems)
                 : null;
             var header = todoDetails is null
@@ -671,6 +675,225 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Tool, $"Tool — {display} — {statusText}", null);
     }
 
+    private static bool TryCreateTodoDetailsFromToolPayload(OpenCodeToolMessagePart part, out IReadOnlyList<OpenCodeTodoItem> items)
+    {
+        foreach (var payload in EnumerateTodoPayloadCandidates(part))
+        {
+            if (TryParseTodoItems(payload, out items))
+            {
+                return true;
+            }
+        }
+
+        items = Array.Empty<OpenCodeTodoItem>();
+        return false;
+    }
+
+    private static IEnumerable<string> EnumerateTodoPayloadCandidates(OpenCodeToolMessagePart part)
+    {
+        if (!string.IsNullOrWhiteSpace(part.Input))
+        {
+            yield return part.Input;
+        }
+
+        foreach (var detail in part.Details.OrderBy(static detail => detail.Key, StringComparer.Ordinal))
+        {
+            if (!string.IsNullOrWhiteSpace(detail.Value)
+                && (detail.Key.Contains("input", StringComparison.OrdinalIgnoreCase)
+                    || detail.Key.Contains("payload", StringComparison.OrdinalIgnoreCase)
+                    || detail.Key.Contains("argument", StringComparison.OrdinalIgnoreCase)
+                    || detail.Key.Contains("todo", StringComparison.OrdinalIgnoreCase)))
+            {
+                yield return detail.Value;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(part.Summary))
+        {
+            yield return part.Summary;
+        }
+    }
+
+    private static bool TryParseTodoItems(string payload, out IReadOnlyList<OpenCodeTodoItem> items)
+    {
+        items = Array.Empty<OpenCodeTodoItem>();
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (!TryGetTodoArray(document.RootElement, out var todos))
+            {
+                return false;
+            }
+
+            var parsed = new List<OpenCodeTodoItem>();
+            var sawTodoElement = false;
+            foreach (var todo in todos.EnumerateArray())
+            {
+                sawTodoElement = true;
+                if (TryParseTodoItem(todo, out var item))
+                {
+                    parsed.Add(item);
+                }
+            }
+
+            if (sawTodoElement && parsed.Count == 0)
+            {
+                return false;
+            }
+
+            items = parsed.ToArray();
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetTodoArray(JsonElement element, out JsonElement todos)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            todos = element;
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            if (TryGetPropertyIgnoreCase(element, "todos", out todos) && todos.ValueKind == JsonValueKind.Array)
+            {
+                return true;
+            }
+
+            foreach (var key in new[] { "input", "arguments", "payload" })
+            {
+                if (TryGetPropertyIgnoreCase(element, key, out var nested) && TryGetTodoArray(nested, out todos))
+                {
+                    return true;
+                }
+            }
+        }
+
+        todos = default;
+        return false;
+    }
+
+    private static bool TryParseTodoItem(JsonElement element, out OpenCodeTodoItem item)
+    {
+        item = null!;
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            var text = element.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            item = new OpenCodeTodoItem(text.Trim(), OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Unknown);
+            return true;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var content = FirstNonBlankOrNull(
+            GetStringProperty(element, "content"),
+            GetStringProperty(element, "title"),
+            GetStringProperty(element, "text"),
+            GetStringProperty(element, "task"),
+            GetStringProperty(element, "todo"));
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return false;
+        }
+
+        var rawStatus = FirstNonBlankOrNull(GetStringProperty(element, "status"), GetStringProperty(element, "state"));
+        var rawPriority = GetStringProperty(element, "priority");
+        var status = ParseTodoStatus(rawStatus);
+        var priority = ParseTodoPriority(rawPriority);
+        item = new OpenCodeTodoItem(content, status, priority)
+        {
+            RawStatus = status == OpenCodeTodoStatus.Unknown ? rawStatus : null,
+            RawPriority = priority == OpenCodeTodoPriority.Unknown ? rawPriority : null,
+        };
+        return true;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement element, string propertyName, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string? GetStringProperty(JsonElement element, string propertyName)
+    {
+        if (!TryGetPropertyIgnoreCase(element, propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null,
+        };
+    }
+
+    private static OpenCodeTodoStatus ParseTodoStatus(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+        {
+            return OpenCodeTodoStatus.Pending;
+        }
+
+        var normalized = new string(status.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return normalized switch
+        {
+            "completed" or "complete" or "done" or "success" => OpenCodeTodoStatus.Completed,
+            "inprogress" or "active" or "running" or "current" => OpenCodeTodoStatus.InProgress,
+            "pending" or "todo" or "open" => OpenCodeTodoStatus.Pending,
+            "cancelled" or "canceled" or "cancel" => OpenCodeTodoStatus.Cancelled,
+            "failed" or "failure" or "error" => OpenCodeTodoStatus.Failed,
+            _ => OpenCodeTodoStatus.Unknown,
+        };
+    }
+
+    private static OpenCodeTodoPriority ParseTodoPriority(string? priority)
+    {
+        if (string.IsNullOrWhiteSpace(priority))
+        {
+            return OpenCodeTodoPriority.Unknown;
+        }
+
+        var normalized = new string(priority.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return normalized switch
+        {
+            "low" => OpenCodeTodoPriority.Low,
+            "medium" or "normal" => OpenCodeTodoPriority.Medium,
+            "high" => OpenCodeTodoPriority.High,
+            _ => OpenCodeTodoPriority.Unknown,
+        };
+    }
+
     private static string FormatTodoSummary(IReadOnlyList<OpenCodeTranscriptTodoLineViewItem> items)
     {
         var completed = items.Count(static item => item.IsCompleted);
@@ -689,6 +912,19 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         }
 
         return "tool";
+    }
+
+    private static string? FirstNonBlankOrNull(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+        }
+
+        return null;
     }
 
     private static bool IsTodoWriteToolName(string? toolName)

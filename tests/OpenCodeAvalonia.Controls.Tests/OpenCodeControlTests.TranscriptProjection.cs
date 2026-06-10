@@ -62,16 +62,21 @@ public sealed partial class OpenCodeControlTests
             var tool = ReadProperty<object>(toolBlock, "Tool");
             Assert.StartsWith("Todos — 0/5 todos — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
             Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
+            var collapsedTodoView = ReadProperty<object>(tool, "TodoDetails");
+            Assert.Equal("# Todos", ReadProperty<string>(collapsedTodoView, "HeaderText"));
+            Assert.Contains("# Todos", VisibleText(window));
+            Assert.Contains("[•] Inspect task progress", VisibleText(window));
             var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             Assert.True(toolToggle.Focusable);
             Assert.Equal("Todos — 0/5 todos — Running; collapsed", AutomationProperties.GetName(toolToggle));
-            Assert.Equal("Press Enter or Space to show or hide original tool details.", AutomationProperties.GetHelpText(toolToggle));
+            Assert.Equal("Read-only todo list is visible. Press Enter or Space to show or hide original tool details.", AutomationProperties.GetHelpText(toolToggle));
             toolToggle.Focus();
             await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
             toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await WaitForLayoutAsync(2);
             Assert.True(ReadProperty<bool>(tool, "IsExpanded"));
             Assert.Equal("Todos — 0/5 todos — Running; expanded", AutomationProperties.GetName(toolToggle));
+            Assert.Equal(1, VisibleText(window).Count(text => string.Equals(text, "# Todos", StringComparison.Ordinal)));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal("# Todos", ReadProperty<string>(todoView, "HeaderText"));
             Assert.Equal(["[•] Inspect task progress", "[ ] Run controls tests", "[ ] Resolve blocker (failed)", "[ ] Cancel obsolete task (cancelled)", "[ ] Classify raw status (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
@@ -95,6 +100,204 @@ public sealed partial class OpenCodeControlTests
             Assert.StartsWith("Todos — 1/2 todos — Running", ReadProperty<string>(updatedTool, "Header"), StringComparison.Ordinal);
             var updatedTodoView = ReadProperty<object>(updatedTool, "TodoDetails");
             Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests"], ReadProperty<IEnumerable<object>>(updatedTodoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoWriteParsesOwnInputPayloadBeforeLiveFallbackAndShowsCollapsedList()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Plan from tool payload")]),
+                CreateTestMessage("msg-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)
+                {
+                    Input = """
+                    {"todos":[{"content":"Inspect task progress","status":"completed"},{"content":"Run controls tests","status":"in_progress"},{"content":"Update docs","status":"pending"}]}
+                    """,
+                }]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Stale live todo should not replace payload", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
+            Assert.Equal("Todos — 1/3 todos — Running", ReadProperty<string>(tool, "Header"));
+            Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
+            var todoView = ReadProperty<object>(tool, "TodoDetails");
+            Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests", "[ ] Update docs"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+            Assert.Contains("# Todos", VisibleText(window));
+            Assert.Contains("[✓] Inspect task progress", VisibleText(window));
+            Assert.DoesNotContain("Stale live todo should not replace payload", VisibleText(window));
+
+            var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(tool, "IsExpanded"));
+            Assert.Equal(1, VisibleText(window).Count(text => string.Equals(text, "# Todos", StringComparison.Ordinal)));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoWriteEmptyPayloadSuppressesLiveFallback()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Empty tool payload")]),
+                CreateTestMessage("msg-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo-empty", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)
+                {
+                    Input = "{\"todos\":[]}",
+                }]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Live fallback should not attach", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
+            Assert.Equal("Todos — 0/0 todos — Running", ReadProperty<string>(tool, "Header"));
+            Assert.False(ReadProperty<bool>(tool, "HasTodoDetails"));
+            var todoView = ReadProperty<object>(tool, "TodoDetails");
+            Assert.Empty(ReadProperty<IEnumerable<object>>(todoView, "Items"));
+            Assert.DoesNotContain("Live fallback should not attach", VisibleText(window));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptHistoricalTodoWriteUsesOwnDetailsPayloadInsteadOfLaterLiveTodoItems()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completedMetadata = new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-1) };
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("First turn")]),
+                CreateTestMessage("msg-todo-old", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo-old", "todowrite", OpenCodeToolStatus.Completed, "Update todos", null, null)
+                {
+                    Details = new Dictionary<string, string>
+                    {
+                        ["payload"] = "{\"todos\":[{\"content\":\"Historical complete\",\"status\":\"completed\"},{\"content\":\"Historical blocked\",\"status\":\"blocked-upstream\"}]}",
+                    },
+                }], completedMetadata),
+                CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn without todo write")]),
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Fresh live item must not copy into history", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var priorAssistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-todo-old");
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(priorAssistant)), "Tool");
+            Assert.Equal("Todos — 1/2 todos — Completed", ReadProperty<string>(tool, "Header"));
+            var todoView = ReadProperty<object>(tool, "TodoDetails");
+            Assert.Equal(["[✓] Historical complete", "[ ] Historical blocked (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
+            Assert.Contains("[✓] Historical complete", VisibleText(window));
+            Assert.DoesNotContain("Fresh live item must not copy into history", VisibleText(window));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptNonTodoToolsDoNotParseTodoShapedPayloads()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Use tools")]),
+                CreateTestMessage("msg-generic", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-bash", "bash", OpenCodeToolStatus.Running, "Inspect", null, null)
+                {
+                    Input = "{\"todos\":[{\"content\":\"Generic should stay summary-only\",\"status\":\"completed\"}]}",
+                }]),
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", null, null)
+                {
+                    Input = "{\"todos\":[{\"content\":\"Task should stay title-only\",\"status\":\"completed\"}]}",
+                }]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var genericTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-generic"))), "Tool");
+            var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-task"))), "Tool");
+            Assert.Equal("Tool — bash: Inspect — Running", ReadProperty<string>(genericTool, "Header"));
+            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.False(ReadProperty<bool>(genericTool, "HasTodoDetails"));
+            Assert.False(ReadProperty<bool>(taskTool, "HasTodoDetails"));
+            Assert.DoesNotContain("# Todos", VisibleText(window));
+            Assert.DoesNotContain("Generic should stay summary-only", VisibleText(window));
+            Assert.DoesNotContain("Task should stay title-only", VisibleText(window));
 
             window.Close();
             await fakeSession.DisposeAsync();

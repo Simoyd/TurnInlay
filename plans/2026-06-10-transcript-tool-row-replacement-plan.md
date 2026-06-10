@@ -18,8 +18,9 @@ The desired default transcript experience is:
 - A normal tool row renders as the compact tool-usage doodad for that tool call.
 - A `task`/subagent row renders as the compact task/subagent doodad for that tool call.
 - The row is collapsed/compact by default when it first appears.
-- Clicking the compact doodad expands to reveal the old detailed data for that same row.
-- The old detail content remains available, but it is never expanded by default.
+- A collapsed `todowrite` doodad shows the whole read-only todo list for that tool call when row-local or deterministically attached live todo data exists.
+- Clicking the compact doodad expands to reveal only the old raw tool detail data for that same row; it does not duplicate the pretty todo list inside the expansion.
+- Subagent/task live progress beyond title/status is deferred; `task` doodads stay compact title/status rows backed by deterministic lifecycle facts.
 
 ## User Observation That Triggered This Plan
 
@@ -96,8 +97,8 @@ Synthesized defaults and decisions:
 - Preserve one source `OpenCodeToolMessagePart` to one transcript row/doodad, retaining message order, nested `Working`/compaction placement, and existing expansion-key identity.
 - Reuse stable tool expansion keys so operator-chosen expansion state still round-trips, but change the no-override default to collapsed for every replacement row, including pending/running rows.
 - Keep public Core/runtime/control contracts unchanged unless implementation proves an unavoidable reusable contract gap.
-- Treat session-level `TodoItems` as current/live session state, not guaranteed per-tool-call history. Every `todowrite` part still gets a compact todo doodad; attach live todo list detail only to the single deterministically current/latest mapped `todowrite` row.
-- Always preserve old tool input/output/detail data behind expansion. Do not duplicate the same live todo list across multiple historical completed `todowrite` rows.
+- Treat session-level `TodoItems` as current/live session state, not guaranteed per-tool-call history. Every `todowrite` part still gets a compact todo doodad; parse row-local payloads first, including parseable empty `todos: []` arrays, and attach live todo list detail only to the single deterministically current/latest mapped `todowrite` row when row-local payload data is absent or unparseable.
+- Always preserve old tool input/output/detail data behind expansion. Do not duplicate the pretty todo list in the expansion, and do not duplicate the same live todo list across multiple historical completed `todowrite` rows.
 - Render `task`/subagent doodads only when deterministic lifecycle facts match the source tool row. If facts are absent, delayed, mismatched, or ambiguous, render that same `task` source part as a generic compact tool doodad rather than hiding it.
 - Use task lifecycle data that includes finished states, not the current active-only activity supplement helper, because completed task/subagent rows must remain doodads.
 - Suppress or remove `oca-todos:` and `oca-activity:` transcript supplement rows when replacement rendering covers the relevant source rows. Do not keep generic activity fallback rows by default.
@@ -148,8 +149,8 @@ Brief defaults from max-confidence review:
 ## Acceptance Criteria
 
 - A transcript with four `todowrite` tool parts shows four compact todo doodads, not four old `todowrite` rows plus one extra `# Todos` bubble.
-- A `todowrite` doodad is collapsed/compact by default.
-- Clicking a `todowrite` doodad expands to reveal the old detail data and any deterministically associated todo list/details for that tool call.
+- A `todowrite` doodad is collapsed/compact by default and shows the whole read-only todo list in that collapsed card when todo data exists.
+- Clicking a `todowrite` doodad expands to reveal only the old raw tool detail data for that tool call; it does not render a second pretty todo list.
 - Generic tool calls render as compact tool doodads and are collapsed by default, including pending/running tools.
 - `task` tool calls render as compact task/subagent doodads when deterministic lifecycle facts exist; otherwise they render as generic compact tool doodads rather than disappearing.
 - Running task/subagent/tool rows are visible as replacement doodads during the run.
@@ -186,6 +187,8 @@ Brief defaults from max-confidence review:
 - [x] Replacement rendering implemented.
 - [x] Targeted controls tests added/updated.
 - [x] Automated validation completed and recorded. Focused controls replacement tests, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Speed!=Slow` solution tests passed.
+- [x] Review gap recorded: active plan now reflects the corrected `todowrite` behavior (collapsed full read-only list, expansion shows only old raw tool details, and subagent live progress remains title/status-only for now).
+- [x] Focused review-gap validation passed on 2026-06-10 for parseable empty row-local todo arrays suppressing live fallback, plus diff hygiene.
 
 ## Manual Blocker And Bypass Ledger
 

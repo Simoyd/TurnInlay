@@ -2,15 +2,15 @@
 
 ## Status
 
-- Phase: second review material fixes applied; focused and requested risk validation passed in this lane, fast-suite validation still pending
+- Phase: focused user-correction implementation applied; focused and risk validation passed in this lane, fast-suite validation still pending
 - Last updated: 2026-06-10
 - Current confidence: high for targeted transcript projection fixes; runtime/custom-sidecar artifact validation was not in scope and has not been claimed
-- Next action: coordinator/review lane should inspect the uncommitted implementation and run remaining fast-suite validation before handoff
+- Next action: coordinator/review lane should inspect the uncommitted correction and run any remaining fast-suite validation before handoff
 - Human decisions: none
 
 ## Goal
 
-Implement transcript-only OpenCode CLI/TUI parity for active tool/task/subagent activity and expanded read-only todo output.
+Implement transcript-only OpenCode CLI/TUI parity for active tool/task/subagent activity and collapsed read-only `todowrite` todo output.
 
 ## Scope
 
@@ -44,7 +44,7 @@ Four read-only `investigate`/xhigh review lanes completed:
 
 Synthesis:
 - No human decision is required for the conservative default path.
-- Use normalized live todo data for current-state rendering and use `todowrite` tool parts as transcript anchoring/history evidence.
+- Parse `todowrite` row payloads first for transcript todo rendering; use normalized live todo data only as the current/latest row fallback when row-local data is missing or unparseable.
 - Implement todo/activity as Controls-owned transcript projection/view items; do not broaden Core/runtime public contracts unless implementation proves an explicit reusable gap.
 - Active todo/activity rows must refresh on `TaskProgress` and `ToolActivity` changes; current transcript sync is not enough if it only listens to transcript/state changes.
 - Visible UI implementation is covered by the `UI Affordance Precedent Brief` below. If later implementation proposes new icons, chrome, focusable controls, rows, or layout changes beyond this brief, refresh the brief first.
@@ -55,13 +55,14 @@ None.
 
 ## Resolved Defaults
 
-- **Todo source:** normalized `TodoItems` from task progress route/events are canonical for the current active todo block. `todowrite` tool parts are anchoring/history/de-duplication hints. If current `TodoItems` and tool metadata disagree during active work, prefer live normalized data for the active block.
-- **Anchoring:** if a visible `todowrite` tool part exists in the active turn, anchor the `# Todos` block there. Otherwise anchor it at the current active assistant/tail location after the latest user prompt.
-- **Update policy:** maintain one stable expanded todo block per active turn/tool-call context and update it in place. Freeze it when a new user turn/session starts. Do not append a new block for every `todo.updated` event.
+- **Todo source:** each `todowrite` source row parses its own tool payload first, especially `OpenCodeToolMessagePart.Input` JSON shaped as `{ "todos": [...] }`, with details/output JSON as secondary row-local sources. Historical rows use only their own payload and never borrow live normalized `TodoItems`. The current/latest deterministic `todowrite` row uses live normalized `TodoItems` only as a fallback/live-update source when its row-local payload is absent or unparseable.
+- **Anchoring:** render todo content on the single source-row `todowrite` doodad. Do not create a separate `oca-todos:` message or fallback transcript row when no source row exists.
+- **Update policy:** keep the full read-only todo list visible while the `todowrite` doodad is collapsed; the disclosure caret toggles only the old raw tool details and must not duplicate the todo list inside the expanded raw-detail bubble. Freeze historical source-row payload rendering across new turns/session reset. Do not append a new block for every `todo.updated` event.
 - **De-duplication:** use deterministic list fingerprints from ordered todo content/status/priority/raw values to avoid duplicate blocks when both tool metadata and `TodoItems` describe the same list. Suppress a same-fingerprint new-turn block only when the new turn has no explicit visible/mapped `todowrite` anchor or equivalent fresh current-turn signal; a fresh anchored `todowrite` turn may render the same list again because it is deliberate current-turn evidence.
 - **Status rendering:** `Completed` -> `[✓]`; `InProgress` -> `[•]`; `Pending` -> `[ ]`; `Cancelled`, `Failed`, and `Unknown` -> `[ ]` plus visible or automation/help status text so they do not silently masquerade as ordinary pending.
 - **Activity cadence:** show one compact stable current-work row per active tool call or deterministic session-bound task key. Update it in place for pending/running work; do not append rows for SSE/timer/spinner ticks.
 - **Task/subagent rows:** use deterministic parent `task` tool parts plus `SessionBoundTasks`/child lifecycle facts. If identity is ambiguous, render a generic active tool row or nothing; do not invent fake subagent lifecycle.
+- **Non-todowrite tools:** generic tools remain summary-only, even if their payloads are todo-shaped. Task/subagent doodads stay title/status-only and do not render live subagent progress or todo lists.
 - **Feature gates:** reuse existing task-progress capability/display gates such as `SupportsTaskProgress` and `ShowTaskProgress`; do not add a public toggle for this lane.
 - **Surface area:** keep Avalonia-specific rendering in `src/OpenCodeAvalonia.Controls`; avoid new Core DTOs or Runtime APIs unless required by an observed contract gap.
 
@@ -123,17 +124,20 @@ None.
 
 1. Add Controls-owned transcript projection/view items for read-only todo blocks and active activity rows.
 2. Wire transcript projection refresh to task-progress and tool-activity changes, not just transcript/state/capability changes.
-3. Anchor todo blocks to `todowrite` tool parts when present; otherwise anchor to the active assistant/tail row.
+3. Render todo lists on `todowrite` source rows only; do not add fallback todo transcript rows when no source row exists.
 4. Maintain in-place active block/row updates keyed by active turn/tool-call/session-bound task identity.
 5. Freeze completed active-turn todo blocks on new user turn/session reset; clear transient activity rows on completion/reset/rebind.
 6. Keep all prompt editor/composer, session menu/top todo dropdown, and host shell behavior untouched.
 
 ## Acceptance Criteria
 
-- Expanded `# Todos` block appears in transcript without opening or depending on the session menu.
+- Collapsed `todowrite` doodads show the full read-only `# Todos` list without opening or depending on the session menu.
 - Todo statuses render read-only with the bracket markers/defaults above.
 - No `CheckBox`, edit button, reorder affordance, completion action, or focusable todo control appears in the transcript block.
 - Task-progress-only todo updates refresh the transcript block.
+- The raw-details expansion does not duplicate the visible todo list.
+- Historical `todowrite` rows use their own payloads independently from later live `TodoItems`.
+- Todo-shaped generic and task/subagent payloads are not parsed as todo lists.
 - Tool-activity-only updates refresh active transcript activity rows.
 - Both `todowrite` evidence and live `TodoItems` do not create duplicate todo blocks for the same active list.
 - Active tool/task/subagent rows render in transcript and do not affect prompt editor controls.
@@ -158,7 +162,7 @@ None.
 
 - [x] Captured user constraint: transcript-only lane; do not touch prompt editor.
 - [x] Captured user constraint: do not route this lane through session menu/top pop-down todo work.
-- [x] Captured parity target: expanded transcript `# Todos` block.
+- [x] Captured parity target: source-row collapsed transcript `# Todos` list.
 - [x] Max-confidence review lanes completed.
 - [x] Implementation plan refined after max-confidence synthesis.
 - [x] UI Affordance Precedent Brief captured for the supported pattern.
@@ -167,6 +171,10 @@ None.
 - [x] Review-requested fixes applied for fingerprint-based stale todo suppression, synthetic-tail empty assistant suppression, and hidden work-boundary todo anchoring.
 - [x] Second-review material fixes applied for frozen todo task-progress gates, queued follow-up turn-boundary handling, and same-fingerprint fresh `todowrite` turns.
 - [x] Regression tests added for frozen gate suppression, queued follow-up active-turn anchoring, and same-fingerprint fresh `todowrite` rendering.
+- [x] User correction implemented so `todowrite` doodads render full collapsed read-only todo lists from source-row payloads before allowed live fallback, while generic/task rows remain summary/title-only and raw expansion does not duplicate the list.
+- [x] User-correction focused validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptTodoWriteToolRendersCompactTodoDoodadAndUpdatesInPlace|FullyQualifiedName~TranscriptTodoWriteParsesOwnInputPayloadBeforeLiveFallbackAndShowsCollapsedList|FullyQualifiedName~TranscriptHistoricalTodoWriteUsesOwnDetailsPayloadInsteadOfLaterLiveTodoItems|FullyQualifiedName~TranscriptNonTodoToolsDoNotParseTodoShapedPayloads|FullyQualifiedName~TranscriptTodoWriteLiveDetailsDoNotAttachToPriorCompletedRowAfterNewTurnWithoutTodoWrite|FullyQualifiedName~TranscriptMultipleCompletedTodoWritesRenderCompactDoodadsWithoutStandaloneTodoBlock|FullyQualifiedName~TranscriptTaskReplacementRequiresDeterministicChildLifecycle"`.
+- [x] User-correction risk validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`.
+- [x] User-correction diff hygiene passed on 2026-06-10: `git diff --check`.
 - [x] Focused second-review validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptTodoBlocksObeyTaskProgressGateAfterFreeze|FullyQualifiedName~TranscriptTodoBlockIgnoresQueuedFollowUpAsActiveTurnBoundary|FullyQualifiedName~TranscriptTodoBlockRendersFreshTodoWriteTurnWithSameFingerprint"`.
 - [x] Requested risk validation passed on 2026-06-10: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll"`.
 - [x] Diff hygiene passed on 2026-06-10: `git diff --check`.

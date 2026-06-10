@@ -480,6 +480,26 @@
                               <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Header}" TextTrimming="CharacterEllipsis" />
                             </Grid>
                           </Button>
+                          <Border x:Name="ToolTodoDetails"
+                                  IsVisible="{Binding Tool.HasTodoDetails}"
+                                  Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}"
+                                  Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}"
+                                  BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}"
+                                  automation:AutomationProperties.Name="{Binding Tool.TodoDetails.AutomationName}"
+                                  automation:AutomationProperties.HelpText="{Binding Tool.TodoDetails.AutomationHelpText}">
+                            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding Tool.TodoDetails}">
+                              <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding HeaderText}" />
+                              <ItemsControl ItemsSource="{Binding Items}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="controls:OpenCodeTranscriptTodoLineViewItem">
+                                    <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" automation:AutomationProperties.HelpText="{Binding AutomationHelpText}" />
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                          </Border>
                            <Border x:Name="ToolDetailBubble" IsVisible="{Binding Tool.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#1E2A38" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <Grid IsVisible="{Binding Tool.HasTitle}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
@@ -494,26 +514,6 @@
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
                               <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Border x:Name="ToolTodoDetails"
-                                    IsVisible="{Binding Tool.HasTodoDetails}"
-                                    Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}"
-                                    Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}"
-                                    BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}"
-                                    automation:AutomationProperties.Name="{Binding Tool.TodoDetails.AutomationName}"
-                                    automation:AutomationProperties.HelpText="{Binding Tool.TodoDetails.AutomationHelpText}">
-                              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding Tool.TodoDetails}">
-                                <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding HeaderText}" />
-                                <ItemsControl ItemsSource="{Binding Items}">
-                                  <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="controls:OpenCodeTranscriptTodoLineViewItem">
-                                      <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" automation:AutomationProperties.HelpText="{Binding AutomationHelpText}" />
-                                    </DataTemplate>
-                                  </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                              </StackPanel>
-                            </Border>
                             <StackPanel IsVisible="{Binding Tool.HasPatchProgress}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Patch progress" />
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}" DataContext="{Binding Tool.PatchProgress}" automation:AutomationProperties.Name="Patch progress details">
