@@ -2,35 +2,35 @@
 
 ## Status
 
-- Phase: implementation lane in progress; product/test/docs edits applied but not handed off by commit in this lane
+- Phase: corrective planning after manual UX feedback; no corrective implementation authorized in this turn
 - Last updated: 2026-06-10
-- Current confidence: high for the source-level diagnosis and implementation seam; manual GUI confirmation not run or authorized
-- Next action: hand off uncommitted implementation for the later commit/validation lane
-- Implementation: authorized on 2026-06-10 for active-only child-task menu projection in the assigned task worktree
+- Current confidence: high that commit `599d55c` solved the duplicate-history symptom by removing the wrong affordance; manual feedback shows it lost required navigation from the pane menu
+- Next action: run max-confidence review on the corrective plan before implementation
+- Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks`, but should not be merged as-is; next implementation should preserve navigation by making task tools and transcript task details open their child sessions
 
 ## Goal
 
-Investigate why the session menu at the top of a pane continues to show child tasks after their output has already been rendered, and determine how a later implementation should clear completed/outputted child tasks from that menu so the menu shows only active child tasks.
+Investigate why the session menu at the top of a pane continues to show child tasks after their output has already been rendered, then correct the UX so active task/tool indicators provide child-session navigation without duplicating a separate active-child list or removing required session navigation.
 
 ## User Request Interpretation
 
 - "Session menu at the top of the pane" likely refers to the current pane/header session or todo/task menu in the Zellij SampleHost chrome.
 - "Like child tasks" is interpreted as OpenCode child task/tool-call entries shown for the parent pane/session.
-- Desired behavior: once a child task has produced/rendered its output and is no longer active, it should be removed from the top-pane menu/list; active/running child tasks should remain visible.
-- Initial 2026-06-10 turn was investigation/planning only; a later implementation lane is now authorized for the bounded active-child-task menu fix in this same task worktree.
+- Desired behavior after manual feedback: avoid duplicate active task lists, but keep child-session navigation available from the active task/tool affordance and from expanded transcript task details.
+- Initial 2026-06-10 turn was investigation/planning only; the later active-child-task menu implementation was committed as `599d55c` but is now superseded by this corrective plan after manual feedback.
 
 ## Scope
 
 - Inspect source, tests, docs, and existing plans relevant to the pane-top menu and child task projection.
 - Identify the current data source for menu entries, active/completed task status semantics, and where clearing/filtering should happen.
-- Implement the bounded reusable-control fix so the built-in menu uses active normalized session-bound tasks without pruning cumulative child-session outputs.
+- Record the corrective plan after manual UI feedback: do not keep a duplicate `Active child tasks` menu section; make task tool affordances navigable when a child session is known and add explicit transcript task navigation.
 - Record nuances, risks, validation evidence, and ledgers.
 - Keep this plan current with findings and implementation state.
 
 ## Out Of Scope
 
 - SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control menu projection.
-- New visible UI chrome, iconography, layout, or affordance changes beyond the already-approved `Active child tasks` menu wording/automation for this implementation slice.
+- New icons, new shell chrome, SampleHost pane redesign, or duplicate active-child task lists.
 - Runtime sidecar changes or live sidecar proof.
 - GUI/manual app launch.
 - Pushing, merging, or task-worktree cleanup.
@@ -73,6 +73,55 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Focused validation `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionMenu"` failed once on a child-session ordering assertion, the assertion was narrowed to ordered set compatibility, and the rerun passed 8/8 tests.
 - 2026-06-10: Review follow-up fixed active menu sync to consume the same normalized/fail-closed session-bound task snapshot that backs public `SessionBoundTasks`, so ambiguous multiple-child task keys produce no menu/public entries and duplicate same-child lifecycle rows produce one menu/public entry.
 - 2026-06-10: Focused validation after the normalized active-menu fix passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionMenu"` (Passed: 10, Failed: 0, Skipped: 0).
+- 2026-06-10: Implementation was committed as `599d55c` (`fix: show active child tasks in session menu`), then manual UI feedback showed the design removed/replaced the clickable child-session navigation affordance the user still needs.
+- 2026-06-10: Corrective direction agreed in conversation: avoid separate duplicate active task and tool lists; make task tools clickable when they map to child sessions; add an explicit `Open child session` action in expanded transcript task details.
+
+## Corrective Plan After Manual UX Feedback
+
+### Problem With Commit `599d55c`
+
+- The implementation replaced the visible cumulative `Child sessions` navigation section with a separate `Active child tasks` section.
+- In the manual UI screenshot, active `task` tool details are visible in the transcript and the menu still shows `Active tools` chips, but there is no obvious clickable child-session navigation from those chips.
+- The result removes the user's practical way to click into active child sessions from the pane menu/status area.
+- Do not merge `599d55c` as-is without a corrective follow-up.
+
+### Corrected UX Direction
+
+- Keep a single active status surface: `Active tools`.
+- Make active `task` tool chips clickable when they have a deterministic `OpenCodeSessionBoundTask.ChildSession` navigation target.
+- Do not add or keep a separate `Active child tasks` section; subagent/child tasks are already represented as `task` tools, so the duplicate list adds confusion.
+- Non-`task` tools remain status-only/non-navigation unless they later gain a real navigation target.
+- If a running task does not yet have a child session id/reference, show it as a normal status chip but not as a navigation affordance.
+- Preserve cumulative child-session data and public outputs for compatibility/recovery/history. Whether to show a historical `Child sessions` section in the same flyout should be decided during max-confidence review; the corrected minimum is that task chips and transcript details provide navigation.
+- Add an explicit `Open child session` action in expanded transcript task details near the call id/title/status metadata when the task has a child session reference.
+- Prefer an explicit action over making only the call id clickable, because it is more discoverable, has a larger target, and can carry clear automation/help text.
+
+### Corrective Implementation Handoff
+
+1. Rework or revert the `Active child tasks` flyout section from `599d55c` so the menu does not show duplicate active task and tool lists.
+2. Join active tool chips to the normalized session-bound task snapshot by stable task key/tool call id.
+3. Add navigation command/metadata to task tool chips only when the joined task has a child session reference.
+4. Keep current visual density: no new icons, no new rows, no shell-pane redesign.
+5. Add transcript task-detail action `Open child session` for any task detail with a deterministic child session target, including completed historical tasks where available.
+6. Preserve navigation event behavior and source compatibility unless max-confidence review identifies a stronger source-name requirement.
+7. Preserve cumulative `ChildSessions`, `VisibleChildSessions`, and `ChildSessionsChanged` unless explicitly changed by a reviewed public-contract decision.
+8. Update docs/tests to state that task tool chips and transcript task details are child-session navigation entry points.
+
+### Corrective Tests To Plan
+
+- Active `task` chip with known child session is clickable and raises `SessionNavigationRequested` for that child session.
+- Active `task` chip without known child session remains visible but does not navigate and has non-misleading automation/tooltip state.
+- Non-`task` active tool chip remains status-only.
+- Completed transcript task detail with known child session shows `Open child session` and raises navigation.
+- Transcript task detail without known child session does not show the action.
+- No duplicate active-child list is present when `Active tools` already contains the task.
+- Cumulative `ChildSessions` / `ChildSessionsChanged` remain intact.
+- Ambiguous/mismatched task/session facts fail closed for navigation.
+
+### Human Decisions For Max-Confidence Review
+
+- Decide whether the historical `Child sessions` section should remain visible as a separate history/navigation list, or whether all visible navigation should move to task chips plus transcript task details. Recommended default for review: remove the duplicate active-only section, keep underlying cumulative APIs, and only keep historical `Child sessions` UI if it has a clearly distinct non-active label/role.
+- Decide final visible wording and automation for clickable task chips. Recommended default: keep chip text as existing `task Running`; add tooltip/help like `Open child session` only when navigable.
 
 ## Max-Confidence Review Round
 
@@ -159,9 +208,9 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - **Existing public API expectations:** `OpenCodeControl.ChildSessions` and `ChildSessionsChanged` should remain cumulative compatibility surfaces unless a separate public contract change is explicitly approved.
 - **Ambiguity in user wording:** if the user meant the `Active tools` section rather than `Child sessions`, the implementation target changes from menu child-session projection to upstream status convergence. Manual screenshot/telemetry would help confirm, but the source-level likely culprit for persistent child buttons is the child-session menu.
 
-## Future Implementation Sketch
+## Superseded Implementation Sketch From `599d55c`
 
-Implementation was later authorized for the bounded active-child-task menu slice.
+Implementation was later authorized for the bounded active-child-task menu slice, but manual UI feedback superseded this direction because it created duplicate active surfaces and removed the navigation affordance the user expected.
 
 Recommended smallest coherent implementation:
 
@@ -174,8 +223,11 @@ Recommended smallest coherent implementation:
 7. If the menu button still raises `SessionNavigationRequested`, pass the session-bound task's `ChildSession` as the navigation target and preserve source `child-session` unless public contract review accepts a more specific source value.
 8. Avoid any SampleHost-only workaround; every pane uses the reusable `OpenCodeControl` menu.
 
+Do not use this section as the next implementation plan except as historical context for what needs to be reworked or reverted.
+
 ## Validation Plan For Future Implementation
 
+- For the corrective implementation, prioritize the `Corrective Tests To Plan` section above.
 - Add focused control tests proving:
    - active session-bound child task appears in the session menu;
    - completed session-bound child task with output is not visible in the menu;
@@ -214,7 +266,10 @@ Recommended smallest coherent implementation:
 - [x] Added focused implementation tests for active shown, completed/error hidden, raw child-session hidden, ambiguous different-child task key hiding, duplicate same-child de-duplication, cumulative compatibility, overflow wording/count, transition clearing, and navigation source preservation.
 - [x] Updated durable docs for visible menu semantics.
 - [x] Run focused validation and record exact results in this implementation lane.
-- [ ] Later lane: perform final validation/handoff commit if safe; this lane was explicitly instructed not to commit.
+- [x] Later lane: performed final validation/handoff commit for `599d55c`.
+- [x] Recorded manual UX feedback that `599d55c` removed/replaced required child-session navigation.
+- [x] Recorded corrective plan: clickable task tools plus explicit transcript `Open child session`, no duplicate active-child list.
+- [ ] Later lane: run max-confidence review on corrective plan before implementation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -222,3 +277,5 @@ Recommended smallest coherent implementation:
 - No runtime sidecar or provider credentials required for this investigation.
 - Product/sample/test implementation is now authorized for the active-only menu scope only.
 - Visible label, automation text, chrome, or affordance wording changes were unblocked by the UI Affordance Precedent Brief supplied in the implementation prompt; no new icons/chrome/control slots were added.
+- Commit `599d55c` is a local handoff commit but is not approved for merge as-is after manual feedback.
+- Corrective implementation is not authorized in this plan-update turn; only Markdown planning was requested.
