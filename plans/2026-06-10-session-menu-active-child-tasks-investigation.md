@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: corrective implementation completed in assigned task worktree; handoff commit remains later-lane/out of scope
+- Phase: corrective implementation committed, but manual live validation still fails; next task is diagnostics planning/investigation
 - Last updated: 2026-06-10
 - Current confidence: high that commit `599d55c` solved the duplicate-history symptom by removing the wrong affordance; manual feedback shows it lost required navigation from the pane menu
-- Next action: hand off uncommitted corrective implementation for the later commit/broader-validation lane
-- Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks`, but should not be merged as-is; the corrective implementation removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details
+- Next action: after compaction, investigate what diagnostics/debug-host support is needed to capture live task/session projection data without turning Zellij SampleHost into the diagnostic surface
+- Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
 
@@ -82,6 +82,77 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Focused validation first used an over-narrow class-name filter that matched no tests, then a corrective focused run failed once on session replacement without `ResetAsync`; the test was corrected to use the control reset path before reassignment.
 - 2026-06-10: Focused corrective validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ActiveTaskChip|FullyQualifiedName~SessionMenuDoesNotRenderDuplicate|FullyQualifiedName~NavigableActiveTaskChip|FullyQualifiedName~TranscriptTaskDetail"` (Passed: 12, Failed: 0, Skipped: 0).
 - 2026-06-10: Remaining focused validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ActiveToolsRemainSingleSurface|FullyQualifiedName~NonTaskActiveToolChip|FullyQualifiedName~LateChildSessionTargetArrival|FullyQualifiedName~ChildSessionsChangedPublishes"` (Passed: 5, Failed: 0, Skipped: 0) and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows"` (Passed: 1, Failed: 0, Skipped: 0).
+- 2026-06-10: Handoff commit `530621c` (`fix: navigate from active task tools`) created after focused validation and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed.
+- 2026-06-10: User manually ran the task worktree branch and reported active `task Running` chips are still not clickable and expanded transcript task details still do not show `Open child session`.
+- 2026-06-10: Source-level advice concluded this means live `ToolActivities` / transcript task rows exist, but the deterministic `SessionBoundTasks` navigation target is not being produced or joined for real runtime data.
+
+## Live Manual Validation Failure And Next Diagnostics Task
+
+### Current Live Symptom
+
+- The app was manually run from the task worktree branch path, not from protected-root `dev`.
+- The pane menu shows `Active tools` with `task Running` chips.
+- Those chips are not clickable/navigable.
+- Expanded transcript task details do not show the `Open child session` action.
+- Therefore the UI is rendering active tool/task facts, but the child-session navigation target is not reaching either the chip projection or transcript detail decoration.
+
+### Current Likely Root Cause
+
+- Corrective commit `530621c` deliberately uses normalized/fail-closed `SessionBoundTasks` as the only navigation authority.
+- In live data, `SessionBoundTasks` is likely empty or losing the running task during normalization/join.
+- The tests were too idealized: they proved the UI behaves when deterministic session-bound task data exists, but did not prove that real sidecar/runtime snapshots produce that data.
+- Suspect mismatch points:
+  - child session metadata may exist only in `Capabilities.ChildSessions`, not in `ChildTaskLifecycles` with the exact source message/tool call fields expected by `ProjectSessionBoundTasks`;
+  - live `ToolActivities` may update independently from transcript task parts, so active chips appear while the transcript/lifecycle join cannot resolve;
+  - lifecycle status and transcript tool status may diverge while running, causing the strict status-equality check to drop the task;
+  - source message id or tool call id may differ between live child-session references, lifecycle records, transcript tool parts, and tool activities;
+  - late child-session facts may arrive on a path that updates active chips but not normalized session-bound task targets.
+
+### Diagnostics Goal For Next Task
+
+Determine what data is present in a real running subagent/task scenario and where the normalized child-session navigation target disappears, without converting Zellij SampleHost into a diagnostic product surface.
+
+### Preferred Diagnostic Surface To Investigate
+
+- Prefer DebugHost if it can reproduce an OpenCode task/subagent tool call with the same reusable `OpenCodeControl` and runtime path.
+- Reason: the bug appears inside the reusable control/runtime/session projection seam, not in Zellij-specific pane orchestration.
+- If DebugHost cannot trigger/observe foreground subagent `task` tools with child sessions, the fallback should be a temporary repo-local diagnostic path that can be operator-run manually, but the plan should still avoid making Zellij SampleHost the canonical diagnostic UI.
+- Any diagnostic UI/logging should be development-only, off by default, and should not expose provider credentials, auth headers, full prompts, or full outputs by default.
+
+### Data Needed From One Live Running Task
+
+Capture a redacted snapshot at the moment the menu shows `task Running` but navigation is absent:
+
+1. `OpenCodeControl.ActiveToolActivityChips`: tool name, status, source message id if any, tool call id, `CanOpenChildSession`, child session id if any.
+2. `OpenCodeControl.SessionBoundTasks`: parent session id, source message id, tool call id, status, child session id, child parent id, child source message id, child source tool call id.
+3. `IOpenCodeSession.ToolActivities`: tool name, status, call id.
+4. Transcript task tool parts from `IOpenCodeSession.Messages`: message id, tool name, call id, status, title, and whether the part is active.
+5. Child task lifecycle facts, if exposed at the control/runtime seam: parent session id, source message id, tool call id, status, child session id, child source message/tool fields.
+6. `IOpenCodeSession.Capabilities.ChildSessions`: session id, parent session id, source message id, source tool call id, title/display title.
+7. Transcript rendered task details: message id, call id, status, `CanOpenChildSession`, child session target id if any.
+
+### Diagnostic Design Constraints
+
+- Redact by default: no full prompt text, no full tool input/output, no environment variables, no auth tokens, no headers, no provider account details.
+- Prefer IDs, statuses, counts, and boolean join results.
+- Include enough join diagnostics to explain failure, for example: `toolActivity matched transcript part`, `matched lifecycle`, `matched child session`, `dropped because status mismatch`, `dropped because source id mismatch`, `dropped because ambiguous`, `dropped because missing child session id`.
+- Diagnostic capture should be operator-triggered, not continuously noisy.
+- Output should be copyable text or a local ignored artifact path under the assigned worktree/artifacts route if implemented later.
+- Manual GUI launch remains operator-owned; agents should not run DebugHost/Zellij GUI unless explicitly authorized for that exact launch.
+
+### Questions For The Next Investigation
+
+1. Can DebugHost initiate a real task/subagent call path that creates child sessions, or is this only reproducible in the Zellij SampleHost/operator workflow?
+2. Is the navigation target missing because `ChildTaskLifecycles` is absent, because `SessionBoundTasks` normalization drops it, or because view-model decoration does not receive it?
+3. Does real runtime data have enough stable metadata to join by source message id + tool call id, or do we need a conservative fallback from `Capabilities.ChildSessions`?
+4. Is strict status equality between lifecycle and transcript tool part too strict for live running tasks?
+5. What is the minimal diagnostic hook that can answer these questions without becoming product UI?
+
+### Handoff Recommendation
+
+- Do not attempt another navigation fix until live diagnostic data is captured.
+- Start the next task with read-only/design investigation of DebugHost capability and existing diagnostics/logging seams.
+- Then plan a small diagnostics-only implementation if needed, likely under DebugHost or a dev-only control diagnostic export surface, with clear redaction and manual-run instructions.
 
 ## Corrective Plan After Manual UX Feedback
 
@@ -327,6 +398,9 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Added focused corrective tests for duplicate-section removal, chip navigation/non-navigation, non-task status-only chips, ambiguous/mismatched fail-closed behavior, late target arrival, completed/error transcript navigation, no-target transcript omission, render-cache/session-switch behavior, and cumulative outputs.
 - [x] Updated durable docs for corrected child-session navigation behavior.
 - [x] Ran focused corrective validation and recorded exact results.
+- [x] Committed corrective implementation as `530621c` after focused and fast-suite validation.
+- [x] Recorded manual live validation failure on the task branch: active task chips are visible but not clickable, and transcript task details do not show `Open child session`.
+- [x] Recorded next-task diagnostics goal: determine what DebugHost/control/runtime data capture is needed to inspect real task/tool/session joins without turning Zellij SampleHost into a diagnostics surface.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -336,3 +410,5 @@ Do not use this section as the next implementation plan except as historical con
 - Visible label, automation text, chrome, or affordance wording changes were unblocked by the UI Affordance Precedent Brief supplied in the implementation prompt; no new icons/chrome/control slots were added.
 - Commit `599d55c` is a local handoff commit but is not approved for merge as-is after manual feedback.
 - Corrective visible UI implementation is unblocked by the UI Affordance Precedent Brief Addendum above, but manual GUI/accessibility validation remains not run unless explicitly authorized.
+- Commit `530621c` is a local handoff commit with passing source tests but live manual behavior is still incomplete; do not treat it as user-accepted until diagnostics explain the missing real navigation targets.
+- Next task may require operator-run DebugHost or app capture; agent-run GUI launch remains blocked unless explicitly authorized for that exact launch.
