@@ -147,15 +147,18 @@
       </Border>
       </StackPanel>
 
-       <Button x:Name="TaskProgressPanel"
-               Classes="ocaChrome taskProgressPanel"
-               Grid.Row="1"
-               Click="OnTaskProgressPanelClick"
-               IsVisible="{Binding ShowTaskProgress}"
-               ToolTip.Tip="{Binding TaskProgressHelpText}"
-               automation:AutomationProperties.Name="{Binding TaskProgressAutomationName}"
+      <Button x:Name="TaskProgressPanel"
+              Classes="ocaChrome taskProgressPanel"
+              Grid.Row="1"
+              HorizontalAlignment="Stretch"
+              Click="OnTaskProgressPanelClick"
+              IsVisible="{Binding ShowTaskProgress}"
+              ToolTip.Tip="{Binding TaskProgressHelpText}"
+              automation:AutomationProperties.Name="{Binding TaskProgressAutomationName}"
               automation:AutomationProperties.HelpText="{Binding TaskProgressHelpText}">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTaskProgressGap}">
+        <Grid ColumnDefinitions="Auto,*"
+              ColumnSpacing="{DynamicResource OpenCodeControlTaskProgressGap}"
+              HorizontalAlignment="Stretch">
           <TextBlock Classes="ocaChrome"
                      Width="12"
                      HorizontalAlignment="Center"
@@ -166,14 +169,16 @@
                      Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
                      Text="{Binding TaskProgressDisclosureGlyph}" />
           <ScrollViewer Grid.Column="1"
+                        HorizontalAlignment="Stretch"
                         MaxHeight="{DynamicResource OpenCodeControlTaskProgressExpandedMaxHeight}"
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding TaskProgressRows}">
+            <ItemsControl ItemsSource="{Binding TaskProgressRows}" HorizontalAlignment="Stretch">
               <ItemsControl.ItemTemplate>
-                 <DataTemplate x:DataType="controls:OpenCodeTodoItemViewItem">
+                <DataTemplate x:DataType="controls:OpenCodeTodoItemViewItem">
                   <Grid ColumnDefinitions="Auto,*,Auto"
                         ColumnSpacing="{DynamicResource OpenCodeControlChipContentGap}"
+                        HorizontalAlignment="Stretch"
                         MinHeight="20">
                     <TextBlock Classes="ocaChrome"
                                FontSize="12"
@@ -185,6 +190,7 @@
                                FontSize="12"
                                Foreground="{DynamicResource OpenCodeControlTextBrush}"
                                Text="{Binding Content}"
+                               TextAlignment="Left"
                                TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding Content}" />
                     <TextBlock Grid.Column="2"

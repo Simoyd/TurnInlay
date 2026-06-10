@@ -533,9 +533,15 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             var panel = control.FindControl<Button>("TaskProgressPanel");
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             Assert.NotNull(panel);
+            Assert.NotNull(chromeRoot);
             Assert.True(panel!.IsVisible);
             Assert.True(panel.Focusable);
+            Assert.Equal(HorizontalAlignment.Stretch, panel.HorizontalAlignment);
+            var panelBounds = GetBoundsRelativeTo(panel, chromeRoot!);
+            Assert.InRange(Math.Abs(panelBounds.Left), 0, 1);
+            Assert.InRange(Math.Abs(panelBounds.Width - chromeRoot.Bounds.Width), 0, 1);
             Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
             Assert.Equal("Read-only task progress. Collapsed to the current todo row. Activate to expand.", AutomationProperties.GetHelpText(panel));
 
@@ -547,6 +553,8 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain("Read plan first", collapsedText);
             Assert.DoesNotContain("Run focused tests", collapsedText);
             Assert.DoesNotContain("Investigate unknown", collapsedText);
+            var currentTodoText = Assert.Single(panel.GetVisualDescendants().OfType<TextBlock>().Where(block => IsEffectivelyVisible(block) && block.Text == "Inspect contracts"));
+            Assert.Equal(TextAlignment.Left, currentTodoText.TextAlignment);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Complete"));
             Assert.Empty(panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible));
