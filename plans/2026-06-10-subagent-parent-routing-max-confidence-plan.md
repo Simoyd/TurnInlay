@@ -1,0 +1,182 @@
+# Subagent Parent-Routed Permissions And Questions Max-Confidence Plan
+
+## Status
+
+- Phase: ready-for-implementation planning handoff
+- Last updated: 2026-06-10
+- Current confidence: high for source-level direction; live current-RID sidecar/GUI proof still required during implementation before parity claims
+- Next action: implement in a separate prompt from this plan, starting with reusable runtime/control parent routing before making manual subagent panes monitor-only
+
+## Goal
+
+Match OpenCode CLI behavior for controlled foreground subagents:
+
+- controlled subagent/child panes are monitor-only output surfaces
+- the parent control owns operator interactions for child permissions and questions
+- replies still target the original child session/request
+- child approval history remains child-session scoped
+- hosts do not manually find or respond through child sessions
+
+## Scope
+
+- Runtime/control support for parent-routed child approval and question requests.
+- `OpenCodeControl` built-in UI and `HostBridge` behavior through the parent control only.
+- Zellij SampleHost manual controlled-subagent navigation becoming monitor-only after parent routing exists.
+- Minimal non-action waiting status for controlled subagent panes, preferably reusing existing status/badge surfaces.
+- Safe reconstruction on resume only when exact parent/child/task binding is available.
+- Focused tests for runtime, control, HostBridge, approval history, and SampleHost routing/status.
+
+## Out Of Scope
+
+- Host-managed child-session reply plumbing.
+- Sample-only approval/question routing workarounds.
+- Broad global same-directory permission/question fanout.
+- Arbitrary sidecar negotiation or official/ambient sidecar behavior.
+- New prompt/editor affordances inside controlled subagent panes.
+- Treating orphan, background, ambiguous, or standalone sessions as controlled subagents.
+
+## Authority Inputs
+
+- `AGENTS.md`
+- `docs/architecture/current-state.md`
+- `docs/reference/control-contract.md`
+- `docs/architecture/product-boundary.md`
+- Prior read-only investigation in this conversation for CLI parity and current behavior.
+- Max-confidence read-only lanes:
+  - Core contract/API lens: `session-id-0396`
+  - Runtime flow/recovery lens: `session-id-0395`
+  - Control UI/HostBridge lens: `session-id-0394`
+  - Zellij SampleHost routing lens: `session-id-0393`
+  - Validation/proof lens: `session-id-0392`
+  - UX/accessibility/precedent lens: `session-id-0391`
+
+## Current Plan
+
+1. **Define the controlled-child boundary.**
+   - Use deterministic foreground `SessionBoundTasks` / `OpenCodeChildTaskLifecycle` identity as the safe parent-child source.
+   - Require active parent session, exact child id, parent id, source message id, tool call id, foreground/non-background task, same compatible workspace/directory, and no duplicate/ambiguous mapping.
+   - Fail closed for background, orphan, stale, ambiguous, sibling/cross-workspace, or catalog-only children.
+
+2. **Add reusable runtime parent-routed pending state.**
+   - Keep normal `PendingApproval` and `PendingQuestion` scoped to the active session.
+   - Add a separate internal/projection path for pending child approval/question requests matched to safe active child tasks.
+   - Key routed requests by `{ kind, childSessionId, requestId }`, not request id alone.
+   - Extend SSE/refresh handling narrowly for child `permission.*` and `question.*` events only when they match a safe active child task.
+   - Avoid custom retry loops unless implementation proves a real route-order gap; prefer existing immediate operator-safety refresh plus targeted repair/revision protection.
+
+3. **Reply through the parent façade but post to the child request.**
+   - Parent control built-in UI and parent `HostBridge` return decisions to the parent control/session façade.
+   - Runtime rechecks that the child request is still pending and still safely matched before POSTing reply/reject to the original child route.
+   - Failed or stale replies preserve pending state and fail closed like current active-session behavior.
+
+4. **Preserve child-scoped approval history.**
+   - Parent-routed child approvals must persist/reuse history under the child `request.SessionId`, not the parent runtime `SessionId`.
+   - If child-scoped history cannot be implemented safely in the first implementation slice, child-routed `Always`/auto-reuse must be disabled rather than stored under the parent.
+   - Questions remain unrecorded unless a later current contract explicitly changes that.
+
+5. **Update `OpenCodeControl` interaction semantics.**
+   - The parent control surfaces one actionable pending approval/question at a time from parent plus safe children.
+   - Parent-own pending requests take precedence over child requests; child requests follow deterministic foreground task order.
+   - `ApprovalRequested` and question routing/`HostBridge` semantics mean "actionable request surfaced by this interactive control," not "originating session owns the control."
+   - Add/clarify a question counterpart if needed so approval and question events are not conflated.
+   - Monitor controls continue to suppress composer, approval/question action cards, cancellation, runtime actions, and HostBridge auto-response.
+
+6. **Update controlled subagent pane behavior.**
+   - Fixed Recent, All Active, and manually opened controlled subagent panes use monitor mode and no user input.
+   - Manual child-session navigation only becomes controlled-subagent monitor routing when it is safely bound to the source parent/task.
+   - Forks, independent session opens, orphan/restored ambiguous children, and standalone sessions remain normal interactive panes when opened independently.
+   - Manual controlled-subagent panes should not pollute fixed-recent rotation, all-active transient cleanup, or source-owned slot registries unless intentionally routed through those modes.
+
+7. **Add passive waiting indication.**
+   - Prefer existing status/badge surfaces for `Approval` and `Question` waiting state.
+   - If adding a new always-visible child-pane indicator/card/chip/text surface, stop for a UI Affordance Precedent Brief first.
+   - The indicator must be non-actionable and accessible, e.g. text/tooltip/automation text that action is handled in the parent pane.
+
+8. **Support safe resume/recovery.**
+   - Reconstruct routed child pending interactions only from exact parent session, active deterministic `SessionBoundTasks`, and current `/permission`/`/question` rows.
+   - Do not persist parent-owned copies of child pending requests.
+   - If exact binding is missing after restart or source-pane close/reset, clear controlled-subagent classification or leave the session independent rather than stranding it monitor-only.
+
+9. **Update docs/contracts after implementation.**
+   - `docs/reference/control-contract.md` for parent-routed child interactions, monitor-only controlled subagents, HostBridge semantics, child-scoped history, and safe failure rules.
+   - `docs/architecture/current-state.md` when implementation changes live truth.
+   - Add a decision note only if the implementation creates durable policy beyond the control contract.
+
+## Defaults And Decisions Made
+
+- Human decision: permissions and questions both participate in parity.
+- Human decision: controlled subagent panes are monitor-only.
+- Human decision: parent control owns routing and child replies are internal to runtime/control.
+- Human decision: orphan/background/ambiguous sessions are not forced into controlled-subagent behavior.
+- Human decision: minimal non-action waiting status is acceptable.
+- Human decision: safe recovery is desirable but must not invent speculative fallbacks.
+- Parent/default decision: use `SessionBoundTasks` as the safe relation boundary.
+- Parent/default decision: keep public API narrow; avoid public subagent router or sample orchestration API.
+- Parent/default decision: do not broaden event fanout across same-directory sessions.
+- Parent/default decision: parent-own pending requests take precedence over child requests; child requests use deterministic task order.
+
+## Synthesized Review Findings
+
+- The current runtime approval/question loaders and reply guards are active-session scoped, so parent-to-child reply requires a real runtime seam, not UI-only changes.
+- Current approval history persistence is active-runtime-session scoped and is the largest correctness hazard for child-routed approvals.
+- `HostBridge` should remain a parent-control integration hook; hosts should never be given responsibility to locate/respond through child sessions.
+- SampleHost cannot safely infer controlled-subagent state from a raw session id or parent-ish metadata alone.
+- A new visible waiting indicator beyond existing status/badge surfaces requires a UI Affordance Precedent Brief before implementation.
+- Fake-server/source tests can prove OpenCodeAvalonia routing, but selected current-RID sidecar proof is required before claiming live OpenCode CLI parity.
+
+## Human Decisions
+
+None. The remaining choices are implementation defaults or validation gates.
+
+## Gaps, Concerns, And Blockers
+
+- **Implementation prerequisite:** reusable runtime/control parent routing must land before making manual subagent panes monitor-only; otherwise approvals/questions can be hidden.
+- **Approval history hazard:** parent-routed child approvals must not be stored or reused under the parent session.
+- **Question HostBridge limitation:** current `HostBridge` question path may not express rejection/cancel the same way direct session APIs do; preserve existing semantics and fail closed on cancel/throw unless implementation identifies an existing contract-safe route.
+- **Event-mode uncertainty:** per-session external event streams may not deliver child permission/question events to the parent; implementation should rely on route-backed refresh/reconstruction and avoid parity claims without current-RID proof.
+- **UI precedent gate:** required before adding a new visible child-pane waiting affordance beyond existing surfaces.
+
+## Acceptance Criteria
+
+- Parent control displays/routes safe child approval and question requests while child/subagent panes remain monitor-only.
+- Parent `HostBridge` receives safe child requests when enabled and returns decisions to the parent control only.
+- Runtime replies to the original child request after rechecking safe current binding.
+- Child approval decisions/history/reuse are child-session scoped; parent history is not polluted.
+- Fixed Recent, All Active, and manual controlled-subagent panes hide composer and actionable approval/question UI.
+- Orphan/background/ambiguous/standalone sessions are not stranded as controlled monitor-only panes.
+- Resume reconstructs only exact safe parent-child-task pending interactions.
+- Tests cover approval and question paths, stale/rebind failures, history scope, monitor suppression, HostBridge routing, manual subagent navigation, and recovery downgrade.
+
+## Validation Strategy
+
+- Focused runtime fake-server tests for child permission/question discovery, fail-closed matching, replies, and history scope.
+- Focused control tests for parent UI/HostBridge surfaced child requests, stale/rebound guards, and monitor suppression.
+- Focused Zellij SampleHost tests for manual controlled-subagent monitor panes, independent/fork sessions staying interactive, status-only badges, all-active keepalive for questions, and recovery downgrade.
+- Then run normal fast validation: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- Also run matching risk groups when touched:
+  - `Risk=ControlRichSurface` for control/composer/approval/question/status UI changes.
+  - `Risk=RuntimePolling` for SSE/refresh/operator-state changes.
+  - `Risk=RuntimeSidecar` before live sidecar parity claims.
+- Manual GUI/app smoke remains not run unless explicitly authorized for that launch.
+
+## Implementation Handoff
+
+- Start in `src/OpenCodeAvalonia.Core`, `src/OpenCodeAvalonia.Runtime`, and `src/OpenCodeAvalonia.Controls`; only then adjust `samples/OpenCodeAvalonia.ZellijSampleHost` routing.
+- Do not implement a sample-host-only bridge for child approvals/questions.
+- Keep child routed state separate from parent active pending state until the façade projects it to UI/HostBridge.
+- Preserve conservative public contracts; prefer internal DTOs/helpers unless host-facing semantics must be documented.
+- Stop for `ui-precedent` before adding new visible child-pane waiting chrome beyond existing status/badge patterns.
+
+## Manual Blocker And Bypass Ledger
+
+- UI Affordance Precedent Brief: required only if implementation adds a new visible child-pane waiting indicator beyond existing status/badge surfaces; not required for planning.
+- Current-RID selected sidecar proof: required before claiming live OpenCode CLI parity; not required for source-level planning.
+- Manual GUI validation: not run in planning; required only if implementation/user requests app smoke.
+- Provider/tool credentials: not required for source/fake-server tests; live provider permission proof would be blocked without credentials if requested.
+
+## Lifecycle Ledger
+
+- 2026-06-10: User clarified scope and decisions for permissions/questions, monitor-only controlled subagents, parent-owned routing, orphan/ambiguous handling, passive status, safe recovery, and HostBridge expectations.
+- 2026-06-10: Created task worktree `OpenCodeAvalonia-subagent-parent-routing` on branch `ai/subagent-parent-routing` from `origin/dev` for planning artifact only.
+- 2026-06-10: Ran six read-only max-confidence investigate lanes covering core contract, runtime, control UI, SampleHost, validation, and UX precedent.
+- 2026-06-10: Synthesized plan; no product implementation performed.
