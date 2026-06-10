@@ -6,22 +6,53 @@ internal sealed record OpenCodeModelProviderViewItem(string ProviderId, string D
 
 
 
-internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string StatusText)
-
+internal sealed record OpenCodeToolActivityChipViewItem(
+    string ToolName,
+    string StatusText,
+    string? SourceMessageId = null,
+    string? ToolCallId = null,
+    OpenCodeSessionReference? ChildSession = null)
 {
+    public bool CanOpenChildSession => ChildSession is not null;
+
+    public bool IsStatusOnly => !CanOpenChildSession;
+
+    public string DisplayText => $"{ToolName} {StatusText}";
+
+    public string AutomationName => CanOpenChildSession
+        ? $"Open child session for {ToolName}"
+        : DisplayText;
+
+    public string HelpText => CanOpenChildSession
+        ? "Opens the child session for this task tool."
+        : DisplayText;
 
     public static OpenCodeToolActivityChipViewItem Create(OpenCodeToolActivity activity)
-
     {
-
         return new OpenCodeToolActivityChipViewItem(
-
             string.IsNullOrWhiteSpace(activity.ToolName) ? "tool" : activity.ToolName,
-
-            activity.Status == OpenCodeToolStatus.Pending ? "Pending" : "Running");
-
+            FormatStatus(activity.Status),
+            ToolCallId: string.IsNullOrWhiteSpace(activity.CallId) ? null : activity.CallId.Trim());
     }
 
+    public static OpenCodeToolActivityChipViewItem Create(
+        OpenCodeToolMessagePart part,
+        string messageId,
+        OpenCodeSessionReference? childSession)
+    {
+        var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
+        return new OpenCodeToolActivityChipViewItem(
+            toolName,
+            FormatStatus(part.Status),
+            string.IsNullOrWhiteSpace(messageId) ? null : messageId.Trim(),
+            string.IsNullOrWhiteSpace(part.CallId) ? null : part.CallId.Trim(),
+            childSession);
+    }
+
+    private static string FormatStatus(OpenCodeToolStatus status)
+    {
+        return status == OpenCodeToolStatus.Pending ? "Pending" : "Running";
+    }
 }
 
 

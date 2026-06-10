@@ -1116,7 +1116,6 @@ public sealed partial class OpenCodeControlTests
             var statusDot = control.FindControl<Border>("HeaderStatusDot");
             var statusChip = control.FindControl<Border>("StatusChip");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
-            var childItems = control.FindControl<ItemsControl>("ChildSessionItems");
             var taskProgress = control.FindControl<Button>("TaskProgressPanel");
 
             Assert.NotNull(chromeRoot);
@@ -1185,7 +1184,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             Assert.False(toolItems!.IsVisible);
-            Assert.False(childItems!.IsVisible);
+            Assert.Null(control.FindControl<ItemsControl>("ChildSessionItems"));
             Assert.False(taskProgress!.IsVisible);
             Assert.Contains("taskProgressPanel", taskProgress.Classes);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlTaskProgressPadding"), taskProgress.Padding);

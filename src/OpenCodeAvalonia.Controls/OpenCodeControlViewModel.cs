@@ -81,8 +81,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showShellCommands;
     private bool _showChildSessions;
     private bool _showChildSessionOverflow;
-    private bool _showActiveChildTasks;
-    private bool _showActiveChildTaskOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private bool _isTaskProgressExpanded;
@@ -92,7 +90,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
     private string _childSessionOverflowText = string.Empty;
-    private string _activeChildTaskOverflowText = string.Empty;
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -127,10 +124,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeSessionReference> VisibleChildSessions { get; } = new();
-
-    public ObservableCollection<OpenCodeSessionBoundTask> ActiveChildTasks { get; } = new();
-
-    public ObservableCollection<OpenCodeSessionBoundTask> VisibleActiveChildTasks { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
@@ -485,24 +478,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _childSessionOverflowText, value);
     }
 
-    public bool ShowActiveChildTasks
-    {
-        get => _showActiveChildTasks;
-        private set => SetField(ref _showActiveChildTasks, value);
-    }
-
-    public bool ShowActiveChildTaskOverflow
-    {
-        get => _showActiveChildTaskOverflow;
-        private set => SetField(ref _showActiveChildTaskOverflow, value);
-    }
-
-    public string ActiveChildTaskOverflowText
-    {
-        get => _activeChildTaskOverflowText;
-        private set => SetField(ref _activeChildTaskOverflowText, value);
-    }
-
     public bool ShowRuntimeActions
     {
         get => _showRuntimeActions;
@@ -690,19 +665,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
             SyncCollection(ToolActivities, session.ToolActivities);
-            SyncCollection(
-                ActiveToolActivityChips,
-                session.ToolActivities
-                    .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
-                    .Select(OpenCodeToolActivityChipViewItem.Create)
-                    .ToArray());
         }
 
-        if ((scope.HasFlag(OpenCodeControlSyncScope.Transcript)
-                || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
-            && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncActiveChildTasks(session, toggles, sessionBoundTasks);
+            SyncToolChildSessionNavigationTargets(sessionBoundTasks);
+            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks));
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
@@ -1795,7 +1765,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ChildSessionOverflowText = hiddenChildSessionCount == 0
             ? string.Empty
             : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
-        SyncActiveChildTasks(session, toggles, sessionBoundTasks);
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
@@ -1804,26 +1773,126 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         RefreshContextSizeText();
     }
 
-    private void SyncActiveChildTasks(
+    private static IReadOnlyList<OpenCodeToolActivityChipViewItem> CreateActiveToolActivityChips(
         IOpenCodeSession session,
-        OpenCodeFeatureToggles toggles,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
     {
-        var activeChildTasks = sessionBoundTasks
+        var childSessionsByTaskKey = sessionBoundTasks
             .Where(static task => task.IsActive)
-            .ToArray();
+            .ToDictionary(static task => task.TaskKey.StableId, static task => task.ChildSession, StringComparer.Ordinal);
+        var chips = new List<OpenCodeToolActivityChipViewItem>();
+        var transcriptToolCallIds = new HashSet<string>(StringComparer.Ordinal);
 
-        SyncCollection(ActiveChildTasks, activeChildTasks);
-        SyncCollection(VisibleActiveChildTasks, activeChildTasks.Take(MaxVisibleChildSessionsInMenu).ToArray());
+        foreach (var (messageId, toolPart) in EnumerateActiveTranscriptToolParts(session.Messages))
+        {
+            var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId.Trim();
+            if (!string.IsNullOrWhiteSpace(toolCallId))
+            {
+                transcriptToolCallIds.Add(toolCallId);
+            }
 
-        ShowActiveChildTasks = toggles.ShowChildSessions
-            && session.Capabilities.SupportsChildSessions
-            && ActiveChildTasks.Count > 0;
-        var hiddenActiveChildTaskCount = Math.Max(0, ActiveChildTasks.Count - VisibleActiveChildTasks.Count);
-        ShowActiveChildTaskOverflow = ShowActiveChildTasks && hiddenActiveChildTaskCount > 0;
-        ActiveChildTaskOverflowText = hiddenActiveChildTaskCount == 0
-            ? string.Empty
-            : $"+{hiddenActiveChildTaskCount.ToString(CultureInfo.InvariantCulture)} more active child tasks";
+            OpenCodeSessionReference? childSession = null;
+            if (string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(messageId)
+                && !string.IsNullOrWhiteSpace(toolCallId))
+            {
+                childSessionsByTaskKey.TryGetValue(
+                    new OpenCodeSessionBoundTaskKey(session.SessionId.Trim(), messageId.Trim(), toolCallId).StableId,
+                    out childSession);
+            }
+
+            chips.Add(OpenCodeToolActivityChipViewItem.Create(toolPart, messageId, childSession));
+        }
+
+        foreach (var activity in session.ToolActivities.Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        {
+            if (!string.IsNullOrWhiteSpace(activity.CallId) && transcriptToolCallIds.Contains(activity.CallId.Trim()))
+            {
+                continue;
+            }
+
+            chips.Add(OpenCodeToolActivityChipViewItem.Create(activity));
+        }
+
+        return chips;
+    }
+
+    private static IEnumerable<(string MessageId, OpenCodeToolMessagePart ToolPart)> EnumerateActiveTranscriptToolParts(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            if (string.IsNullOrWhiteSpace(message.Id))
+            {
+                continue;
+            }
+
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (toolPart.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
+                {
+                    yield return (message.Id, toolPart);
+                }
+            }
+        }
+    }
+
+    private void SyncToolChildSessionNavigationTargets(IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
+    {
+        var childSessionsBySourceToolKey = sessionBoundTasks
+            .ToDictionary(static task => CreateSourceToolKey(task.SourceMessageId, task.ToolCallId), static task => task.ChildSession, StringComparer.Ordinal);
+
+        foreach (var tool in Messages.SelectMany(EnumerateToolDetails))
+        {
+            OpenCodeSessionReference? target = null;
+            if (string.Equals(tool.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(tool.MessageId)
+                && !string.IsNullOrWhiteSpace(tool.CallId))
+            {
+                childSessionsBySourceToolKey.TryGetValue(CreateSourceToolKey(tool.MessageId, tool.CallId), out target);
+            }
+
+            tool.SetChildSessionNavigationTarget(target);
+        }
+    }
+
+    private static string CreateSourceToolKey(string sourceMessageId, string toolCallId)
+    {
+        return $"{sourceMessageId.Trim()}\u001f{toolCallId.Trim()}";
+    }
+
+    private static IEnumerable<OpenCodeToolDetailViewItem> EnumerateToolDetails(OpenCodeMessageViewItem message)
+    {
+        foreach (var tool in message.ToolSegments)
+        {
+            yield return tool;
+        }
+
+        foreach (var nestedMessage in message.Blocks.SelectMany(EnumerateNestedMessages))
+        {
+            foreach (var tool in EnumerateToolDetails(nestedMessage))
+            {
+                yield return tool;
+            }
+        }
+    }
+
+    private static IEnumerable<OpenCodeMessageViewItem> EnumerateNestedMessages(OpenCodeTranscriptBlockViewItem block)
+    {
+        if (block.Working is not null)
+        {
+            foreach (var message in block.Working.Messages)
+            {
+                yield return message;
+            }
+        }
+
+        if (block.CompactionSummary is not null)
+        {
+            foreach (var message in block.CompactionSummary.Messages)
+            {
+                yield return message;
+            }
+        }
     }
 
     private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)

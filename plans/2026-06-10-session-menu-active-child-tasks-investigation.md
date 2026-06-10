@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: corrective max-confidence planning complete; no corrective implementation authorized in this turn
+- Phase: corrective implementation completed in assigned task worktree; handoff commit remains later-lane/out of scope
 - Last updated: 2026-06-10
 - Current confidence: high that commit `599d55c` solved the duplicate-history symptom by removing the wrong affordance; manual feedback shows it lost required navigation from the pane menu
-- Next action: wait for explicit implementation authorization for the corrective plan
-- Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks`, but should not be merged as-is; next implementation should preserve navigation by making task tools and transcript task details open their child sessions
+- Next action: hand off uncommitted corrective implementation for the later commit/broader-validation lane
+- Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks`, but should not be merged as-is; the corrective implementation removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details
 
 ## Goal
 
@@ -76,6 +76,12 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Implementation was committed as `599d55c` (`fix: show active child tasks in session menu`), then manual UI feedback showed the design removed/replaced the clickable child-session navigation affordance the user still needs.
 - 2026-06-10: Corrective direction agreed in conversation: avoid separate duplicate active task and tool lists; make task tools clickable when they map to child sessions; add an explicit `Open child session` action in expanded transcript task details.
 - 2026-06-10: Ran corrective max-confidence review with four read-only `investigate` lanes and reconciled the plan so the superseded `Active child tasks` section cannot be mistaken for the next implementation plan.
+- 2026-06-10: Corrective implementation authorized; removed the duplicate visible/named `Active child tasks` flyout section, kept `Active tools` as the single active status surface, and added deterministic session-bound task navigation to active `task` chips only.
+- 2026-06-10: Added transcript task-detail `Open child session` action via post-render session-bound target decoration so late target arrival/removal and render-cache reuse update existing rendered tool details without requiring message text changes.
+- 2026-06-10: Updated control-contract/current-state docs away from separate active-child menu semantics toward `Active tools` chip navigation plus transcript detail actions.
+- 2026-06-10: Focused validation first used an over-narrow class-name filter that matched no tests, then a corrective focused run failed once on session replacement without `ResetAsync`; the test was corrected to use the control reset path before reassignment.
+- 2026-06-10: Focused corrective validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ActiveTaskChip|FullyQualifiedName~SessionMenuDoesNotRenderDuplicate|FullyQualifiedName~NavigableActiveTaskChip|FullyQualifiedName~TranscriptTaskDetail"` (Passed: 12, Failed: 0, Skipped: 0).
+- 2026-06-10: Remaining focused validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ActiveToolsRemainSingleSurface|FullyQualifiedName~NonTaskActiveToolChip|FullyQualifiedName~LateChildSessionTargetArrival|FullyQualifiedName~ChildSessionsChangedPublishes"` (Passed: 5, Failed: 0, Skipped: 0) and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows"` (Passed: 1, Failed: 0, Skipped: 0).
 
 ## Corrective Plan After Manual UX Feedback
 
@@ -301,26 +307,32 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Ran four read-only max-confidence review lanes.
 - [x] Synthesized max-confidence findings into this plan.
 - [x] Committed the max-confidence plan update as durable handoff if safe.
-- [x] Confirmed UI Affordance Precedent Brief in implementation prompt and applied its active-only label/automation/help/overflow wording without new chrome/icons/control slots.
-- [x] Implemented separately named `ActiveChildTasks` / `VisibleActiveChildTasks` menu projection while leaving cumulative `ChildSessions` / `ChildSessionsChanged` behavior intact.
-- [x] Ensured active projection sync receives the current normalized/fail-closed session-bound task snapshot on `Transcript`, `ToolActivity`, and `Capabilities`/`Children` paths instead of reading a stale previous control property or raw projected list.
-- [x] Bound the session flyout to the active-only projection and kept navigation targeting the child session with source `child-session`.
-- [x] Added focused implementation tests for active shown, completed/error hidden, raw child-session hidden, ambiguous different-child task key hiding, duplicate same-child de-duplication, cumulative compatibility, overflow wording/count, transition clearing, and navigation source preservation.
-- [x] Updated durable docs for visible menu semantics.
-- [x] Run focused validation and record exact results in this implementation lane.
+- [x] Superseded lane: implemented separately named `ActiveChildTasks` / `VisibleActiveChildTasks` menu projection while leaving cumulative `ChildSessions` / `ChildSessionsChanged` behavior intact.
+- [x] Superseded lane: ensured active projection sync received the current normalized/fail-closed session-bound task snapshot on `Transcript`, `ToolActivity`, and `Capabilities`/`Children` paths instead of reading a stale previous control property or raw projected list.
+- [x] Superseded lane: bound the session flyout to the active-only projection and kept navigation targeting the child session with source `child-session`.
+- [x] Superseded lane: added focused implementation tests for active shown, completed/error hidden, raw child-session hidden, ambiguous different-child task key hiding, duplicate same-child de-duplication, cumulative compatibility, overflow wording/count, transition clearing, and navigation source preservation.
+- [x] Superseded lane: updated durable docs for visible menu semantics.
+- [x] Superseded lane: ran focused validation and recorded exact results in that implementation lane.
 - [x] Later lane: performed final validation/handoff commit for `599d55c`.
 - [x] Recorded manual UX feedback that `599d55c` removed/replaced required child-session navigation.
 - [x] Recorded corrective plan: clickable task tools plus explicit transcript `Open child session`, no duplicate active-child list.
 - [x] Ran four read-only max-confidence review lanes on the corrective plan.
 - [x] Synthesized corrective max-confidence findings and UI precedent addendum into this plan.
 - [x] Committed the corrective max-confidence plan update as durable handoff if safe.
+- [x] Confirmed corrective UI Affordance Precedent Brief Addendum and implemented without new icons, new flyout sections, new shell chrome, extra pane rows, or SampleHost-only workarounds.
+- [x] Removed the visible/named duplicate `Active child tasks` flyout section from the corrective implementation path.
+- [x] Made deterministic active `task` chips in `Active tools` keyboard-focusable navigation buttons using normalized `SessionBoundTasks`; non-task/missing/ambiguous/mismatched facts fail closed as status-only chips.
+- [x] Added transcript `Open child session` action for deterministic session-bound task targets, including completed/error task details, with post-render target updates for late arrival/removal and render-cache reuse.
+- [x] Preserved cumulative `ChildSessions`, `VisibleChildSessions`, `ChildSessionsChanged`, and `SessionNavigationRequested` source `child-session` behavior.
+- [x] Added focused corrective tests for duplicate-section removal, chip navigation/non-navigation, non-task status-only chips, ambiguous/mismatched fail-closed behavior, late target arrival, completed/error transcript navigation, no-target transcript omission, render-cache/session-switch behavior, and cumulative outputs.
+- [x] Updated durable docs for corrected child-session navigation behavior.
+- [x] Ran focused corrective validation and recorded exact results.
 
 ## Manual Blocker And Bypass Ledger
 
 - No manual GUI launch authorized; implementation uses source/headless tests only and manual visual review remains not run.
 - No runtime sidecar or provider credentials required for this investigation.
-- Product/sample/test implementation is now authorized for the active-only menu scope only.
+- Product/control/test implementation was authorized for the corrective clickable child-session navigation scope only.
 - Visible label, automation text, chrome, or affordance wording changes were unblocked by the UI Affordance Precedent Brief supplied in the implementation prompt; no new icons/chrome/control slots were added.
 - Commit `599d55c` is a local handoff commit but is not approved for merge as-is after manual feedback.
-- Corrective implementation is not authorized in this plan-update turn; only Markdown planning was requested.
 - Corrective visible UI implementation is unblocked by the UI Affordance Precedent Brief Addendum above, but manual GUI/accessibility validation remains not run unless explicitly authorized.
