@@ -10,6 +10,7 @@ internal enum OpenCodeTextBlockKind
     HorizontalRule,
     Table,
     SelectableProseIsland,
+    SourceBlankLineSeparator,
 }
 
 internal sealed class OpenCodeTextBlockViewItem
@@ -27,7 +28,8 @@ internal sealed class OpenCodeTextBlockViewItem
         OpenCodeRichTextLineViewItem? richLine = null,
         IReadOnlyList<OpenCodeTextBlockViewItem>? richProseBlocks = null,
         bool isSimpleFlatListItem = false,
-        OpenCodeRenderedSurfaceFacts? surfaceFacts = null)
+        OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
+        bool sourceBlankLineBefore = false)
     {
         MessageId = messageId;
         Kind = kind;
@@ -42,6 +44,7 @@ internal sealed class OpenCodeTextBlockViewItem
         RichProseBlocks = richProseBlocks ?? Array.Empty<OpenCodeTextBlockViewItem>();
         IsSimpleFlatListItem = isSimpleFlatListItem;
         SurfaceFacts = surfaceFacts ?? OpenCodeRenderedSurfaceFacts.FromLegacyKind(kind, links, isSimpleFlatListItem);
+        SourceBlankLineBefore = sourceBlankLineBefore;
     }
 
     public string MessageId { get; }
@@ -69,6 +72,8 @@ internal sealed class OpenCodeTextBlockViewItem
     public bool IsSimpleFlatListItem { get; }
 
     public OpenCodeRenderedSurfaceFacts SurfaceFacts { get; }
+
+    public bool SourceBlankLineBefore { get; }
 
     public bool RendersAsOrdinaryTextLine => SurfaceFacts.RendersAsOrdinaryTextLine;
 
@@ -130,6 +135,8 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool IsSelectableProseIsland => Kind == OpenCodeTextBlockKind.SelectableProseIsland;
 
+    public bool IsSourceBlankLineSeparator => Kind == OpenCodeTextBlockKind.SourceBlankLineSeparator;
+
     public bool HasLinks => Links.Count > 0;
 
     public bool CanCopyCode => IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
@@ -181,7 +188,7 @@ internal sealed class OpenCodeTextBlockViewItem
             }
 
             var proseBlocks = pendingProse.ToArray();
-            var text = string.Join(Environment.NewLine, proseBlocks.Select(block => block.DisplayText));
+            var text = JoinProseDisplayText(proseBlocks);
             rendered.Add(new OpenCodeTextBlockViewItem(
                 proseBlocks[0].MessageId,
                 OpenCodeTextBlockKind.SelectableProseIsland,
@@ -198,22 +205,51 @@ internal sealed class OpenCodeTextBlockViewItem
             pendingProse.Clear();
         }
 
+        void AddSourceBlankLineSeparatorIfNeeded(OpenCodeTextBlockViewItem block)
+        {
+            if (block.SourceBlankLineBefore && rendered.Count > 0)
+            {
+                rendered.Add(CreateSourceBlankLineSeparator(block.MessageId));
+            }
+        }
+
         for (var index = 0; index < blocks.Count; index++)
         {
             var block = blocks[index];
             if (block.CanJoinSelectionIsland)
             {
+                if (block.SourceBlankLineBefore && pendingProse.Count > 0)
+                {
+                    FlushProseIsland();
+                    AddSourceBlankLineSeparatorIfNeeded(block);
+                }
+                else if (pendingProse.Count == 0)
+                {
+                    AddSourceBlankLineSeparatorIfNeeded(block);
+                }
+
                 pendingProse.Add(block);
                 continue;
             }
 
             if (CanJoinInlineLinkBlock(block))
             {
+                if (block.SourceBlankLineBefore && pendingProse.Count > 0)
+                {
+                    FlushProseIsland();
+                    AddSourceBlankLineSeparatorIfNeeded(block);
+                }
+                else if (pendingProse.Count == 0)
+                {
+                    AddSourceBlankLineSeparatorIfNeeded(block);
+                }
+
                 pendingProse.Add(block);
                 continue;
             }
 
             FlushProseIsland();
+            AddSourceBlankLineSeparatorIfNeeded(block);
             rendered.Add(block);
         }
 
@@ -229,6 +265,41 @@ internal sealed class OpenCodeTextBlockViewItem
             && !block.IsUnsupportedBoundary
             && !block.HasInlineContentTruncation
             && !block.HasLinkBudgetOverflow;
+    }
+
+    private static string JoinProseDisplayText(IReadOnlyList<OpenCodeTextBlockViewItem> proseBlocks)
+    {
+        var builder = new System.Text.StringBuilder();
+        for (var index = 0; index < proseBlocks.Count; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(Environment.NewLine);
+                if (proseBlocks[index].SourceBlankLineBefore)
+                {
+                    builder.Append(Environment.NewLine);
+                }
+            }
+
+            builder.Append(proseBlocks[index].DisplayText);
+        }
+
+        return builder.ToString();
+    }
+
+    private static OpenCodeTextBlockViewItem CreateSourceBlankLineSeparator(string messageId)
+    {
+        return new OpenCodeTextBlockViewItem(
+            messageId,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            Environment.NewLine,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineViewItem>(),
+            Array.Empty<OpenCodeExternalTargetViewItem>(),
+            surfaceFacts: OpenCodeRenderedSurfaceFacts.SourceBlankLineSeparator());
     }
 
 }

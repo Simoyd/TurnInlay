@@ -66,7 +66,7 @@ public sealed partial class OpenCodeControlTests
     {
         await _session.Dispatch(async () =>
         {
-            var sourceBlocks = OpenCodeMarkdownRenderer.Render("## Text Formatting\n\nThis has **bold**, *italic*, ~~strike~~, `code`, a [link label](https://example.com/docs), and ~~[struck link](https://example.com/strike)~~.")
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("## Text Formatting\nThis has **bold**, *italic*, ~~strike~~, `code`, a [link label](https://example.com/docs), and ~~[struck link](https://example.com/strike)~~.")
                 .Bind("msg-rich-inline");
             var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
             var block = new SelectableRichProseText
@@ -227,6 +227,55 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextKeepsSourceBlankSeparatorOutsideAdjacentLinkOwners()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("[First](https://example.com/first)\n\n[Second](https://example.com/second)")
+                .Bind("msg-link-gap");
+            var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks);
+            Assert.Equal([
+                OpenCodeTextBlockKind.SelectableProseIsland,
+                OpenCodeTextBlockKind.SourceBlankLineSeparator,
+                OpenCodeTextBlockKind.SelectableProseIsland,
+            ], rendered.Select(block => block.Kind).ToArray());
+            Assert.Empty(rendered[1].Links);
+            var island = rendered[0];
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = 16,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Equal("First", NormalizeNewlines(island.Text));
+            var firstPoint = await GetNativeTextPositionPointAsync(window, block, 0, "First".Length);
+            var origin = block.TranslatePoint(new Point(), window);
+            Assert.NotNull(origin);
+            Assert.True(block.IsPointOverLink(new Point(firstPoint.X - origin!.Value.X, firstPoint.Y - origin.Value.Y)));
+
+            CtrlClick(window, firstPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("https://example.com/first", Assert.Single(opened).Target);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task SelectableRichProseTextSelectsThroughScreenshotPayloadIncludingLinkLabel()
     {
         await _session.Dispatch(async () =>
@@ -236,7 +285,13 @@ public sealed partial class OpenCodeControlTests
 
             This paragraph includes **bold text**, *italic text*, ***bold italic text***, ~~strikethrough text~~, `inline code`, and a [link to GitHub](https://github.com).
             """).Bind("msg-screenshot-select");
-            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks);
+            Assert.Equal([
+                OpenCodeTextBlockKind.Heading,
+                OpenCodeTextBlockKind.SourceBlankLineSeparator,
+                OpenCodeTextBlockKind.SelectableProseIsland,
+            ], rendered.Select(block => block.Kind).ToArray());
+            var island = rendered[2];
             var block = new SelectableRichProseText
             {
                 Width = 620,
@@ -263,7 +318,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             await WaitForLayoutAsync(3);
 
-            await AssertNativeDragSelectionAsync(window, block, expectedText, "Text Formatting", "link to GitHub", expectedWrapped: true);
+            await AssertNativeDragSelectionAsync(window, block, expectedText, "This paragraph", "link to GitHub", expectedWrapped: true);
 
             window.Close();
             return true;

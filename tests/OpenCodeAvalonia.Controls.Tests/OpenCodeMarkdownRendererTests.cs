@@ -113,8 +113,12 @@ $E = mc^2$
 
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(result.Bind("msg-sample"));
         Assert.Equal([
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.SelectableProseIsland,
         ], rendered.Select(block => block.Kind).ToArray());
     }
@@ -142,12 +146,53 @@ Outro paragraph.
 
         Assert.Equal([
             OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Table,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
         ], rendered.Select(block => block.Kind).ToArray());
-        Assert.Equal("var answer = 42;", rendered[2].Code);
-        Assert.Equal("csharp", rendered[2].Language);
+        Assert.Equal(Environment.NewLine, rendered[1].DisplayText);
+        Assert.Equal("var answer = 42;", rendered[4].Code);
+        Assert.Equal("csharp", rendered[4].Language);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void RenderMarksOnlyExplicitSourceBlankLinesAndCapsMultipleBlankLines()
+    {
+        var explicitGap = OpenCodeMarkdownRenderer.Render("# Heading\n\n\nParagraph after multiple blank lines.");
+
+        Assert.False(explicitGap.Blocks[0].SourceBlankLineBefore);
+        Assert.True(explicitGap.Blocks[1].SourceBlankLineBefore);
+
+        var noGap = OpenCodeMarkdownRenderer.Render("# Heading\nParagraph without blank line.");
+
+        Assert.False(noGap.Blocks[0].SourceBlankLineBefore);
+        Assert.False(noGap.Blocks[1].SourceBlankLineBefore);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void SelectableRenderBlocksPreservesExplicitSourceBlankRowsBetweenProseControls()
+    {
+        var explicitGap = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(
+            OpenCodeMarkdownRenderer.Render("# Heading\n\n\nParagraph with gap.").Bind("msg-gap"));
+
+        Assert.Equal([
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Paragraph,
+        ], explicitGap.Select(block => block.Kind).ToArray());
+        Assert.Equal(Environment.NewLine, explicitGap[1].DisplayText);
+
+        var noGap = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(
+            OpenCodeMarkdownRenderer.Render("# Heading\nParagraph without gap.").Bind("msg-no-gap"));
+
+        var noGapIsland = Assert.Single(noGap);
+        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, noGapIsland.Kind);
+        Assert.Equal("Heading\nParagraph without gap.", noGapIsland.Text);
     }
 
     [Fact]
@@ -306,21 +351,23 @@ After boundary.
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
         Assert.Equal([
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
         ], rendered.Select(block => block.Kind).ToArray());
-        Assert.Equal([
-            OpenCodeTextBlockKind.Paragraph,
-            OpenCodeTextBlockKind.Heading,
-            OpenCodeTextBlockKind.Heading,
-            OpenCodeTextBlockKind.ListItem,
-        ], rendered[0].RichProseBlocks.Select(block => block.Kind).ToArray());
-        Assert.Equal("Intro paragraph.", rendered[0].RichProseBlocks[0].Text);
-        Assert.Equal("Heading A", rendered[0].RichProseBlocks[1].Text);
-        Assert.Equal("Heading B", rendered[0].RichProseBlocks[2].Text);
-        Assert.Equal("simple item", rendered[0].RichProseBlocks[3].Text);
-        Assert.Equal("After boundary.", rendered[2].Text);
+        Assert.Equal("Intro paragraph.", rendered[0].Text);
+        Assert.Equal("Heading A", rendered[2].Text);
+        Assert.Equal("Heading B", rendered[4].Text);
+        Assert.Equal("simple item", Assert.Single(rendered[6].RichProseBlocks).Text);
+        Assert.Equal("After boundary.", rendered[10].Text);
     }
 
     [Fact]
@@ -341,17 +388,26 @@ Outro paragraph.
 
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
-        var island = Assert.Single(rendered);
-        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
         Assert.Equal([
-            "Intro paragraph.",
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Paragraph,
+        ], rendered.Select(block => block.Kind).ToArray());
+        var orderedIsland = rendered[2];
+        var taskIsland = rendered[4];
+        Assert.Equal([
             "3. ordered first",
             "4. ordered second",
+        ], orderedIsland.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+        Assert.Equal([
             "• [x] completed task",
             "• [ ] pending task",
-            "Outro paragraph.",
-        ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
-        Assert.All(island.RichProseBlocks, block => Assert.True(block.CanJoinSelectionIsland));
+        ], taskIsland.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+        Assert.All(orderedIsland.RichProseBlocks.Concat(taskIsland.RichProseBlocks), block => Assert.True(block.CanJoinSelectionIsland));
     }
 
     [Fact]
@@ -374,15 +430,21 @@ Outro paragraph.
         Consecutive [third](https://example.com/third) paragraph.
         """).Bind("msg-consecutive-links");
 
-        var rendered = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source));
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
-        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, rendered.Kind);
+        Assert.Equal([
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+        ], rendered.Select(block => block.Kind).ToArray());
         Assert.Equal([
             "Leading first paragraph.",
             "Consecutive second paragraph.",
             "Consecutive third paragraph.",
-        ], rendered.RichProseBlocks.Select(block => block.DisplayText).ToArray());
-        Assert.All(rendered.RichProseBlocks, block =>
+        ], rendered.Where(block => block.IsSelectableProseIsland).Select(block => Assert.Single(block.RichProseBlocks).DisplayText).ToArray());
+        Assert.All(rendered.Where(block => block.IsSelectableProseIsland).SelectMany(block => block.RichProseBlocks), block =>
         {
             Assert.True(block.HasLinks);
             Assert.NotNull(block.RichLine);
@@ -412,15 +474,19 @@ Outro paragraph.
 
         Assert.Equal([
             OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
         ], rendered.Select(block => block.Kind).ToArray());
-        Assert.True(rendered[1].HasInlineContentTruncation);
-        Assert.True(rendered[3].HasLinkBudgetOverflow);
-        Assert.False(rendered[1].CanJoinSelectionIsland);
-        Assert.False(rendered[3].CanJoinSelectionIsland);
+        Assert.True(rendered[2].HasInlineContentTruncation);
+        Assert.True(rendered[6].HasLinkBudgetOverflow);
+        Assert.False(rendered[2].CanJoinSelectionIsland);
+        Assert.False(rendered[6].CanJoinSelectionIsland);
     }
 
     [Fact]
@@ -456,12 +522,16 @@ Outro paragraph.
 
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
-        var island = Assert.Single(rendered);
-        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
-        Assert.Equal("Complex Markdown Example\nText Formatting\nThis paragraph includes bold text, italic text, bold italic text, strikethrough text, inline code, and a link to GitHub.", island.Text);
-        Assert.Equal(3, island.RichProseBlocks.Count);
+        Assert.Equal([
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Heading,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+        ], rendered.Select(block => block.Kind).ToArray());
+        var island = rendered[4];
+        Assert.Equal("This paragraph includes bold text, italic text, bold italic text, strikethrough text, inline code, and a link to GitHub.", island.Text);
         Assert.Contains(island.RichProseBlocks.SelectMany(block => block.RichLine?.LinkSpans ?? []), span => span.LabelText == "link to GitHub");
-        Assert.Contains(island.RichProseBlocks, block => block.HasLinks && block.RichLine?.LinkSpans.Count == 1);
     }
 
     [Fact]
@@ -482,15 +552,20 @@ Outro paragraph.
 
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
-        var island = Assert.Single(rendered);
-        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
         Assert.Equal([
-            "Intro.",
-            "3. Parent item",
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Paragraph,
+        ], rendered.Select(block => block.Kind).ToArray());
+        var island = rendered[4];
+        Assert.Equal([
             "   continuation paragraph",
             "  • Nested bullet",
             "    • Deep bullet",
-            "Outro.",
         ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
         Assert.All(island.RichProseBlocks, block => Assert.True(block.CanJoinSelectionIsland));
     }
@@ -511,17 +586,17 @@ Outro paragraph.
 
         var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(source);
 
-        var island = Assert.Single(rendered);
-        Assert.Equal(OpenCodeTextBlockKind.SelectableProseIsland, island.Kind);
-        Assert.Equal("Intro.\n3. Parent item\n   continuation with Docs\nOutro.", island.Text);
         Assert.Equal([
-            "Intro.",
-            "3. Parent item",
-            "   continuation with Docs",
-            "Outro.",
-        ], island.RichProseBlocks.Select(block => block.DisplayText).ToArray());
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.SelectableProseIsland,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Paragraph,
+        ], rendered.Select(block => block.Kind).ToArray());
 
-        var continuation = island.RichProseBlocks[2];
+        var continuation = Assert.Single(rendered[4].RichProseBlocks);
         Assert.False(continuation.CanJoinSelectionIsland);
         Assert.True(continuation.HasLinks);
         Assert.NotNull(continuation.RichLine);

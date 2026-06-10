@@ -2,7 +2,7 @@
 
 ## Status
 
-Planning only. Do not implement from this branch until the renderer-level hypothesis below is investigated.
+Implementation in progress on the existing task worktree/branch after refreshing from current `origin/dev`.
 
 Max-confidence review completed on 2026-06-10 with four read-only `investigate` lanes:
 
@@ -112,6 +112,13 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - 2026-06-10: Reframed the issue as source blank-line/block-boundary preservation rather than generic spacing.
 - 2026-06-10: Recorded non-goals, open decisions, investigation steps, and later acceptance criteria.
 - 2026-06-10: Ran four read-only max-confidence review lanes and synthesized defaults, risks, validation expectations, and implementation handoff notes.
+- 2026-06-10: Refreshed `ai/markdown-source-boundaries` from current `origin/dev` with a merge commit, preserving the branch's existing plan/review commits.
+- 2026-06-10: Implemented source-span scanning for explicit blank source lines between rendered Markdown blocks, capped to one rendered blank row.
+- 2026-06-10: Carried source blank-line flags through Markdown block specs and text block view items instead of adding generic margins or synthetic block spacing.
+- 2026-06-10: Attempted real `\n\n` inside rich prose islands, but Avalonia rich-inline layout did not expose glyph positions after the blank line in focused headless selection tests; the implementation now fails closed by splitting prose groups at explicit source blank lines and rendering a source-aware blank separator row.
+- 2026-06-10: Added source-aware blank separator rows for explicit blank source lines, including prose-to-prose and hard rendered-surface boundaries.
+- 2026-06-10: Updated transcript projection docs and focused Controls tests for positive/negative source gaps, selection/copy, link fail-closed behavior, and hard boundaries.
+- 2026-06-10: Validation run: focused `OpenCodeMarkdownRendererTests` passed; `Risk=ControlRichSurface` passed; `Risk=TranscriptRendering` for Controls timed out at 300000 ms with no failure output before timeout after the last fixes; `git diff --check` passed.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -119,6 +126,7 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 | --- | --- | --- |
 | Manual GUI validation | Not run / not required for this plan-only branch | Later UI proof should be operator-owned unless explicitly delegated. |
 | Copy behavior decision | Defaulted | Source-faithful selected copy for explicit blank boundaries is the default; reopen only if visual-only blank rows or exact multi-blank fidelity is desired. |
+| Rich-prose `\n\n` selected copy | Bypassed / needs product decision | Focused tests showed Avalonia rich-inline layout could not safely carry `\n\n` inside one `SelectableRichProseText`; this implementation preserves the visible source blank row as a real separator row but does not create a cross-control selection bridge. |
 | Old spacing branch cleanup | Not performed | User explicitly asked not to delete the old branch. |
-| Implementation | Not performed | User explicitly requested planning only. |
-| Branch freshness before implementation | Required later | Refresh/merge/rebase from current `origin/dev` before code changes or integration if the remote-tracking ref has advanced. |
+| Implementation | In progress | Implemented on `ai/markdown-source-boundaries`; validation and local handoff remain to be completed. |
+| Branch freshness before implementation | Completed | Merged current `origin/dev` into the task branch before code changes. |
