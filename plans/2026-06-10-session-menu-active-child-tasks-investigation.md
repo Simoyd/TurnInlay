@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: corrective implementation committed, manual live validation still fails, and deep diagnostics planning has been recorded for the next diagnostics-only slice
+- Phase: diagnostics-only task-truth implementation in progress in the existing task worktree; manual live validation/proof remains blocked on an operator-run DebugHost/provider scenario
 - Last updated: 2026-06-10
 - Current confidence: high that live `task Running` chips prove transcript/tool activity truth exists while deterministic control-level `SessionBoundTasks` navigation truth is absent, dropped, or not projected for the real current-RID/provider event shape
-- Next action: implement a future dev-only, off-by-default, redacted task-truth/join-matrix diagnostic capture before attempting another product navigation fix
+- Next action: finish validation/handoff of the dev-only, off-by-default, redacted task-truth/join-matrix diagnostic capture, then ask the operator to run the T0-T6 DebugHost live proof before attempting another product navigation fix
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -87,6 +87,12 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Source-level advice concluded this means live `ToolActivities` / transcript task rows exist, but the deterministic `SessionBoundTasks` navigation target is not being produced or joined for real runtime data.
 - 2026-06-10: Deep investigation synthesis recorded below: candidate truth sources, protocol/timing model, failure theory tree, redacted diagnostics schema, drop-reason ladder, capture point map, operator runbook, and proof strategy for a future diagnostics-only implementation.
 - 2026-06-10: Explicit max-confidence review of the diagnostics plan ran five read-only `investigate` lanes and added stronger requirements for sidecar provenance, append-only transition logs, orphan/unkeyed join rows, stricter redaction, concrete future endpoint/action names, task-worktree launch freshness, and validation invariants.
+- 2026-06-10: Implemented the diagnostics-only task-truth slice in the existing task worktree: purpose-built sanitized task-truth DTOs, pass-scoped opaque token map retained by DebugHost, DebugHost `GET /debug/task-truth/latest` and `/debug/task-truth/export`, and the Debug Log `Copy Task Truth JSON` action. The capture is current-state/passive and does not trigger `/children` refresh or change product navigation/session behavior.
+- 2026-06-10: Added source/headless tests for endpoint token/GET/no-store behavior, separation from general diagnostics, redaction canaries, token stability, button placement/accessibility text, and representative accepted/drop/orphan/fallback join rows. Focused validation passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~TaskTruth|FullyQualifiedName~MainWindowUsesSideBySideDebugHostLayoutWithAccessibleControls|FullyQualifiedName~DiagnosticsServerFallsBackFromOccupiedConfiguredPortAndWritesLocator"` (Passed: 6, Failed: 0, Skipped: 0).
+- 2026-06-10: Review-fix validation first failed with `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~TaskTruth"` because the enabled-button assertion inspected an unshown window through visual descendants. After correcting the test to use `FindControl`, the focused rerun passed with the same command (Passed: 7, Failed: 0, Skipped: 0). No DebugHost full-project 78/78 validation has been rerun in this corrective lane.
+- 2026-06-10: Review-fix hygiene passed: `git diff --check`; conflict scan `git diff --name-only --diff-filter=U` returned no paths.
+- 2026-06-10: Updated `docs/playbooks/debug-host-live-diagnostics.md` and `docs/architecture/current-state.md` for the task-truth endpoints/action, no-text defaults, diagnostics-HTTP-gated copy action, bounded row collections, task-worktree freshness check, and T0-T6 operator runbook.
+- 2026-06-10: Final required diagnostics review fixes preserved full current-state active-chip/transcript-detail counts in watermarks under small `historyLimit`, added focused coverage for those full watermarks, narrowed plan validation wording to future acceptance/current limitations, and redacted task-truth HTTP/copy exception text to generic failure messages. Focused validation passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~TaskTruth"` (Passed: 8, Failed: 0, Skipped: 0). Hygiene passed: `git diff --check`.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
 
@@ -444,25 +450,25 @@ Use a controlled vocabulary so captures can be compared across runs.
 - If approval/question handling blocks the task path, the operator should answer through the existing DebugHost host-dialog route when available and record only that an approval/question occurred, not the content.
 - If DebugHost cannot produce foreground `task` behavior by the retry ceiling, record that blocker and plan a concrete attach-existing-session or host-neutral structural export instead of making Zellij canonical. Do not continue prompting blindly.
 
-### Validation And Proof Strategy
+### Future Validation And Proof Strategy
 
-- Diagnostics-only implementation acceptance should require schema tests, redaction tests, drop-reason coverage tests, and proof that every candidate is either accepted or dropped with exactly one terminal reason.
-- Diagnostics-only implementation acceptance should also prove no raw sensitive data is emitted and that any endpoint is off by default, token-protected, and loopback-only.
-- Add redaction canary tests for prompt text, assistant output, tool input/output, filesystem paths and URL-encoded paths, env/header/token/provider/account/model/agent values, raw ids, titles/display titles, summaries, exception/status text, diagnostics key/value text, raw metadata keys, and raw payload markers.
-- Add stable pass-scoped token-map tests across a T0-T6 capture window.
-- Add join-matrix/drop-reason tests for accepted explicit metadata, accepted inferred child reference, missing lifecycle, missing source message/tool id, status mismatch, ambiguous multiple children, child-only/orphan reference, parent-only child reference, task tool missing message/call id, and `ToolActivities` fallback with no source message id.
-- Add DebugHost endpoint tests for disabled-by-default behavior, loopback-only binding, bearer-token requirement, GET-only access, `no-store` response headers, bounded retained history, raw-payload hard-disablement, and separation from general Copy Diagnostics text behavior.
-- Include at least one runtime-fake-server-to-control diagnostic integration test so diagnostic capture exercises runtime projection through control projection instead of bypassing the runtime seam. This still remains supplemental and does not replace live sidecar proof.
-- The future implementation should also prove the diagnostic surface records sidecar/runtime provenance and chip origin.
-- Future diagnostics docs/runbook should be updated in the same diagnostics-only slice.
+- Future complete diagnostics acceptance should require schema tests, redaction tests, drop-reason coverage tests, and proof that every candidate is either accepted or dropped with exactly one terminal reason.
+- Future complete diagnostics acceptance should also prove no raw sensitive data is emitted and that any endpoint is off by default, token-protected, and loopback-only.
+- Future hardening should add redaction canary tests for prompt text, assistant output, tool input/output, filesystem paths and URL-encoded paths, env/header/token/provider/account/model/agent values, raw ids, titles/display titles, summaries, exception/status text, diagnostics key/value text, raw metadata keys, and raw payload markers beyond the current focused canary coverage.
+- Future hardening should add stable pass-scoped token-map tests across a full T0-T6 capture window.
+- Future hardening should add join-matrix/drop-reason tests for accepted explicit metadata, accepted inferred child reference, missing lifecycle, missing source message/tool id, status mismatch, ambiguous multiple children, child-only/orphan reference, parent-only child reference, task tool missing message/call id, and `ToolActivities` fallback with no source message id beyond the current representative coverage.
+- Future hardening should add DebugHost endpoint tests for disabled-by-default behavior, loopback-only binding, bearer-token requirement, GET-only access, `no-store` response headers, bounded retained history, raw-payload hard-disablement, and separation from general Copy Diagnostics text behavior beyond the current focused endpoint coverage.
+- Future hardening should include at least one runtime-fake-server-to-control diagnostic integration test so diagnostic capture exercises runtime projection through control projection instead of bypassing the runtime seam. This was not completed in the current narrowed implementation and still remains supplemental rather than a replacement for live sidecar proof.
+- Future hardening should prove the diagnostic surface records detailed sidecar/runtime provenance and chip origin. The current narrowed implementation records chip origin and explicitly limits sidecar provenance to runtime-session presence.
+- Future diagnostics docs/runbook should stay updated in the same diagnostics-only slice.
 - Future truth-fix acceptance must start with diagnostic reproduction of the live failure, then add deterministic tests for the captured real shape/race, focused runtime/control tests, the fast suite, and live current-RID custom sidecar/provider proof or an explicit blocker.
 - Fake-server/source tests cannot prove live sidecar metadata/order/provider task behavior. They are useful only after the live shape is captured or as supplemental regression tests.
-- Product tests are not run for this plan-only update.
+- Current narrowed implementation validation is limited to focused DebugHost/headless task-truth tests and diff hygiene; runtime-to-control integration proof, full DebugHost project validation, fast solution validation, GUI validation, and live sidecar/provider proof remain future or blocked as recorded in the ledger.
 
 ### Current Diagnostic Decisions And Blockers
 
 - No human product decision is currently needed; the default is DebugHost-first diagnostics.
-- Runtime/live proof remains blocked until the diagnostics are implemented and the operator runs a DebugHost/provider scenario.
+- Runtime/live proof remains blocked until the operator runs a DebugHost/provider T0-T6 scenario with the implemented task-truth diagnostics and provides the no-text capture JSON.
 - No forwarding, permissions, arbitrary sidecar negotiation, or Zellij SampleHost product feature should be added as part of this diagnostics plan.
 
 ## Explicit Max-Confidence Review Round For Task-Truth Diagnostics
@@ -481,7 +487,7 @@ Use a controlled vocabulary so captures can be compared across runs.
 - The diagnostics plan is directionally correct but needed stronger one-pass requirements before implementation: append-only transition logs, explicit watermarks/generations, orphan/unkeyed join rows, child-session merge provenance, sidecar/runtime provenance, chip-origin capture, and after-render realization proof.
 - The task-truth surface must be purpose-built and sanitized. It must not embed existing general diagnostics DTOs or inherit existing Copy Diagnostics bounded-text behavior.
 - The runbook must make task-worktree launch/freshness and concrete endpoint/action names explicit so the operator does not accidentally test protected-root `dev` or export the wrong diagnostic surface.
-- The validation plan must prove redaction and drop-reason completeness with canaries, pass-scoped token stability, endpoint safety, and a runtime-to-control diagnostic integration test before any live operator proof.
+- A future complete validation plan should prove redaction and drop-reason completeness with canaries, pass-scoped token stability, endpoint safety, and a runtime-to-control diagnostic integration test before treating the diagnostics as fully hardened. The current narrowed implementation did not complete the runtime-to-control integration test before the planned live operator proof; that limitation is explicitly accepted for this diagnostic slice and recorded below.
 - Live provider/current-RID sidecar proof remains the only way to prove the real metadata/order shape; fake-server/source tests remain supplemental.
 
 ## Corrective Plan After Manual UX Feedback
@@ -737,6 +743,14 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Recorded that no product fix is claimed by the diagnostics plan update and that product tests are not run for this docs-only update.
 - [x] Ran explicit max-confidence review with five read-only `investigate` lanes for architecture, race/concurrency, validation/proof, security/redaction, and DebugHost runbook feasibility.
 - [x] Synthesized max-confidence findings into stronger diagnostics requirements: sidecar provenance, append-only transition logs, sequence/generation watermarks, orphan/unkeyed join rows, child-session merge provenance, purpose-built sanitized DTOs, concrete endpoint/action names, task-worktree launch freshness, redaction canaries, and runtime-to-control diagnostic integration tests.
+- [x] Implemented purpose-built no-text task-truth diagnostics DTOs in Controls with pass-scoped opaque tokens, current-state runtime source/lifecycle/control/view/join sections, candidate terminal reasons, chip origin, task-detail action state, watermarks, and explicit limitations.
+- [x] Added DebugHost task-truth capture state, `GET /debug/task-truth/latest`, `GET /debug/task-truth/export`, locator URLs, startup examples, and the Debug Log `Copy Task Truth JSON` action per the supplied UI brief.
+- [x] Preserved product behavior: task-truth capture is passive/current-state only, does not trigger `/children` refresh, does not change navigation/session semantics, and does not expose new public Core contracts.
+- [x] Updated task-truth runbook/current-state docs and this active plan with implementation status, limitations, and manual live-proof blocker.
+- [x] Added focused DebugHost/headless tests for endpoint safety, redaction canaries, token stability, button placement/accessibility/tooltip, and accepted/drop/orphan/fallback join rows.
+- [x] Ran focused diagnostics validation and recorded exact result.
+- [x] Applied review-required diagnostics corrections: diagnostics-HTTP-gated copy action, locked token map, status-mismatch/ambiguous/no-false-chip join reasons, history-limit row bounding, fixed validation wording, fixed non-runtime taxonomy, and no-store error responses.
+- [x] Applied final required diagnostics review fixes: full current-state view counts in watermarks despite bounded row collections, focused watermark coverage, future/current validation wording reconciliation, and generic task-truth exception failure text.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -748,7 +762,10 @@ Do not use this section as the next implementation plan except as historical con
 - Corrective visible UI implementation is unblocked by the UI Affordance Precedent Brief Addendum above, but manual GUI/accessibility validation remains not run unless explicitly authorized.
 - Commit `530621c` is a local handoff commit with passing source tests but live manual behavior is still incomplete; do not treat it as user-accepted until diagnostics explain the missing real navigation targets.
 - Next task may require operator-run DebugHost or app capture; agent-run GUI launch remains blocked unless explicitly authorized for that exact launch.
-- Runtime/live proof remains blocked until the redacted diagnostics are implemented and an operator runs a DebugHost/provider scenario.
+- Runtime/live proof remains blocked until an operator runs the DebugHost/provider T0-T6 task-truth scenario from this task worktree and provides the no-text task-truth JSON.
 - No human product decision is currently needed for the diagnostic direction; the default is DebugHost-first diagnostics.
-- This docs-only plan update intentionally does not implement diagnostics, product fixes, forwarding/permissions behavior, tests, or Zellij SampleHost product features.
-- Explicit max-confidence review found no human decision needed before the diagnostics-only slice, but live provider/current-RID proof remains blocked until the diagnostic implementation exists and an operator runs the DebugHost/provider scenario.
+- This diagnostics-only implementation intentionally does not implement product fixes, forwarding/permissions behavior, sidecar negotiation, provider/account UI, Zellij SampleHost diagnostics/product UI, or live sidecar/provider proof.
+- Explicit max-confidence review found no human decision needed before the diagnostics-only slice; live provider/current-RID proof remains blocked until an operator runs the DebugHost/provider scenario with the implemented task-truth capture.
+- The first task-truth slice records current-state candidates and repeated-capture T0-T6 evidence with stable DebugHost process tokens, but it does not yet retain a full append-only transition log; that limitation is recorded in the DTO/runbook and may need a later slice if repeated captures miss a short-lived race.
+- A full runtime fake-server-to-control task-truth integration test was not added in this slice; current tests exercise DebugHost endpoint safety plus a headless control-backed fake session with representative control/view join/drop rows. Add a runtime fake-server path after the live shape or a narrowed runtime fixture is available.
+- This final diagnostics review lane reran only the focused `FullyQualifiedName~TaskTruth` DebugHost test filter (Passed: 8, Failed: 0, Skipped: 0) and `git diff --check`; it did not rerun the full DebugHost test project or fast solution suite by user scope.

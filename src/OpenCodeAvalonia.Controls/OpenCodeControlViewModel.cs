@@ -1895,6 +1895,46 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
+    internal OpenCodeTaskTruthViewProjectionFacts ExportTaskTruthViewProjectionDiagnostics(OpenCodeTaskTruthDiagnosticTokenMap tokens)
+    {
+        var chips = ActiveToolActivityChips.Select((chip, index) =>
+        {
+            var toolKind = OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(chip.ToolName);
+            var origin = string.IsNullOrWhiteSpace(chip.SourceMessageId) ? "tool-activities-fallback" : "transcript-tool";
+            var terminalReason = chip.CanOpenChildSession ? "chip.target-found"
+                : origin == "tool-activities-fallback" ? "chip.fallback-no-source-message"
+                : toolKind == "task" ? "chip.task-no-session-bound-task"
+                : "chip.non-task-status-only";
+            return new OpenCodeTaskTruthActiveChipFact(
+                index,
+                origin,
+                tokens.Get("message", chip.SourceMessageId),
+                tokens.Get("toolCall", chip.ToolCallId),
+                toolKind,
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatusText(chip.StatusText),
+                chip.CanOpenChildSession,
+                tokens.Get("childSession", chip.ChildSession?.SessionId),
+                terminalReason);
+        }).ToArray();
+
+        var details = Messages
+            .SelectMany(EnumerateToolDetails)
+            .Where(static detail => OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(detail.ToolName) == "task")
+            .Select((detail, index) => new OpenCodeTaskTruthTaskDetailFact(
+                index,
+                tokens.Get("message", detail.MessageId),
+                tokens.Get("toolCall", detail.CallId),
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(detail.ToolName),
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatusText(detail.StatusText),
+                detail.IsExpanded,
+                detail.CanOpenChildSession,
+                tokens.Get("childSession", detail.ChildSessionNavigationTarget?.SessionId),
+                detail.CanOpenChildSession ? "decoration.target-set" : "decoration.no-session-bound-task"))
+            .ToArray();
+
+        return new OpenCodeTaskTruthViewProjectionFacts(chips, details);
+    }
+
     private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)
     {
         var forkSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Fork);

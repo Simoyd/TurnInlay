@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly DebugHostDiagnosticsSettings _diagnosticsSettings;
+    private readonly OpenCodeTaskTruthDiagnosticTokenMap _taskTruthTokens = new();
     private readonly string? _previousStreamDiagnosticsEnvironment;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
     private readonly Button _appendVisibleContextButton;
     private readonly Button _runRemountProbeButton;
     private readonly Button _copyDiagnosticsButton;
+    private readonly Button _copyTaskTruthJsonButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
     private DebugHostDiagnosticsServer? _diagnosticsServer;
@@ -96,6 +98,7 @@ public partial class MainWindow : Window
         _appendVisibleContextButton = this.FindControl<Button>("AppendVisibleContextButton") ?? throw new InvalidOperationException("AppendVisibleContextButton was not found.");
         _runRemountProbeButton = this.FindControl<Button>("RunRemountProbeButton") ?? throw new InvalidOperationException("RunRemountProbeButton was not found.");
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
+        _copyTaskTruthJsonButton = this.FindControl<Button>("CopyTaskTruthJsonButton") ?? throw new InvalidOperationException("CopyTaskTruthJsonButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new DebugHostBridge(
@@ -118,6 +121,7 @@ public partial class MainWindow : Window
         _debugLogList.ItemsSource = _debugEntries;
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
+        _copyTaskTruthJsonButton.IsEnabled = _diagnosticsSettings.HttpEnabled;
 
         WireManagedWslPickerEvents();
         WireControlEvents();
@@ -518,6 +522,38 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnCopyTaskTruthJsonClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_diagnosticsSettings.HttpEnabled)
+        {
+            SetSampleStatus("Task-truth diagnostics are disabled. Start DebugHost with diagnostics HTTP enabled to copy Task Truth JSON.");
+            AppendDebugEntry("task-truth diagnostics copy blocked: diagnostics HTTP disabled");
+            return;
+        }
+
+        try
+        {
+            var snapshot = await CaptureTaskTruthDiagnosticsAsync("copy", CancellationToken.None);
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                SetSampleStatus("Clipboard is unavailable; no-text task-truth JSON was not copied.");
+                AppendDebugEntry("task-truth diagnostics copy failed: clipboard unavailable");
+                return;
+            }
+
+            await clipboard.SetTextAsync(json);
+            SetSampleStatus("No-text task-truth diagnostic JSON copied. Prompts, outputs, paths, raw IDs, provider/model/agent/account values, secrets, tool inputs, and raw payloads are excluded.");
+            AppendDebugEntry("no-text task-truth diagnostic JSON copied to clipboard");
+        }
+        catch (Exception)
+        {
+            SetSampleStatus("Task-truth diagnostic copy failed. Exception text was not copied or logged by the task-truth surface.");
+            AppendDebugEntry("task-truth diagnostics copy failed: capture-failed");
+        }
+    }
+
     private async void OnAppendVisibleContextClick(object? sender, RoutedEventArgs e)
     {
         if (!TryParseContextByteCount(out var byteCount, out var errorMessage))
@@ -907,7 +943,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _diagnosticsServer = new DebugHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry, CaptureDiagnosticWindowsAsync);
+            _diagnosticsServer = new DebugHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry, CaptureDiagnosticWindowsAsync, CaptureTaskTruthDiagnosticsAsync);
             await _diagnosticsServer.StartAsync();
         }
         catch (Exception ex)
@@ -956,6 +992,8 @@ public partial class MainWindow : Window
                     "/debug/diagnostic-windows/export",
                     "/debug/diagnostic-windows/latest",
                     "/debug/diagnostic-windows/current",
+                    "/debug/task-truth/latest",
+                    "/debug/task-truth/export",
                 ],
                 redaction),
             hostState,
@@ -981,6 +1019,17 @@ public partial class MainWindow : Window
             windows.Current is null ? null : DebugHostDiagnosticWindow.From(windows.Current, redaction),
             windows.Completed.Select(window => DebugHostDiagnosticWindow.From(window, redaction)).ToArray(),
             redaction);
+    }
+
+    internal Task<OpenCodeTaskTruthDiagnosticSnapshot> CaptureTaskTruthDiagnosticsAsync(string trigger, CancellationToken cancellationToken)
+    {
+        var context = new OpenCodeTaskTruthDiagnosticCaptureContext(
+            string.IsNullOrWhiteSpace(trigger) ? "latest" : trigger.Trim(),
+            "debug-host.task-truth",
+            _taskTruthTokens.Get("debugHostPass", Environment.ProcessId.ToString(CultureInfo.InvariantCulture))!,
+            300,
+            _taskTruthTokens);
+        return ControlSurface.ExportTaskTruthDiagnosticsAsync(context, cancellationToken);
     }
 
     private DebugHostDiagnosticsState CaptureHostState(DebugHostDiagnosticsRequest request)
