@@ -11503,6 +11503,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var resetWorkspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Reset workspace to tab default for Operator"));
+            var renameButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Rename pane Lead"));
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace for Operator"));
             var subagentPanelsSection = detailGrid.GetLogicalDescendants().OfType<StackPanel>().Single(panel => AutomationProperties.GetName(panel) == "Subagent Panels menu section for Operator");
             var subagentApplyButton = detailGrid.GetLogicalDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Apply Subagent Panels settings for Operator");
@@ -11533,6 +11534,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Contains("headerAction", resetWorkspaceButton.Classes);
             Assert.Equal("Tab default", resetWorkspaceButton.Content);
             Assert.Contains(Path.GetFullPath(workspace.Path), AutomationProperties.GetHelpText(resetWorkspaceButton), StringComparison.Ordinal);
+            Assert.Equal(1, Grid.GetRow(renameButton));
+            Assert.Equal(3, Grid.GetColumnSpan(renameButton));
+            Assert.Contains("ghost", renameButton.Classes);
+            Assert.Contains("headerAction", renameButton.Classes);
+            Assert.Equal("Rename pane...", renameButton.Content);
+            Assert.Contains("automatic/default", AutomationProperties.GetHelpText(renameButton), StringComparison.OrdinalIgnoreCase);
             Assert.Equal(2, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
@@ -11557,6 +11564,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
 
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && ReferenceEquals(block, pathText));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, renameButton));
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, workspaceButton));
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, subagentApplyButton));
 
@@ -11591,6 +11599,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => pane.Control.ToolbarDetailContent is Grid);
             var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
+            var renameButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Rename pane Lead"));
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Workspace for Operator"));
             var subagentApplyButton = detailGrid.GetLogicalDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Apply Subagent Panels settings for Operator");
 
@@ -11613,6 +11622,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var buttonBounds = GetBoundsRelativeTo(workspaceButton, detailPresenter);
 
             Assert.True(pathText.IsEffectivelyVisible);
+            Assert.True(renameButton.IsEffectivelyVisible);
             Assert.True(workspaceButton.IsEffectivelyVisible);
             Assert.True(subagentApplyButton.IsEffectivelyVisible);
             Assert.True(workspaceButton.IsEnabled);
@@ -11664,6 +11674,120 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, workspaceButton));
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneRenameMenuActionDismissesSessionFlyoutBeforeDialogOpens()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+
+            var pane = window.Tabs[0].Panes[0];
+            var renameButton = Assert.IsType<Button>(pane.CurrentRenameButton);
+            bool? flyoutVisibleWhenDialogOpened = null;
+            window.PaneRenameDialogOpenedForTesting = (dialog, targetPane) =>
+            {
+                Assert.Same(pane, targetPane);
+                flyoutVisibleWhenDialogOpened = window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Any(button => ReferenceEquals(button, renameButton));
+                dialog.Close(null);
+                return Task.CompletedTask;
+            };
+
+            FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
+            await Task.Delay(50);
+
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, renameButton));
+
+            renameButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => flyoutVisibleWhenDialogOpened.HasValue);
+
+            Assert.False(flyoutVisibleWhenDialogOpened);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, renameButton));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RenamePanePinsHeaderTitleAndBlankClearsManualOverride()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+
+            var pane = window.Tabs[0].Panes[0];
+            Assert.Equal("Lead", pane.Control.HeaderTitle);
+
+            Assert.True(window.RenamePane(pane.Id, "  Custom lane  "));
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Equal("Custom lane", pane.CustomTitleOverride);
+            Assert.Equal("Custom lane", pane.Control.HeaderTitle);
+            Assert.Contains("Renamed pane Operator to Custom lane", window.StatusText, StringComparison.Ordinal);
+
+            window.SelectLayout("vertical3");
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Equal("Custom lane", pane.Control.HeaderTitle);
+
+            Assert.True(window.RenamePane(pane.Id, "   "));
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Null(pane.CustomTitleOverride);
+            Assert.Null(pane.Control.HeaderTitle);
+            Assert.Contains("automatic/default naming is active", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneRenameOverridePersistsAndRecovers()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "pane-title-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            StubSeededPaneLifecycle(first);
+            first.Show();
+            await WaitForRenderHydrationAsync(first);
+
+            var pane = first.Tabs[0].Panes[0];
+            Assert.True(first.RenamePane(pane.Id, "Pinned pane"));
+            first.SaveShellStateForTesting(statePath);
+            var exported = first.ExportShellStateForTesting();
+            Assert.Equal("Pinned pane", exported.Tabs[0].Panes[0].CustomTitleOverride);
+            first.Close();
+
+            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            StubSeededPaneLifecycle(recovered);
+            recovered.Show();
+            await WaitForRenderHydrationAsync(recovered);
+
+            Assert.Equal("Pinned pane", recovered.Tabs[0].Panes[0].CustomTitleOverride);
+            Assert.Equal("Pinned pane", recovered.Tabs[0].Panes[0].Control.HeaderTitle);
+
+            recovered.Close();
             return true;
         }, CancellationToken.None);
     }

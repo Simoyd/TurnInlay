@@ -336,6 +336,7 @@ internal static class ZellijSampleShellStateStore
             {
                 PreferredModel = ReadModelSelection(paneElement, "preferredModel"),
                 SessionRunTarget = ReadSessionRunTarget(paneElement),
+                CustomTitleOverride = NormalizeOptionalString(TryReadOptionalString(paneElement, "customTitleOverride")),
                 WorkspaceOverrideTarget = ReadWorkspaceTarget(paneElement, "workspaceOverrideTarget"),
                 SessionBinding = ReadSessionBinding(paneElement),
                 SubagentPanelsFixedRecentCount = TryReadOptionalInt32(paneElement, "subagentPanelsFixedRecentCount") ?? 0,
