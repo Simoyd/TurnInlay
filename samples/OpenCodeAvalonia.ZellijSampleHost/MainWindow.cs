@@ -2261,7 +2261,6 @@ public sealed class MainWindow : Window
         slot.RestoredSessionId = reference.SessionId;
         slot.SessionRunTarget = ToRunTargetState(reference);
         slot.RestoredSessionBinding = sourcePane.RestoredSessionBinding;
-        slot.Control.HeaderTitle = $"{slot.Title} - {reference.DisplayTitle}";
         if (startedSessionChanged)
         {
             slot.IsStarted = false;
@@ -4423,7 +4422,7 @@ public sealed class MainWindow : Window
     {
         var ownerTab = FindPaneOwner(pane);
         var status = CreatePanePlaceholderStatus(ownerTab, pane);
-        var title = ResolvePaneHeaderTitle(pane, assignment);
+        var title = ResolvePaneDisplayTitle(pane, assignment);
         var titleBlock = new TextBlock
         {
             Text = title,
@@ -4836,14 +4835,12 @@ public sealed class MainWindow : Window
 
     private void ConfigurePaneForDisplay(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null, bool force = false)
     {
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane, assignment);
-        pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ResolvePaneHeaderTitle(pane, assignment)}";
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane, assignment);
+        pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ResolvePaneDisplayTitle(pane, assignment)}";
         if (pane.IsSubagentSlot)
         {
             ConfigureSubagentSlotControl(pane);
-            pane.Control.HeaderTitle = pane.SubagentSessionReference is null
-                ? ResolvePaneHeaderTitle(pane, assignment)
-                : $"{ResolvePaneHeaderTitle(pane, assignment)} - {pane.SubagentSessionReference.DisplayTitle}";
+            pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane, assignment);
         }
 
         if (!force && (pane.IsStarted || pane.IsOperationInProgress))
@@ -4877,8 +4874,8 @@ public sealed class MainWindow : Window
         pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
         pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
         pane.AppliedWorkspace = normalizedWorkspace;
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
-        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane);
+        pane.Control.PlaceholderText = $"Prompt {ResolvePaneDisplayTitle(pane)}";
         errorMessage = null;
         return true;
     }
@@ -4888,8 +4885,8 @@ public sealed class MainWindow : Window
         pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
         pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
         pane.AppliedWorkspace = normalizedWorkspace;
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
-        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane);
+        pane.Control.PlaceholderText = $"Prompt {ResolvePaneDisplayTitle(pane)}";
     }
 
     private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(
@@ -8246,13 +8243,31 @@ public sealed class MainWindow : Window
             || !Equals(previousBinding, pane.RestoredSessionBinding);
     }
 
-    private string ResolvePaneHeaderTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
+    private string? ResolvePaneHeaderTitleOverride(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
     {
-        var displayTitle = assignment?.DisplayTitle
-            ?? CurrentArrangement?.VisiblePanes.FirstOrDefault(candidate => string.Equals(candidate.Pane.Id, pane.Id, StringComparison.Ordinal))?.DisplayTitle;
-        return string.IsNullOrWhiteSpace(displayTitle)
+        return ResolvePaneAssignment(pane, assignment)?.ExplicitLayoutPaneTitle;
+    }
+
+    private string ResolvePaneDisplayTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
+    {
+        var resolvedAssignment = ResolvePaneAssignment(pane, assignment);
+        var explicitLayoutPaneTitle = resolvedAssignment?.ExplicitLayoutPaneTitle;
+        if (!string.IsNullOrWhiteSpace(explicitLayoutPaneTitle))
+        {
+            return string.Equals(explicitLayoutPaneTitle, pane.Title, StringComparison.Ordinal)
+                ? explicitLayoutPaneTitle
+                : $"{explicitLayoutPaneTitle} - {pane.Title}";
+        }
+
+        return string.IsNullOrWhiteSpace(resolvedAssignment?.DisplayTitle)
             ? pane.Title
-            : $"{displayTitle} - {pane.Title}";
+            : resolvedAssignment!.DisplayTitle;
+    }
+
+    private ZellijPaneAssignment? ResolvePaneAssignment(ZellijSamplePane pane, ZellijPaneAssignment? assignment)
+    {
+        return assignment
+            ?? CurrentArrangement?.VisiblePanes.FirstOrDefault(candidate => string.Equals(candidate.Pane.Id, pane.Id, StringComparison.Ordinal));
     }
 
     private static bool IsWorkspaceEditAffordanceVisible(ZellijSamplePane pane)

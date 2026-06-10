@@ -3662,7 +3662,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<Border>(),
                 border => AutomationProperties.GetName(border)?.StartsWith("Pane chrome ", StringComparison.Ordinal) == true);
-            Assert.Equal("Lead - Operator", window.Tabs[0].Panes[0].Control.HeaderTitle);
+            Assert.Equal("Lead", window.Tabs[0].Panes[0].Control.HeaderTitle);
             Assert.Empty(FindButtons(window, "Start Operator"));
             Assert.Empty(FindButtons(window, "Reset Operator"));
             Assert.Contains("Default pane startup finished", window.StatusText, StringComparison.Ordinal);
@@ -3670,6 +3670,42 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<ListBox>(),
                 listBox => AutomationProperties.GetName(listBox) == "Overflow hidden panes");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneHeaderTitleUsesOnlyExplicitLayoutPaneNames()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Equal("test2", window.CurrentArrangement.LayoutName);
+            Assert.Equal("Lead", window.Tabs[0].Panes[0].Control.HeaderTitle);
+            Assert.Null(window.Tabs[0].Panes[1].Control.HeaderTitle);
+            Assert.Null(window.Tabs[0].Panes[4].Control.HeaderTitle);
+            Assert.Equal(window.Tabs[0].Panes[4].Title, window.CurrentArrangement.VisiblePanes[4].DisplayTitle);
+            Assert.Null(window.CurrentArrangement.VisiblePanes[4].ExplicitLayoutPaneTitle);
+            Assert.DoesNotContain(
+                $"{window.Tabs[0].Panes[4].Title} - {window.Tabs[0].Panes[4].Title}",
+                window.Tabs[0].Panes.Select(pane => pane.Control.HeaderTitle),
+                StringComparer.Ordinal);
+
+            window.SelectLayout("vertical3");
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Equal("vertical3", window.CurrentArrangement.LayoutName);
+            Assert.All(window.Tabs[0].Panes, pane => Assert.Null(pane.Control.HeaderTitle));
+            Assert.Equal(window.Tabs[0].Panes[4].Title, window.CurrentArrangement.VisiblePanes[4].DisplayTitle);
+            Assert.Null(window.CurrentArrangement.VisiblePanes[4].ExplicitLayoutPaneTitle);
 
             window.Close();
             return true;
@@ -8989,7 +9025,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal("New title", slot.SubagentSessionReference.Title);
             Assert.Equal("agent-b", slot.SessionRunTarget!.Agent);
             Assert.Equal("model-b", slot.SessionRunTarget.ModelId);
-            Assert.Contains("New title", slot.Control.HeaderTitle, StringComparison.Ordinal);
+            Assert.Null(slot.Control.HeaderTitle);
 
             window.Close();
             return true;
@@ -10471,7 +10507,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var control = window.Tabs[0].Panes[0].Control;
             Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
             Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
-            Assert.Equal("Lead - Operator", control.HeaderTitle);
+            Assert.Equal("Lead", control.HeaderTitle);
             Assert.Null(control.Session);
 
             window.Tabs[0].Panes[0].WorkspaceOverride = Path.Combine(workspace.Path, "missing");

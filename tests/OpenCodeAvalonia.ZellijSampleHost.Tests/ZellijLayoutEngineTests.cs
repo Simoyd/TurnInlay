@@ -90,7 +90,33 @@ swap_tiled_layout name="test2" {
         Assert.Empty(arranged.HiddenPanes);
         Assert.Equal("Lead", arranged.VisiblePanes[0].DisplayTitle);
         Assert.Equal("Pane 2", arranged.VisiblePanes[1].DisplayTitle);
+        Assert.Equal("Lead", arranged.VisiblePanes[0].ExplicitLayoutPaneTitle);
+        Assert.Null(arranged.VisiblePanes[1].ExplicitLayoutPaneTitle);
         Assert.Equal(ZellijSplitDirection.Horizontal, arranged.Root.SplitDirection);
+    }
+
+    [Fact]
+    public void EngineTracksExplicitPaneTitlesSeparatelyFromFallbackDisplayTitles()
+    {
+        const string text = """
+swap_tiled_layout name="custom" {
+  tab exact_panes=3 {
+    pane split_direction="vertical" {
+      pane name="Pane 1";
+      pane;
+      pane name="  Custom  ";
+    }
+  }
+}
+""";
+        var document = ZellijLayoutParser.Parse(text);
+        var panes = CreatePanes(3);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "custom", panes);
+
+        Assert.NotNull(arranged);
+        Assert.Equal(new[] { "Pane 1", "Pane 2", "Custom" }, arranged.VisiblePanes.Select(assignment => assignment.DisplayTitle));
+        Assert.Equal(new string?[] { "Pane 1", null, "Custom" }, arranged.VisiblePanes.Select(assignment => assignment.ExplicitLayoutPaneTitle));
     }
 
     [Fact]

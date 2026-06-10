@@ -46,7 +46,6 @@ public sealed class ZellijSamplePane
         Control = new OpenCodeControl
         {
             StartupMode = OpenCodeControlStartupMode.HostManaged,
-            HeaderTitle = title,
             PlaceholderText = $"Prompt {title}",
             AllowUserInput = true,
         };

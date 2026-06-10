@@ -212,10 +212,12 @@ public static class ZellijLayoutEngine
         }
 
         var pane = panes[assigned.Count];
+        var explicitLayoutPaneTitle = string.IsNullOrWhiteSpace(node.Name) ? null : node.Name.Trim();
         var assignment = new ZellijPaneAssignment(
             pane,
             slotId,
-            string.IsNullOrWhiteSpace(node.Name) ? pane.Title : node.Name!,
+            explicitLayoutPaneTitle ?? pane.Title,
+            explicitLayoutPaneTitle,
             node.SizePercent);
         assigned.Add(assignment);
         return new ZellijResolvedNode(null, Array.Empty<ZellijResolvedNode>(), assignment, node.SizePercent);
@@ -279,7 +281,7 @@ public static class ZellijLayoutEngine
     private static ZellijArrangedLayout ArrangeFallback(string layoutName, IReadOnlyList<ZellijPaneDescriptor> panes, IReadOnlyList<string> diagnostics)
     {
         var assigned = panes
-            .Select((pane, index) => new ZellijPaneAssignment(pane, $"fallback.{index + 1}", pane.Title, null))
+            .Select((pane, index) => new ZellijPaneAssignment(pane, $"fallback.{index + 1}", pane.Title, null, null))
             .ToArray();
         var root = new ZellijResolvedNode(
             ZellijSplitDirection.Vertical,

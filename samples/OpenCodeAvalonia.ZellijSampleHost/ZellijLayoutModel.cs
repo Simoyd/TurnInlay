@@ -38,6 +38,7 @@ public sealed record ZellijPaneAssignment(
     ZellijPaneDescriptor Pane,
     string SlotId,
     string DisplayTitle,
+    string? ExplicitLayoutPaneTitle,
     int? SizePercent);
 
 public sealed record ZellijResolvedNode(
