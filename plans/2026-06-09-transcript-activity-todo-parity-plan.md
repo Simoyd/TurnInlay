@@ -1,84 +1,173 @@
 # Transcript Activity And Todo Parity Plan
 
+## Status
+
+- Phase: ready for implementation after max-confidence review
+- Last updated: 2026-06-09
+- Current confidence: high for transcript-only implementation shape; runtime/custom-sidecar artifact validation still belongs to implementation if runtime claims change
+- Next action: implement transcript projection/rendering and targeted controls tests in a separate implementation pass
+- Human decisions: none
+
+## Goal
+
+Implement transcript-only OpenCode CLI/TUI parity for active tool/task/subagent activity and expanded read-only todo output.
+
 ## Scope
 
-Plan a transcript-only parity pass for active tool/task/subagent activity and todo output.
+Plan and implement transcript-local visibility for active work and todo output.
 
 Hard exclusions:
 - Do not change the prompt editor/composer layout, visibility, sizing, Send/Stop behavior, or active-run follow-up UX.
 - Do not change the session menu, top pop-down todo list, or host shell chrome.
 - Do not add editable todo controls.
+- Do not create a sample orchestration layer or move host-owned workflow into samples.
 
-## Current Findings
+## Authority Inputs
 
-- OpenCode CLI/TUI renders todo output as an expanded transcript block headed `# Todos` with every item visible.
-- OpenCodeAvalonia currently has todo/task progress data through `OpenCodeTodoItem`, `IOpenCodeTaskProgressSession`, and runtime `todo.updated` handling.
-- OpenCodeAvalonia currently emphasizes todo/task progress outside the transcript; this plan only concerns transcript rendering.
-- Existing activity wording already includes phase-safe labels such as `Thinking`, `Using tools`, `Responding`, `Working`, and `Compacting context`.
+- User constraint: transcript-only lane; leave the prompt editor alone.
+- `AGENTS.md`: control-first product boundary, reusable `src/` ownership, accessibility expectations, no UI launches by default.
+- `docs/reference/transcript-projection.md`: transcript density and stable item reuse guardrails.
+- `docs/reference/control-contract.md`: host-facing task progress/todo contracts and deterministic task lifecycle expectations.
+- Upstream OpenCode CLI/TUI precedent: `TodoWrite` renders a transcript block titled `# Todos` with bracket markers for status.
+- Runtime/control source facts: `OpenCodeTodoItem`, `IOpenCodeTaskProgressSession`, `todo.updated`, `TodoItems`, `ToolActivities`, and session-bound task projection already exist.
 
-## Target Transcript Behavior
+## Max-Confidence Review Record
 
-When a run is active, transcript rows should make work visible without relying on prompt-editor changes.
+Four read-only `investigate`/xhigh review lanes completed:
 
-Example active work row:
+| Lane | Session | Scope |
+| --- | --- | --- |
+| Runtime/source authority | `session-id-0400` | Upstream/runtime todo source, anchoring, de-duplication, sidecar event shape, task lifecycle fit |
+| Control architecture | `session-id-0399` | Transcript projection/MVVM fit, keeping composer/session-menu behavior untouched |
+| UX/precedent | `session-id-0398` | Visible transcript affordance precedent, accessibility, density, UI gate |
+| Validation/risk | `session-id-0397` | Acceptance criteria, edge cases, failure modes, test evidence |
 
-```text
-⠙ Using tools… bash: git status --short
-```
+Synthesis:
+- No human decision is required for the conservative default path.
+- Use normalized live todo data for current-state rendering and use `todowrite` tool parts as transcript anchoring/history evidence.
+- Implement todo/activity as Controls-owned transcript projection/view items; do not broaden Core/runtime public contracts unless implementation proves an explicit reusable gap.
+- Active todo/activity rows must refresh on `TaskProgress` and `ToolActivity` changes; current transcript sync is not enough if it only listens to transcript/state changes.
+- Visible UI implementation is covered by the `UI Affordance Precedent Brief` below. If later implementation proposes new icons, chrome, focusable controls, rows, or layout changes beyond this brief, refresh the brief first.
 
-Example subagent/task row:
+## Human Decisions
 
-```text
-⠙ Task running… Explore repo
-```
+None.
 
-Example todo block:
+## Resolved Defaults
 
-```text
-# Todos
-[✓] Inspect current transcript activity behavior
-[•] Render expanded todo output in transcript
-[ ] Add transcript tests for read-only todo states
-```
+- **Todo source:** normalized `TodoItems` from task progress route/events are canonical for the current active todo block. `todowrite` tool parts are anchoring/history/de-duplication hints. If current `TodoItems` and tool metadata disagree during active work, prefer live normalized data for the active block.
+- **Anchoring:** if a visible `todowrite` tool part exists in the active turn, anchor the `# Todos` block there. Otherwise anchor it at the current active assistant/tail location after the latest user prompt.
+- **Update policy:** maintain one stable expanded todo block per active turn/tool-call context and update it in place. Freeze it when a new user turn/session starts. Do not append a new block for every `todo.updated` event.
+- **De-duplication:** use deterministic list fingerprints from ordered todo content/status/priority/raw values to avoid duplicate blocks when both tool metadata and `TodoItems` describe the same list.
+- **Status rendering:** `Completed` -> `[✓]`; `InProgress` -> `[•]`; `Pending` -> `[ ]`; `Cancelled`, `Failed`, and `Unknown` -> `[ ]` plus visible or automation/help status text so they do not silently masquerade as ordinary pending.
+- **Activity cadence:** show one compact stable current-work row per active tool call or deterministic session-bound task key. Update it in place for pending/running work; do not append rows for SSE/timer/spinner ticks.
+- **Task/subagent rows:** use deterministic parent `task` tool parts plus `SessionBoundTasks`/child lifecycle facts. If identity is ambiguous, render a generic active tool row or nothing; do not invent fake subagent lifecycle.
+- **Feature gates:** reuse existing task-progress capability/display gates such as `SupportsTaskProgress` and `ShowTaskProgress`; do not add a public toggle for this lane.
+- **Surface area:** keep Avalonia-specific rendering in `src/OpenCodeAvalonia.Controls`; avoid new Core DTOs or Runtime APIs unless required by an observed contract gap.
 
-Todo blocks should stay expanded in the transcript while work continues. Compact activity rows may summarize current work, but must not replace or hide the expanded todo block.
+## UI Affordance Precedent Brief
 
-## Implementation Direction
+### External precedent
 
-1. Add transcript projection/view items for read-only todo output.
-2. Prefer upstream parity text semantics: `# Todos`, `[✓]` completed, `[•]` active/in-progress, `[ ]` pending.
-3. Use existing runtime/control facts where possible: transcript tool parts, `TodoItems`, active tool parts, and child task lifecycle/session-bound task projection.
-4. Render active tool/task/subagent activity as transcript-local activity rows/cards, not prompt-editor UI.
-5. Keep session-menu/top-dropdown todo work out of this lane.
+- OpenCode CLI/TUI renders todo output inline in the transcript as a `# Todos` block.
+- Upstream status semantics use bracket text markers rather than editable controls: `[✓]`, `[•]`, `[ ]`.
+- CLI/TUI activity indication is compact and transient; it does not create large persistent chrome for every progress tick.
 
-## Max-Confidence Review Questions
+### Design-system icon candidates
 
-- What exact upstream event/tool shape should be treated as authoritative for transcript todo blocks: `todowrite` tool parts, live `TodoItems`, or both with deterministic de-duplication?
-- Where should transcript todo blocks be anchored when updates arrive without a new visible tool part?
-- Should completed todo blocks remain in-place, append updated blocks, or update the latest block in-place?
-- What is the least noisy transcript activity row cadence for active tools/subagents?
-- How should unknown todo statuses render while staying read-only and non-editable?
+- None selected. This lane should not introduce icon-font assets or new button/icon chrome.
+- The supported markers are text transcript content copied from upstream semantics: `[✓]`, `[•]`, `[ ]`.
 
-## Test Plan
+### Rejected icons, glyphs, and metaphors
 
-- Controls transcript test: todo block appears in transcript without opening session menu.
-- Controls transcript test: completed, active, pending, cancelled/failed/unknown statuses render read-only.
-- Controls transcript test: todo block remains expanded while active work rows update.
-- Controls transcript test: no `CheckBox`, edit button, reorder affordance, or completion action appears in the transcript todo block.
-- Controls transcript/activity test: active tool/subagent rows render in transcript and do not affect prompt editor controls.
+- Reject new checkbox controls: they imply editability/completion actions.
+- Reject check-circle/icon-font metaphors: unnecessary new visual language and asset dependency for transcript text parity.
+- Reject freeform spinner glyphs such as `⠙` as an implementation default; use existing local activity row/dot treatment unless a later brief justifies a new spinner.
+- Reject card-heavy activity UI; transcript density requires compact rows.
+
+### Local constraints
+
+- `OpenCodeControl` owns one active session's presentation, transcript rendering, status, and operator affordances.
+- Host shell chrome, prompt editor/composer, session menu/top todo pop-down, provider/account UI, storage policy, and surrounding tools are out of scope.
+- Transcript density and stable item reuse are current guardrails.
+- Todo transcript output must be read-only and non-focusable unless a real action exists.
+- Keep theme behavior within existing transcript text/row resources where possible.
+
+### Recommended pattern
+
+- Render a compact read-only transcript block headed `# Todos` with one text-like row per todo item.
+- Render compact transient active-work rows using existing transcript row/activity styling, not new host chrome.
+- Keep rows selectable/plain-text-like where existing transcript behavior supports it, but do not add checkbox/edit/reorder/complete affordances.
+- Prefer in-place updates for the active block/row to prevent transcript noise.
+
+### Rejected alternatives
+
+- Appending every todo update as a new transcript block: too noisy and risks duplicate current-state blocks.
+- Reusing the session-menu todo UI in transcript: violates transcript-only scope and introduces editable/control affordance risk.
+- Public Core/runtime message-part expansion before needed: broadens contracts and snapshot semantics without proof.
+
+### Accessibility requirements
+
+- Todo block should expose an automation/help label such as `Todos`.
+- Active work rows should expose an automation/help label such as `Active work` with the current phase/tool/task name.
+- Cancelled/failed/unknown statuses must be discoverable through visible text or automation/help text, not color alone.
+- Do not create focusable controls unless an action exists. Preserve existing transcript keyboard/context behavior.
+
+### UI validation plan
+
+- Headless controls tests for structure, text, no editable controls, and stable update behavior.
+- Manual visual review is required before claiming visual parity for density, narrow width, theme variants, hover/focus/disabled states where applicable, and transcript scroll behavior.
+- Agent-run interactive app/UI launch validation remains blocked unless explicitly authorized for that exact launch.
+
+## Implementation Handoff
+
+1. Add Controls-owned transcript projection/view items for read-only todo blocks and active activity rows.
+2. Wire transcript projection refresh to task-progress and tool-activity changes, not just transcript/state/capability changes.
+3. Anchor todo blocks to `todowrite` tool parts when present; otherwise anchor to the active assistant/tail row.
+4. Maintain in-place active block/row updates keyed by active turn/tool-call/session-bound task identity.
+5. Freeze completed active-turn todo blocks on new user turn/session reset; clear transient activity rows on completion/reset/rebind.
+6. Keep all prompt editor/composer, session menu/top todo dropdown, and host shell behavior untouched.
+
+## Acceptance Criteria
+
+- Expanded `# Todos` block appears in transcript without opening or depending on the session menu.
+- Todo statuses render read-only with the bracket markers/defaults above.
+- No `CheckBox`, edit button, reorder affordance, completion action, or focusable todo control appears in the transcript block.
+- Task-progress-only todo updates refresh the transcript block.
+- Tool-activity-only updates refresh active transcript activity rows.
+- Both `todowrite` evidence and live `TodoItems` do not create duplicate todo blocks for the same active list.
+- Active tool/task/subagent rows render in transcript and do not affect prompt editor controls.
+- Reset, rebind, and new session/turn boundaries clear or freeze transient rows correctly.
+
+## Validation Strategy
+
+- Add/update targeted controls tests for transcript todo rendering, status mapping, no editable controls, in-place update/no duplicates, task-progress-only refresh, tool-activity-only refresh, reset/rebind cleanup, and composer/session-menu non-regression.
+- Run exact new/changed tests first.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` for normal code implementation.
+- Run matching risk groups after implementation, expected at least `Risk=TranscriptRendering`; include `Risk=TranscriptScroll` if row order, identity, anchoring, or scroll behavior changes.
+- Do not claim live custom-sidecar/runtime artifact proof unless the implementation actually runs the repo-required runtime proof path.
+
+## Gaps, Concerns, And Blockers
+
+- No human decision is currently needed.
+- No implementation blocker remains for the planned visible affordance pattern because this plan now includes the UI Affordance Precedent Brief.
+- If implementation proposes new glyphs/icons/chrome/focusable controls beyond this brief, block and refresh the brief first.
+- Runtime/custom-sidecar artifact proof is not established by this planning pass and must not be claimed unless later validation runs it.
 
 ## Done Ledger
 
 - [x] Captured user constraint: transcript-only lane; do not touch prompt editor.
 - [x] Captured user constraint: do not route this lane through session menu/top pop-down todo work.
 - [x] Captured parity target: expanded transcript `# Todos` block.
-- [ ] Max-confidence review lanes completed.
-- [ ] Implementation plan refined after max-confidence synthesis.
+- [x] Max-confidence review lanes completed.
+- [x] Implementation plan refined after max-confidence synthesis.
+- [x] UI Affordance Precedent Brief captured for the supported pattern.
 - [ ] Transcript rendering implemented.
 - [ ] Targeted controls tests added/updated.
 - [ ] Validation completed and recorded.
 
 ## Manual Blocker And Bypass Ledger
 
-- No manual blocker is known for this planning artifact.
-- Future implementation must record any manual UI validation requirement before claiming visual parity.
+- Agent-run interactive app/UI launch validation is blocked unless explicitly authorized for that exact launch.
+- Manual visual review is required before claiming visual parity for the final UI.
+- No other manual blocker is known for implementation planning.
