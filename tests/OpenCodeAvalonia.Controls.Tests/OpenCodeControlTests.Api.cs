@@ -866,11 +866,20 @@ public sealed partial class OpenCodeControlTests
                 Session = session,
             };
             var window = new Window { Content = control, Width = 900, Height = 700 };
+            var approvalEvents = 0;
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
             window.Show();
             await Task.Delay(100);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.Equal(0, approvalEvents);
             Assert.Equal(0, bridge.ApprovalRequestCount);
             Assert.Null(session.LastRoutedApprovalDecision);
             Assert.Null(session.LastApprovalDecision);

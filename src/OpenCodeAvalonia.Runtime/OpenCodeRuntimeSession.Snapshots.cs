@@ -1522,7 +1522,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         return new OpenCodeApprovalHistoryRecord(
             TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.RequestId) ?? string.Empty) ?? string.Empty,
-            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(SessionId) ?? string.Empty) ?? string.Empty,
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.SessionId) ?? string.Empty) ?? string.Empty,
             TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.Permission) ?? string.Empty) ?? string.Empty,
             request.Patterns
                 .Where(static pattern => !string.IsNullOrWhiteSpace(pattern))

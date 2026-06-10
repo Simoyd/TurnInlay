@@ -1017,6 +1017,71 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(() => routed.RoutedPendingQuestion is null, TimeSpan.FromSeconds(3));
     }
 
+    [Fact]
+    public async Task ApprovalHistoryAlwaysGrantAutoRepliesSafeChildApprovalAfterRestart()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var childSessionId = "ses-child-history-safe";
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-seed-safe", "call-task-seed-safe", childSessionId, session.SessionId)]);
+                server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-seed-safe", "edit", "call-child-seed-safe", "msg-child-seed-safe", sessionId: childSessionId)]);
+
+                await InvokeRefreshAllAsync(
+                    session,
+                    OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+                    CancellationToken.None);
+
+                var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+                var request = routed.RoutedPendingApproval;
+                Assert.NotNull(request);
+                await routed.RespondToRoutedApprovalAsync(request!, new OpenCodeApprovalDecision("perm-child-seed-safe", OpenCodeApprovalReply.Always));
+
+                AssertApprovalHistoryRecordSessionIds(storageRoot, childSessionId);
+            }
+
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetMessages(server.SessionId, [server.CreateTaskMessage("msg-task-reuse-safe", "call-task-reuse-safe", childSessionId, server.SessionId)]);
+            server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-reuse-safe", "edit", "call-child-reuse-safe", "msg-child-reuse-safe", sessionId: childSessionId)]);
+
+            await using (var restarted = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                await InvokeRefreshAllAsync(
+                    restarted,
+                    OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+                    CancellationToken.None);
+
+                await WaitUntilAsync(
+                    () => server.PermissionReplyCount > replyCountBeforeRestart,
+                    TimeSpan.FromSeconds(3));
+
+                var restartedRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(restarted);
+                Assert.Null(restarted.PendingApproval);
+                Assert.Null(restartedRouted.RoutedPendingApproval);
+                Assert.NotNull(server.LastPermissionReplyBodyJson);
+                using var document = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
+                Assert.Equal("once", document.RootElement.GetProperty("reply").GetString());
+                AssertApprovalHistoryRecordSessionIds(storageRoot, childSessionId);
+                AssertNoPermissionReplyUsedAlways(server);
+            }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("orphan")]
     [InlineData("background")]
@@ -11950,6 +12015,19 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             using var document = JsonDocument.Parse(bodyJson);
             Assert.NotEqual("always", document.RootElement.GetProperty("reply").GetString());
+        }
+    }
+
+    private static void AssertApprovalHistoryRecordSessionIds(string storageRoot, string expectedSessionId)
+    {
+        var file = Assert.Single(GetApprovalHistoryFiles(storageRoot));
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Equal(expectedSessionId, document.RootElement.GetProperty("sessionId").GetString());
+        var records = document.RootElement.GetProperty("records").EnumerateArray().ToArray();
+        Assert.NotEmpty(records);
+        foreach (var record in records)
+        {
+            Assert.Equal(expectedSessionId, record.GetProperty("sessionId").GetString());
         }
     }
 

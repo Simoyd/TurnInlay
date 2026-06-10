@@ -341,7 +341,7 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            var approval = OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession);
+            var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
             var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
             if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
             {
@@ -365,7 +365,7 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            var question = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
+            var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
             var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
             if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
             {
