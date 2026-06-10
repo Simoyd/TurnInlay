@@ -295,7 +295,8 @@ public partial class OpenCodeControl
             }
 
             var decision = new OpenCodeApprovalDecision(request.RequestId, reply);
-            if (activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            if (OpenCodeControlSubmissionRules.IsRoutedPendingApproval(activeSession, request)
+                && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
                 await routedSession.RespondToRoutedApprovalAsync(request, decision).ConfigureAwait(false);
             }
@@ -326,7 +327,9 @@ public partial class OpenCodeControl
             }
 
             var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
-            if (request is not null && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            if (request is not null
+                && OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
+                && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
                 await routedSession.RespondToRoutedQuestionAsync(request, response).ConfigureAwait(false);
             }
@@ -354,7 +357,8 @@ public partial class OpenCodeControl
                 return;
             }
 
-            if (activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
+                && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
                 await routedSession.RejectRoutedQuestionAsync(request).ConfigureAwait(false);
             }

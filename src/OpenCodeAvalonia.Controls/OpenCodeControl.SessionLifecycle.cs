@@ -418,9 +418,14 @@ public partial class OpenCodeControl
 
     private static string? CreatePublishedPendingRequestKey(string? sessionId, string? requestId)
     {
-        return string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(requestId)
-            ? null
-            : $"{sessionId}\u001f{requestId}";
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return null;
+        }
+
+        return string.IsNullOrWhiteSpace(sessionId)
+            ? requestId.Trim()
+            : $"{sessionId.Trim()}\u001f{requestId.Trim()}";
     }
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
@@ -787,7 +792,8 @@ public partial class OpenCodeControl
                 && ReferenceEquals(originatingSession, _activeSession)
                 && SamePendingApproval(OpenCodeControlSubmissionRules.ResolvePendingApproval(originatingSession), request))
             {
-                if (originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                if (OpenCodeControlSubmissionRules.IsRoutedPendingApproval(originatingSession, request)
+                    && originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
                 {
                     await routedSession.RespondToRoutedApprovalAsync(request, decision, cancellationToken).ConfigureAwait(false);
                 }
@@ -825,7 +831,8 @@ public partial class OpenCodeControl
                 && ReferenceEquals(originatingSession, _activeSession)
                 && SamePendingQuestion(OpenCodeControlSubmissionRules.ResolvePendingQuestion(originatingSession), request))
             {
-                if (originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(originatingSession, request)
+                    && originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
                 {
                     await routedSession.RespondToRoutedQuestionAsync(request, response, cancellationToken).ConfigureAwait(false);
                 }

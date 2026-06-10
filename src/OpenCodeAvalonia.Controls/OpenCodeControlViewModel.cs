@@ -41,16 +41,42 @@ internal static class OpenCodeControlSubmissionRules
 
     public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)
     {
-        return session is IOpenCodeRoutedPendingInteractionSession routedSession
-            ? routedSession.RoutedPendingApproval
-            : session.PendingApproval;
+        return session.PendingApproval
+            ?? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingApproval;
     }
 
     public static OpenCodeQuestionRequest? ResolvePendingQuestion(IOpenCodeSession session)
     {
-        return session is IOpenCodeRoutedPendingInteractionSession routedSession
-            ? routedSession.RoutedPendingQuestion
-            : session.PendingQuestion;
+        return session.PendingQuestion
+            ?? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingQuestion;
+    }
+
+    public static bool IsRoutedPendingApproval(IOpenCodeSession session, OpenCodeApprovalRequest request)
+    {
+        return !SamePendingApproval(session.PendingApproval, request)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingApproval(routedSession.RoutedPendingApproval, request);
+    }
+
+    public static bool IsRoutedPendingQuestion(IOpenCodeSession session, OpenCodeQuestionRequest request)
+    {
+        return !SamePendingQuestion(session.PendingQuestion, request)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingQuestion(routedSession.RoutedPendingQuestion, request);
+    }
+
+    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
     }
 }
 

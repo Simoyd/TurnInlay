@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: final-review blocker fixes implemented and locally validated
+- Phase: fast-suite regression triage fixes implemented and focused validation passed
 - Last updated: 2026-06-10
 - Current confidence: high for source-level runtime/control behavior; live current-RID sidecar/GUI proof remains outside this focused lane before parity claims
 - Next action: coordinator final review/handoff decision; no push, merge, cleanup, GUI launch, or sidecar parity claim was performed in this lane
@@ -186,3 +186,4 @@ None. The remaining choices are implementation defaults or validation gates.
 - 2026-06-10: Review-blocker repair validation passed for focused runtime routed-child tests (6/6), existing active-session approval-history reuse (1/1), focused parent-routed controls tests by exact name (2/2 after a combined filtered controls invocation timed out), and existing controls HostBridge/monitor regressions (3/3); `git diff --check` passed.
 - 2026-06-10: Narrow post-fix blocker lane corrected routed child approval-history record payloads to store the child/request session id, added a safe child `Always` restart/reload auto-reuse regression with child-session record assertions, tightened monitor controls so routed pending approvals/questions do not raise actionable `ApprovalRequested`, and validated focused runtime approval-history tests (5/5), focused controls routed approval tests (2/2), and `git diff --check`.
 - 2026-06-10: Final-review blocker lane re-filtered routed child pending state when transcript/child-session safe-binding facts change, notified approval/question when routed state clears, accepted child permission/question SSE only for current safe foreground child tasks, and validated the focused new runtime regressions (3/3), parent-routed runtime regression set (10/10 after rerunning one transient exact-pass failure), `Risk=RuntimePolling` tests (2/2), and `git diff --check`.
+- 2026-06-10: Fast-suite regression triage lane reran the reported failing runtime, controls, and SampleHost tests; fixed active-session approval/question precedence over routed child projections, active-session reply dispatch for routed-capable sessions, pending request event keys when runtime-ready sessions have blank session ids, and SampleHost passive pending approval/question flags for monitor-only All Active subagent panes. Focused reruns passed for the reported runtime test (1/1), controls tests (8/8), SampleHost test (1/1), plus solution build with `OpenCodeAvaloniaEnsureDevSidecar=false` and `git diff --check` after implementation.
