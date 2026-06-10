@@ -76,7 +76,6 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, long> _allActiveSubagentCloseIntentGenerations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _explicitAllActiveSubagentCleanupIntentGenerations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AllActiveSubagentSlotCleanupIntent> _explicitAllActiveSubagentSlotCleanupIntents = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, PaneSessionObservation> _paneSessionObservations = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activeAllActiveSubagentKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _terminalAllActiveSubagentKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _subagentSourceGenerations = new(StringComparer.Ordinal);
@@ -8185,14 +8184,7 @@ public sealed class MainWindow : Window
         pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         pane.Control.TaskStarted += (_, args) => ObserveSourcePaneTaskStarted(pane, args.Task);
         pane.Control.TaskFinished += (_, args) => ObserveSourcePaneTaskFinished(pane, args.Task);
-        pane.Control.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == OpenCodeControl.SessionProperty)
-            {
-                ObservePaneSessionForPassivePendingInteractions(pane, pane.Control.Session);
-            }
-        };
-        ObservePaneSessionForPassivePendingInteractions(pane, pane.Control.Session);
+        pane.Control.PendingInteractionStateChanged += (_, args) => ApplyPanePassivePendingInteractionState(pane, args);
         pane.Control.SessionStateChanged += (_, args) =>
         {
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
@@ -8240,71 +8232,14 @@ public sealed class MainWindow : Window
         };
     }
 
-    private void ObservePaneSessionForPassivePendingInteractions(ZellijSamplePane pane, IOpenCodeSession? session)
-    {
-        if (_paneSessionObservations.TryGetValue(pane.Id, out var previous))
-        {
-            if (previous.Session is not null && previous.SessionChanged is not null)
-            {
-                previous.Session.Changed -= previous.SessionChanged;
-            }
-
-            previous.Session = null;
-            previous.SessionChanged = null;
-        }
-
-        if (session is null)
-        {
-            return;
-        }
-
-        var handler = new EventHandler<OpenCodeSessionChangedEventArgs>(OnPaneSessionChanged);
-        session.Changed += handler;
-        _paneSessionObservations[pane.Id] = previous is null
-            ? new PaneSessionObservation { Session = session, SessionChanged = handler }
-            : previous with { Session = session, SessionChanged = handler };
-
-        void OnPaneSessionChanged(object? sender, OpenCodeSessionChangedEventArgs args)
-        {
-            if (!args.HasChange(OpenCodeSessionChangeKind.Approval)
-                && !args.HasChange(OpenCodeSessionChangeKind.Question))
-            {
-                return;
-            }
-
-            if (Dispatcher.UIThread.CheckAccess())
-            {
-                ApplyPanePassivePendingInteractionState(pane, session, args.Kind);
-            }
-            else
-            {
-                Dispatcher.UIThread.Post(() => ApplyPanePassivePendingInteractionState(pane, session, args.Kind));
-            }
-        }
-    }
-
-    private void ApplyPanePassivePendingInteractionState(ZellijSamplePane pane, IOpenCodeSession session, OpenCodeSessionChangeKind changeKind)
+    private void ApplyPanePassivePendingInteractionState(ZellijSamplePane pane, OpenCodeControl.OpenCodePendingInteractionStateChangedEventArgs args)
     {
         var activityFingerprint = CreatePaneActivityFingerprint(pane);
-        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Approval))
-        {
-            pane.HasPendingApprovalRequest = session.PendingApproval is not null;
-        }
-
-        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Question))
-        {
-            pane.HasPendingQuestionRequest = session.PendingQuestion is not null;
-        }
+        pane.HasPendingApprovalRequest = args.HasPendingApprovalRequest;
+        pane.HasPendingQuestionRequest = args.HasPendingQuestionRequest;
 
         ObserveAllActiveSubagentSlotActivity(pane);
         RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
-    }
-
-    private sealed record PaneSessionObservation
-    {
-        public IOpenCodeSession? Session { get; set; }
-
-        public EventHandler<OpenCodeSessionChangedEventArgs>? SessionChanged { get; set; }
     }
 
     private void ConfigurePanePersistence(ZellijSamplePane pane)

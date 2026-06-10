@@ -140,6 +140,52 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task PendingInteractionStateChangedTracksBuiltInMonitorSessionWithoutActionableApproval()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var runtimeSession = FakeSession.CreateReady("ses-internal");
+            var pendingStates = new List<(bool Approval, bool Question)>();
+            var actionableApprovalRequests = 0;
+            var control = new OpenCodeControl
+            {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace.Path,
+                },
+            };
+            control.PendingInteractionStateChanged += (_, args) =>
+                pendingStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            control.ApprovalRequested += (_, _) => actionableApprovalRequests++;
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(runtimeSession)));
+
+            await control.StartAsync();
+
+            Assert.Null(control.Session);
+            Assert.Same(runtimeSession, ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession"));
+
+            runtimeSession.ReplacePendingApproval("approval-internal");
+            await WaitUntilAsync(() => pendingStates.Any(state => state.Approval && !state.Question), TimeSpan.FromSeconds(2));
+
+            Assert.Equal(0, actionableApprovalRequests);
+
+            await runtimeSession.RespondToApprovalAsync(new OpenCodeApprovalDecision("approval-internal", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => pendingStates.Count > 0 && !pendingStates[^1].Approval && !pendingStates[^1].Question, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(0, actionableApprovalRequests);
+
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AutomaticStartupFailureShowsActionableWorkspaceSelectorErrorAndRaisesError()
     {
         await _session.Dispatch(async () =>

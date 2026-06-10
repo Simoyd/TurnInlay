@@ -285,6 +285,7 @@ public partial class OpenCodeControl
         {
             _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
+            PublishPendingInteractionStateIfChanged(null, null, force: false);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
             PublishSessionBoundTasksIfChanged(Array.Empty<OpenCodeSessionBoundTask>(), force: true);
@@ -341,6 +342,8 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
+            PublishPendingInteractionStateIfChanged(activeSession.PendingApproval, activeSession.PendingQuestion, force: false);
+
             var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
             var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
             if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
@@ -365,6 +368,8 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
+            PublishPendingInteractionStateIfChanged(activeSession.PendingApproval, activeSession.PendingQuestion, force: false);
+
             var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
             var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
             if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
@@ -386,6 +391,24 @@ public partial class OpenCodeControl
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
+    }
+
+    private void PublishPendingInteractionStateIfChanged(OpenCodeApprovalRequest? approval, OpenCodeQuestionRequest? question, bool force)
+    {
+        var hasApproval = approval is not null;
+        var hasQuestion = question is not null;
+        if (!force
+            && _hasPublishedPassivePendingInteractionState
+            && _lastPublishedHasPendingApprovalRequest == hasApproval
+            && _lastPublishedHasPendingQuestionRequest == hasQuestion)
+        {
+            return;
+        }
+
+        _hasPublishedPassivePendingInteractionState = true;
+        _lastPublishedHasPendingApprovalRequest = hasApproval;
+        _lastPublishedHasPendingQuestionRequest = hasQuestion;
+        RaiseOnUiThread(PendingInteractionStateChanged, new OpenCodePendingInteractionStateChangedEventArgs(hasApproval, hasQuestion));
     }
 
     private void UpdateRecordedUserMessageState(IReadOnlyList<OpenCodeMessage> messages)

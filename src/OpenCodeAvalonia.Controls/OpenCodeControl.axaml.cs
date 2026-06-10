@@ -243,6 +243,9 @@ public partial class OpenCodeControl : UserControl
     private string? _handledQuestionRequestId;
     private string? _lastPublishedApprovalRequestId;
     private string? _lastPublishedQuestionRequestId;
+    private bool _hasPublishedPassivePendingInteractionState;
+    private bool _lastPublishedHasPendingApprovalRequest;
+    private bool _lastPublishedHasPendingQuestionRequest;
     private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
     private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
     private IReadOnlyList<OpenCodeSessionBoundTask> _lastPublishedSessionBoundTasks = Array.AsReadOnly(Array.Empty<OpenCodeSessionBoundTask>());
@@ -407,6 +410,8 @@ public partial class OpenCodeControl : UserControl
     public event EventHandler<OpenCodeMessageInvokedEventArgs>? MessageInvoked;
 
     public event EventHandler<OpenCodeApprovalRequestedEventArgs>? ApprovalRequested;
+
+    public event EventHandler<OpenCodePendingInteractionStateChangedEventArgs>? PendingInteractionStateChanged;
 
     public event EventHandler<OpenCodeExternalOpenRequestedEventArgs>? ExternalOpenRequested;
 
