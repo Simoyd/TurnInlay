@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: planning; max-confidence review pending after compaction
+- Phase: max-confidence reviewed; ready for separate implementation prompt after UI affordance brief refresh
 - Last updated: 2026-06-10
-- Current confidence: medium; user-visible goal is clear, implementation shape needs max-confidence review before edits
-- Next action: run max-confidence review and refine this plan before implementation
-- Human decisions: none known before max-confidence review
+- Current confidence: high for implementation direction under conservative defaults; visual parity still depends on the refreshed UI Affordance Precedent Brief and manual/operator validation
+- Next action: refresh the UI Affordance Precedent Brief, then implement replacement rendering under a separate implementation prompt
+- Human decisions: none under the conservative defaults recorded below
 
 ## Goal
 
@@ -44,6 +44,7 @@ In scope:
 - Preserve existing detail data behind the doodad expansion path.
 - Default all replacement doodads to collapsed/compact, including pending/running tools.
 - Add tests that prove old standalone tool rows and separate appended todo supplements are not shown for replacement cases.
+- Update durable transcript/control docs when implementation changes current behavior.
 
 Out of scope:
 
@@ -78,7 +79,38 @@ Expected replacement model:
 4. Default replacement rows to collapsed, even when the underlying tool status is `Pending` or `Running`.
 5. Remove or gate the supplemental `# Todos`/activity rows so they do not duplicate replacement rows.
 6. Preserve the ability to render live normalized `TodoItems`, but bind them to the relevant `todowrite` replacement row instead of appending a separate bubble when a `todowrite` row exists.
-7. If live `TodoItems` arrive without a visible/mapped `todowrite` row, max-confidence review should decide whether a fallback todo doodad is still allowed; default should be conservative and non-duplicating.
+7. If live `TodoItems` arrive without a visible/mapped `todowrite` row, do not append a transcript fallback row by default; leave live session todos to the existing non-transcript/top task-progress surfaces unless a later explicit product decision changes this.
+
+## Max-Confidence Review Synthesis
+
+Review completed on 2026-06-10 using four read-only `investigate` lanes:
+
+- Rendering architecture and contracts: `session-id-0390`
+- Todo/task state mapping and lifecycle edge cases: `session-id-0389`
+- UI affordance, accessibility, and precedent: `session-id-0388`
+- Validation coverage, docs obligations, and workflow handoff: `session-id-0387`
+
+Synthesized defaults and decisions:
+
+- Implement replacement in `OpenCodeMessageRenderState` and internal transcript block/detail view items rather than rewriting transcript projection into synthetic messages.
+- Preserve one source `OpenCodeToolMessagePart` to one transcript row/doodad, retaining message order, nested `Working`/compaction placement, and existing expansion-key identity.
+- Reuse stable tool expansion keys so operator-chosen expansion state still round-trips, but change the no-override default to collapsed for every replacement row, including pending/running rows.
+- Keep public Core/runtime/control contracts unchanged unless implementation proves an unavoidable reusable contract gap.
+- Treat session-level `TodoItems` as current/live session state, not guaranteed per-tool-call history. Every `todowrite` part still gets a compact todo doodad; attach live todo list detail only to the single deterministically current/latest mapped `todowrite` row.
+- Always preserve old tool input/output/detail data behind expansion. Do not duplicate the same live todo list across multiple historical completed `todowrite` rows.
+- Render `task`/subagent doodads only when deterministic lifecycle facts match the source tool row. If facts are absent, delayed, mismatched, or ambiguous, render that same `task` source part as a generic compact tool doodad rather than hiding it.
+- Use task lifecycle data that includes finished states, not the current active-only activity supplement helper, because completed task/subagent rows must remain doodads.
+- Suppress or remove `oca-todos:` and `oca-activity:` transcript supplement rows when replacement rendering covers the relevant source rows. Do not keep generic activity fallback rows by default.
+- Include replacement-context data such as live todo/task lifecycle mappings in render fingerprints/cache invalidation so session-level state changes repaint rows.
+- Apply replacement recursively inside nested `Working` and compaction archive render states; do not hoist nested/archived tool rows into top-level supplement messages.
+- Update existing supplement-era tests by inverting assertions, not only by adding new tests.
+- Update `docs/reference/transcript-projection.md` and `docs/reference/control-contract.md` after implementation because current docs describe separate active todo/activity rows and pending/running tools open by default.
+
+Human decisions after max-confidence review: none under these conservative defaults.
+
+Material caveat:
+
+- Exact historical per-call todo list reconstruction is not proven by current normalized contracts. If exact completed-call todo snapshots become required, implementation must first prove parseable data exists in tool payloads or raise a new product/contract decision. The default for this plan is compact per-call todo doodads plus old tool details, with live todos attached only when deterministically mapped.
 
 ## UI Affordance Gate
 
@@ -94,34 +126,49 @@ The refreshed brief must cover:
 - accessibility names/help text for collapsed and expanded states;
 - density, narrow-width, and theme behavior.
 
+Brief defaults from max-confidence review:
+
+- Use one compact disclosure row per existing tool part.
+- Prefer existing local disclosure behavior: focusable button, chevron/caret collapsed/expanded indicator, compact text, click/Enter/Space toggles details.
+- Avoid new icon assets by default; use text and existing chevron affordance unless the refreshed brief explicitly selects icons.
+- Prefer collapsed labels shaped like `Todos — N todo(s) — Status`, `Task — <title/description> — Status`, and `Tool — <tool/title> — Status` rather than using raw `todowrite` as the primary visible wording.
+- Accessibility acceptance should include automation name/help text that identifies kind, count/title, status, and collapsed/expanded meaning; status must not be color-only.
+
 ## Max-Confidence Review Questions
 
-- Should replacement be implemented in `OpenCodeMessageRenderState`/block view items, or as a projection rewrite before render-state creation?
-- Should `todowrite` replacement use live `TodoItems`, tool metadata, old tool details, or a deterministic merge of all three?
-- What exact fallback should occur when live todo state exists but no visible/mapped `todowrite` tool part exists?
-- Should completed tool/task rows also use the new doodad forever, or only active/pending/running rows? User wording indicates all tool/task/todo rows should use the doodad.
-- How should existing persisted expansion overrides migrate when a tool row becomes a replacement doodad?
-- How should replacement interact with `Working` and compaction archive nested messages?
-- What tests prove the old row is replaced rather than supplemented?
-- Should the prior `e9bf24c` synthetic supplement implementation be removed entirely, kept only as fallback, or reshaped into replacement view items?
+- Resolved: implement in `OpenCodeMessageRenderState`/internal view items rather than projection rewrite.
+- Resolved: `todowrite` replacement uses the source tool part and old details always; live `TodoItems` augment only one deterministically mapped current/latest row.
+- Resolved: no transcript fallback when live todo state exists without a visible/mapped `todowrite` row, unless a later explicit product decision changes this.
+- Resolved: completed tool/task rows also use compact replacement doodads.
+- Resolved: preserve existing expansion keys and explicit operator overrides; only the no-override default changes to collapsed.
+- Resolved: replacement applies inside `Working` and compaction archive nested render states without top-level hoisting.
+- Resolved: tests must prove old rows are replaced by checking compact replacement rows and absence of `oca-todos:`/`oca-activity:` supplement rows where replacement exists.
+- Resolved: remove or fully gate prior synthetic supplement output for replacement-covered cases; do not keep generic transcript activity fallback rows by default.
 
 ## Acceptance Criteria
 
 - A transcript with four `todowrite` tool parts shows four compact todo doodads, not four old `todowrite` rows plus one extra `# Todos` bubble.
 - A `todowrite` doodad is collapsed/compact by default.
-- Clicking a `todowrite` doodad expands to reveal the old detail data and todo list/details for that tool call.
+- Clicking a `todowrite` doodad expands to reveal the old detail data and any deterministically associated todo list/details for that tool call.
 - Generic tool calls render as compact tool doodads and are collapsed by default, including pending/running tools.
 - `task` tool calls render as compact task/subagent doodads when deterministic lifecycle facts exist; otherwise they render as generic compact tool doodads rather than disappearing.
 - Running task/subagent/tool rows are visible as replacement doodads during the run.
 - Completed task/subagent/tool rows remain compact replacement doodads after completion.
 - No separate appended `oca-todos:` or `oca-activity:` transcript supplement row appears when a replacement row exists for the relevant tool/task/todo.
 - Prompt editor, session menu/top todo UI, and host shell behavior remain unchanged.
+- Replacement rows preserve explicit persisted/operator expansion state while defaulting to collapsed when no override exists.
+- Render cache/fingerprints account for replacement context so live todo/task lifecycle updates repaint affected doodads.
 
 ## Validation Strategy
 
 - Add focused controls transcript tests for `todowrite` replacement, generic tool replacement, task/subagent replacement, default collapsed state, click-to-expand old details, no duplicate supplement rows, and nested `Working`/compaction rendering.
 - Add a regression matching the user's screenshot shape: multiple completed `todowrite` calls should render multiple compact todo doodads and no standalone expanded `# Todos` block.
 - Add a running task/subagent test proving the replacement doodad appears while the task is running and remains compact after completion.
+- Add lifecycle mismatch/delay tests proving ambiguous `task` rows fall back to generic compact tool doodads rather than disappearing.
+- Add render-cache/fingerprint tests proving live `TodoItems` and task lifecycle updates repaint replacement rows.
+- Add expansion snapshot round-trip tests proving explicit operator expansion state is preserved while no-override defaults are collapsed.
+- Add accessibility-focused tests for automation names/help text, keyboard toggling, and non-color-only status communication where existing test infrastructure supports it.
+- Update or invert supplement-era assertions that currently expect `oca-todos:`/`oca-activity:` rows or pending/running tools expanded by default.
 - Run exact new/changed tests first.
 - Run `Risk=TranscriptRendering` and `Risk=TranscriptScroll` because row identity/order/expansion behavior changes.
 - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after implementation.
@@ -133,9 +180,9 @@ The refreshed brief must cover:
 - [x] Captured user correction: default collapsed/compact; click expands to old detail data.
 - [x] Captured observed gap: no new tool/task doodad was visible during live task/subagent run.
 - [x] Captured investigation finding: `e9bf24c` implemented supplements, not replacement.
-- [ ] Max-confidence review completed after compaction.
+- [x] Max-confidence review completed after compaction with four read-only `investigate` lanes.
 - [ ] UI Affordance Precedent Brief refreshed for replacement doodads.
-- [ ] Implementation plan refined after max-confidence synthesis.
+- [x] Implementation plan refined after max-confidence synthesis.
 - [ ] Replacement rendering implemented.
 - [ ] Targeted controls tests added/updated.
 - [ ] Validation completed and recorded.
