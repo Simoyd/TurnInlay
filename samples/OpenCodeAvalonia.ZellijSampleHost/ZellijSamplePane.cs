@@ -56,6 +56,8 @@ public sealed class ZellijSamplePane
 
     public string Title { get; }
 
+    public string? CustomTitleOverride { get; set; }
+
     public string? WorkspaceOverride { get; set; }
 
     public ZellijSampleWorkspaceReference? WorkspaceOverrideReference { get; set; }
@@ -129,6 +131,8 @@ public sealed class ZellijSamplePane
     internal Button? CurrentCloseButton { get; set; }
 
     internal Button? CurrentWorkspaceButton { get; set; }
+
+    internal Button? CurrentRenameButton { get; set; }
 
     internal Button? CurrentSubagentPanelsButton { get; set; }
 
