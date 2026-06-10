@@ -2,7 +2,16 @@
 
 ## Status
 
-Planning only. Do not implement from this branch until the renderer-level hypothesis below is investigated and the copy/selection behavior decisions are explicit.
+Planning only. Do not implement from this branch until the renderer-level hypothesis below is investigated.
+
+Max-confidence review completed on 2026-06-10 with four read-only `investigate` lanes:
+
+- Renderer/Markdig source-boundary feasibility.
+- Selection/copy/link behavior and rich-prose regression risk.
+- UX/accessibility/performance/precedent for visible Markdown rendering changes.
+- Validation strategy, test coverage, workflow, and handoff durability.
+
+Synthesis: the source blank-line/block-boundary direction is the right next route. The previous synthetic spacing branch should remain preserved but not integrated without a fresh explicit decision. Later implementation should refresh this branch from current `origin/dev` before code changes or integration, because `origin/dev` may advance after this plan-only branch was created.
 
 The previous spacing branch is intentionally preserved but abandoned for now:
 
@@ -27,7 +36,9 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - Investigate whether source blank lines or Markdown block boundary spans are available from the Markdig parse result.
 - Identify where blank-line/block-boundary information is lost in the Controls Markdown projection path.
 - Define the smallest renderer-level fix that makes the screenshot-style Markdown match source structure.
-- Preserve existing selectable text behavior unless an explicit product decision changes it.
+- Preserve explicit source blank-line boundaries only; do not add generic CommonMark block margins where the source has no blank line.
+- Prefer compact source-faithful behavior: render one empty row for one-or-more explicit blank source lines between logical Markdown blocks, ignoring leading/trailing blank padding at message edges unless a later product decision says otherwise.
+- Preserve existing selectable text behavior except where source-faithful blank rows naturally become selected text separators.
 - Keep link hit-testing fail-closed and avoid introducing fake hidden characters or invisible link targets.
 
 ## Non-Goals
@@ -42,19 +53,32 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 
 1. Build or locate a compact Markdown formatting fixture matching the screenshot: heading, paragraph, list groups, link, blockquote, table, and code block with blank source lines between sections.
 2. Inspect the Markdig AST for source line/span information around adjacent logical blocks and blank lines.
-3. Trace conversion from parsed Markdown blocks into `OpenCodeTextBlockViewItems` and `SelectableRichProseText` ownership/grouping.
-4. Determine whether the bug is:
+3. Characterize whether Markdig `Line`/`Column`/`Span`, `TrackTrivia`, `PreciseSourceLocation`, or a direct scan of normalized source between block spans is the least risky way to infer blank source gaps in the repo's pinned Markdig version.
+4. Trace conversion from parsed Markdown blocks into `OpenCodeTextBlockViewItems` and `SelectableRichProseText` ownership/grouping.
+5. Determine whether the bug is:
    - source blank lines are dropped before render-block creation,
    - adjacent block nodes are intentionally grouped with only single `\n`,
    - non-prose block boundaries lack a source-aware separator, or
    - a combination of these.
-5. Propose a minimal implementation route with tests before changing product code.
+6. Propose a minimal implementation route with tests before changing product code.
+
+## Max-Confidence Review Findings
+
+- Current renderer/view-item models appear not to carry source-boundary metadata; later implementation likely needs source-aware separator data before render-block creation, not an after-the-fact margin in `SelectableRichProseText` only.
+- Current prose grouping/rich inline rendering collapses joined blocks to a single newline separator, so preserving blank source lines inside a rich prose island probably means representing explicit source blank lines as real newline text, such as `\n\n`, rather than hidden spacing.
+- Hard boundaries remain hard: code, table, quote, horizontal-rule, message, and action boundaries should not be merged or bridged for selection just to solve blank-line rendering.
+- Link separators must remain neutral: blank separator rows near links should fail closed for Ctrl/Cmd-click and context-menu link operations.
+- This is text projection fidelity, not new visible chrome or iconography. A full UI Affordance Precedent Brief is not required if later work only preserves source blank-line boundaries in existing Markdown text rendering. If later work adds new chrome, icons, density modes, rows outside Markdown text projection, or control-slot changes, run the UI precedent gate first.
+- Later implementation should refresh from current `origin/dev` first. This plan-only branch was created from `origin/dev`, but review found the remote-tracking ref may have advanced after branch creation.
 
 ## Open Product Decisions
 
-- Should copying rendered Markdown preserve blank source lines between logical blocks, or should blank lines be visual-only while copied text remains normalized?
-- Should the renderer preserve only explicit source blank lines, or should it normalize CommonMark block boundaries to one visual blank row even when source has no blank line?
-- Should headings/lists/tables/code blocks receive source-aware separation uniformly, or only where source blank lines exist?
+- Human decisions: none currently required if the defaults in this plan are accepted.
+- Default: message-level copy remains raw/source-preserving through existing message copy paths.
+- Default: native selected rich-prose copy should preserve explicit visible blank source boundaries as real selected text separators.
+- Default: preserve explicit source blank lines only, capped to one empty rendered row for one-or-more blank source lines, not blanket CommonMark margins.
+- Default: headings, paragraphs, list groups, links, quotes, tables, and code blocks receive source-aware separation uniformly only when the source gap exists, while code/table/quote/horizontal-rule/message/action boundaries remain separate selectable/rendered surfaces.
+- Reopen as a human decision only if product wants visual-only blank rows while selected text remains normalized, exact multiple-blank-line fidelity beyond one empty row, or implicit blank rows between CommonMark blocks that have no source blank line.
 
 ## Acceptance Criteria For A Later Implementation
 
@@ -71,18 +95,30 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - Product build/tests: not applicable for this plan-only branch because product code is untouched.
 - Manual GUI validation: not run; no UI implementation is made here.
 
+## Validation Plan For Later Implementation
+
+- Add parser/render tests for source blank lines across heading, paragraph, list, link, quote, table, and code fixtures.
+- Add negative tests proving no blank row appears when the source has no blank line.
+- Add rich-prose selected-text/keyboard-copy tests proving explicit blank boundaries copy as intended.
+- Add link hit/context tests proving blank separator rows near links fail closed while actual link text still activates/copies correctly.
+- Add hard-boundary tests proving code, table, quote, horizontal-rule, message, and action boundaries remain separate.
+- Run focused Controls tests, then `Risk=TranscriptRendering`; add `Risk=ControlRichSurface` if link hit/context behavior changes; then run the fast suite before handoff.
+- Manual GUI validation remains not run by default and should be operator-owned unless explicitly delegated.
+
 ## Flat Done Ledger
 
 - 2026-06-10: Preserved the old spacing branch and commit without deletion.
 - 2026-06-10: Reused the existing task worktree and switched to a new branch from `origin/dev`.
 - 2026-06-10: Reframed the issue as source blank-line/block-boundary preservation rather than generic spacing.
 - 2026-06-10: Recorded non-goals, open decisions, investigation steps, and later acceptance criteria.
+- 2026-06-10: Ran four read-only max-confidence review lanes and synthesized defaults, risks, validation expectations, and implementation handoff notes.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
 | Manual GUI validation | Not run / not required for this plan-only branch | Later UI proof should be operator-owned unless explicitly delegated. |
-| Copy behavior decision | Open | Needs explicit product decision before implementation. |
+| Copy behavior decision | Defaulted | Source-faithful selected copy for explicit blank boundaries is the default; reopen only if visual-only blank rows or exact multi-blank fidelity is desired. |
 | Old spacing branch cleanup | Not performed | User explicitly asked not to delete the old branch. |
 | Implementation | Not performed | User explicitly requested planning only. |
+| Branch freshness before implementation | Required later | Refresh/merge/rebase from current `origin/dev` before code changes or integration if the remote-tracking ref has advanced. |
