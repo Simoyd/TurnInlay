@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation in progress on the existing task worktree/branch after refreshing from current `origin/dev`.
+Review-blocker fixes are implemented and validated on the existing task worktree/branch after refreshing from current `origin/dev`; changes are intentionally left uncommitted for coordinator review per instruction.
 
 Max-confidence review completed on 2026-06-10 with four read-only `investigate` lanes:
 
@@ -11,7 +11,7 @@ Max-confidence review completed on 2026-06-10 with four read-only `investigate` 
 - UX/accessibility/performance/precedent for visible Markdown rendering changes.
 - Validation strategy, test coverage, workflow, and handoff durability.
 
-Synthesis: the source blank-line/block-boundary direction is the right next route. The previous synthetic spacing branch should remain preserved but not integrated without a fresh explicit decision. Later implementation should refresh this branch from current `origin/dev` before code changes or integration, because `origin/dev` may advance after this plan-only branch was created.
+Synthesis: the source blank-line/block-boundary direction is the right next route. The previous synthetic spacing branch should remain preserved but not integrated without a fresh explicit decision. The implementation branch was refreshed from current `origin/dev` before product code changes.
 
 The previous spacing branch is intentionally preserved but abandoned for now:
 
@@ -38,7 +38,7 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - Define the smallest renderer-level fix that makes the screenshot-style Markdown match source structure.
 - Preserve explicit source blank-line boundaries only; do not add generic CommonMark block margins where the source has no blank line.
 - Prefer compact source-faithful behavior: render one empty row for one-or-more explicit blank source lines between logical Markdown blocks, ignoring leading/trailing blank padding at message edges unless a later product decision says otherwise.
-- Preserve existing selectable text behavior except where source-faithful blank rows naturally become selected text separators.
+- Preserve existing selectable text behavior. Explicit source blank rows render visibly but remain a hard owner boundary unless a later product decision accepts a cross-control selected-copy bridge.
 - Keep link hit-testing fail-closed and avoid introducing fake hidden characters or invisible link targets.
 
 ## Non-Goals
@@ -69,37 +69,37 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - Hard boundaries remain hard: code, table, quote, horizontal-rule, message, and action boundaries should not be merged or bridged for selection just to solve blank-line rendering.
 - Link separators must remain neutral: blank separator rows near links should fail closed for Ctrl/Cmd-click and context-menu link operations.
 - This is text projection fidelity, not new visible chrome or iconography. A full UI Affordance Precedent Brief is not required if later work only preserves source blank-line boundaries in existing Markdown text rendering. If later work adds new chrome, icons, density modes, rows outside Markdown text projection, or control-slot changes, run the UI precedent gate first.
-- Later implementation should refresh from current `origin/dev` first. This plan-only branch was created from `origin/dev`, but review found the remote-tracking ref may have advanced after branch creation.
+- Implementation refreshed from current `origin/dev` first because review found the remote-tracking ref may have advanced after the original planning branch was created.
 
 ## Open Product Decisions
 
 - Human decisions: none currently required if the defaults in this plan are accepted.
 - Default: message-level copy remains raw/source-preserving through existing message copy paths.
-- Default: native selected rich-prose copy should preserve explicit visible blank source boundaries as real selected text separators.
+- Default after implementation triage: native selected rich-prose copy remains owner-scoped at explicit source blank separators. Message-level `Copy all` remains the source-preserving path for copying complete message text with source blank boundaries.
 - Default: preserve explicit source blank lines only, capped to one empty rendered row for one-or-more blank source lines, not blanket CommonMark margins.
 - Default: headings, paragraphs, list groups, links, quotes, tables, and code blocks receive source-aware separation uniformly only when the source gap exists, while code/table/quote/horizontal-rule/message/action boundaries remain separate selectable/rendered surfaces.
-- Reopen as a human decision only if product wants visual-only blank rows while selected text remains normalized, exact multiple-blank-line fidelity beyond one empty row, or implicit blank rows between CommonMark blocks that have no source blank line.
+- Reopen as a human decision only if product wants cross-control selected-copy bridging across explicit blank separators, exact multiple-blank-line fidelity beyond one empty row, or implicit blank rows between CommonMark blocks that have no source blank line.
 
 ## Acceptance Criteria For A Later Implementation
 
 - The screenshot-style Markdown renders with the intended empty-line/block separation without blanket synthetic spacing.
-- Copy behavior is tested and matches the explicit product decision above.
+- Copy behavior is documented/tested and matches the narrowed owner-scoped selected-copy decision above while preserving message-level raw/source copy.
 - Existing rich prose selection and link activation behavior remain covered by tests.
 - Links do not activate from empty separator areas unless the separator is explicitly part of the link text, which should not be the default.
 - Code/table/quote/message/action boundaries remain boundaries unless a later explicit selection-scope decision changes that.
 
-## Validation Plan For This Planning Change
+## Validation Plan For This Change
 
 - `git diff --check`
 - Conflict-marker scan over Markdown docs/plans
-- Product build/tests: not applicable for this plan-only branch because product code is untouched.
-- Manual GUI validation: not run; no UI implementation is made here.
+- Product build/tests: run focused renderer/control tests, `Risk=ControlRichSurface`, `Risk=TranscriptRendering`, and the fast suite unless blocked.
+- Manual GUI validation: not run by default; operator-owned unless explicitly delegated.
 
 ## Validation Plan For Later Implementation
 
 - Add parser/render tests for source blank lines across heading, paragraph, list, link, quote, table, and code fixtures.
 - Add negative tests proving no blank row appears when the source has no blank line.
-- Add rich-prose selected-text/keyboard-copy tests proving explicit blank boundaries copy as intended.
+- Add rich-prose selected-text/keyboard-copy or renderer/control tests proving explicit blank boundaries use the documented owner-scoped selected-copy behavior and message-level raw/source copy remains intact.
 - Add link hit/context tests proving blank separator rows near links fail closed while actual link text still activates/copies correctly.
 - Add hard-boundary tests proving code, table, quote, horizontal-rule, message, and action boundaries remain separate.
 - Run focused Controls tests, then `Risk=TranscriptRendering`; add `Risk=ControlRichSurface` if link hit/context behavior changes; then run the fast suite before handoff.
@@ -118,15 +118,20 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - 2026-06-10: Attempted real `\n\n` inside rich prose islands, but Avalonia rich-inline layout did not expose glyph positions after the blank line in focused headless selection tests; the implementation now fails closed by splitting prose groups at explicit source blank lines and rendering a source-aware blank separator row.
 - 2026-06-10: Added source-aware blank separator rows for explicit blank source lines, including prose-to-prose and hard rendered-surface boundaries.
 - 2026-06-10: Updated transcript projection docs and focused Controls tests for positive/negative source gaps, selection/copy, link fail-closed behavior, and hard boundaries.
-- 2026-06-10: Validation run: focused `OpenCodeMarkdownRendererTests` passed; `Risk=ControlRichSurface` passed; `Risk=TranscriptRendering` for Controls timed out at 300000 ms with no failure output before timeout after the last fixes; `git diff --check` passed.
+- 2026-06-10: Review timeout triage found the visible separator row was rendered as a `SelectableTextBlock` whose text was only a newline; that shape reproduced hangs in transcript headless layout tests.
+- 2026-06-10: Replaced the source blank separator's newline-only selectable owner with an explicit transparent non-text separator row sized from the existing Markdown line-height resource, preserving explicit-source-only visible blank rows without hidden characters, generic margins, or source-agnostic spacing.
+- 2026-06-10: Narrowed and documented selected-copy behavior at explicit source blank separators: native selected copy remains scoped to the text owner on either side, and message-level `Copy all` remains the source-preserving full-message copy path.
+- 2026-06-10: Added actual separator interaction coverage proving Ctrl-click and right-click/context interaction on the separator between rich Markdown links do not open link targets or link menus, while the adjacent actual link still opens normally.
+- 2026-06-10: Cleaned stale test wording by renaming the screenshot formatting selectable-island test to describe source blank-line splitting and link-label selection.
+- 2026-06-10: Validation after review-blocker fixes: exact former timeout tests passed (`3/3`); focused `OpenCodeMarkdownRendererTests` passed (`22/22`); source separator link interaction tests passed (`2/2`); `Risk=ControlRichSurface` passed (`18/18`); `Risk=TranscriptRendering` passed (`50/50`) after updating stale rich-prose grouping expectations to the narrowed source-blank separator behavior; first fast suite failed one unrelated Runtime test that passed on exact rerun, and second fast suite passed all matching projects (`Core 16`, `Runtime 562`, `Controls 354`, `DebugHost 74`, `ZellijSampleHost 298`, `LspBroker 13`); `git diff --check` passed; strict conflict-marker scans passed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Manual GUI validation | Not run / not required for this plan-only branch | Later UI proof should be operator-owned unless explicitly delegated. |
-| Copy behavior decision | Defaulted | Source-faithful selected copy for explicit blank boundaries is the default; reopen only if visual-only blank rows or exact multi-blank fidelity is desired. |
-| Rich-prose `\n\n` selected copy | Bypassed / needs product decision | Focused tests showed Avalonia rich-inline layout could not safely carry `\n\n` inside one `SelectableRichProseText`; this implementation preserves the visible source blank row as a real separator row but does not create a cross-control selection bridge. |
+| Manual GUI validation | Not run | UI proof remains operator-owned unless explicitly delegated; headless coverage is the agent-run validation path for this change. |
+| Copy behavior decision | Narrowed/documented/tested | Native selected copy remains owner-scoped at explicit source blank separators; message-level `Copy all` remains the source-preserving path. Reopen only if cross-control selected-copy bridging, visual-only blank rows, or exact multi-blank fidelity is desired. |
+| Rich-prose `\n\n` selected copy | Bypassed / narrowed | Focused tests showed Avalonia rich-inline layout could not safely carry `\n\n` inside one `SelectableRichProseText`; this implementation preserves the visible source blank row as a non-text separator row and does not create a cross-control selection bridge. |
 | Old spacing branch cleanup | Not performed | User explicitly asked not to delete the old branch. |
-| Implementation | In progress | Implemented on `ai/markdown-source-boundaries`; validation and local handoff remain to be completed. |
+| Implementation | Review-ready / uncommitted by request | Implemented and validated on `ai/markdown-source-boundaries`; no stage/commit/push/merge/cleanup performed per current user instruction. |
 | Branch freshness before implementation | Completed | Merged current `origin/dev` into the task branch before code changes. |

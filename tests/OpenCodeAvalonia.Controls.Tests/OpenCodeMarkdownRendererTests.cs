@@ -153,7 +153,7 @@ Outro paragraph.
             OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
         ], rendered.Select(block => block.Kind).ToArray());
-        Assert.Equal(Environment.NewLine, rendered[1].DisplayText);
+        Assert.Equal(string.Empty, rendered[1].DisplayText);
         Assert.Equal("var answer = 42;", rendered[4].Code);
         Assert.Equal("csharp", rendered[4].Language);
     }
@@ -185,7 +185,7 @@ Outro paragraph.
             OpenCodeTextBlockKind.SourceBlankLineSeparator,
             OpenCodeTextBlockKind.Paragraph,
         ], explicitGap.Select(block => block.Kind).ToArray());
-        Assert.Equal(Environment.NewLine, explicitGap[1].DisplayText);
+        Assert.Equal(string.Empty, explicitGap[1].DisplayText);
 
         var noGap = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(
             OpenCodeMarkdownRenderer.Render("# Heading\nParagraph without gap.").Bind("msg-no-gap"));
@@ -510,7 +510,7 @@ Outro paragraph.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public void ScreenshotFormattingPayloadGroupsHeadingParagraphAndLinkLabelIntoOneSelectableIsland()
+    public void ScreenshotFormattingPayloadSplitsAtSourceBlankLinesAndKeepsLinkLabelSelectable()
     {
         var source = OpenCodeMarkdownRenderer.Render("""
         # Complex Markdown Example

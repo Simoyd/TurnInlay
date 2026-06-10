@@ -292,7 +292,7 @@ internal sealed class OpenCodeTextBlockViewItem
         return new OpenCodeTextBlockViewItem(
             messageId,
             OpenCodeTextBlockKind.SourceBlankLineSeparator,
-            Environment.NewLine,
+            string.Empty,
             0,
             null,
             string.Empty,
