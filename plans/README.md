@@ -34,6 +34,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Transcript copy side-action bottom alignment | `plans/2026-05-01-transcript-copy-bottom-align-plan.md` |
 | Transcript message context actions and undo visual parity | `plans/2026-06-04-message-context-actions-undo-plan.md` |
 | Transcript activity and todo output parity | `plans/2026-06-09-transcript-activity-todo-parity-plan.md` |
+| Transcript tool/task/todo replacement doodads | `plans/2026-06-10-transcript-tool-row-replacement-plan.md` |
 | Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
 | Virtualized compaction recall UI implementation | `plans/2026-04-28-virtualized-compaction-recall-plan.md` |
 | Virtualized compaction recall gap analysis | `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` |
