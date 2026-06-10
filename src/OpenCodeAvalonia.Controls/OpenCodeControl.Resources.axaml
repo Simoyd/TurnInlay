@@ -121,6 +121,7 @@
   <Thickness x:Key="OpenCodeControlTaskProgressPadding">4</Thickness>
   <sys:Double x:Key="OpenCodeControlTaskProgressGap">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderTaskProgressGap">3</sys:Double>
+  <sys:Double x:Key="OpenCodeControlTaskProgressExpandedMaxHeight">150</sys:Double>
   <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,4</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptStartPadding">0,8,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptTightTrailingGroupMargin">0</Thickness>
