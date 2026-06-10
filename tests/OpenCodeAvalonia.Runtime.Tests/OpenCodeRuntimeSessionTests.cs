@@ -1169,6 +1169,82 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RoutedChildPendingStateClearsAndNotifiesWhenTaskBindingBecomesUnsafe()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-stale-binding";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale", "call-task-stale", childSessionId, session.SessionId)]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-stale", "edit", "call-child-stale", "msg-child-stale", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.NotNull(routed.RoutedPendingApproval);
+
+        var observedKinds = new ConcurrentQueue<OpenCodeSessionChangeKind>();
+        session.Changed += (_, args) => observedKinds.Enqueue(args.Kind);
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale", "call-task-stale", childSessionId, session.SessionId, status: "completed")]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript,
+            CancellationToken.None);
+
+        Assert.Null(routed.RoutedPendingApproval);
+        Assert.Contains(observedKinds, kind => kind.HasFlag(OpenCodeSessionChangeKind.Approval));
+    }
+
+    [Theory]
+    [InlineData("permission.asked")]
+    [InlineData("question.asked")]
+    public async Task SafeChildOperatorEventsRefreshRoutedPendingStateDespiteSessionMismatch(string eventType)
+    {
+        using var server = new FakeOpenCodeServer();
+        server.RejectFilteredEventStreams();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Any(path => path == "/event"), TimeSpan.FromSeconds(3));
+
+        var childSessionId = "ses-child-operator-event";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-operator-event", "call-task-operator-event", childSessionId, session.SessionId)]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var permissionRequests = server.CountRequests("/permission");
+        var questionRequests = server.CountRequests("/question");
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+
+        if (eventType.StartsWith("permission", StringComparison.Ordinal))
+        {
+            server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-event", "edit", "call-child-event", "msg-child-event", sessionId: childSessionId)]);
+        }
+        else
+        {
+            server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child-event", childSessionId, "call-child-event", "msg-child-event")]);
+        }
+
+        server.PushEvent(eventType, new { sessionID = childSessionId });
+
+        if (eventType.StartsWith("permission", StringComparison.Ordinal))
+        {
+            await WaitUntilAsync(() => routed.RoutedPendingApproval?.RequestId == "perm-child-event", TimeSpan.FromSeconds(3));
+        }
+        else
+        {
+            await WaitUntilAsync(() => routed.RoutedPendingQuestion?.RequestId == "question-child-event", TimeSpan.FromSeconds(3));
+        }
+
+        Assert.True(server.CountRequests("/permission") > permissionRequests);
+        Assert.True(server.CountRequests("/question") > questionRequests);
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+    }
+
+    [Fact]
     public async Task WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest()
     {
         using var server = new FakeOpenCodeServer();
