@@ -945,6 +945,79 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ParentSessionSurfacesSafeChildApprovalAndRepliesToChildRequest()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-approval";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-approval", "call-child-approval", childSessionId, session.SessionId)]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child", "edit", "call-child-approval", "msg-task-approval", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Null(session.PendingApproval);
+        var request = routed.RoutedPendingApproval;
+        Assert.NotNull(request);
+        Assert.Equal(childSessionId, request.SessionId);
+
+        await routed.RespondToRoutedApprovalAsync(request!, new OpenCodeApprovalDecision("perm-child", OpenCodeApprovalReply.Once));
+
+        Assert.Equal(1, server.PermissionReplyCount);
+        await WaitUntilAsync(() => routed.RoutedPendingApproval is null, TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task ParentSessionDoesNotRouteAmbiguousOrBackgroundChildApproval()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-ambiguous";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-ambiguous", "call-child-ambiguous", childSessionId, session.SessionId, status: "completed")]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-ambiguous", "edit", "call-child-ambiguous", "msg-task-ambiguous", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Null(routed.RoutedPendingApproval);
+        Assert.Null(session.PendingApproval);
+    }
+
+    [Fact]
+    public async Task ParentSessionSurfacesSafeChildQuestionAndRepliesToChildRequest()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-question";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-question", "call-child-question", childSessionId, session.SessionId)]);
+        server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child", childSessionId, "call-child-question", "msg-task-question")]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Null(session.PendingQuestion);
+        var request = routed.RoutedPendingQuestion;
+        Assert.NotNull(request);
+        Assert.Equal(childSessionId, request.SessionId);
+
+        await routed.RespondToRoutedQuestionAsync(
+            request!,
+            new OpenCodeQuestionResponse("question-child", [["continue"]]));
+
+        Assert.Equal(1, server.QuestionReplyCount);
+        await WaitUntilAsync(() => routed.RoutedPendingQuestion is null, TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest()
     {
         using var server = new FakeOpenCodeServer();
@@ -13004,6 +13077,54 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
+        public object CreateTaskMessage(
+            string id,
+            string callId,
+            string childSessionId,
+            string parentSessionId,
+            string status = "running")
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "tool",
+                        callID = callId,
+                        tool = "task",
+                        state = new
+                        {
+                            status,
+                            title = "Task",
+                            output = status == "completed" ? "done" : null,
+                            metadata = new
+                            {
+                                sessionID = childSessionId,
+                                parentSessionID = parentSessionId,
+                                foreground = true,
+                            },
+                        },
+                    },
+                },
+            };
+        }
+
         public object CreateFileMessage(string id, string target)
         {
             return new
@@ -13036,12 +13157,13 @@ public sealed class OpenCodeRuntimeSessionTests
             string permission,
             string? toolCallId = null,
             string? messageId = null,
-            IReadOnlyList<string>? patterns = null)
+            IReadOnlyList<string>? patterns = null,
+            string? sessionId = null)
         {
             return new
             {
                 id,
-                sessionID = SessionId,
+                sessionID = sessionId ?? SessionId,
                 permission,
                 patterns = patterns ?? ["**/*"],
                 tool = new
@@ -13079,12 +13201,12 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateSafeQuestion(string id)
+        public object CreateSafeQuestion(string id, string? sessionId = null, string? toolCallId = null, string? messageId = null)
         {
             return new
             {
                 id,
-                sessionID = SessionId,
+                sessionID = sessionId ?? SessionId,
                 questions = new object[]
                 {
                     new
@@ -13105,8 +13227,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 },
                 tool = new
                 {
-                    callID = "call-1",
-                    messageID = "msg-1",
+                    callID = toolCallId ?? "call-1",
+                    messageID = messageId ?? "msg-1",
                 },
             };
         }
@@ -13565,6 +13687,16 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        private JsonElement GetAllPermissions()
+        {
+            lock (_sync)
+            {
+                return SerializeToElement(_permissionsBySession.Values
+                    .SelectMany(static permissions => permissions.EnumerateArray().Select(item => item.Clone()))
+                    .ToArray());
+            }
+        }
+
         private JsonElement GetQuestions(string sessionId)
         {
             lock (_sync)
@@ -13573,6 +13705,56 @@ public sealed class OpenCodeRuntimeSessionTests
                     ? questions.Clone()
                     : SerializeToElement(Array.Empty<object>());
             }
+        }
+
+        private JsonElement GetAllQuestions()
+        {
+            lock (_sync)
+            {
+                return SerializeToElement(_questionsBySession.Values
+                    .SelectMany(static questions => questions.EnumerateArray().Select(item => item.Clone()))
+                    .ToArray());
+            }
+        }
+
+        private void ClearPermissionRequest(string? requestId)
+        {
+            ClearOperatorRequest(_permissionsBySession, requestId);
+        }
+
+        private void ClearQuestionRequest(string? requestId)
+        {
+            ClearOperatorRequest(_questionsBySession, requestId);
+        }
+
+        private void ClearOperatorRequest(Dictionary<string, JsonElement> requestsBySession, string? requestId)
+        {
+            lock (_sync)
+            {
+                foreach (var pair in requestsBySession.ToArray())
+                {
+                    var remaining = pair.Value.EnumerateArray()
+                        .Where(item => !string.Equals(TryGetJsonString(item, "id"), requestId, StringComparison.Ordinal))
+                        .Select(static item => item.Clone())
+                        .ToArray();
+                    requestsBySession[pair.Key] = SerializeToElement(remaining);
+                }
+            }
+        }
+
+        private static string? GetRouteRequestId(string path)
+        {
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return segments.Length >= 2 ? segments[1] : null;
+        }
+
+        private static string? TryGetJsonString(JsonElement element, string propertyName)
+        {
+            return element.ValueKind == JsonValueKind.Object
+                && element.TryGetProperty(propertyName, out var value)
+                && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()
+                    : null;
         }
 
         private JsonElement GetTodos(string sessionId)
@@ -14050,12 +14232,12 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == "/permission")
             {
-                return JsonResponse(GetPermissions(SessionId));
+                return JsonResponse(GetAllPermissions());
             }
 
             if (request.Method == HttpMethod.Get && path == "/question")
             {
-                return JsonResponse(GetQuestions(SessionId));
+                return JsonResponse(GetAllQuestions());
             }
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/stage")
@@ -14337,14 +14519,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 Interlocked.Increment(ref _permissionReplyCount);
-                SetPermissions(SessionId, []);
+                ClearPermissionRequest(GetRouteRequestId(path));
                 return JsonResponse(new { ok = true });
             }
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/question/", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _questionReplyCount);
-                SetQuestions(SessionId, []);
+                ClearQuestionRequest(GetRouteRequestId(path));
                 return JsonResponse(new { ok = true });
             }
 

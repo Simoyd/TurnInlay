@@ -6064,6 +6064,44 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task SessionNavigationForSafeControlledSubagentCreatesMonitorOnlyPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            var parentSessionId = "parent-controlled";
+            var sourceSession = new ZellijTestSession(parentSessionId);
+            source.Control.Session = sourceSession;
+            var child = new OpenCodeSessionReference("child-controlled", parentSessionId, "Child Controlled", null, "agent", null, "msg-1", "tool-1");
+            var running = new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
+
+            sourceSession.ChildTaskLifecycles = [running];
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
+
+            RaiseSessionNavigationRequested(source.Control, child);
+            var childPane = window.ActiveTab.Panes.Single(pane => string.Equals(pane.RestoredSessionId, child.SessionId, StringComparison.Ordinal));
+            StubPaneLifecycle(childPane);
+            await WaitUntilAsync(() => childPane.IsStarted);
+
+            Assert.True(childPane.IsControlledSubagentNavigationPane);
+            Assert.False(childPane.IsSubagentSlot);
+            Assert.Equal(OpenCodeControlInteractionMode.Monitor, childPane.Control.InteractionMode);
+            Assert.False(childPane.Control.AllowUserInput);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FixedRecentSubagentPanelsKeepStablePlaceholderSlotsAndAttachRecentChildrenAsMonitorOnly()
     {
         using var workspace = TemporaryDirectory.Create();

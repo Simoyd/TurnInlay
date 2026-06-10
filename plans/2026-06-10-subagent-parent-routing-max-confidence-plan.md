@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation planning handoff
+- Phase: implementation lane partial source-level implementation
 - Last updated: 2026-06-10
 - Current confidence: high for source-level direction; live current-RID sidecar/GUI proof still required during implementation before parity claims
-- Next action: implement in a separate prompt from this plan, starting with reusable runtime/control parent routing before making manual subagent panes monitor-only
+- Next action: review implementation, run broader validation once sidecar build prerequisites are available, and decide whether additional control HostBridge tests are required before closeout
 
 ## Goal
 
@@ -171,8 +171,9 @@ None. The remaining choices are implementation defaults or validation gates.
 
 - UI Affordance Precedent Brief: required only if implementation adds a new visible child-pane waiting indicator beyond existing status/badge surfaces; not required for planning.
 - Current-RID selected sidecar proof: required before claiming live OpenCode CLI parity; not required for source-level planning.
-- Manual GUI validation: not run in planning; required only if implementation/user requests app smoke.
+- Manual GUI validation: not run; required only if implementation/user requests app smoke.
 - Provider/tool credentials: not required for source/fake-server tests; live provider permission proof would be blocked without credentials if requested.
+- Full solution build: attempted in implementation lane and blocked by missing `bun` while DebugHost/Zellij SampleHost sidecar ensure tried to build the repo-recorded dev sidecar; targeted project/test validation used `OpenCodeAvaloniaEnsureDevSidecar=false` where appropriate.
 
 ## Lifecycle Ledger
 
@@ -180,3 +181,4 @@ None. The remaining choices are implementation defaults or validation gates.
 - 2026-06-10: Created task worktree `OpenCodeAvalonia-subagent-parent-routing` on branch `ai/subagent-parent-routing` from `origin/dev` for planning artifact only.
 - 2026-06-10: Ran six read-only max-confidence investigate lanes covering core contract, runtime, control UI, SampleHost, validation, and UX precedent.
 - 2026-06-10: Synthesized plan; no product implementation performed.
+- 2026-06-10: Implementation lane added runtime/control parent-routed child approval/question projection and reply paths, child-scoped approval history writes/reuse, SampleHost monitor-only manual controlled-child navigation, focused runtime and SampleHost tests, and contract/current-state docs updates. Focused tests passed; full solution build was blocked by missing `bun` during sidecar ensure.

@@ -341,8 +341,8 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            var approval = activeSession.PendingApproval;
-            var approvalRequestId = approval?.RequestId;
+            var approval = OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession);
+            var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
             if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
             {
                 _lastPublishedApprovalRequestId = approvalRequestId;
@@ -356,17 +356,17 @@ public partial class OpenCodeControl
             {
                 _handledApprovalRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approval.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
             {
-                _handledApprovalRequestId = approval.RequestId;
+                _handledApprovalRequestId = approvalRequestId;
                 _ = HandleApprovalThroughHostBridgeAsync(activeSession, approval);
             }
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            var question = activeSession.PendingQuestion;
-            var questionRequestId = question?.RequestId;
+            var question = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
+            var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
             if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
             {
                 _lastPublishedQuestionRequestId = questionRequestId;
@@ -380,9 +380,9 @@ public partial class OpenCodeControl
             {
                 _handledQuestionRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, question.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, questionRequestId, StringComparison.Ordinal))
             {
-                _handledQuestionRequestId = question.RequestId;
+                _handledQuestionRequestId = questionRequestId;
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
@@ -401,6 +401,27 @@ public partial class OpenCodeControl
     }
 
     private bool ShouldRoutePendingRequestsToHostBridge => IsInteractive && RoutePendingRequestsToHostBridge && HostBridge is not null;
+
+    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static string? CreatePublishedPendingRequestKey(string? sessionId, string? requestId)
+    {
+        return string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(requestId)
+            ? null
+            : $"{sessionId}\u001f{requestId}";
+    }
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
     {
@@ -764,9 +785,17 @@ public partial class OpenCodeControl
             if (version == Interlocked.Read(ref _hostBridgeVersion)
                 && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
-                && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
+                && SamePendingApproval(OpenCodeControlSubmissionRules.ResolvePendingApproval(originatingSession), request))
             {
-                await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+                if (originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                {
+                    await routedSession.RespondToRoutedApprovalAsync(request, decision, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+                }
+
                 await RecordApprovalDecisionForReviewAsync(originatingSession, request, decision, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -794,9 +823,16 @@ public partial class OpenCodeControl
             if (version == Interlocked.Read(ref _hostBridgeVersion)
                 && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
-                && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
+                && SamePendingQuestion(OpenCodeControlSubmissionRules.ResolvePendingQuestion(originatingSession), request))
             {
-                await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+                if (originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                {
+                    await routedSession.RespondToRoutedQuestionAsync(request, response, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)

@@ -33,7 +33,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
     IOpenCodeTranscriptWorkBoundarySession,
-    IOpenCodeApprovalHistorySession
+    IOpenCodeApprovalHistorySession,
+    IOpenCodeRoutedPendingInteractionSession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -147,6 +148,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly Dictionary<string, Dictionary<string, long>> _removedLivePartRevisionsByMessageId = new(StringComparer.Ordinal);
     private OpenCodeApprovalRequest? _livePendingApproval;
     private OpenCodeQuestionRequest? _livePendingQuestion;
+    private IReadOnlyList<OpenCodeApprovalRequest> _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
+    private IReadOnlyList<OpenCodeQuestionRequest> _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
+    private IReadOnlyList<RuntimeRoutedPendingInteraction> _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
     private IReadOnlyList<OpenCodeApprovalHistoryRecord> _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
@@ -214,6 +218,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         Error,
         Interrupted,
     }
+
+    private enum RuntimeRoutedPendingKind
+    {
+        Approval,
+        Question,
+    }
+
+    private readonly record struct RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind Kind, string SessionId, string RequestId);
+
+    private sealed record PendingApprovalLoadResult(
+        OpenCodeApprovalRequest? Active,
+        IReadOnlyList<OpenCodeApprovalRequest> Requests);
+
+    private sealed record PendingQuestionLoadResult(
+        OpenCodeQuestionRequest? Active,
+        IReadOnlyList<OpenCodeQuestionRequest> Requests);
 
     private enum RuntimeTerminalPromptAppendResult
     {
@@ -522,6 +542,48 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
     public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
+
+    public OpenCodeApprovalRequest? RoutedPendingApproval
+    {
+        get
+        {
+            if (PendingApproval is not null)
+            {
+                return PendingApproval;
+            }
+
+            if (PendingQuestion is not null)
+            {
+                return null;
+            }
+
+            var routed = ResolveFirstRoutedChildPendingInteraction();
+            return routed?.Kind == RuntimeRoutedPendingKind.Approval
+                ? _liveRoutedChildPendingApprovals.FirstOrDefault(request => RoutedPendingInteractionMatches(routed.Value, request))
+                : null;
+        }
+    }
+
+    public OpenCodeQuestionRequest? RoutedPendingQuestion
+    {
+        get
+        {
+            if (PendingApproval is not null)
+            {
+                return null;
+            }
+
+            if (PendingQuestion is not null)
+            {
+                return PendingQuestion;
+            }
+
+            var routed = ResolveFirstRoutedChildPendingInteraction();
+            return routed?.Kind == RuntimeRoutedPendingKind.Question
+                ? _liveRoutedChildPendingQuestions.FirstOrDefault(request => RoutedPendingInteractionMatches(routed.Value, request))
+                : null;
+        }
+    }
 
     public OpenCodeSessionCapabilities Capabilities { get; private set; }
 
@@ -2384,6 +2446,348 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             throw new InvalidOperationException("The question request is not pending for the active OpenCode session.");
         }
+    }
+
+    public async Task RespondToRoutedApprovalAsync(
+        OpenCodeApprovalRequest request,
+        OpenCodeApprovalDecision decision,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(decision);
+        if (!string.Equals(request.RequestId, decision.RequestId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The approval decision must target the supplied approval request.", nameof(decision));
+        }
+
+        if (string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
+        {
+            await RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        ThrowIfDisposed();
+        EnsureActiveSession();
+        EnsureCurrentRoutedChildApprovalRequest(request);
+
+        var reply = MapApprovalReplyToSidecarReply(decision.Reply);
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/permission/{decision.RequestId}/reply", new
+            {
+                reply,
+                message = decision.Message ?? string.Empty,
+            }, cancellationToken).ConfigureAwait(false);
+            await RecordApprovalDecisionAsync(request, decision, cancellationToken).ConfigureAwait(false);
+            var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(request, questionRequest: null, cancellationToken).ConfigureAwait(false);
+            if (changedKind != OpenCodeSessionChangeKind.None)
+            {
+                NotifyChanged(changedKind);
+            }
+
+            QueueRefresh(OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State, "operator-reply", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task RespondToRoutedQuestionAsync(
+        OpenCodeQuestionRequest request,
+        OpenCodeQuestionResponse response,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(response);
+        if (!string.Equals(request.RequestId, response.RequestId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The question response must target the supplied question request.", nameof(response));
+        }
+
+        if (string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
+        {
+            await RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        ThrowIfDisposed();
+        EnsureActiveSession();
+        EnsureCurrentRoutedChildQuestionRequest(request);
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/question/{response.RequestId}/reply", new
+            {
+                answers = response.Answers,
+            }, cancellationToken).ConfigureAwait(false);
+            var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(approvalRequest: null, request, cancellationToken).ConfigureAwait(false);
+            if (changedKind != OpenCodeSessionChangeKind.None)
+            {
+                NotifyChanged(changedKind);
+            }
+
+            QueueRefresh(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State, "operator-reply", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
+        {
+            await RejectQuestionAsync(request.RequestId, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        ThrowIfDisposed();
+        EnsureActiveSession();
+        EnsureCurrentRoutedChildQuestionRequest(request);
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/question/{request.RequestId}/reject", null, cancellationToken).ConfigureAwait(false);
+            var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(approvalRequest: null, request, cancellationToken).ConfigureAwait(false);
+            if (changedKind != OpenCodeSessionChangeKind.None)
+            {
+                NotifyChanged(changedKind);
+            }
+
+            QueueRefresh(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State, "operator-reply", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<OpenCodeSessionChangeKind> ClearResolvedRoutedChildOperatorStateAsync(
+        OpenCodeApprovalRequest? approvalRequest,
+        OpenCodeQuestionRequest? questionRequest,
+        CancellationToken cancellationToken)
+    {
+        var changedKind = OpenCodeSessionChangeKind.None;
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _operatorStateRevision++;
+            if (approvalRequest is not null)
+            {
+                var remaining = _liveRoutedChildPendingApprovals
+                    .Where(request => !SameRoutedApprovalRequest(request, approvalRequest))
+                    .ToReadOnly();
+                if (remaining.Count != _liveRoutedChildPendingApprovals.Count)
+                {
+                    _liveRoutedChildPendingApprovals = remaining;
+                    changedKind |= OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
+                }
+            }
+
+            if (questionRequest is not null)
+            {
+                var remaining = _liveRoutedChildPendingQuestions
+                    .Where(request => !SameRoutedQuestionRequest(request, questionRequest))
+                    .ToReadOnly();
+                if (remaining.Count != _liveRoutedChildPendingQuestions.Count)
+                {
+                    _liveRoutedChildPendingQuestions = remaining;
+                    changedKind |= OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State;
+                }
+            }
+
+            if (changedKind != OpenCodeSessionChangeKind.None)
+            {
+                RefreshRoutedChildPendingInteractionOrder();
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        return changedKind;
+    }
+
+    private void EnsureCurrentRoutedChildApprovalRequest(OpenCodeApprovalRequest request)
+    {
+        if (!SelectSafeRoutedChildApprovals(_liveRoutedChildPendingApprovals).Any(candidate => SameRoutedApprovalRequest(candidate, request)))
+        {
+            throw new InvalidOperationException("The approval request is not safely routed through an active child OpenCode session.");
+        }
+    }
+
+    private void EnsureCurrentRoutedChildQuestionRequest(OpenCodeQuestionRequest request)
+    {
+        if (!SelectSafeRoutedChildQuestions(_liveRoutedChildPendingQuestions).Any(candidate => SameRoutedQuestionRequest(candidate, request)))
+        {
+            throw new InvalidOperationException("The question request is not safely routed through an active child OpenCode session.");
+        }
+    }
+
+    private RuntimeRoutedPendingInteraction? ResolveFirstRoutedChildPendingInteraction()
+    {
+        return _liveRoutedChildPendingInteractionOrder.Count == 0
+            ? null
+            : _liveRoutedChildPendingInteractionOrder[0];
+    }
+
+    private void RefreshRoutedChildPendingInteractionOrder()
+    {
+        var approvalsBySession = _liveRoutedChildPendingApprovals
+            .GroupBy(static request => request.SessionId, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.ToArray(), StringComparer.Ordinal);
+        var questionsBySession = _liveRoutedChildPendingQuestions
+            .GroupBy(static request => request.SessionId, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.ToArray(), StringComparer.Ordinal);
+        var ordered = new List<RuntimeRoutedPendingInteraction>();
+        foreach (var task in GetSafeActiveChildTasksInOrder())
+        {
+            var childSessionId = task.ChildSession.SessionId;
+            if (approvalsBySession.TryGetValue(childSessionId, out var approvals))
+            {
+                ordered.AddRange(approvals.Select(static request => new RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind.Approval, request.SessionId, request.RequestId)));
+            }
+
+            if (questionsBySession.TryGetValue(childSessionId, out var questions))
+            {
+                ordered.AddRange(questions.Select(static request => new RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind.Question, request.SessionId, request.RequestId)));
+            }
+        }
+
+        _liveRoutedChildPendingInteractionOrder = ordered.ToReadOnly();
+    }
+
+    private IReadOnlyList<OpenCodeApprovalRequest> SelectSafeRoutedChildApprovals(IReadOnlyList<OpenCodeApprovalRequest> requests)
+    {
+        return SelectSafeRoutedChildRequests(requests, IsSafeRoutedChildApprovalRequest, SameRoutedApprovalRequest);
+    }
+
+    private IReadOnlyList<OpenCodeQuestionRequest> SelectSafeRoutedChildQuestions(IReadOnlyList<OpenCodeQuestionRequest> requests)
+    {
+        return SelectSafeRoutedChildRequests(requests, IsSafeRoutedChildQuestionRequest, SameRoutedQuestionRequest);
+    }
+
+    private IReadOnlyList<TRequest> SelectSafeRoutedChildRequests<TRequest>(
+        IReadOnlyList<TRequest> requests,
+        Func<TRequest, OpenCodeSessionBoundTask, bool> isSafeMatch,
+        Func<TRequest, TRequest, bool> sameRequest)
+    {
+        var safeTasks = GetSafeActiveChildTasksInOrder();
+        if (safeTasks.Count == 0 || requests.Count == 0)
+        {
+            return Array.Empty<TRequest>();
+        }
+
+        var selected = new List<TRequest>();
+        foreach (var task in safeTasks)
+        {
+            var matches = requests.Where(request => isSafeMatch(request, task)).ToArray();
+            if (matches.Length == 1 && selected.All(existing => !sameRequest(existing, matches[0])))
+            {
+                selected.Add(matches[0]);
+            }
+        }
+
+        return selected.ToReadOnly();
+    }
+
+    private IReadOnlyList<OpenCodeSessionBoundTask> GetSafeActiveChildTasksInOrder()
+    {
+        var tasks = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions)
+            .Where(static lifecycle => lifecycle.IsActive)
+            .Select(lifecycle => new OpenCodeSessionBoundTask(
+                new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                lifecycle.ChildSession,
+                lifecycle.Status,
+                null,
+                null,
+                null,
+                null,
+                lifecycle.Timestamp))
+            .Where(IsSafeActiveChildTask)
+            .OrderBy(static task => task.Timestamp)
+            .ToArray();
+
+        return tasks
+            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
+            .Select(static group => group.Last())
+            .GroupBy(static task => task.ChildSession.SessionId, StringComparer.Ordinal)
+            .Where(static group => group.Count() == 1)
+            .Select(static group => group.Single())
+            .OrderBy(static task => task.Timestamp)
+            .ToReadOnly();
+    }
+
+    private bool IsSafeActiveChildTask(OpenCodeSessionBoundTask task)
+    {
+        return task.IsActive
+            && !string.IsNullOrWhiteSpace(SessionId)
+            && !string.IsNullOrWhiteSpace(task.ChildSession.SessionId)
+            && !string.Equals(task.ChildSession.SessionId, SessionId, StringComparison.Ordinal)
+            && string.Equals(task.ParentSessionId, SessionId, StringComparison.Ordinal)
+            && string.Equals(task.ChildSession.ParentSessionId, SessionId, StringComparison.Ordinal)
+            && string.Equals(task.ChildSession.SourceMessageId, task.SourceMessageId, StringComparison.Ordinal)
+            && string.Equals(task.ChildSession.SourceToolCallId, task.ToolCallId, StringComparison.Ordinal);
+    }
+
+    private static bool IsSafeRoutedChildApprovalRequest(OpenCodeApprovalRequest request, OpenCodeSessionBoundTask task)
+    {
+        return string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)
+            && string.Equals(request.ToolCallId, task.ToolCallId, StringComparison.Ordinal)
+            && string.Equals(request.MessageId, task.SourceMessageId, StringComparison.Ordinal);
+    }
+
+    private static bool IsSafeRoutedChildQuestionRequest(OpenCodeQuestionRequest request, OpenCodeSessionBoundTask task)
+    {
+        return string.Equals(request.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)
+            && string.Equals(request.ToolCallId, task.ToolCallId, StringComparison.Ordinal)
+            && string.Equals(request.MessageId, task.SourceMessageId, StringComparison.Ordinal);
+    }
+
+    private static bool SameRoutedApprovalRequest(OpenCodeApprovalRequest left, OpenCodeApprovalRequest right)
+    {
+        return string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SameRoutedQuestionRequest(OpenCodeQuestionRequest left, OpenCodeQuestionRequest right)
+    {
+        return string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool RoutedPendingInteractionMatches(RuntimeRoutedPendingInteraction interaction, OpenCodeApprovalRequest request)
+    {
+        return interaction.Kind == RuntimeRoutedPendingKind.Approval
+            && string.Equals(interaction.SessionId, request.SessionId, StringComparison.Ordinal)
+            && string.Equals(interaction.RequestId, request.RequestId, StringComparison.Ordinal);
+    }
+
+    private static bool RoutedPendingInteractionMatches(RuntimeRoutedPendingInteraction interaction, OpenCodeQuestionRequest request)
+    {
+        return interaction.Kind == RuntimeRoutedPendingKind.Question
+            && string.Equals(interaction.SessionId, request.SessionId, StringComparison.Ordinal)
+            && string.Equals(interaction.RequestId, request.RequestId, StringComparison.Ordinal);
     }
 
     public async ValueTask DisposeAsync()
@@ -5898,8 +6302,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 Task<UpstreamSessionInfo>? sessionInfoTask = null;
                 Task<LiveMessageSnapshot>? messagesTask = null;
                 Task<UpstreamSessionStatus>? statusTask = null;
-                Task<OpenCodeApprovalRequest?>? approvalTask = null;
-                Task<OpenCodeQuestionRequest?>? questionTask = null;
+                Task<PendingApprovalLoadResult>? approvalTask = null;
+                Task<PendingQuestionLoadResult>? questionTask = null;
                 Task<TodoItemsLoadResult>? todoTask = null;
                 Task<ChildSessionReferencesLoadResult>? childrenTask = null;
                 Task<AuthoritativeWorkBoundaryDocumentLoadResult>? workBoundaryDocumentTask = null;
@@ -5931,12 +6335,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Approval))
                 {
-                    approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken), routeSummaries, static result => result is null ? 0 : 1);
+                    approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken), routeSummaries, static result => result.Active is null ? 0 : 1);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Question))
                 {
-                    questionTask = MeasureDiagnosticRouteAsync("question", () => LoadPendingQuestionAsync(cancellationToken), routeSummaries, static result => result is null ? 0 : 1);
+                    questionTask = MeasureDiagnosticRouteAsync("question", () => LoadPendingQuestionAsync(cancellationToken), routeSummaries, static result => result.Active is null ? 0 : 1);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Todo))
@@ -6064,11 +6468,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         var appliedOperatorResult = false;
                         if (approvalTask is not null)
                         {
-                            var approval = approvalTask.Result;
+                            var approval = approvalTask.Result.Active;
                             if (canApplyOperatorResults)
                             {
                                 changedKind |= OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
                                 _livePendingApproval = approval;
+                                _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(approvalTask.Result.Requests);
+                                RefreshRoutedChildPendingInteractionOrder();
                                 appliedOperatorResult = true;
                                 shouldCaptureOperatorState |= _livePendingApproval is not null;
                             }
@@ -6076,11 +6482,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                         if (questionTask is not null)
                         {
-                            var question = questionTask.Result;
+                            var question = questionTask.Result.Active;
                             if (canApplyOperatorResults)
                             {
                                 changedKind |= OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State;
                                 _livePendingQuestion = question;
+                                _liveRoutedChildPendingQuestions = SelectSafeRoutedChildQuestions(questionTask.Result.Requests);
+                                RefreshRoutedChildPendingInteractionOrder();
                                 appliedOperatorResult = true;
                                 shouldCaptureOperatorState |= _livePendingQuestion is not null;
                             }
@@ -6504,10 +6912,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     return;
                 }
 
-                _livePendingApproval = approvalTask.Result;
-                _livePendingQuestion = questionTask.Result;
+                _livePendingApproval = approvalTask.Result.Active;
+                _livePendingQuestion = questionTask.Result.Active;
+                _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(approvalTask.Result.Requests);
+                _liveRoutedChildPendingQuestions = SelectSafeRoutedChildQuestions(questionTask.Result.Requests);
+                RefreshRoutedChildPendingInteractionOrder();
                 _operatorStateRevision++;
-                shouldCaptureOperatorState = _livePendingApproval is not null || _livePendingQuestion is not null;
+                shouldCaptureOperatorState = _livePendingApproval is not null
+                    || _livePendingQuestion is not null
+                    || _liveRoutedChildPendingApprovals.Count > 0
+                    || _liveRoutedChildPendingQuestions.Count > 0;
                 RebuildCombinedState();
                 statusChangeKind = ApplyStatus(statusTask.Result, out terminalPromptMessageToPersist);
             }
@@ -8742,19 +9156,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .ToReadOnly();
     }
 
-    private async Task<OpenCodeApprovalRequest?> LoadPendingApprovalAsync(CancellationToken cancellationToken)
+    private async Task<PendingApprovalLoadResult> LoadPendingApprovalAsync(CancellationToken cancellationToken)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/permission", null, cancellationToken).ConfigureAwait(false);
+        var requests = new List<OpenCodeApprovalRequest>();
+        OpenCodeApprovalRequest? activeRequest = null;
         foreach (var item in document.RootElement.EnumerateArray())
         {
-            if (!string.Equals(item.GetProperty("sessionID").GetString(), SessionId, StringComparison.Ordinal))
+            var requestSessionId = item.GetProperty("sessionID").GetString();
+            if (string.IsNullOrWhiteSpace(requestSessionId))
             {
                 continue;
             }
 
             var request = new OpenCodeApprovalRequest(
                 item.GetProperty("id").GetString()!,
-                SessionId,
+                requestSessionId.Trim(),
                 item.GetProperty("permission").GetString() ?? string.Empty,
                 item.TryGetProperty("patterns", out var patterns)
                     ? patterns.EnumerateArray().Select(value => value.GetString() ?? string.Empty).ToReadOnly()
@@ -8769,12 +9186,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     ? metadata.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.ToString(), StringComparer.Ordinal)
                     : new Dictionary<string, string>(StringComparer.Ordinal));
 
-            return await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false)
-                ? null
-                : request;
+            if (await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            requests.Add(request);
+            if (activeRequest is null && string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
+            {
+                activeRequest = request;
+            }
         }
 
-        return null;
+        return new PendingApprovalLoadResult(activeRequest, requests.ToReadOnly());
     }
 
     private async Task<bool> TryReusePersistedAlwaysApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken)
@@ -8784,7 +9208,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        var records = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        var records = await LoadApprovalHistoryRecordsAsync(request.SessionId, cancellationToken).ConfigureAwait(false);
         var matchingGrant = records.LastOrDefault(record => IsReusableAlwaysApprovalGrant(record, request));
         if (matchingGrant is null)
         {
@@ -8860,12 +9284,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return true;
     }
 
-    private async Task<OpenCodeQuestionRequest?> LoadPendingQuestionAsync(CancellationToken cancellationToken)
+    private async Task<PendingQuestionLoadResult> LoadPendingQuestionAsync(CancellationToken cancellationToken)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/question", null, cancellationToken).ConfigureAwait(false);
+        var requests = new List<OpenCodeQuestionRequest>();
+        OpenCodeQuestionRequest? activeRequest = null;
         foreach (var item in document.RootElement.EnumerateArray())
         {
-            if (!string.Equals(item.GetProperty("sessionID").GetString(), SessionId, StringComparison.Ordinal))
+            var requestSessionId = item.GetProperty("sessionID").GetString();
+            if (string.IsNullOrWhiteSpace(requestSessionId))
             {
                 continue;
             }
@@ -8885,9 +9312,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     !question.TryGetProperty("custom", out var custom) || custom.GetBoolean()))
                 .ToReadOnly();
 
-            return new OpenCodeQuestionRequest(
+            var request = new OpenCodeQuestionRequest(
                 item.GetProperty("id").GetString()!,
-                SessionId,
+                requestSessionId.Trim(),
                 questions,
                 item.TryGetProperty("tool", out var tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("callID", out var callId)
                     ? callId.GetString()
@@ -8895,9 +9322,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 item.TryGetProperty("tool", out tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("messageID", out var messageId)
                     ? messageId.GetString()
                     : null);
+
+            requests.Add(request);
+            if (activeRequest is null && string.Equals(request.SessionId, SessionId, StringComparison.Ordinal))
+            {
+                activeRequest = request;
+            }
         }
 
-        return null;
+        return new PendingQuestionLoadResult(activeRequest, requests.ToReadOnly());
     }
 
     private async Task<OpenCodeSessionCapabilities> LoadCapabilitiesAsync(CancellationToken cancellationToken)

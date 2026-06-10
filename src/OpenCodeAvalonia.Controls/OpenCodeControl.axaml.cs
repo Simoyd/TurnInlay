@@ -900,7 +900,8 @@ public partial class OpenCodeControl : UserControl
             throw new InvalidOperationException("Active-run follow-up is not allowed while user input is disabled.");
         }
 
-        if (activeSession.PendingApproval is not null || activeSession.PendingQuestion is not null)
+        if (OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) is not null
+            || OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) is not null)
         {
             throw new InvalidOperationException("Active-run follow-up is not allowed while an approval or question is pending.");
         }

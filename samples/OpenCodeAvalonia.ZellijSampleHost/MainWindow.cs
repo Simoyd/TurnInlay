@@ -604,7 +604,18 @@ public sealed class MainWindow : Window
         pane.RestoredSessionId = target.SessionId;
         pane.SessionRunTarget = ToRunTargetState(target);
         pane.RestoredSessionBinding = CreateSessionBindingForWorkspace(GetEffectiveWorkspaceReference(tab, sourcePane));
+        if (TryFindSafeControlledSubagentNavigation(sourcePane, target, out var controlledReference))
+        {
+            pane.IsControlledSubagentNavigationPane = true;
+            pane.SubagentSessionReference = controlledReference;
+        }
+
         WirePaneControl(pane);
+        if (pane.IsControlledSubagentNavigationPane)
+        {
+            ConfigureSubagentSlotControl(pane);
+        }
+
         var sourceIndex = tab.Panes.IndexOf(sourcePane);
         tab.Panes.Insert(sourceIndex < 0 ? tab.Panes.Count : sourceIndex + 1, pane);
         var previewArrangement = ArrangeTab(tab);
@@ -614,6 +625,34 @@ public sealed class MainWindow : Window
         MarkShellStateDirty(reason, ShellStateSaveUrgency.Immediate);
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
+    }
+
+    private static bool TryFindSafeControlledSubagentNavigation(
+        ZellijSamplePane sourcePane,
+        OpenCodeSessionReference target,
+        out OpenCodeSessionReference controlledReference)
+    {
+        controlledReference = null!;
+        if (sourcePane.IsSubagentSlot || string.IsNullOrWhiteSpace(target.SessionId))
+        {
+            return false;
+        }
+
+        var matches = sourcePane.Control.SessionBoundTasks
+            .Where(task => task.IsActive
+                && string.Equals(task.ChildSession.SessionId, target.SessionId, StringComparison.Ordinal)
+                && string.Equals(task.ParentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
+                && string.Equals(task.ChildSession.ParentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
+                && string.Equals(task.ChildSession.SourceMessageId, task.SourceMessageId, StringComparison.Ordinal)
+                && string.Equals(task.ChildSession.SourceToolCallId, task.ToolCallId, StringComparison.Ordinal))
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            return false;
+        }
+
+        controlledReference = matches[0].ChildSession;
+        return true;
     }
 
     private bool TrySwapPanesInActiveTab(string sourcePaneId, string targetPaneId, bool fromDragDrop)
@@ -4837,7 +4876,7 @@ public sealed class MainWindow : Window
     {
         pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane, assignment);
         pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ResolvePaneDisplayTitle(pane, assignment)}";
-        if (pane.IsSubagentSlot)
+        if (pane.IsSubagentSlot || pane.IsControlledSubagentNavigationPane)
         {
             ConfigureSubagentSlotControl(pane);
             pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane, assignment);

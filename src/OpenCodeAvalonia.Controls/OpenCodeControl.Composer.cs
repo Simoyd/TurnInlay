@@ -287,15 +287,24 @@ public partial class OpenCodeControl
         {
             EnsureInteractiveOperation("Approval response");
             EnsureSession();
-            var request = _activeSession!.PendingApproval;
+            var activeSession = _activeSession!;
+            var request = OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession);
             if (request is null)
             {
                 return;
             }
 
             var decision = new OpenCodeApprovalDecision(request.RequestId, reply);
-            await _activeSession.RespondToApprovalAsync(decision).ConfigureAwait(false);
-            await RecordApprovalDecisionForReviewAsync(_activeSession, request, decision, CancellationToken.None).ConfigureAwait(false);
+            if (activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            {
+                await routedSession.RespondToRoutedApprovalAsync(request, decision).ConfigureAwait(false);
+            }
+            else
+            {
+                await activeSession.RespondToApprovalAsync(decision).ConfigureAwait(false);
+            }
+
+            await RecordApprovalDecisionForReviewAsync(activeSession, request, decision, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -309,13 +318,22 @@ public partial class OpenCodeControl
         {
             EnsureInteractiveOperation("Question response");
             EnsureSession();
+            var activeSession = _activeSession!;
             var response = _viewModel.BuildQuestionResponse();
             if (response is null)
             {
                 return;
             }
 
-            await _activeSession!.RespondToQuestionAsync(response).ConfigureAwait(false);
+            var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
+            if (request is not null && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            {
+                await routedSession.RespondToRoutedQuestionAsync(request, response).ConfigureAwait(false);
+            }
+            else
+            {
+                await activeSession.RespondToQuestionAsync(response).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -329,13 +347,21 @@ public partial class OpenCodeControl
         {
             EnsureInteractiveOperation("Question rejection");
             EnsureSession();
-            var request = _activeSession!.PendingQuestion;
+            var activeSession = _activeSession!;
+            var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
             if (request is null)
             {
                 return;
             }
 
-            await _activeSession.RejectQuestionAsync(request.RequestId).ConfigureAwait(false);
+            if (activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+            {
+                await routedSession.RejectRoutedQuestionAsync(request).ConfigureAwait(false);
+            }
+            else
+            {
+                await activeSession.RejectQuestionAsync(request.RequestId).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {

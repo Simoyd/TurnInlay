@@ -33,10 +33,24 @@ internal static class OpenCodeControlSubmissionRules
     {
         return session is IOpenCodeActiveRunPromptSession
                && session.Capabilities.SupportsActiveRunPromptFollowUp
-               && session.PendingApproval is null
-               && session.PendingQuestion is null
+               && ResolvePendingApproval(session) is null
+               && ResolvePendingQuestion(session) is null
                && session.CanCancel
                && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+    }
+
+    public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)
+    {
+        return session is IOpenCodeRoutedPendingInteractionSession routedSession
+            ? routedSession.RoutedPendingApproval
+            : session.PendingApproval;
+    }
+
+    public static OpenCodeQuestionRequest? ResolvePendingQuestion(IOpenCodeSession session)
+    {
+        return session is IOpenCodeRoutedPendingInteractionSession routedSession
+            ? routedSession.RoutedPendingQuestion
+            : session.PendingQuestion;
     }
 }
 
@@ -612,12 +626,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            PendingApproval = allowMutationAffordances ? session.PendingApproval : null;
+            PendingApproval = allowMutationAffordances ? OpenCodeControlSubmissionRules.ResolvePendingApproval(session) : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(session.PendingQuestion, PendingQuestion) : null;
+            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))
