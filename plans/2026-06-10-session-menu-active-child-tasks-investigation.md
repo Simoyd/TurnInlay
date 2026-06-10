@@ -86,6 +86,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: User manually ran the task worktree branch and reported active `task Running` chips are still not clickable and expanded transcript task details still do not show `Open child session`.
 - 2026-06-10: Source-level advice concluded this means live `ToolActivities` / transcript task rows exist, but the deterministic `SessionBoundTasks` navigation target is not being produced or joined for real runtime data.
 - 2026-06-10: Deep investigation synthesis recorded below: candidate truth sources, protocol/timing model, failure theory tree, redacted diagnostics schema, drop-reason ladder, capture point map, operator runbook, and proof strategy for a future diagnostics-only implementation.
+- 2026-06-10: Explicit max-confidence review of the diagnostics plan ran five read-only `investigate` lanes and added stronger requirements for sidecar provenance, append-only transition logs, orphan/unkeyed join rows, stricter redaction, concrete future endpoint/action names, task-worktree launch freshness, and validation invariants.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
 
@@ -234,11 +235,15 @@ Every candidate row in runtime/control/view diagnostics must end in exactly one 
 ### Redaction And Data Minimization
 
 - Capture only ids/statuses/counts/booleans/drop reasons/field presence and capture-local tokenized identifiers.
-- Do not capture prompts, full raw outputs, tool inputs, auth tokens, headers, environment variables, filesystem paths, full raw payloads, or provider account details.
+- Do not capture prompts, full raw outputs, tool inputs, auth tokens, headers, environment variables, filesystem paths, filenames, full raw payloads, provider account details, provider/model/agent/account values, exception messages, raw metadata key names, raw ids, task titles, child-session display titles, summaries, input/output/error text, or diagnostics key/value text.
 - Use settings equivalent to `includeText=false`, `includeToolInputs=false`, `includePaths=false`, and `includeRawPayload=false` by default.
 - Use one pass-scoped token map for the T0-T6 diagnostic window so the same underlying identifier receives the same redacted token throughout the operator pass, while still avoiding raw ids in default output.
+- Prefer pass-scoped opaque in-memory tokens over deterministic hashes for shareable output. The token map itself must not be serialized; tokens are stable only within one operator diagnostic pass.
 - Keep task-truth export redaction independent from existing DebugHost Copy Diagnostics defaults; do not copy the general bounded `IncludeText=true` diagnostics behavior into this task-truth surface.
+- Do not embed or wrap existing general `DebugHostDiagnosticSnapshot` / `OpenCodeControlDiagnosticSnapshot` objects in the task-truth export. Build a purpose-specific sanitized DTO so general diagnostics cannot leak text/raw ids through this route.
+- No text/path/raw-payload override belongs in v1 unless separately reviewed and explicitly approved.
 - Keep history/debug limits bounded, around 300 rows unless a future implementation proves a smaller or larger bound is needed.
+- Artifact export should be operator-triggered only. Default to no auto-export, show clear status that prompts/paths/raw payloads were excluded, and warn the operator not to paste locator/token/log-token lines or attach/share artifacts without review.
 
 ### Timeline Capture Points
 
@@ -261,6 +266,8 @@ Every candidate row in runtime/control/view diagnostics must end in exactly one 
 - `redaction`.
 - `historyLimit`.
 - `sequenceWatermarks`.
+- Sidecar/runtime provenance: selected sidecar artifact identity, version/fork/source label when available, current-RID marker, dev-source/override state, and runtime adapter version/build information. This is shape/provenance proof only, not raw provider/account data.
+- Diagnostic surface identity: endpoint/action name, DebugHost process/session token, checkout/worktree token, and whether the capture came from task-truth export versus general diagnostics.
 
 #### Host/session context
 
@@ -275,6 +282,8 @@ Every candidate row in runtime/control/view diagnostics must end in exactly one 
 - `capabilityChildSessions`.
 - `toolActivities`.
 - Include message/part/call id tokens, tool/status, metadata-shape booleans/key presence, origin route/source, and timestamps/watermarks where available.
+- Treat this section as normalized source facts, not raw payload capture. Do not include raw JSON/event bodies, arbitrary metadata key names, headers, request bodies, exception text, status text, provider/model/account values, titles, summaries, inputs, outputs, or raw ids.
+- Capture child-session merge provenance per field: route `/children`, transcript/subtask reference, task metadata, session event/catalog, previous value token, next value token, overwrite/conflict decision, early-child-refresh application, and final-refresh merge application.
 
 #### Runtime lifecycle extraction
 
@@ -299,7 +308,29 @@ Every candidate row in runtime/control/view diagnostics must end in exactly one 
 #### Join matrix
 
 - One row per `(parentSessionId, sourceMessageId, toolCallId)` plus child id token if known.
+- Include unmatched/orphan candidate rows that cannot form the full key: child-only references, parent-only child references, task tool rows missing message/call ids, lifecycle candidates dropped before a task key exists, and `ToolActivities` fallback rows that have only call id/tool/status.
 - Columns: raw tool present, metadata child present, capability child present, lifecycle accepted, session-bound task projected, normalized/published, chip present/navigable, transcript detail/action visible, `firstDropLayer`, and `dropReasons`.
+
+#### Append-only transition log
+
+- Snapshots alone are not enough for short-lived races. The future diagnostic should retain an append-only transition log for relevant task keys and orphan/unkeyed candidates across the full T0-T6 pass.
+- Log transitions at SSE/event receive, parse/apply, route refresh queued/start/early-child-merge/final-merge, runtime `Changed`/notify, control sync receive/flush/apply, `SessionBoundTasks` publish, chip creation/update, transcript decoration, and after-render/action-realization checkpoints.
+- Do not rely on a simple FIFO history limit alone. Preserve first/last transition per task key, every state change that changes accepted/drop reason, and aggregate dropped-row counts when high-volume streaming would otherwise evict the decisive first event.
+
+#### Required sequence/watermark fields
+
+- Runtime diagnostic event sequence.
+- Raw event receive sequence and timestamp.
+- Refresh sequence plus refresh queued/start/complete timestamps.
+- Live transcript revision, refresh start/complete live revisions, and pending live message/part counts where available.
+- Child-session capability revision/generation.
+- Lifecycle extraction generation.
+- Runtime notify/change kind and counts at notify time.
+- Control sync sequence, scope/change kind, active session token, and counts at sync apply time.
+- Published `SessionBoundTasks` generation.
+- Active chip projection generation.
+- Transcript decoration generation.
+- Render/apply fingerprint and after-render realization marker.
 
 ### Drop Reason Ladder
 
@@ -383,34 +414,46 @@ Use a controlled vocabulary so captures can be compared across runs.
 
 ### Capture Point Map
 
-- DebugHost diagnostics endpoint/export/copy surface.
+- DebugHost diagnostics endpoint/export/copy surface, with a concrete future route/action name such as `GET /debug/task-truth/latest` and `Copy Task Truth JSON` rather than an ambiguous reuse of existing Copy Diagnostics.
 - Runtime parse path for messages, tool parts, and subtask/child-session references.
 - Runtime SSE/refresh path and `/children` route application.
 - Runtime capability merge and child lifecycle extraction.
 - Control `ProjectSessionBoundTasks`, `TryCreateSessionBoundTask`, normalization, and publish paths.
 - View-model `CreateActiveToolActivityChips` and `SyncToolChildSessionNavigationTargets` paths.
-- Rendered view-model state for chips and task details.
+- Rendered view-model state for chips and task details, plus a post-dispatch/render realization checkpoint that distinguishes "data model has target" from "visual/binding/action is realized."
+- Capture chip origin explicitly: transcript-tool projection versus `ToolActivities` fallback.
+- Capture should be passive against current state. Do not trigger new runtime route refreshes during capture because that can mask the race being diagnosed.
 
 ### Operator Runbook Summary
 
 - Operator manually launches DebugHost with diagnostics enabled. Agents do not launch GUI apps without explicit authorization for that exact launch.
+- The operator must launch DebugHost from the assigned task worktree/check-out under diagnosis, not the protected root `dev`, and the future runbook should include a concrete task-worktree launch path plus a `/debug/health` freshness check before capture.
+- The future diagnostic implementation should define the exact endpoint/button/artifact name, preferably `GET /debug/task-truth/latest`, `GET /debug/task-truth/export`, and `Copy Task Truth JSON`, so the operator does not guess which diagnostic surface to use.
 - Enable no-text diagnostic settings: `includeText=false`, `includeToolInputs=false`, `includePaths=false`, `includeRawPayload=false`, with history/debug limits around 300.
 - Confirm the task-truth export is using the plan's no-text defaults rather than the existing DebugHost Copy Diagnostics bounded `IncludeText=true` behavior.
 - Use a single pass-scoped identifier tokenization map for T0 through T6 so repeated message/session/tool/call identifiers can be compared across captures without exposing raw identifiers.
+- Prefer one aggregated pass export after T6, with transition-log evidence retained across the pass. Intermediate T0-T6 captures should feed the same pass when possible rather than producing unrelated token maps.
 - T0 baseline capture.
-- T1 send one short non-secret foreground-task trigger prompt; do not store prompt text.
+- T1 send one short non-secret foreground-task trigger prompt; do not store prompt text. The operator should match the known failing provider/model/agent/workspace class as closely as possible without sharing secrets or exact prompt text.
 - T2 capture when the first task becomes visible.
 - T3 capture when child evidence appears, or after a 10 second timeout.
 - T4 expand task detail and capture the bug moment.
 - T5 capture terminal task output/status.
 - T6 capture final settle/latest/export state.
 - Hard stop after one primary prompt plus at most one explicit retry. Do not repeat prompt/capture loops.
-- If DebugHost cannot produce foreground `task` behavior, record that blocker and plan an optional attach-existing-session or host-neutral structural export instead of making Zellij canonical.
+- If approval/question handling blocks the task path, the operator should answer through the existing DebugHost host-dialog route when available and record only that an approval/question occurred, not the content.
+- If DebugHost cannot produce foreground `task` behavior by the retry ceiling, record that blocker and plan a concrete attach-existing-session or host-neutral structural export instead of making Zellij canonical. Do not continue prompting blindly.
 
 ### Validation And Proof Strategy
 
 - Diagnostics-only implementation acceptance should require schema tests, redaction tests, drop-reason coverage tests, and proof that every candidate is either accepted or dropped with exactly one terminal reason.
 - Diagnostics-only implementation acceptance should also prove no raw sensitive data is emitted and that any endpoint is off by default, token-protected, and loopback-only.
+- Add redaction canary tests for prompt text, assistant output, tool input/output, filesystem paths and URL-encoded paths, env/header/token/provider/account/model/agent values, raw ids, titles/display titles, summaries, exception/status text, diagnostics key/value text, raw metadata keys, and raw payload markers.
+- Add stable pass-scoped token-map tests across a T0-T6 capture window.
+- Add join-matrix/drop-reason tests for accepted explicit metadata, accepted inferred child reference, missing lifecycle, missing source message/tool id, status mismatch, ambiguous multiple children, child-only/orphan reference, parent-only child reference, task tool missing message/call id, and `ToolActivities` fallback with no source message id.
+- Add DebugHost endpoint tests for disabled-by-default behavior, loopback-only binding, bearer-token requirement, GET-only access, `no-store` response headers, bounded retained history, raw-payload hard-disablement, and separation from general Copy Diagnostics text behavior.
+- Include at least one runtime-fake-server-to-control diagnostic integration test so diagnostic capture exercises runtime projection through control projection instead of bypassing the runtime seam. This still remains supplemental and does not replace live sidecar proof.
+- The future implementation should also prove the diagnostic surface records sidecar/runtime provenance and chip origin.
 - Future diagnostics docs/runbook should be updated in the same diagnostics-only slice.
 - Future truth-fix acceptance must start with diagnostic reproduction of the live failure, then add deterministic tests for the captured real shape/race, focused runtime/control tests, the fast suite, and live current-RID custom sidecar/provider proof or an explicit blocker.
 - Fake-server/source tests cannot prove live sidecar metadata/order/provider task behavior. They are useful only after the live shape is captured or as supplemental regression tests.
@@ -421,6 +464,25 @@ Use a controlled vocabulary so captures can be compared across runs.
 - No human product decision is currently needed; the default is DebugHost-first diagnostics.
 - Runtime/live proof remains blocked until the diagnostics are implemented and the operator runs a DebugHost/provider scenario.
 - No forwarding, permissions, arbitrary sidecar negotiation, or Zellij SampleHost product feature should be added as part of this diagnostics plan.
+
+## Explicit Max-Confidence Review Round For Task-Truth Diagnostics
+
+### Review Lanes
+
+- Architecture/contracts/integration fit: task `session-id-0378`.
+- Timing/race/concurrency/state-machine failure modes: task `session-id-0377`.
+- Validation strategy/proof quality/fake-vs-live boundary: task `session-id-0376`.
+- Security/privacy/redaction/operator safety: task `session-id-0375`.
+- DebugHost/operator runbook feasibility and one-pass usability: task `session-id-0374`.
+
+### Synthesized Max-Confidence Findings
+
+- Human decisions: none. DebugHost-first, dev-only, off-by-default task-truth diagnostics remain the conservative default.
+- The diagnostics plan is directionally correct but needed stronger one-pass requirements before implementation: append-only transition logs, explicit watermarks/generations, orphan/unkeyed join rows, child-session merge provenance, sidecar/runtime provenance, chip-origin capture, and after-render realization proof.
+- The task-truth surface must be purpose-built and sanitized. It must not embed existing general diagnostics DTOs or inherit existing Copy Diagnostics bounded-text behavior.
+- The runbook must make task-worktree launch/freshness and concrete endpoint/action names explicit so the operator does not accidentally test protected-root `dev` or export the wrong diagnostic surface.
+- The validation plan must prove redaction and drop-reason completeness with canaries, pass-scoped token stability, endpoint safety, and a runtime-to-control diagnostic integration test before any live operator proof.
+- Live provider/current-RID sidecar proof remains the only way to prove the real metadata/order shape; fake-server/source tests remain supplemental.
 
 ## Corrective Plan After Manual UX Feedback
 
@@ -673,6 +735,8 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Recorded future diagnostics plan with redacted schema sections, join matrix, capture timeline, drop reason ladder, capture point map, and operator runbook.
 - [x] Recorded validation/proof strategy distinguishing diagnostics-only acceptance from future truth-fix acceptance.
 - [x] Recorded that no product fix is claimed by the diagnostics plan update and that product tests are not run for this docs-only update.
+- [x] Ran explicit max-confidence review with five read-only `investigate` lanes for architecture, race/concurrency, validation/proof, security/redaction, and DebugHost runbook feasibility.
+- [x] Synthesized max-confidence findings into stronger diagnostics requirements: sidecar provenance, append-only transition logs, sequence/generation watermarks, orphan/unkeyed join rows, child-session merge provenance, purpose-built sanitized DTOs, concrete endpoint/action names, task-worktree launch freshness, redaction canaries, and runtime-to-control diagnostic integration tests.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -687,3 +751,4 @@ Do not use this section as the next implementation plan except as historical con
 - Runtime/live proof remains blocked until the redacted diagnostics are implemented and an operator runs a DebugHost/provider scenario.
 - No human product decision is currently needed for the diagnostic direction; the default is DebugHost-first diagnostics.
 - This docs-only plan update intentionally does not implement diagnostics, product fixes, forwarding/permissions behavior, tests, or Zellij SampleHost product features.
+- Explicit max-confidence review found no human decision needed before the diagnostics-only slice, but live provider/current-RID proof remains blocked until the diagnostic implementation exists and an operator runs the DebugHost/provider scenario.
