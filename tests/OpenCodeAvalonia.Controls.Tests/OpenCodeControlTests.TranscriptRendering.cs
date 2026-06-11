@@ -1737,6 +1737,8 @@ Following paragraph carries BoundaryParagraphToken.
             Assert.Null(proseIsland.Text);
             Assert.NotNull(proseIsland.Inlines);
             Assert.NotEmpty(proseIsland.Inlines!);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, proseIsland.LineHeight);
+            Assert.All(proseIsland.TextLayout.TextLines, line => Assert.True(line.Height >= OpenCodeMarkdownVisualSpacing.HeadingLineHeight - 0.1, $"Heading-rich transcript prose should use heading-safe line boxes. LineHeight={proseIsland.LineHeight}, TextLineHeight={line.Height}."));
             Assert.All(proseIsland.Inlines!, inline => Assert.True(inline is Run, $"Rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
             var runs = proseIsland.Inlines!.OfType<Run>().ToArray();
             Assert.DoesNotContain(proseIsland.Inlines!, inline => inline is LineBreak);

@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation lane complete / focused validation run
+- Phase: follow-up clipping fix implemented / focused validation run
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: coordinator/broader lane review and run broader validation/manual visual comparison.
+- Next action: local task-branch commit, then coordinator/broader review or manual visual comparison; manual GUI comparison remains operator-owned.
 
 ## Goal
 
@@ -68,9 +68,9 @@ The immediate user-visible problems are:
 
 ## Current Implementation Findings
 
-- Standalone headings expose `HeadingFontSize`: H1 20, H2 18, H3 16, fallback 14 in `OpenCodeTextBlockViewItems`.
-- Grouped rich prose uses one `SelectableRichProseText` owner with `FontSize=15`; heading lines currently get weight/style but not per-level font size, so H1/H2 hierarchy can collapse inside common grouped Markdown.
-- Current spacing is not a true previous/next block-pair model. Existing resources such as `OpenCodeControlMarkdownBlockSpacing`, `OpenCodeControlMarkdownTextLineHeight`, and `OpenCodeControlMarkdownHeadingLineHeight` are useful but too coarse alone.
+- Standalone headings expose `HeadingFontSize`: H1 22, H2 18, H3 16, H4+ body-sized semibold in `OpenCodeTextBlockViewItems`.
+- Grouped rich prose uses one `SelectableRichProseText` owner with `FontSize=15`; heading runs now get per-level heading font sizes, but the follow-up screenshot showed the owner could still keep the body `LineHeight=20`, which clips/visually separates wrapped H1/H2-ish glyphs.
+- Spacing is now a previous/next block-pair model for compatible Markdown prose, but rich-prose line metrics still need heading-aware owner line height rather than a global body line-height change.
 - Source blank-line behavior now has a logical layer for selection/copy. That layer should be retained, but its visual gap height should become pair-aware instead of always feeling like a full empty row.
 
 ## Proposed Block Pair Matrix
@@ -162,6 +162,8 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Recorded implementation/test/validation plan without implementing visual changes.
 - 2026-06-11: Implemented grouped and standalone heading hierarchy, internal pairwise Markdown spacing classifier, compact source blank visual gaps, caret-width selected empty source-gap markers, and focused headless tests for rich typography, source-gap copy/selection/link fail-closed behavior, hard-boundary source separators, and adjacent transcript regressions.
 - 2026-06-11: Updated `docs/reference/transcript-projection.md` and `docs/architecture/current-state.md` for the live typography/spacing/source-gap selection behavior.
+- 2026-06-11: Follow-up fix keeps body-only rich prose on body line height but binds grouped rich prose containing headings to a heading-safe line height, with wrapped-heading/image/escaped-text and transcript grouping assertions that text layout line boxes do not remain at body height.
+- 2026-06-11: Ran focused rich-prose/source-gap/link/context validation successfully; fast non-slow solution validation had one unrelated runtime test failure that passed on exact rerun; `git diff --check` and exact conflict-marker scan passed.
 
 ## Manual Blocker And Bypass Ledger
 

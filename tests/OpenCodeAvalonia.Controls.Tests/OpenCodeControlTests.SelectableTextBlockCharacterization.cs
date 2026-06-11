@@ -38,7 +38,7 @@ public sealed partial class OpenCodeControlTests
                 Background = Brushes.Transparent,
                 Blocks = island.RichProseBlocks,
                 FontSize = 16,
-                LineHeight = 20,
+                LineHeight = island.RichProseLineHeight,
                 TextWrapping = TextWrapping.Wrap,
             };
             var window = CreateSelectableTextWindow(block);
@@ -77,7 +77,7 @@ public sealed partial class OpenCodeControlTests
                 Background = Brushes.Transparent,
                 Blocks = island.RichProseBlocks,
                 FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
-                LineHeight = OpenCodeMarkdownVisualSpacing.ReferenceLineHeight,
+                LineHeight = island.RichProseLineHeight,
                 TextWrapping = TextWrapping.Wrap,
             };
             var window = CreateSelectableTextWindow(block);
@@ -97,6 +97,8 @@ public sealed partial class OpenCodeControlTests
             Assert.True(h1.FontSize > h2.FontSize);
             Assert.True(h2.FontSize > h3.FontSize);
             Assert.True(h3.FontSize > body.FontSize);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, block.LineHeight);
+            Assert.All(block.TextLayout.TextLines, line => Assert.True(line.Height >= OpenCodeMarkdownVisualSpacing.HeadingLineHeight - 0.1, $"Heading-rich line boxes should use heading-safe line height. LineHeight={block.LineHeight}, TextLineHeight={line.Height}."));
             Assert.Equal(FontWeight.SemiBold, h1.FontWeight);
             Assert.Equal(FontWeight.SemiBold, h2.FontWeight);
             Assert.Equal(FontWeight.SemiBold, h3.FontWeight);
@@ -105,6 +107,59 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal([9, 9, 7], sourceGaps.Select(static value => (int)Math.Round(value)).ToArray());
             Assert.True(block.DesiredSize.Height < block.TextLayout.Height + (OpenCodeMarkdownVisualSpacing.ReferenceLineHeight * sourceGaps.Count) - 1,
                 $"Source gaps should be compact pairwise gaps, not full blank rows. Desired={block.DesiredSize.Height}, TextLayout={block.TextLayout.Height}, Gaps={string.Join(',', sourceGaps)}");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextUsesHeadingSafeLineHeightForWrappedHeadingIslandOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var headingFixture = OpenCodeMarkdownRenderer.Render("""
+            # Wrapped Heading Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda
+
+            Following paragraph includes ![diagram](https://example.com/diagram.png) and escaped \*literal\* text.
+            """).Bind("msg-wrapped-heading-line-height");
+            var headingIsland = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(headingFixture));
+            Assert.True(headingIsland.HasRichProseHeading);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, headingIsland.RichProseLineHeight);
+            Assert.True(headingIsland.RichProseLineHeight > OpenCodeMarkdownVisualSpacing.ReferenceLineHeight);
+
+            var bodyFixture = OpenCodeMarkdownRenderer.Render("Body first paragraph.\nBody second paragraph with **strong** text.")
+                .Bind("msg-body-line-height");
+            var bodyIsland = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(bodyFixture));
+            Assert.False(bodyIsland.HasRichProseHeading);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.ReferenceLineHeight, bodyIsland.RichProseLineHeight);
+
+            var block = new SelectableRichProseText
+            {
+                Width = 140,
+                Background = Brushes.Transparent,
+                Blocks = headingIsland.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = headingIsland.RichProseLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, block.LineHeight);
+            Assert.True(block.TextLayout.TextLines.Count > headingIsland.RichProseBlocks.Count, "The long heading fixture should wrap inside the rich prose owner.");
+            Assert.All(block.TextLayout.TextLines, line => Assert.True(line.Height >= OpenCodeMarkdownVisualSpacing.HeadingLineHeight - 0.1, $"Heading-rich line boxes must not stay at body height. LineHeight={block.LineHeight}, TextLineHeight={line.Height}."));
+            Assert.Contains(block.Inlines!.OfType<Run>(), run => NormalizeNewlines(run.Text)?.StartsWith("Wrapped Heading", StringComparison.Ordinal) == true
+                && run.FontSize == OpenCodeMarkdownVisualSpacing.Heading1FontSize
+                && run.FontSize <= block.LineHeight);
+            var selectableText = NormalizeNewlines(ReadSelectableText(block));
+            Assert.Contains("Following paragraph includes Image: diagram", selectableText, StringComparison.Ordinal);
+            Assert.Contains("*literal*", selectableText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -149,7 +204,7 @@ public sealed partial class OpenCodeControlTests
                 Background = Brushes.Transparent,
                 Blocks = island.RichProseBlocks,
                 FontSize = 16,
-                LineHeight = 20,
+                LineHeight = island.RichProseLineHeight,
                 TextWrapping = TextWrapping.Wrap,
             };
             var window = CreateSelectableTextWindow(block);
@@ -320,7 +375,7 @@ public sealed partial class OpenCodeControlTests
                 Background = Brushes.Transparent,
                 Blocks = island.RichProseBlocks,
                 FontSize = 16,
-                LineHeight = 20,
+                LineHeight = island.RichProseLineHeight,
                 TextWrapping = TextWrapping.Wrap,
             };
             var opened = new List<OpenCodeExternalTargetViewItem>();

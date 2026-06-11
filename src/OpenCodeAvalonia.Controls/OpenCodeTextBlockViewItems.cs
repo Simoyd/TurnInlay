@@ -119,6 +119,12 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool RequiresRichProseOwner => RichLine?.RequiresRichOwner == true;
 
+    public bool HasRichProseHeading => IsHeading || RichProseBlocks.Any(static block => block.HasRichProseHeading);
+
+    public double RichProseLineHeight => HasRichProseHeading
+        ? OpenCodeMarkdownVisualSpacing.HeadingLineHeight
+        : OpenCodeMarkdownVisualSpacing.ReferenceLineHeight;
+
     public bool HasStandaloneLinks => HasLinks && HasInteractiveSurface;
 
     public string DisplayText => string.IsNullOrEmpty(Prefix)
@@ -360,6 +366,7 @@ internal static class OpenCodeMarkdownVisualSpacing
     internal const double Heading2FontSize = 18;
     internal const double Heading3FontSize = 16;
     internal const double ReferenceLineHeight = 20;
+    internal const double HeadingLineHeight = 24;
 
     internal static double ResolveSourceBlankLineGap(OpenCodeTextBlockViewItem previous, OpenCodeTextBlockViewItem next)
     {
