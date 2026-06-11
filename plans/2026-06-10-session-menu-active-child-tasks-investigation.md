@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence implementation plan is recorded for state-metadata-first task binding; product parser/control/sample implementation has not started in this planning-only update
+- Phase: state-metadata-first runtime parser/lifecycle slice is implemented in the task worktree with focused runtime validation passing; fast-suite validation, current-RID live proof, and broader control/sample cleanup remain pending
 - Last updated: 2026-06-10
-- Current confidence: high that OpenCode's authoritative child binding is the parent `task` tool part's state metadata child session id, and high that OCA must refactor parser/runtime cleanup around that source before claiming fixed live navigation
-- Next action: add characterization tests first, implement the narrow state-metadata-first runtime parser/lifecycle fix, prove control projection, then remove/demote stale `/children`/sample inference only after focused tests and operator live proof establish the canonical path
+- Current confidence: high that OpenCode's authoritative child binding is the parent `task` tool part's state metadata child session id, and high that the implemented parser/runtime slice still needs broader validation, control/sample cleanup decisions, and operator current-RID proof before claiming fixed live navigation
+- Next action: hand back for coordinator-owned fast-suite validation, control/sample cleanup decisions, and operator current-RID live proof before claiming the live task-navigation bug fixed
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -21,7 +21,7 @@ Investigate why the session menu at the top of a pane continues to show child ta
 
 ## Scope
 
-- Current next implementation scope, after the upstream truth discovery, is runtime/parser/control/sample cleanup planning only until a separate implementation prompt starts the code changes.
+- Current implemented scope, after the upstream truth discovery, is the narrow runtime/parser state-metadata slice plus this review-fix cleanup of stale unused `/children` lifecycle inference helpers.
 - The original menu/navigation investigation scope below is historical context for this plan's earlier lanes.
 - Inspect source, tests, docs, and existing plans relevant to the pane-top menu and child task projection.
 - Identify the current data source for menu entries, active/completed task status semantics, and where clearing/filtering should happen.
@@ -31,7 +31,7 @@ Investigate why the session menu at the top of a pane continues to show child ta
 
 ## Out Of Scope
 
-- For this planning update: product implementation, test implementation, sample implementation, runtime parser changes, live app launches, and runtime sidecar proof.
+- For this review-fix lane: new product behavior beyond dead-code helper removal, new visible UI/sample/control cleanup, live app launches, and runtime sidecar proof.
 - For the future implementation: SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control/runtime task-binding cleanup.
 - New icons, new shell chrome, SampleHost pane redesign, or duplicate active-child task lists.
 - Runtime sidecar changes, forwarding/permissions scope, or new Zellij SampleHost product features.
@@ -106,6 +106,12 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Upstream OpenCode source investigation determined the authoritative task-to-child binding is carried by the parent `task` tool part's state metadata, specifically `part.state.metadata.sessionId`; `/children` rows are child membership/enrichment/bootstrap data and are not authoritative for source message/tool-call binding.
 - 2026-06-10: Ran a compact deep-dive review with four read-only lenses: runtime/parser impact, controls/sample impact, diagnostics/tests/docs impact, and architecture/product-boundary impact. Synthesis is recorded below without raw transcripts or raw diagnostic payloads.
 - 2026-06-10: Ran a formal max-confidence planning review with five repo-only read-only lanes and no subagent questions: runtime/parser, controls/sample, diagnostics/tests/docs, contracts/boundary, and sequencing/risk. Synthesis tightened the implementation sequence, fallback policy, parent-metadata rule, stale scope wording, test matrix, and docs requirements.
+- 2026-06-10: Began the authorized implementation lane inside the existing task worktree only; no new branch/worktree, staging, commit, push, merge, or cleanup was performed.
+- 2026-06-10: Implemented the narrow runtime parser/lifecycle slice: task metadata detail extraction is state-metadata-first for `task` tools, `state.metadata.sessionId`/`sessionID` binds child sessions with active parent context when parent metadata is absent, present parent metadata is validated against the active parent, top-level task metadata remains legacy fallback when state metadata has no child id, and `/children` source ids no longer create lifecycle truth by themselves.
+- 2026-06-10: Added/updated focused Runtime.Tests coverage for state metadata before `/children`, `sessionID` compatibility, active parent context, matching/mismatched parent metadata, state-over-top-level conflict precedence, top-level legacy fallback, `/children` no-source-authority behavior, and `/children` child-id enrichment without overwriting source message/tool-call identity.
+- 2026-06-10: Updated `docs/architecture/current-state.md` and `docs/reference/control-contract.md` for implemented state-metadata-first runtime behavior while preserving the manual/current-RID proof caveat.
+- 2026-06-10: Focused implementation validation passed, including the rerun after child-row lifecycle enrichment assertions: `DOTNET_CLI_HOME="$PWD/artifacts/dotnet-home" DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --no-restore --filter "FullyQualifiedName~RunningTaskToolStateMetadata|FullyQualifiedName~RunningTaskToolTopLevelMetadata|FullyQualifiedName~RunningTaskToolWithoutMetadataDoesNotInfer|FullyQualifiedName~SessionDiffRefreshesMessagesWhenStateMetadata|FullyQualifiedName~ChildRowsEnrichStateMetadata|FullyQualifiedName~RunningTaskToolMetadataWithMismatchedParent|FullyQualifiedName~TaskToolStateMetadataBackgroundAndSelfParent|FullyQualifiedName~BackgroundTaskMetadataBlocksLifecycleInferenceFromChildReference"` (Passed: 11, Failed: 0, Skipped: 0). Hygiene passed: `git diff --check`.
+- 2026-06-10: Review-fix removed the now-unused old `/children` lifecycle inference helper block (`TryInferTaskToolChildLifecycle`, `IsDeterministicTaskToolChildReference`, and `IsTaskToolMetadataCompatibleWithChild`) while preserving active metadata extraction/enrichment helpers. Focused runtime validation reran with the same metadata filter and passed (Passed: 11, Failed: 0, Skipped: 0). Hygiene passed: `git diff --check`.
 
 ## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
 
@@ -233,7 +239,7 @@ Do not run broad cleanup before the state-metadata parser path and control proje
 
 - No human product decision is required if the default is accepted: make state metadata canonical and keep public contracts stable.
 - Optional implementation choice is defaulted for implementation: keep only harmless legacy fallback if needed during the first parser slice, but make state metadata canonical in tests/docs and remove/demote old inference after proof. No user answer is needed before implementation.
-- Product implementation has not started in this planning-only update, and the live bug is not fixed by this record.
+- Runtime parser/lifecycle implementation is present in the task worktree with focused source validation passing, but the live bug is not fixed by this record until broader validation and operator current-RID proof complete.
 - Live proof remains manual/operator-owned after implementation; source-only/fake-server tests will not prove current-RID provider behavior by themselves.
 
 ## Live Manual Validation Failure And Next Diagnostics Task
@@ -921,6 +927,11 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Recorded four-lane cleanup/refactor planning synthesis across runtime/parser, controls/sample, diagnostics/tests/docs, and architecture/product-boundary lenses.
 - [x] Ran formal max-confidence planning review with five repo-only read-only lanes and no subagent questions.
 - [x] Recorded max-confidence refinements: stale scope clarification, parent metadata optional/default rule, state/top-level conflict policy, exact runtime/control/sample/diagnostics test matrix, conservative sequencing, and no-human-decision status.
+- [x] Implementation lane: added/updated focused runtime tests for state-metadata-first task binding, top-level fallback compatibility, `/children` non-authority, and child-row enrichment of metadata-bound references.
+- [x] Implementation lane: changed runtime task metadata extraction/lifecycle publication to use state metadata first, active parent context when metadata parent is absent, parent metadata mismatch fail-closed behavior, and no `/children` source-id-first lifecycle creation.
+- [x] Implementation lane: updated current-state and control-contract docs for implemented source behavior without claiming current-RID/manual proof.
+- [x] Implementation lane: ran focused runtime metadata validation and `git diff --check`; both passed.
+- [x] Review-fix lane: removed unused old `/children` lifecycle inference helpers, reconciled stale plan wording, and reran focused runtime metadata validation plus `git diff --check`; both passed.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -943,6 +954,7 @@ Do not use this section as the next implementation plan except as historical con
 - The hardening intentionally does not implement task-truth/product navigation fixes, forwarding, permissions, sidecar negotiation, provider/account UI, Zellij UI, or launcher redesigns.
 - Live DebugHost task-truth proof has now narrowed the failure to missing child-session source message/tool-call binding; exact raw/upstream cause remains unresolved because retained diagnostic-window raw details overflowed.
 - Next implementation lane should use the upstream task metadata truth recorded above and must not implement order-based, parent-only, title, or agent guessing.
-- Upstream mapping truth is now known, but product parser/runtime/control/sample implementation has not started in this planning-only update; do not claim the live navigation bug is fixed.
-- Manual/operator live proof remains required after implementation; this planning update ran no build/test/restore/package commands and no GUI/app launches.
-- Formal max-confidence planning found no human decision required before implementation. Subagents were repo-only/read-only and did not ask user questions; implementation remains unstarted.
+- Runtime parser/lifecycle source implementation is present in this worktree with focused validation passing, but fast-suite validation, control/sample cleanup, and live DebugHost proof remain coordinator/operator-owned; do not claim the live navigation bug is fixed from source tests alone.
+- Manual/operator live proof remains required after implementation; this lane does not run GUI/app launches.
+- Formal max-confidence planning found no human decision required before implementation. Subagents were repo-only/read-only and did not ask user questions.
+- This review-fix lane did not stage, commit, push, merge, create branches/worktrees, run the fast suite, run live sidecar proof, or launch GUI/app validation.

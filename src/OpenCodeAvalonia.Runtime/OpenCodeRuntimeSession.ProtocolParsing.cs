@@ -900,7 +900,7 @@ public sealed partial class OpenCodeRuntimeSession
         var details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         AddToolDetail(details, part, state, "description");
-        AddToolDetail(details, part, state, "metadata");
+        AddToolMetadataDetail(details, part, state);
         AddToolDetail(details, part, state, "time");
 
         return new OpenCodeToolMessagePart(
@@ -923,6 +923,52 @@ public sealed partial class OpenCodeRuntimeSession
         {
             details[propertyName] = value;
         }
+    }
+
+    private static void AddToolMetadataDetail(Dictionary<string, string> details, JsonElement part, JsonElement state)
+    {
+        if (string.Equals(GetOptionalString(part, "tool"), "task", StringComparison.OrdinalIgnoreCase))
+        {
+            var value = TryReadTaskMetadataToolDetail(part, state);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                details["metadata"] = value;
+            }
+
+            return;
+        }
+
+        AddToolDetail(details, part, state, "metadata");
+    }
+
+    private static string? TryReadTaskMetadataToolDetail(JsonElement part, JsonElement state)
+    {
+        var hasStateMetadata = state.TryGetProperty("metadata", out var stateMetadata);
+        var hasPartMetadata = part.TryGetProperty("metadata", out var partMetadata);
+
+        if (hasStateMetadata && TaskMetadataHasChildSessionId(stateMetadata))
+        {
+            return FormatToolDetail(stateMetadata);
+        }
+
+        if (hasPartMetadata && TaskMetadataHasChildSessionId(partMetadata))
+        {
+            return FormatToolDetail(partMetadata);
+        }
+
+        if (hasStateMetadata)
+        {
+            return FormatToolDetail(stateMetadata);
+        }
+
+        return hasPartMetadata ? FormatToolDetail(partMetadata) : null;
+    }
+
+    private static bool TaskMetadataHasChildSessionId(JsonElement metadata)
+    {
+        return metadata.ValueKind == JsonValueKind.Object
+            && (!string.IsNullOrWhiteSpace(GetOptionalString(metadata, "sessionID"))
+                || !string.IsNullOrWhiteSpace(GetOptionalString(metadata, "sessionId")));
     }
 
     private static string? TryReadToolDetail(JsonElement part, JsonElement state, string propertyName)
