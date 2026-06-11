@@ -3474,8 +3474,11 @@ Safe paragraph.
                 .OfType<SelectableRichProseText>()
                 .Where(IsEffectivelyVisible)
                 .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "First\nSecond", StringComparison.Ordinal)));
-            Assert.True(richOwner.Bounds.Height >= richOwner.TextLayout.Height + richOwner.LineHeight - 1, $"Expected source gap to add one visual blank row. Bounds={richOwner.Bounds}, TextLayoutHeight={richOwner.TextLayout.Height}, LineHeight={richOwner.LineHeight}.");
-            var blankLocalPoint = new Point(4, richOwner.LineHeight * 1.5);
+            var sourceGapHeight = Assert.Single(richOwner.GetSourceGapVisualHeightsForTesting());
+            Assert.True(richOwner.Bounds.Height >= richOwner.TextLayout.Height + sourceGapHeight - 1, $"Expected source gap to add compact visual gap height. Bounds={richOwner.Bounds}, TextLayoutHeight={richOwner.TextLayout.Height}, Gap={sourceGapHeight}.");
+            var secondLineRect = richOwner.TextLayout.HitTestTextPosition("First\n".Length);
+            Assert.True(secondLineRect.Height > 0, $"Expected second line text position to expose a positive rectangle. Rect={secondLineRect}.");
+            var blankLocalPoint = new Point(4, secondLineRect.Y + (sourceGapHeight / 2));
             var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
             Assert.NotNull(blankPoint);
             Assert.False(richOwner.IsPointOverLink(blankLocalPoint));
@@ -3550,7 +3553,12 @@ Safe paragraph.
             var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
             Assert.False(messageMenu.IsOpen);
 
-            var blankLocalPoint = new Point(4, richOwner.LineHeight * 1.5);
+            var sourceGapHeight = Assert.Single(richOwner.GetSourceGapVisualHeightsForTesting());
+            var plainStart = ownerText.IndexOf("Plain", StringComparison.Ordinal);
+            Assert.True(plainStart >= 0, $"Expected rich text owner to include plain text tail. Text={ownerText}.");
+            var plainLineRect = richOwner.TextLayout.HitTestTextPosition(plainStart);
+            Assert.True(plainLineRect.Height > 0, $"Expected plain text line position to expose a positive rectangle. Rect={plainLineRect}.");
+            var blankLocalPoint = new Point(4, plainLineRect.Y + (sourceGapHeight / 2));
             var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
             Assert.NotNull(blankPoint);
             window.MouseMove(blankPoint!.Value, RawInputModifiers.None);
@@ -3565,7 +3573,7 @@ Safe paragraph.
             var nonLinkPoint = GetShiftedTextPositionPoint(
                 window,
                 richOwner,
-                ownerText.IndexOf("Plain", StringComparison.Ordinal),
+                plainStart,
                 "Plain".Length,
                 leadingEdge: false,
                 sourceGapRowsBefore: 1);

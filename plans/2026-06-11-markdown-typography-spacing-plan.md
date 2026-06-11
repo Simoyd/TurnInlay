@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: planning / precedent review complete
+- Phase: implementation lane complete / focused validation run
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: implement only after a separate explicit implementation prompt.
+- Next action: coordinator/broader lane review and run broader validation/manual visual comparison.
 
 ## Goal
 
@@ -160,12 +160,14 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Ran four read-only review lanes covering renderer spacing matrix, UI precedent, tests/validation, and repo contract/docs scope.
 - 2026-06-11: Recorded compact chat-document typography recommendation and block-pair spacing matrix.
 - 2026-06-11: Recorded implementation/test/validation plan without implementing visual changes.
+- 2026-06-11: Implemented grouped and standalone heading hierarchy, internal pairwise Markdown spacing classifier, compact source blank visual gaps, caret-width selected empty source-gap markers, and focused headless tests for rich typography, source-gap copy/selection/link fail-closed behavior, hard-boundary source separators, and adjacent transcript regressions.
+- 2026-06-11: Updated `docs/reference/transcript-projection.md` and `docs/architecture/current-state.md` for the live typography/spacing/source-gap selection behavior.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Manual visual comparison | Not run | Needed after implementation before claiming screenshot parity. |
+| Manual visual comparison | Not run | Needed before claiming screenshot parity; this implementation lane did not launch GUI/manual review. |
 | Exact numeric spacing approval | Defaulted for implementation start | Use matrix ranges as initial targets; tune with tests/manual review. |
 | Formal accessibility validation | Not run / out of scope | Preserve existing keyboard/context paths; formal pass remains later. |
-| Implementation | Not performed | User requested planning/deep dive and repo documentation first. |
+| Implementation | Performed in this lane | Broader validation and manual visual comparison remain outside this lane. |

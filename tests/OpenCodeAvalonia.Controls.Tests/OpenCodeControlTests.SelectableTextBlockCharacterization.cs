@@ -49,7 +49,9 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Null(block.Text);
             Assert.NotNull(block.Inlines);
-            Assert.Contains(block.Inlines!.OfType<Run>(), run => string.Equals(run.Text, "AdapterHead\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(block.Inlines!.OfType<Run>(), run => string.Equals(run.Text, "AdapterHead\n", StringComparison.Ordinal)
+                && run.FontWeight == FontWeight.SemiBold
+                && run.FontSize == OpenCodeMarkdownVisualSpacing.Heading1FontSize);
             Assert.Contains(block.Inlines!.OfType<Run>(), run => NormalizeNewlines(run.Text)?.Contains("AdapterBody", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(block.Inlines!, inline => inline is LineBreak);
             Assert.True(block.Inlines!.OfType<Run>().Count(run => NormalizeNewlines(run.Text)?.EndsWith('\n') == true) >= sourceBlocks.Length - 1);
@@ -57,6 +59,78 @@ public sealed partial class OpenCodeControlTests
             window.Close();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextAppliesHeadingHierarchyAndCompactPairwiseSourceGaps()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("# H1 Title\n\n## H2 Title\n\n### H3 Title\n\nBody paragraph.")
+                .Bind("msg-rich-heading-gaps");
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = OpenCodeMarkdownVisualSpacing.ReferenceLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            var runs = block.Inlines!.OfType<Run>().ToArray();
+            var h1 = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "H1 Title\n", StringComparison.Ordinal)));
+            var h2 = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "H2 Title\n", StringComparison.Ordinal)));
+            var h3 = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "H3 Title\n", StringComparison.Ordinal)));
+            var body = Assert.Single(runs.Where(run => string.Equals(run.Text, "Body paragraph.", StringComparison.Ordinal)));
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.Heading1FontSize, h1.FontSize);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.Heading2FontSize, h2.FontSize);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.Heading3FontSize, h3.FontSize);
+            Assert.True(h1.FontSize > h2.FontSize);
+            Assert.True(h2.FontSize > h3.FontSize);
+            Assert.True(h3.FontSize > body.FontSize);
+            Assert.Equal(FontWeight.SemiBold, h1.FontWeight);
+            Assert.Equal(FontWeight.SemiBold, h2.FontWeight);
+            Assert.Equal(FontWeight.SemiBold, h3.FontWeight);
+
+            var sourceGaps = block.GetSourceGapVisualHeightsForTesting();
+            Assert.Equal([9, 9, 7], sourceGaps.Select(static value => (int)Math.Round(value)).ToArray());
+            Assert.True(block.DesiredSize.Height < block.TextLayout.Height + (OpenCodeMarkdownVisualSpacing.ReferenceLineHeight * sourceGaps.Count) - 1,
+                $"Source gaps should be compact pairwise gaps, not full blank rows. Desired={block.DesiredSize.Height}, TextLayout={block.TextLayout.Height}, Gaps={string.Join(',', sourceGaps)}");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void MarkdownPairwiseSpacingCompactsHardBoundarySourceSeparatorsWithoutJoiningThem()
+    {
+        var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(
+            OpenCodeMarkdownRenderer.Render("Paragraph before code.\n\n```text\ncode\n```\n\n# Heading after code")
+                .Bind("msg-hard-spacing"));
+
+        Assert.Equal([
+            OpenCodeTextBlockKind.Paragraph,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.CodeBlock,
+            OpenCodeTextBlockKind.SourceBlankLineSeparator,
+            OpenCodeTextBlockKind.Heading,
+        ], rendered.Select(static block => block.Kind).ToArray());
+        Assert.All(rendered.Where(static block => block.IsSourceBlankLineSeparator), block => Assert.Equal(12, block.SourceBlankLineVisualHeight));
+        Assert.DoesNotContain(rendered, static block => block.IsSelectableProseIsland);
+        Assert.Equal(0, rendered[2].VisualSpacingBefore);
+        Assert.Equal(0, rendered[4].VisualSpacingBefore);
+        Assert.Equal(OpenCodeMarkdownVisualSpacing.Heading1FontSize, rendered[4].HeadingFontSize);
     }
 
     [Fact]
@@ -87,6 +161,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(block.Text);
             var runs = block.Inlines!.OfType<Run>().ToArray();
             Assert.Contains(runs, run => run.Text?.StartsWith("Text Formatting", StringComparison.Ordinal) == true && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text?.StartsWith("Text Formatting", StringComparison.Ordinal) == true && run.FontSize == OpenCodeMarkdownVisualSpacing.Heading2FontSize);
             Assert.Contains(runs, run => run.Text == "bold" && run.FontWeight == FontWeight.SemiBold);
             Assert.Contains(runs, run => run.Text == "italic" && run.FontStyle == FontStyle.Italic);
             Assert.Contains(runs, run => run.Text == "strike" && run.TextDecorations is { Count: 1 });
@@ -257,12 +332,15 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(3);
 
             Assert.Equal("First\nSecond", NormalizeNewlines(ReadSelectableText(block)));
-            Assert.True(block.Bounds.Height >= block.TextLayout.Height + block.LineHeight - 1, $"Expected source gap to add one visual blank row. Bounds={block.Bounds}, TextLayoutHeight={block.TextLayout.Height}, LineHeight={block.LineHeight}.");
+            var sourceGapHeight = Assert.Single(block.GetSourceGapVisualHeightsForTesting());
+            Assert.Equal(10, sourceGapHeight);
+            Assert.True(block.DesiredSize.Height >= block.TextLayout.Height + sourceGapHeight - 1, $"Expected source gap to add compact visual gap height. Desired={block.DesiredSize}, TextLayoutHeight={block.TextLayout.Height}, Gap={sourceGapHeight}.");
+            Assert.True(block.DesiredSize.Height < block.TextLayout.Height + block.LineHeight - 1, $"Expected source gap to avoid a full blank-row height. Desired={block.DesiredSize}, TextLayoutHeight={block.TextLayout.Height}, LineHeight={block.LineHeight}.");
 
             var firstPoint = GetValidatedGlyphPoint(window, block, 0, "First".Length, leadingEdge: true);
             var secondStart = "First\n".Length;
             var secondPoint = GetShiftedTextPositionPoint(window, block, secondStart, "Second".Length, leadingEdge: false, sourceGapRowsBefore: 1);
-            var blankLocalPoint = new Point(4, block.LineHeight * 1.5);
+            var blankLocalPoint = new Point(4, block.LineHeight + (sourceGapHeight / 2));
             var blankPoint = block.TranslatePoint(blankLocalPoint, window);
             Assert.NotNull(blankPoint);
             Assert.False(block.IsPointOverLink(blankLocalPoint));
@@ -275,6 +353,10 @@ public sealed partial class OpenCodeControlTests
             window.MouseUp(secondPoint, MouseButton.Left, RawInputModifiers.None);
             await WaitForLayoutAsync(2);
             Assert.Equal("First\n\nSecond", await CopySelectedTextThroughKeyboardAsync(window));
+            var sourceGapMarker = Assert.Single(block.GetSelectedSourceGapMarkerRectsForTesting());
+            Assert.InRange(sourceGapMarker.Width, 1, 3);
+            Assert.Equal(sourceGapHeight, sourceGapMarker.Height, precision: 3);
+            Assert.True(sourceGapMarker.Right <= 3, $"Selected blank source gap should render as a start-of-line marker, not a full-row highlight. Marker={sourceGapMarker}, Bounds={block.Bounds}.");
 
             window.MouseMove(blankPoint!.Value, RawInputModifiers.None);
             window.MouseDown(blankPoint.Value, MouseButton.Left, RawInputModifiers.LeftMouseButton);
@@ -655,7 +737,7 @@ public sealed partial class OpenCodeControlTests
         var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
         var localPoint = new Point(
             glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
-            glyphRect.Y + (glyphRect.Height / 2) + (ResolveLineHeight(block) * sourceGapRowsBefore));
+            glyphRect.Y + (glyphRect.Height / 2) + ResolveSourceGapShift(block, sourceGapRowsBefore));
         var windowPoint = block.TranslatePoint(localPoint, window);
         Assert.NotNull(windowPoint);
         var ownerHit = window.InputHitTest(windowPoint!.Value);
@@ -663,6 +745,25 @@ public sealed partial class OpenCodeControlTests
             ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
             $"Expected shifted glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
         return windowPoint.Value;
+    }
+
+    private static double ResolveSourceGapShift(SelectableTextBlock block, int sourceGapRowsBefore)
+    {
+        if (sourceGapRowsBefore <= 0)
+        {
+            return 0;
+        }
+
+        if (block is SelectableRichProseText richProseText)
+        {
+            var sourceGaps = richProseText.GetSourceGapVisualHeightsForTesting();
+            if (sourceGaps.Count >= sourceGapRowsBefore)
+            {
+                return sourceGaps.Take(sourceGapRowsBefore).Sum();
+            }
+        }
+
+        return ResolveLineHeight(block) * sourceGapRowsBefore;
     }
 
     private static Rect GetValidatedGlyphRect(SelectableTextBlock block, int tokenStart, int tokenLength, bool leadingEdge)

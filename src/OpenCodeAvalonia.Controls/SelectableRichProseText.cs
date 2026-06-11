@@ -16,6 +16,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     private const double InfiniteMeasureFallbackWidth = 640;
     private const double MinimumWrappedMeasureWidth = 1;
     private const double ClickDragTolerance = 4;
+    private const double SourceGapSelectionMarkerWidth = 2;
 
     private readonly List<OwnerLinkSpan> _ownerLinkSpans = [];
     private readonly List<SourceGapBoundary> _sourceGapBoundaries = [];
@@ -75,7 +76,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         var desired = base.MeasureOverride(availableSize);
         return _sourceGapBoundaries.Count == 0
             ? desired
-            : new Size(desired.Width, desired.Height + (_sourceGapBoundaries.Count * ResolveSourceGapHeight()));
+            : new Size(desired.Width, desired.Height + _sourceGapBoundaries.Sum(static boundary => boundary.VisualHeight));
     }
 
     protected override void RenderTextLayout(DrawingContext context, Point origin)
@@ -94,7 +95,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         {
             var line = TextLayout.TextLines[lineIndex];
             var nativeTop = lineTops[lineIndex];
-            var shift = CountSourceGapsBeforeLine(line) * ResolveSourceGapHeight();
+            var shift = SumSourceGapHeightsBeforeLine(line);
             using (context.PushTransform(Matrix.CreateTranslation(0, shift)))
             using (context.PushClip(new Rect(origin.X, origin.Y + nativeTop, clipWidth, line.Height)))
             {
@@ -283,7 +284,10 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
                 _logicalText += line.Text + logicalSeparator;
                 if (index < Blocks.Count - 1 && Blocks[index + 1].SourceBlankLineBefore)
                 {
-                    _sourceGapBoundaries.Add(new SourceGapBoundary(textOffset, logicalOffset - 1));
+                    _sourceGapBoundaries.Add(new SourceGapBoundary(
+                        textOffset,
+                        logicalOffset - 1,
+                        ResolveSourceGapHeight(block, Blocks[index + 1])));
                 }
 
                 continue;
@@ -296,6 +300,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
                 if (block.IsHeading)
                 {
                     run.FontWeight = FontWeight.SemiBold;
+                    run.FontSize = block.HeadingFontSize;
                 }
 
                 inlines.Add(run);
@@ -306,7 +311,10 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             _logicalText += contentText + logicalSeparator;
             if (index < Blocks.Count - 1 && Blocks[index + 1].SourceBlankLineBefore)
             {
-                _sourceGapBoundaries.Add(new SourceGapBoundary(textOffset, logicalOffset - 1));
+                _sourceGapBoundaries.Add(new SourceGapBoundary(
+                    textOffset,
+                    logicalOffset - 1,
+                    ResolveSourceGapHeight(block, Blocks[index + 1])));
             }
         }
 
@@ -443,29 +451,58 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     private void RenderSourceGapSelectionRows(DrawingContext context, Point origin)
     {
         var selectionBrush = SelectionBrush;
-        if (selectionBrush is null || SelectionStart == SelectionEnd || TextLayout is null)
+        if (selectionBrush is null || TextLayout is null)
         {
             return;
         }
 
+        foreach (var rect in GetSelectedSourceGapMarkerRects())
+        {
+            context.FillRectangle(selectionBrush, new Rect(origin.X + rect.X, origin.Y + rect.Y, rect.Width, rect.Height));
+        }
+    }
+
+    internal IReadOnlyList<Rect> GetSelectedSourceGapMarkerRectsForTesting()
+    {
+        return GetSelectedSourceGapMarkerRects();
+    }
+
+    internal IReadOnlyList<double> GetSourceGapVisualHeightsForTesting()
+    {
+        return _sourceGapBoundaries.Select(static boundary => boundary.VisualHeight).ToArray();
+    }
+
+    private IReadOnlyList<Rect> GetSelectedSourceGapMarkerRects()
+    {
+        if (TextLayout is null || !TryGetSelectedLogicalRange(out var first, out var last))
+        {
+            return Array.Empty<Rect>();
+        }
+
+        var rects = new List<Rect>(_sourceGapBoundaries.Count);
+        foreach (var boundary in _sourceGapBoundaries)
+        {
+            if (first <= boundary.LogicalBlankOffset && boundary.LogicalBlankOffset < last
+                && TryGetSourceGapVisualTop(boundary, out var visualTop))
+            {
+                rects.Add(new Rect(Padding.Left, visualTop, SourceGapSelectionMarkerWidth, boundary.VisualHeight));
+            }
+        }
+
+        return rects;
+    }
+
+    private bool TryGetSelectedLogicalRange(out int first, out int last)
+    {
         var logicalStart = _hasLogicalPointerSelection
             ? _logicalSelectionStart
             : MapNativeOffsetToLogical(Math.Min(SelectionStart, SelectionEnd));
         var logicalEnd = _hasLogicalPointerSelection
             ? _logicalSelectionEnd
             : MapNativeOffsetToLogical(Math.Max(SelectionStart, SelectionEnd));
-        var first = Math.Min(logicalStart, logicalEnd);
-        var last = Math.Max(logicalStart, logicalEnd);
-        var gapHeight = ResolveSourceGapHeight();
-        var width = Math.Max(Bounds.Width - Padding.Left - Padding.Right, TextLayout.WidthIncludingTrailingWhitespace);
-        foreach (var boundary in _sourceGapBoundaries)
-        {
-            if (first <= boundary.LogicalBlankOffset && boundary.LogicalBlankOffset < last
-                && TryGetSourceGapVisualTop(boundary, gapHeight, out var visualTop))
-            {
-                context.FillRectangle(selectionBrush, new Rect(origin.X, origin.Y + visualTop, Math.Max(1, width), gapHeight));
-            }
-        }
+        first = Math.Min(logicalStart, logicalEnd);
+        last = Math.Max(logicalStart, logicalEnd);
+        return first != last;
     }
 
     private bool TryMapVisualPointToSelection(Point visualPoint, out MappedSelectionPoint mapped)
@@ -476,24 +513,23 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             return false;
         }
 
-        var gapHeight = ResolveSourceGapHeight();
         var nativeY = visualPoint.Y;
         foreach (var boundary in _sourceGapBoundaries)
         {
-            if (!TryGetSourceGapVisualTop(boundary, gapHeight, out var visualTop))
+            if (!TryGetSourceGapVisualTop(boundary, out var visualTop))
             {
                 continue;
             }
 
-            if (visualPoint.Y >= visualTop && visualPoint.Y < visualTop + gapHeight)
+            if (visualPoint.Y >= visualTop && visualPoint.Y < visualTop + boundary.VisualHeight)
             {
                 mapped = new MappedSelectionPoint(boundary.NativeAfterSeparatorOffset, boundary.LogicalBlankOffset, true, new Point(visualPoint.X, nativeY));
                 return true;
             }
 
-            if (visualPoint.Y >= visualTop + gapHeight)
+            if (visualPoint.Y >= visualTop + boundary.VisualHeight)
             {
-                nativeY -= gapHeight;
+                nativeY -= boundary.VisualHeight;
             }
         }
 
@@ -506,7 +542,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         return true;
     }
 
-    private bool TryGetSourceGapVisualTop(SourceGapBoundary boundary, double gapHeight, out double visualTop)
+    private bool TryGetSourceGapVisualTop(SourceGapBoundary boundary, out double visualTop)
     {
         visualTop = 0;
         if (TextLayout is null || TextLayout.TextLines.Count == 0)
@@ -521,8 +557,10 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             return false;
         }
 
-        var previousGapCount = _sourceGapBoundaries.TakeWhile(candidate => candidate.NativeAfterSeparatorOffset < boundary.NativeAfterSeparatorOffset).Count();
-        visualTop = lineTops[lineIndex] + (previousGapCount * gapHeight);
+        var previousGapHeight = _sourceGapBoundaries
+            .TakeWhile(candidate => candidate.NativeAfterSeparatorOffset < boundary.NativeAfterSeparatorOffset)
+            .Sum(static candidate => candidate.VisualHeight);
+        visualTop = lineTops[lineIndex] + previousGapHeight;
         return true;
     }
 
@@ -562,9 +600,11 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         return tops;
     }
 
-    private int CountSourceGapsBeforeLine(TextLine line)
+    private double SumSourceGapHeightsBeforeLine(TextLine line)
     {
-        return _sourceGapBoundaries.Count(boundary => line.FirstTextSourceIndex >= boundary.NativeAfterSeparatorOffset);
+        return _sourceGapBoundaries
+            .Where(boundary => line.FirstTextSourceIndex >= boundary.NativeAfterSeparatorOffset)
+            .Sum(static boundary => boundary.VisualHeight);
     }
 
     private int MapNativeOffsetToLogical(int nativeOffset)
@@ -579,11 +619,19 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         return Math.Clamp(clamped - _sourceGapBoundaries.Count(boundary => clamped > boundary.LogicalBlankOffset), 0, _nativeTextLength);
     }
 
-    private double ResolveSourceGapHeight()
+    private double ResolveSourceGapHeight(OpenCodeTextBlockViewItem previous, OpenCodeTextBlockViewItem next)
+    {
+        var gap = OpenCodeMarkdownVisualSpacing.ResolveSourceBlankLineGap(previous, next);
+        return gap > 0 && double.IsFinite(gap)
+            ? gap
+            : ResolveFallbackSourceGapHeight();
+    }
+
+    private double ResolveFallbackSourceGapHeight()
     {
         if (LineHeight > 0 && double.IsFinite(LineHeight))
         {
-            return LineHeight;
+            return Math.Max(1, LineHeight * 0.5);
         }
 
         var textLineHeight = TextLayout?.TextLines.FirstOrDefault()?.Height ?? 0;
@@ -603,6 +651,11 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         if (block.IsHeading || style.HasFlag(OpenCodeRichTextSpanStyle.Strong))
         {
             run.FontWeight = FontWeight.SemiBold;
+        }
+
+        if (block.IsHeading)
+        {
+            run.FontSize = block.HeadingFontSize;
         }
 
         if (style.HasFlag(OpenCodeRichTextSpanStyle.Emphasis))
@@ -797,7 +850,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
     }
 
-    private readonly record struct SourceGapBoundary(int NativeAfterSeparatorOffset, int LogicalBlankOffset);
+    private readonly record struct SourceGapBoundary(int NativeAfterSeparatorOffset, int LogicalBlankOffset, double VisualHeight);
 
     private readonly record struct MappedSelectionPoint(int NativeOffset, int LogicalOffset, bool IsSourceGap, Point NativePoint);
 

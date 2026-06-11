@@ -1,3 +1,5 @@
+using Avalonia;
+
 namespace OpenCodeAvalonia.Controls;
 
 internal enum OpenCodeTextBlockKind
@@ -29,7 +31,9 @@ internal sealed class OpenCodeTextBlockViewItem
         IReadOnlyList<OpenCodeTextBlockViewItem>? richProseBlocks = null,
         bool isSimpleFlatListItem = false,
         OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
-        bool sourceBlankLineBefore = false)
+        bool sourceBlankLineBefore = false,
+        double visualSpacingBefore = 0,
+        double sourceBlankLineVisualHeight = 0)
     {
         MessageId = messageId;
         Kind = kind;
@@ -45,6 +49,8 @@ internal sealed class OpenCodeTextBlockViewItem
         IsSimpleFlatListItem = isSimpleFlatListItem;
         SurfaceFacts = surfaceFacts ?? OpenCodeRenderedSurfaceFacts.FromLegacyKind(kind, links, isSimpleFlatListItem);
         SourceBlankLineBefore = sourceBlankLineBefore;
+        VisualSpacingBefore = Math.Max(0, visualSpacingBefore);
+        SourceBlankLineVisualHeight = Math.Max(0, sourceBlankLineVisualHeight);
     }
 
     public string MessageId { get; }
@@ -74,6 +80,12 @@ internal sealed class OpenCodeTextBlockViewItem
     public OpenCodeRenderedSurfaceFacts SurfaceFacts { get; }
 
     public bool SourceBlankLineBefore { get; }
+
+    public double VisualSpacingBefore { get; }
+
+    public Thickness VisualMargin => new(0, VisualSpacingBefore, 0, 0);
+
+    public double SourceBlankLineVisualHeight { get; }
 
     public bool RendersAsOrdinaryTextLine => SurfaceFacts.RendersAsOrdinaryTextLine;
 
@@ -143,10 +155,10 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public double HeadingFontSize => HeadingLevel switch
     {
-        1 => 20,
-        2 => 18,
-        3 => 16,
-        _ => 14,
+        1 => OpenCodeMarkdownVisualSpacing.Heading1FontSize,
+        2 => OpenCodeMarkdownVisualSpacing.Heading2FontSize,
+        3 => OpenCodeMarkdownVisualSpacing.Heading3FontSize,
+        _ => OpenCodeMarkdownVisualSpacing.BodyFontSize,
     };
 
     public static OpenCodeTextBlockViewItem CreateParagraph(string messageId, string text)
@@ -209,7 +221,7 @@ internal sealed class OpenCodeTextBlockViewItem
         {
             if (block.SourceBlankLineBefore && rendered.Count > 0)
             {
-                rendered.Add(CreateSourceBlankLineSeparator(block.MessageId));
+                rendered.Add(CreateSourceBlankLineSeparator(block.MessageId, rendered[^1], block));
             }
         }
 
@@ -244,7 +256,7 @@ internal sealed class OpenCodeTextBlockViewItem
         }
 
         FlushProseIsland();
-        return rendered;
+        return ApplyPairwiseVisualSpacing(rendered);
     }
 
     private static bool CanJoinInlineLinkBlock(OpenCodeTextBlockViewItem block)
@@ -277,7 +289,53 @@ internal sealed class OpenCodeTextBlockViewItem
         return builder.ToString();
     }
 
-    private static OpenCodeTextBlockViewItem CreateSourceBlankLineSeparator(string messageId)
+    private static IReadOnlyList<OpenCodeTextBlockViewItem> ApplyPairwiseVisualSpacing(IReadOnlyList<OpenCodeTextBlockViewItem> blocks)
+    {
+        if (blocks.Count <= 1)
+        {
+            return blocks;
+        }
+
+        var spaced = new OpenCodeTextBlockViewItem[blocks.Count];
+        spaced[0] = blocks[0].WithVisualSpacingBefore(0);
+        for (var index = 1; index < blocks.Count; index++)
+        {
+            var previous = spaced[index - 1];
+            var current = blocks[index];
+            var spacing = previous.IsSourceBlankLineSeparator || current.IsSourceBlankLineSeparator
+                ? 0
+                : OpenCodeMarkdownVisualSpacing.ResolveAdjacentBlockSpacing(previous, current, hasExplicitSourceBlankLine: false);
+            spaced[index] = current.WithVisualSpacingBefore(spacing);
+        }
+
+        return spaced;
+    }
+
+    private OpenCodeTextBlockViewItem WithVisualSpacingBefore(double visualSpacingBefore)
+    {
+        return new OpenCodeTextBlockViewItem(
+            MessageId,
+            Kind,
+            Text,
+            HeadingLevel,
+            Prefix,
+            Code,
+            Language,
+            CodeLines,
+            Links,
+            RichLine,
+            RichProseBlocks,
+            IsSimpleFlatListItem,
+            SurfaceFacts,
+            SourceBlankLineBefore,
+            visualSpacingBefore,
+            SourceBlankLineVisualHeight);
+    }
+
+    private static OpenCodeTextBlockViewItem CreateSourceBlankLineSeparator(
+        string messageId,
+        OpenCodeTextBlockViewItem previous,
+        OpenCodeTextBlockViewItem next)
     {
         return new OpenCodeTextBlockViewItem(
             messageId,
@@ -289,9 +347,143 @@ internal sealed class OpenCodeTextBlockViewItem
             null,
             Array.Empty<OpenCodeCodeLineViewItem>(),
             Array.Empty<OpenCodeExternalTargetViewItem>(),
-            surfaceFacts: OpenCodeRenderedSurfaceFacts.SourceBlankLineSeparator());
+            surfaceFacts: OpenCodeRenderedSurfaceFacts.SourceBlankLineSeparator(),
+            sourceBlankLineVisualHeight: OpenCodeMarkdownVisualSpacing.ResolveSourceBlankLineGap(previous, next));
     }
 
+}
+
+internal static class OpenCodeMarkdownVisualSpacing
+{
+    internal const double BodyFontSize = 15;
+    internal const double Heading1FontSize = 22;
+    internal const double Heading2FontSize = 18;
+    internal const double Heading3FontSize = 16;
+    internal const double ReferenceLineHeight = 20;
+
+    internal static double ResolveSourceBlankLineGap(OpenCodeTextBlockViewItem previous, OpenCodeTextBlockViewItem next)
+    {
+        return ResolveAdjacentBlockSpacing(previous, next, hasExplicitSourceBlankLine: true);
+    }
+
+    internal static double ResolveAdjacentBlockSpacing(
+        OpenCodeTextBlockViewItem previous,
+        OpenCodeTextBlockViewItem next,
+        bool hasExplicitSourceBlankLine)
+    {
+        var previousRole = ResolveRole(previous, useLastRichBlock: true);
+        var nextRole = ResolveRole(next, useLastRichBlock: false);
+        var line = ReferenceLineHeight;
+
+        if (previousRole == MarkdownVisualBlockRole.List && nextRole == MarkdownVisualBlockRole.List)
+        {
+            return 0;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.Rule || nextRole == MarkdownVisualBlockRole.Rule)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.4;
+        }
+
+        if (IsChromeBoundary(previousRole) || IsChromeBoundary(nextRole))
+        {
+            return hasExplicitSourceBlankLine ? line * 0.6 : line * 0.4;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.Heading && nextRole is MarkdownVisualBlockRole.Paragraph or MarkdownVisualBlockRole.List)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.35 : line * 0.15;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.Heading && nextRole == MarkdownVisualBlockRole.Heading)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.45 : line * 0.2;
+        }
+
+        if ((previousRole is MarkdownVisualBlockRole.Paragraph or MarkdownVisualBlockRole.List) && nextRole == MarkdownVisualBlockRole.Heading)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.7 : line * 0.4;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.Paragraph && nextRole == MarkdownVisualBlockRole.Paragraph)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.5 : 0;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.Paragraph && nextRole == MarkdownVisualBlockRole.List)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.3 : line * 0.2;
+        }
+
+        if (previousRole == MarkdownVisualBlockRole.List && nextRole == MarkdownVisualBlockRole.Paragraph)
+        {
+            return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.3;
+        }
+
+        return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.25;
+    }
+
+    private static bool IsChromeBoundary(MarkdownVisualBlockRole role)
+    {
+        return role is MarkdownVisualBlockRole.Code or MarkdownVisualBlockRole.Table or MarkdownVisualBlockRole.Quote;
+    }
+
+    private static MarkdownVisualBlockRole ResolveRole(OpenCodeTextBlockViewItem block, bool useLastRichBlock)
+    {
+        if (block.IsSelectableProseIsland && block.RichProseBlocks.Count > 0)
+        {
+            return ResolveRole(useLastRichBlock ? block.RichProseBlocks[^1] : block.RichProseBlocks[0], useLastRichBlock);
+        }
+
+        if (block.IsHeading)
+        {
+            return MarkdownVisualBlockRole.Heading;
+        }
+
+        if (block.IsListItem)
+        {
+            return MarkdownVisualBlockRole.List;
+        }
+
+        if (block.IsParagraph)
+        {
+            return MarkdownVisualBlockRole.Paragraph;
+        }
+
+        if (block.IsQuote)
+        {
+            return MarkdownVisualBlockRole.Quote;
+        }
+
+        if (block.IsCodeBlock)
+        {
+            return MarkdownVisualBlockRole.Code;
+        }
+
+        if (block.IsTable)
+        {
+            return MarkdownVisualBlockRole.Table;
+        }
+
+        if (block.IsHorizontalRule)
+        {
+            return MarkdownVisualBlockRole.Rule;
+        }
+
+        return MarkdownVisualBlockRole.Other;
+    }
+
+    private enum MarkdownVisualBlockRole
+    {
+        Paragraph,
+        Heading,
+        List,
+        Quote,
+        Code,
+        Table,
+        Rule,
+        Other,
+    }
 }
 
 internal sealed record OpenCodeCodeLineViewItem(IReadOnlyList<OpenCodeCodeTokenViewItem> Tokens);
