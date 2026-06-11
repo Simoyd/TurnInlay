@@ -18,13 +18,13 @@ Keep OCA fail-closed. Do not add fallback matching from `/children`, order, titl
 
 ## Current Implementation Status
 
-Source implementation for Options 1 and 2 now exists in local upstream commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` and the parent repo expects that gitlink. The source changes are:
+Source implementation for Options 1 and 2 now exists in local upstream commit `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f` and the parent repo expects that gitlink. The source changes are:
 
 - `SessionProcessor.Handle.registerToolCall(...)` idempotently ensures the exact parent tool row.
 - `SessionTools.resolve(...)` calls that registration before invoking local `item.execute(args, ctx)`.
 - `TaskTool.execute(...)` persists child session `metadata.taskOrigin` with parent session id, parent assistant message id, task tool-call id, child session id, agent/model facts, and background flag when applicable.
 - OCA runtime parsing treats `/children` rows as source-binding authority only when that exact persisted `taskOrigin` tuple is present; parent-only membership and legacy top-level `/children` source fields remain non-authoritative.
-- DebugHost Task Truth copy JSON now includes redacted upstream events for register-before-execute and child-origin persistence/reuse.
+- DebugHost Task Truth copy JSON includes OCA-side redacted transition/join facts for parent task metadata presence, exact-origin child rows, runtime lifecycle candidates, published session-bound tasks, and task navigation projection. The earlier upstream task-specific trace was removed after it proved the race, so the fork fix stays focused on functional metadata behavior.
 
 Option 3 remains unimplemented. Add it only if copied DebugHost Task Truth JSON from a rebuilt current-RID custom sidecar proves an exact-id miss after Options 1 and 2.
 
@@ -85,7 +85,7 @@ The locked plan intentionally stays near the bug:
 - `SessionTools.resolve(...)` tool execution entry;
 - `SessionProcessor` exact tool-call registration/update behavior;
 - `TaskTool.execute(...)` child-session creation metadata;
-- DebugHost/Task Truth diagnostics for proof.
+- DebugHost/Task Truth diagnostics for OCA-side state/join proof.
 
 ## Required Implementation Shape
 
@@ -118,20 +118,14 @@ The locked plan intentionally stays near the bug:
 
 ## Required Diagnostics And Copy-JSON Verification
 
-The implementation must include enough redacted diagnostics for DebugHost `Copy Task Truth JSON` to prove whether Options 1 and 2 worked. The operator should be able to run DebugHost, reproduce the running multi-task scenario, click `Copy Task Truth JSON`, paste the JSON into the agent conversation, and have the agent verify the sequence without reading sidecar logs, SQLite, caches, temp files, or stdout.
+The implementation must include enough redacted diagnostics for DebugHost `Copy Task Truth JSON` to prove whether Options 1 and 2 worked at the OCA/runtime boundary. The operator should be able to run DebugHost, reproduce the running multi-task scenario, click `Copy Task Truth JSON`, paste the JSON into the agent conversation, and have the agent verify parent task metadata, exact child-origin rows, lifecycle publication, and navigation projection without reading sidecar logs, SQLite, caches, temp files, or stdout.
 
 ### Required Diagnostic Signals
 
 Task Truth should include bounded redacted signals for each relevant task row:
 
-- tool-call registration/ensure before local tool execution;
-- `TaskTool.execute` child-session creation/reuse;
-- persisted child-session origin tuple presence;
-- `ctx.metadata(...)` publish attempted/completed;
-- `SessionProcessor.updateToolCall(...)` miss/success;
-- `SessionProcessor.ensureToolCall(...)` created/existing;
-- provider `tool-call` running update;
 - final parent task row `state.metadata.sessionId`/`sessionID` presence;
+- exact persisted child-session `taskOrigin` tuple presence as OCA parsed child-session source facts;
 - OCA runtime live/route observations for the parent task row;
 - OCA `ChildTaskLifecycles` / `SessionBoundTasks` publication;
 - active chip/transcript detail navigation target presence.
@@ -140,27 +134,23 @@ All identifiers must remain pass-scoped opaque tokens. Do not export raw prompts
 
 ### Expected Good Sequence After Options 1 And 2
 
-For every running `task` row that creates/reuses a child session, the copied JSON should prove this order or equivalent monotonic state:
+For every running `task` row that creates/reuses a foreground child session, the copied JSON should prove these effects:
 
-1. `processor.tool-call.registered-before-execute` or equivalent for tokenized `toolCallId`.
-2. `task.child-session.created-or-reused` with tokenized child session id and exact source tuple present.
-3. `task.metadata.publish.attempted` with child-session token present.
-4. `processor.updateToolCall.success` for the same tool-call token.
-5. Parent task row has `stateMetadataChildSessionPresent=true` while running.
-6. Later `processor.ensureToolCall.existing` / provider `tool-call` running update preserves `stateMetadataChildSessionPresent=true`.
-7. OCA observes the same row with authoritative state metadata.
-8. OCA publishes a deterministic `SessionBoundTask` for the same parent message/tool-call/child tuple.
-9. Active chip and expanded transcript detail report `canOpenChildSession=true` for that exact task.
+1. Parent task row has `stateMetadataChildSessionPresent=true` while running.
+2. OCA parses the same child row with exact `taskOrigin` source tuple for parent session, parent message, task tool call, and child session.
+3. OCA observes the same parent row with authoritative state metadata in live or route transitions.
+4. OCA publishes a deterministic `SessionBoundTask` for the same parent message/tool-call/child tuple.
+5. Join rows have `firstDropLayer=none` for the exact task tuple.
+6. Active chip and expanded transcript detail report `canOpenChildSession=true` for that exact task when the task is active/visible.
 
 ### Failure Pattern That Triggers Option 3
 
-Do not add Option 3 unless the copied JSON shows a real exact-id out-of-order path after Options 1 and 2, such as:
+Do not add Option 3 unless rebuilt-current-RID proof shows a real exact-id out-of-order path after Options 1 and 2, such as:
 
 ```text
-task.metadata.publish.attempted has child token
-processor.updateToolCall.miss for same tool-call token
-processor.ensureToolCall.created later for same token
-child-session origin tuple exists but parent row still lacks state.metadata.sessionId/sessionID while running
+child-session exact taskOrigin tuple exists for same parent message/tool-call
+parent row still lacks state.metadata.sessionId/sessionID while running
+OCA transition log never observes authoritative child metadata for that parent task row
 ```
 
 If this appears after Option 1 was implemented, investigate whether a code path bypassed the registration-before-execute API. If bypass is real and local, fix the bypass first. Add Option 3 only when exact-id replay is still needed for a legitimate ordering boundary.
@@ -173,7 +163,7 @@ Minimum validation for implementation/live acceptance:
 - Tests proving later stream events update the same row, not a duplicate row.
 - Tests proving child-session origin metadata is written and route `/children` binding only uses exact origin tuple.
 - Tests proving parent-only `/children` rows still do not create task navigation truth.
-- DebugHost Task Truth tests for new diagnostic fields, redaction, token stability, and bounded output.
+- DebugHost Task Truth tests for OCA transition/join fields, redaction, token stability, and bounded output.
 - Live/operator DebugHost copy-JSON proof for concurrent running tasks.
 
 Product success is not proven until the copied Task Truth JSON shows the expected good sequence for previously broken running task rows.

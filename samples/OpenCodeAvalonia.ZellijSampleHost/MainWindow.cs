@@ -1486,10 +1486,7 @@ public sealed class MainWindow : Window
 
     private static bool IsAllActiveBackgroundTaskMetadata(JsonElement metadata)
     {
-        return GetAllActiveMetadataBoolean(metadata, "background") == true
-            || GetAllActiveMetadataBoolean(metadata, "isBackground") == true
-            || GetAllActiveMetadataBoolean(metadata, "foreground") == false
-            || GetAllActiveMetadataBoolean(metadata, "isForeground") == false;
+        return GetAllActiveMetadataBoolean(metadata, "background") == true;
     }
 
     private static bool? GetAllActiveMetadataBoolean(JsonElement element, string propertyName)

@@ -10099,10 +10099,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsBackgroundTaskMetadata(JsonElement metadata)
     {
-        return TryGetOptionalBoolean(metadata, "background") == true
-            || TryGetOptionalBoolean(metadata, "isBackground") == true
-            || TryGetOptionalBoolean(metadata, "foreground") == false
-            || TryGetOptionalBoolean(metadata, "isForeground") == false;
+        return TryGetOptionalBoolean(metadata, "background") == true;
     }
 
     private static bool? TryGetOptionalBoolean(JsonElement element, string propertyName)

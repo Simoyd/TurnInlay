@@ -228,48 +228,6 @@ internal sealed record OpenCodeRuntimeDiagnosticUpstreamEvent(
     bool? CorrelationMatched,
     bool? Match);
 
-internal sealed record OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot(
-    string SchemaMarker,
-    bool Enabled,
-    int Limit,
-    int DroppedEventCount,
-    bool Overflow,
-    IReadOnlyList<OpenCodeRuntimeUpstreamTaskMetadataTraceEvent> Events)
-{
-    public static OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot Unavailable(string reason)
-    {
-        return new OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot(
-            reason,
-            Enabled: false,
-            Limit: 0,
-            DroppedEventCount: 0,
-            Overflow: false,
-            Array.Empty<OpenCodeRuntimeUpstreamTaskMetadataTraceEvent>());
-    }
-}
-
-internal sealed record OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(
-    long Sequence,
-    double RelativeMs,
-    string Action,
-    string? EventSource,
-    string? ToolCallToken,
-    string? SessionToken,
-    string? ParentSessionToken,
-    string? SourceMessageToken,
-    string? ChildSessionToken,
-    bool? HasTaskMetadataChildSession,
-    bool? ChildSessionOriginPresent,
-    bool? ChildSessionReused,
-    bool? OriginParentSessionPresent,
-    bool? OriginSourceMessagePresent,
-    bool? OriginToolCallPresent,
-    bool? OriginChildSessionPresent,
-    bool? UpdateMatched,
-    int? RegisteredToolCallCount,
-    bool? StateMetadataChildSessionPresent,
-    bool? TopLevelProviderMetadataPresent);
-
 internal sealed record OpenCodeRuntimeDiagnosticProtocolProbe(
     bool Enabled,
     bool StartedBeforePromptPost,

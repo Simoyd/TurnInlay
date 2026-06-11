@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: cleanup plan authorized; implementation not started in this plan yet.
+- Phase: cleanup implementation in progress; source/docs changes made, focused validation passed, final parent commit and commit-dependent broad validation pending.
 - Branch: `ai/session-menu-active-tasks`.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-session-menu-active-tasks`.
 - Parent cleanup will be follow-up commits only; do not rewrite branch history.
@@ -183,7 +183,15 @@ Validation expectations:
 
 None currently.
 
-The only open analysis item is the parser-alias question in Work Item 6. Implementation may decide it locally using source/tests/docs evidence under the decision rule above.
+Parser-alias decision after implementation analysis: keep only the produced exact `metadata.taskOrigin` container with `parentSessionId`, `sourceMessageId`, `toolCallId`, `childSessionId`, and `background`; remove speculative `task_origin`, nested `task.origin` / `task.source`, alternate exact-origin field aliases, and `isBackground`. Retain unrelated existing route/session compatibility and parent task part `sessionId`/`sessionID` state-metadata compatibility.
+
+## UI Affordance Precedent Note
+
+- Trigger: Work Item 1 affects visibility of existing child-session navigation affordances.
+- Decision: no new chrome, icons, rows, glyphs, control slots, or interaction model were added.
+- Local precedent: keep the existing `Active tools` chip button and transcript-detail `Open child session` text button, with existing automation/help text and `child-session` navigation source.
+- Rejected: reintroducing the separate `Active child tasks` menu section or inventing new navigation chrome.
+- Validation: source/headless control tests cover toggle-off hidden affordances and existing navigable/fail-closed behavior; manual visual validation remains not run unless explicitly authorized.
 
 ## Validation Plan
 
@@ -209,13 +217,26 @@ Use the narrowest meaningful validation per cleanup slice, then broader validati
 - [x] Read-only cleanup investigation completed.
 - [x] User approved the numbered cleanup items and follow-up-commit approach.
 - [x] User approved creating this cleanup plan artifact before implementation.
-- [ ] Implement cleanup Work Item 1.
-- [ ] Implement cleanup Work Item 2.
-- [ ] Implement cleanup Work Item 3.
-- [ ] Document DebugHost navigation debt from Work Item 4.
-- [ ] Preserve and document live metadata catch-up boundary from Work Item 5.
-- [ ] Analyze and resolve parser aliases from Work Item 6.
-- [ ] Tighten stale docs/current-state wording from Work Item 7.
-- [ ] Run focused validation.
+- [x] Implement cleanup Work Item 1.
+- [x] Implement cleanup Work Item 2.
+- [x] Implement cleanup Work Item 3.
+- [x] Document DebugHost navigation debt from Work Item 4.
+- [x] Preserve and document live metadata catch-up boundary from Work Item 5.
+- [x] Analyze and resolve parser aliases from Work Item 6.
+- [x] Tighten stale docs/current-state wording from Work Item 7.
+- [x] Run focused validation.
 - [ ] Run final source validation or record blockers.
 - [ ] Commit cleanup implementation handoff.
+
+## Validation Ledger
+
+- [passed] Parent `git diff --check`.
+- [passed] Upstream `git diff --check HEAD~1..HEAD` in `upstream/opencode`.
+- [passed] Parent changed-file conflict-marker scan excluding `upstream/opencode`: `git diff --name-only --diff-filter=ACM -z -- ':!upstream/opencode' | xargs -0 -r rg -n "^(<<<<<<< .+|=======$|>>>>>>> .+)$"`.
+- [passed] Upstream changed-file conflict-marker scan: `git diff --name-only --diff-filter=ACM -z HEAD~1..HEAD | xargs -0 -r rg -n "^(<<<<<<< .+|=======$|>>>>>>> .+)$"`.
+- [passed] Control focused tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~NavigableActiveTaskChipRaisesChildSessionNavigation|FullyQualifiedName~FinishedTranscriptTaskDetailShowsOpenChildSessionAction|FullyQualifiedName~TranscriptTaskDetailWithoutDeterministicTargetOmitsOpenChildSessionAction|FullyQualifiedName~ShowChildSessionsToggleHidesTaskNavigationAffordancesWithoutDroppingBoundFacts" -m:1` (5/5). First run exposed a transcript navigation regression; rerun passed after gating deterministic bound-task targets only on `ShowChildSessions`.
+- [passed] Runtime focused tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~RunningTaskToolStateMetadata|FullyQualifiedName~RunningTaskToolWithoutMetadata|FullyQualifiedName~RouteRefreshTaskMetadata|FullyQualifiedName~ProviderOnlyLiveTaskPart|FullyQualifiedName~BackgroundTaskMetadata|FullyQualifiedName~TaskToolStateMetadata" -m:1` (13/13).
+- [passed] DebugHost Task Truth tests: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostTaskTruthDiagnosticsTests" -m:1` (8/8).
+- [passed] Zellij touched background-task gate test: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~AllActiveSubagentPanelsDoNotOpenFromBackgroundTaskMetadataFallback" -m:1` (1/1).
+- [blocked] Upstream TypeScript validation: `bun typecheck` failed before running because `/bin/bash: line 1: bun: command not found`.
+- [pending] Fast solution suite and `SidecarGitlinkMatchesResolverExpectedCommit` must run after the parent commit records gitlink `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`, because that test intentionally reads the committed parent `HEAD:upstream/opencode` gitlink.

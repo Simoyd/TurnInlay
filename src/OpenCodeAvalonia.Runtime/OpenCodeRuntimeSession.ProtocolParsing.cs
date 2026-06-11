@@ -317,30 +317,15 @@ public sealed partial class OpenCodeRuntimeSession
             return false;
         }
 
-        if (TryGetOptionalBoolean(originElement, "background") == true
-            || TryGetOptionalBoolean(originElement, "isBackground") == true)
+        if (TryGetOptionalBoolean(originElement, "background") == true)
         {
             return false;
         }
 
-        var originParentSessionId = GetOptionalString(originElement, "parentSessionID")
-                                    ?? GetOptionalString(originElement, "parentSessionId")
-                                    ?? GetOptionalString(originElement, "parentID")
-                                    ?? GetOptionalString(originElement, "parentId");
-        var originSourceMessageId = GetOptionalString(originElement, "sourceMessageID")
-                                    ?? GetOptionalString(originElement, "sourceMessageId")
-                                    ?? GetOptionalString(originElement, "messageID")
-                                    ?? GetOptionalString(originElement, "messageId");
-        var originSourceToolCallId = GetOptionalString(originElement, "sourceToolCallID")
-                                     ?? GetOptionalString(originElement, "sourceToolCallId")
-                                     ?? GetOptionalString(originElement, "toolCallID")
-                                     ?? GetOptionalString(originElement, "toolCallId")
-                                     ?? GetOptionalString(originElement, "callID")
-                                     ?? GetOptionalString(originElement, "callId");
-        var originChildSessionId = GetOptionalString(originElement, "childSessionID")
-                                   ?? GetOptionalString(originElement, "childSessionId")
-                                   ?? GetOptionalString(originElement, "sessionID")
-                                   ?? GetOptionalString(originElement, "sessionId");
+        var originParentSessionId = GetOptionalString(originElement, "parentSessionId");
+        var originSourceMessageId = GetOptionalString(originElement, "sourceMessageId");
+        var originSourceToolCallId = GetOptionalString(originElement, "toolCallId");
+        var originChildSessionId = GetOptionalString(originElement, "childSessionId");
         if (string.IsNullOrWhiteSpace(originParentSessionId)
             || string.IsNullOrWhiteSpace(originSourceMessageId)
             || string.IsNullOrWhiteSpace(originSourceToolCallId)
@@ -386,24 +371,6 @@ public sealed partial class OpenCodeRuntimeSession
         if (metadata.TryGetProperty("taskOrigin", out origin) && origin.ValueKind == JsonValueKind.Object)
         {
             return true;
-        }
-
-        if (metadata.TryGetProperty("task_origin", out origin) && origin.ValueKind == JsonValueKind.Object)
-        {
-            return true;
-        }
-
-        if (metadata.TryGetProperty("task", out var task) && task.ValueKind == JsonValueKind.Object)
-        {
-            if (task.TryGetProperty("origin", out origin) && origin.ValueKind == JsonValueKind.Object)
-            {
-                return true;
-            }
-
-            if (task.TryGetProperty("source", out origin) && origin.ValueKind == JsonValueKind.Object)
-            {
-                return true;
-            }
         }
 
         origin = default;

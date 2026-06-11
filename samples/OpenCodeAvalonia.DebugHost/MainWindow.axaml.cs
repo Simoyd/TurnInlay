@@ -533,7 +533,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var snapshot = await CaptureTaskTruthDiagnosticsAsync("copy", CancellationToken.None);
+            var snapshot = await CaptureTaskTruthDiagnosticsAsync("copy", 300, CancellationToken.None);
             var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard is null)
@@ -1021,13 +1021,12 @@ public partial class MainWindow : Window
             redaction);
     }
 
-    internal Task<OpenCodeTaskTruthDiagnosticSnapshot> CaptureTaskTruthDiagnosticsAsync(string trigger, CancellationToken cancellationToken)
+    internal Task<OpenCodeTaskTruthDiagnosticSnapshot> CaptureTaskTruthDiagnosticsAsync(string trigger, int historyLimit, CancellationToken cancellationToken)
     {
         var context = new OpenCodeTaskTruthDiagnosticCaptureContext(
             string.IsNullOrWhiteSpace(trigger) ? "latest" : trigger.Trim(),
             "debug-host.task-truth",
-            _taskTruthTokens.Get("debugHostPass", Environment.ProcessId.ToString(CultureInfo.InvariantCulture))!,
-            300,
+            Math.Clamp(historyLimit, 0, 1000),
             _taskTruthTokens);
         return ControlSurface.ExportTaskTruthDiagnosticsAsync(context, cancellationToken);
     }

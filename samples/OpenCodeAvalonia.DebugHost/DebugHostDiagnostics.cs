@@ -27,7 +27,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     private readonly DebugHostDiagnosticsSettings _settings;
     private readonly Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> _captureAsync;
     private readonly Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>> _captureWindowsAsync;
-    private readonly Func<string, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>> _captureTaskTruthAsync;
+    private readonly Func<string, int, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>> _captureTaskTruthAsync;
     private readonly Action<string> _log;
     private readonly string _locatorPath;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -39,13 +39,13 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> captureAsync,
         Action<string> log,
         Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>>? captureWindowsAsync = null,
-        Func<string, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>>? captureTaskTruthAsync = null,
+        Func<string, int, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>>? captureTaskTruthAsync = null,
         string? locatorPath = null)
     {
         _settings = settings;
         _captureAsync = captureAsync;
         _captureWindowsAsync = captureWindowsAsync ?? (_ => Task.FromResult(DebugHostDiagnosticWindowsSnapshot.Empty));
-        _captureTaskTruthAsync = captureTaskTruthAsync ?? ((_, _) => Task.FromResult(CreateUnavailableTaskTruthSnapshot()));
+        _captureTaskTruthAsync = captureTaskTruthAsync ?? ((_, _, _) => Task.FromResult(CreateUnavailableTaskTruthSnapshot()));
         _log = log;
         _locatorPath = string.IsNullOrWhiteSpace(locatorPath) ? GetLocatorPath() : locatorPath;
         Token = string.IsNullOrWhiteSpace(settings.Token) ? GenerateToken() : settings.Token.Trim();
@@ -343,7 +343,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         if (IsTaskTruthPath(request.Path))
         {
             var trigger = string.Equals(request.Path, "/debug/task-truth/export", StringComparison.Ordinal) ? "export" : "latest";
-            return await _captureTaskTruthAsync(trigger, cancellationToken).ConfigureAwait(false);
+            return await _captureTaskTruthAsync(trigger, request.HistoryLimit, cancellationToken).ConfigureAwait(false);
         }
 
         if (IsDiagnosticWindowPath(request.Path))
@@ -789,7 +789,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
                 "debug-host.task-truth.unavailable",
                 new OpenCodeTaskTruthRedaction(false, false, false, false, "pass-scoped-opaque-tokens", false),
                 0,
-                new OpenCodeTaskTruthWatermarks(0, 0, 0, 0, 0, 0, 0, 0, 0),
+                new OpenCodeTaskTruthWatermarks(0, 0, 0, 0, 0, 0, 0, 0),
                 new OpenCodeTaskTruthRuntimeProvenance(false, "unavailable", "unavailable", "No task-truth capture delegate is configured.")),
             new OpenCodeTaskTruthHostSessionContext(null, "Unavailable", false, false, false, false, 0, 0, 0, 0, 0, 0, 0),
             new OpenCodeTaskTruthRuntimeSourceFacts(Array.Empty<OpenCodeTaskTruthToolPartFact>(), Array.Empty<OpenCodeTaskTruthToolActivityFact>(), Array.Empty<OpenCodeTaskTruthCapabilityChildFact>()),
@@ -798,7 +798,6 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>()),
             Array.Empty<OpenCodeTaskTruthJoinRow>(),
             Array.Empty<OpenCodeTaskTruthMetadataTransitionFact>(),
-            new OpenCodeTaskTruthUpstreamTaskMetadataTrace("unavailable", false, 0, 0, false, Array.Empty<OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent>()),
             ["task-truth capture delegate unavailable"]);
     }
 }

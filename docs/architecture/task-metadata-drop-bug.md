@@ -168,7 +168,7 @@ Conclusion: this independently reproduces the same metadata-drop race in the sam
 
 ## Upstream Versus OCA Customization Conclusion
 
-Conclusion: this is an OpenCode upstream bug by source semantics. Our custom OpenCode fork exposes and traces the bug; it does not create the core metadata-drop behavior.
+Conclusion: this is an OpenCode upstream bug by source semantics. The earlier diagnostic-only custom fork exposed and traced the bug; it did not create the core metadata-drop behavior.
 
 Official/local release-base evidence from OpenCode `v1.16.2` tag commit `76c631d198f9ff620e15468e45f3457d50481b57`:
 
@@ -186,12 +186,12 @@ Official upstream source review on 2026-06-11 found the same shape in `sst/openc
 - `SessionProcessor.ensureToolCall(...)` still registers the tool call only when later stream events are processed.
 - The AI SDK adapter still converts `fullStream` tool events into processor events; upstream does not establish a source-level guarantee that a processor tool row is registered before tool execution can call `ctx.metadata(...)`.
 
-OCA custom-diff review from official `v1.16.2` commit `76c631d198f9ff620e15468e45f3457d50481b57` to custom submodule commit `ca0710c44bcf49fa1562d040c48d03f04d4ccdf1` found no custom change that introduces the lossy ordering:
+OCA custom-diff review from official `v1.16.2` commit `76c631d198f9ff620e15468e45f3457d50481b57` to earlier diagnostic-only custom submodule commit `ca0710c44bcf49fa1562d040c48d03f04d4ccdf1` found no custom change that introduced the lossy ordering:
 
-- `packages/opencode/src/tool/task.ts` adds redacted `StreamDiagnostics.recordTaskMetadata(...)` calls before/after the existing `ctx.metadata(...)` call.
-- `packages/opencode/src/session/tools.ts` wraps the existing `updateToolCall(...)` call so the diagnostic trace can record whether it matched or missed.
-- `packages/opencode/src/session/processor.ts` records `updateToolCall` miss/success, `ensureToolCall` create/existing, and provider running-update booleans; it does not add or remove replay behavior.
-- `packages/opencode/src/session/llm.ts` wraps the LLM event stream for diagnostics only.
+- `packages/opencode/src/tool/task.ts` added redacted `StreamDiagnostics.recordTaskMetadata(...)` calls before/after the existing `ctx.metadata(...)` call.
+- `packages/opencode/src/session/tools.ts` wrapped the existing `updateToolCall(...)` call so the diagnostic trace could record whether it matched or missed.
+- `packages/opencode/src/session/processor.ts` recorded `updateToolCall` miss/success, `ensureToolCall` create/existing, and provider running-update booleans; it did not add or remove replay behavior.
+- `packages/opencode/src/session/llm.ts` wrapped the LLM event stream for diagnostics only.
 - `packages/opencode/src/session/llm/ai-sdk.ts` was unchanged by the OCA custom diff inspected for this investigation.
 
 Therefore, the correct classification is:
@@ -206,7 +206,7 @@ OCA UI/runtime role: fail-closed consumer when upstream provides no authoritativ
 
 This section records source-level fix analysis and the current targeted fork implementation. Do not fix this in OCA by guessing. The locked implementation route and proof gate live in `docs/architecture/task-metadata-fix-golden-plan.md`.
 
-Current source status: local upstream commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` implements register-before-local-tool-execution plus exact child-session `metadata.taskOrigin` persistence. Option 3 exact pending replay is not implemented and remains conditional on DebugHost Task Truth copy-JSON proof that Options 1 and 2 still leave an exact-id miss.
+Current source status: local upstream commit `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f` implements register-before-local-tool-execution plus exact child-session `metadata.taskOrigin` persistence and removes the temporary task-specific upstream trace after proof. Option 3 exact pending replay is not implemented and remains conditional on rebuilt-current-RID DebugHost Task Truth proof that Options 1 and 2 still leave an exact-id miss.
 
 ### Recommended Near-Term Fix: Register Before Local Tool Execution
 
@@ -221,7 +221,7 @@ Why this is a real fix:
 - It generalizes to all tools using `ctx.metadata(...)`, including `task`, `shell`, `edit`, and `websearch`.
 - Later `tool-input-*` / `tool-call` stream events can still update the same row with input/provider metadata through idempotent processor handling.
 
-Implementation requirements, now covered by `7e9b8598822094a95313fbb4bd2c5f1f808daa79` source:
+Implementation requirements, now covered by `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f` source:
 
 - Add a narrow processor handle method such as `registerToolCall(...)` or expose a safe `ensureToolCall(...)` equivalent for tool-execution entry.
 - Keep registration idempotent by `toolCallId` so later stream events do not duplicate rows or V2 tool-input events.

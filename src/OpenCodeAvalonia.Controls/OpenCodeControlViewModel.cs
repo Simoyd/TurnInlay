@@ -50,7 +50,6 @@ internal sealed record OpenCodeVariantPickerItem(string DisplayName, string? Var
 internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 {
     private const string DefaultTitleText = "OpenCode";
-    private const int MaxVisibleChildSessionsInMenu = 6;
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
@@ -79,8 +78,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showAgentMentions;
     private bool _showFileMentions;
     private bool _showShellCommands;
-    private bool _showChildSessions;
-    private bool _showChildSessionOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private bool _isTaskProgressExpanded;
@@ -89,7 +86,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
-    private string _childSessionOverflowText = string.Empty;
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -122,8 +118,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeCommandOption> AvailableCommands { get; } = new();
 
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
-
-    public ObservableCollection<OpenCodeSessionReference> VisibleChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
@@ -460,24 +454,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _showShellCommands, value);
     }
 
-    public bool ShowChildSessions
-    {
-        get => _showChildSessions;
-        private set => SetField(ref _showChildSessions, value);
-    }
-
-    public bool ShowChildSessionOverflow
-    {
-        get => _showChildSessionOverflow;
-        private set => SetField(ref _showChildSessionOverflow, value);
-    }
-
-    public string ChildSessionOverflowText
-    {
-        get => _childSessionOverflowText;
-        private set => SetField(ref _childSessionOverflowText, value);
-    }
-
     public bool ShowRuntimeActions
     {
         get => _showRuntimeActions;
@@ -671,8 +647,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncToolChildSessionNavigationTargets(sessionBoundTasks);
-            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks));
+            var showChildSessionNavigation = toggles.ShowChildSessions;
+            SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
+            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks, showChildSessionNavigation));
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
@@ -1747,7 +1724,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(MentionableAgents, mentionableAgents);
         SyncCollection(AvailableCommands, commands);
         SyncCollection(ChildSessions, childSessions);
-        SyncCollection(VisibleChildSessions, childSessions.Take(MaxVisibleChildSessionsInMenu).ToArray());
         SyncCollection(RuntimeActions, runtimeActions);
         SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
             ? AvailablePrimaryAgents.FirstOrDefault()
@@ -1759,12 +1735,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
-        ShowChildSessions = toggles.ShowChildSessions && session.Capabilities.SupportsChildSessions && ChildSessions.Count > 0;
-        var hiddenChildSessionCount = Math.Max(0, ChildSessions.Count - VisibleChildSessions.Count);
-        ShowChildSessionOverflow = ShowChildSessions && hiddenChildSessionCount > 0;
-        ChildSessionOverflowText = hiddenChildSessionCount == 0
-            ? string.Empty
-            : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
@@ -1775,7 +1745,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private static IReadOnlyList<OpenCodeToolActivityChipViewItem> CreateActiveToolActivityChips(
         IOpenCodeSession session,
-        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
+        bool showChildSessionNavigation)
     {
         var childSessionsByTaskKey = sessionBoundTasks
             .Where(static task => task.IsActive)
@@ -1792,7 +1763,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             }
 
             OpenCodeSessionReference? childSession = null;
-            if (string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+            if (showChildSessionNavigation
+                && string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(messageId)
                 && !string.IsNullOrWhiteSpace(toolCallId))
             {
@@ -1836,7 +1808,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
-    private void SyncToolChildSessionNavigationTargets(IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
+    private void SyncToolChildSessionNavigationTargets(
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
+        bool showChildSessionNavigation)
     {
         var childSessionsBySourceToolKey = sessionBoundTasks
             .ToDictionary(static task => CreateSourceToolKey(task.SourceMessageId, task.ToolCallId), static task => task.ChildSession, StringComparer.Ordinal);
@@ -1844,7 +1818,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         foreach (var tool in Messages.SelectMany(EnumerateToolDetails))
         {
             OpenCodeSessionReference? target = null;
-            if (string.Equals(tool.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+            if (showChildSessionNavigation
+                && string.Equals(tool.ToolName, "task", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(tool.MessageId)
                 && !string.IsNullOrWhiteSpace(tool.CallId))
             {

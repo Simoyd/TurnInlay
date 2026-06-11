@@ -82,10 +82,10 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
                 return Task.FromResult(CreateDiagnosticSnapshot(request));
             },
             _ => { },
-            captureTaskTruthAsync: (trigger, _) =>
+            captureTaskTruthAsync: (trigger, historyLimit, _) =>
             {
                 taskTruthCaptureCount++;
-                return Task.FromResult(CreateTaskTruthSnapshot(trigger));
+                return Task.FromResult(CreateTaskTruthSnapshot(trigger, historyLimit));
             },
             locatorPath: Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json"));
         await server.StartAsync();
@@ -101,7 +101,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         Assert.Equal(HttpStatusCode.MethodNotAllowed, methodRejected.StatusCode);
         Assert.Equal("no-store", methodRejected.Headers.CacheControl?.ToString());
 
-        var latest = await SendAuthorizedAsync(client, server.Endpoint!, "debug/task-truth/latest?includeText=true&includeRawPayload=true");
+        var latest = await SendAuthorizedAsync(client, server.Endpoint!, "debug/task-truth/latest?includeText=true&includeRawPayload=true&historyLimit=1");
         var export = await SendAuthorizedAsync(client, server.Endpoint!, "debug/task-truth/export");
 
         Assert.Equal(HttpStatusCode.OK, latest.StatusCode);
@@ -114,6 +114,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         using var exportJson = JsonDocument.Parse(await export.Content.ReadAsStringAsync());
         Assert.False(latestJson.RootElement.GetProperty("envelope").GetProperty("redaction").GetProperty("includeText").GetBoolean());
         Assert.False(latestJson.RootElement.GetProperty("envelope").GetProperty("redaction").GetProperty("includeRawPayload").GetBoolean());
+        Assert.Equal(1, latestJson.RootElement.GetProperty("envelope").GetProperty("historyLimit").GetInt32());
         Assert.Equal("latest", latestJson.RootElement.GetProperty("envelope").GetProperty("trigger").GetString());
         Assert.Equal("export", exportJson.RootElement.GetProperty("envelope").GetProperty("trigger").GetString());
     }
@@ -127,7 +128,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             new DebugHostDiagnosticsSettings(true, 0, "test-token"),
             (request, _) => Task.FromResult(CreateDiagnosticSnapshot(request)),
             logEntries.Add,
-            captureTaskTruthAsync: (_, _) => throw new InvalidOperationException("SECRET_EXCEPTION_TEXT_TASK_TRUTH_CANARY"),
+            captureTaskTruthAsync: (_, _, _) => throw new InvalidOperationException("SECRET_EXCEPTION_TEXT_TASK_TRUTH_CANARY"),
             locatorPath: Path.Combine(locatorDirectory.Path, "debug-host-diagnostics.json"));
         await server.StartAsync();
         using var client = new HttpClient();
@@ -157,8 +158,8 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             await window.StartControlForDiagnosticsAsync();
             await Task.Delay(50);
 
-            var first = await window.CaptureTaskTruthDiagnosticsAsync("latest", CancellationToken.None);
-            var second = await window.CaptureTaskTruthDiagnosticsAsync("export", CancellationToken.None);
+            var first = await window.CaptureTaskTruthDiagnosticsAsync("latest", 300, CancellationToken.None);
+            var second = await window.CaptureTaskTruthDiagnosticsAsync("export", 300, CancellationToken.None);
 
             Assert.Equal("opencode-avalonia.task-truth.v1", first.Envelope.SchemaVersion);
             Assert.False(first.Envelope.Redaction.IncludeText);
@@ -208,7 +209,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             await window.StartControlForDiagnosticsAsync();
             await Task.Delay(50);
 
-            var snapshot = await window.CaptureTaskTruthDiagnosticsAsync("latest", CancellationToken.None);
+            var snapshot = await window.CaptureTaskTruthDiagnosticsAsync("latest", 300, CancellationToken.None);
 
             Assert.Contains(snapshot.ControlProjection.NormalizationGroups, group => !group.Accepted && group.TerminalReason == "control.normalized-ambiguous-child");
             var ambiguousJoin = snapshot.JoinMatrix.Single(row => row.DropReasons.Contains("control.normalized-ambiguous-child"));
@@ -223,7 +224,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
     public void TaskTruthCaptureAppliesHistoryLimitToDiagnosticRowCollectionsWithoutLimitingWatermarks()
     {
         var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
-        var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", "pass", 1, tokens);
+        var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", 1, tokens);
         var session = new TaskTruthDiagnosticTestSession(includeAmbiguousAcceptedChild: true);
         var view = new OpenCodeTaskTruthViewProjectionFacts(
             [
@@ -259,57 +260,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         Assert.True(snapshot.ViewProjection.TranscriptTaskDetails.Count <= 1);
         Assert.True(snapshot.JoinMatrix.Count <= 1);
         Assert.True(snapshot.TransitionLog.Count <= 1);
-        Assert.True(snapshot.UpstreamTaskMetadataTrace.Events.Count <= 1);
         Assert.Contains(snapshot.Limitations, limitation => limitation.StartsWith("historyLimit applied to ", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TaskTruthCaptureIncludesRedactedUpstreamTaskMetadataTrace()
-    {
-        var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
-        var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", "pass", 300, tokens);
-        var session = new TaskTruthDiagnosticTestSession();
-        var view = new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>());
-        var upstreamTrace = new OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot(
-            "opencode.avalonia.stream.diagnostics.v1",
-            Enabled: true,
-            Limit: 256,
-            DroppedEventCount: 1,
-            Overflow: true,
-            [
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(1, 10, "processor.tool-call.registered-before-execute", "tool-execute-before", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_MESSAGE_SECRET", null, null, null, null, null, null, null, null, true, 1, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(2, 11, "task.child-session.created-or-reused", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_MESSAGE_SECRET", "RAW_CHILD_SECRET", true, true, false, true, true, true, true, null, null, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(3, 12, "task.metadata.publish.attempted", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", null, "RAW_CHILD_SECRET", true, null, null, null, null, null, null, null, null, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(4, 13, "processor.updateToolCall.miss", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, null, null, null, null, null, null, null, false, 0, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(5, 14, "processor.tool-call.running-update", "tool-call", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, null, null, null, null, null, null, null, true, 1, false, true),
-            ]);
-
-        var snapshot = OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
-            session,
-            session.ChildTaskLifecycles,
-            Array.Empty<OpenCodeSessionBoundTask>(),
-            view,
-            context,
-            1,
-            upstreamTrace);
-        var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-
-        Assert.True(snapshot.UpstreamTaskMetadataTrace.Enabled);
-        Assert.True(snapshot.UpstreamTaskMetadataTrace.Overflow);
-        Assert.Equal(1, snapshot.UpstreamTaskMetadataTrace.DroppedEventCount);
-        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.processor-updateToolCall-miss");
-        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.processor-tool-call-registered-before-execute");
-        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.task-child-session-origin-persisted");
-        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.provider-only-running-update");
-        Assert.Contains(snapshot.Limitations, limitation => limitation.Contains("upstream task metadata trace overflowed", StringComparison.Ordinal));
-        Assert.DoesNotContain("RAW_TOOL_CALL_SECRET", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("RAW_SESSION_SECRET", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("RAW_PARENT_SECRET", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("RAW_MESSAGE_SECRET", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("RAW_CHILD_SECRET", json, StringComparison.Ordinal);
-        Assert.Contains("upstreamToolCall:", json, StringComparison.Ordinal);
-        Assert.Contains("upstreamMessage:", json, StringComparison.Ordinal);
-        Assert.Contains("upstreamChildSession:", json, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -345,7 +296,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             await window.StartControlForDiagnosticsAsync();
             await Task.Delay(50);
 
-            var snapshot = await window.CaptureTaskTruthDiagnosticsAsync("copy", CancellationToken.None);
+            var snapshot = await window.CaptureTaskTruthDiagnosticsAsync("copy", 300, CancellationToken.None);
             var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
 
             Assert.DoesNotContain("SECRET_PROMPT_TASK_TRUTH_CANARY", json, StringComparison.Ordinal);
@@ -388,10 +339,10 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             redaction);
     }
 
-    private static OpenCodeTaskTruthDiagnosticSnapshot CreateTaskTruthSnapshot(string trigger)
+    private static OpenCodeTaskTruthDiagnosticSnapshot CreateTaskTruthSnapshot(string trigger, int historyLimit = 300)
     {
         var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
-        var context = new OpenCodeTaskTruthDiagnosticCaptureContext(trigger, "test.task-truth", "pass", 300, tokens);
+        var context = new OpenCodeTaskTruthDiagnosticCaptureContext(trigger, "test.task-truth", historyLimit, tokens);
         var session = new TaskTruthDiagnosticTestSession();
         var view = new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>());
         return OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(session, session.ChildTaskLifecycles, Array.Empty<OpenCodeSessionBoundTask>(), view, context, 1);

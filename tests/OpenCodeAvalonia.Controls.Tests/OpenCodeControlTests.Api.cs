@@ -1101,27 +1101,32 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task SessionMenuBoundsChildSessionNavigationAndShowsOverflowSummary()
+    public async Task ShowChildSessionsToggleHidesTaskNavigationAffordancesWithoutDroppingBoundFacts()
     {
         await _session.Dispatch(async () =>
         {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var completed = CreateBoundTaskFacts(2, OpenCodeToolStatus.Completed, title: "Completed child", output: "done");
             var session = FakeSession.CreateReady("parent-1");
-            var control = new OpenCodeControl { Session = session };
+            session.Messages = [running.Message, completed.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle, completed.Lifecycle];
             session.Capabilities = session.Capabilities with
             {
                 SupportsChildSessions = true,
-                ChildSessions = Enumerable.Range(1, 8)
-                    .Select(index => new OpenCodeSessionReference($"child-{index}", "parent-1", $"Child {index}", null, null, null, $"msg-{index}", $"tool-{index}"))
-                    .ToArray(),
+                ChildSessions = [running.Child, completed.Child],
             };
-            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            var control = new OpenCodeControl
+            {
+                FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false },
+                Session = session,
+            };
             await Task.Delay(50);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
-            Assert.Equal(8, viewModel.ChildSessions.Count);
-            Assert.Equal(6, viewModel.VisibleChildSessions.Count);
-            Assert.True(viewModel.ShowChildSessionOverflow);
-            Assert.Equal("+2 more child sessions", viewModel.ChildSessionOverflowText);
+            Assert.Equal(["child-1", "child-2"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());
+            Assert.Equal(["child-1", "child-2"], control.SessionBoundTasks.Select(task => task.ChildSession.SessionId).Order(StringComparer.Ordinal).ToArray());
+            Assert.False(Assert.Single(viewModel.ActiveToolActivityChips).CanOpenChildSession);
+            Assert.False(viewModel.Messages.SelectMany(message => message.ToolSegments).Single(tool => tool.CallId == "tool-task-2").CanOpenChildSession);
             return true;
         }, CancellationToken.None);
     }
