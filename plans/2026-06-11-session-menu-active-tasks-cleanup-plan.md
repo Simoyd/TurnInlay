@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: cleanup implementation in progress; source/docs changes made, focused validation passed, final parent commit and commit-dependent broad validation pending.
+- Phase: cleanup implementation committed; focused and fast solution validation passed, with manual/provider/upstream-publish blockers recorded.
 - Branch: `ai/session-menu-active-tasks`.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-session-menu-active-tasks`.
 - Parent cleanup will be follow-up commits only; do not rewrite branch history.
@@ -225,8 +225,8 @@ Use the narrowest meaningful validation per cleanup slice, then broader validati
 - [x] Analyze and resolve parser aliases from Work Item 6.
 - [x] Tighten stale docs/current-state wording from Work Item 7.
 - [x] Run focused validation.
-- [ ] Run final source validation or record blockers.
-- [ ] Commit cleanup implementation handoff.
+- [x] Run final source validation or record blockers.
+- [x] Commit cleanup implementation handoff.
 
 ## Validation Ledger
 
@@ -239,4 +239,5 @@ Use the narrowest meaningful validation per cleanup slice, then broader validati
 - [passed] DebugHost Task Truth tests: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DebugHostTaskTruthDiagnosticsTests" -m:1` (8/8).
 - [passed] Zellij touched background-task gate test: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~AllActiveSubagentPanelsDoNotOpenFromBackgroundTaskMetadataFallback" -m:1` (1/1).
 - [blocked] Upstream TypeScript validation: `bun typecheck` failed before running because `/bin/bash: line 1: bun: command not found`.
-- [pending] Fast solution suite and `SidecarGitlinkMatchesResolverExpectedCommit` must run after the parent commit records gitlink `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`, because that test intentionally reads the committed parent `HEAD:upstream/opencode` gitlink.
+- [passed] Parent cleanup implementation commit `8e9dd662be96014f382a707e395f5cf05af7d029` records gitlink `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`; `git rev-parse HEAD:upstream/opencode` and `git -C upstream/opencode rev-parse HEAD` both returned that SHA.
+- [passed] Fast solution suite after the parent gitlink commit: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (1347/1347), including `SidecarGitlinkMatchesResolverExpectedCommit`.

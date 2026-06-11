@@ -16,7 +16,7 @@
 - [x] WI6 task-origin parser alias analysis/removal.
 - [x] WI7 stale docs/current-state tightening.
 - [x] Focused validation and hygiene checks.
-- [ ] Commit-dependent final validation and final commit.
+- [x] Commit-dependent final validation and final cleanup commit.
 
 ## Notes
 
@@ -24,4 +24,5 @@
 - Remove speculative code/docs only when unsupported by current source/tests/docs.
 - Parser aliases removed: keep only produced exact `metadata.taskOrigin` shape; retain task part `sessionId`/`sessionID` compatibility and only the produced `background` flag for background suppression.
 - Upstream TypeScript validation remains blocked because `bun` is not installed in this WSL environment.
-- Fast solution validation is pending until after the parent commit records the new submodule gitlink, because the sidecar gitlink test reads committed `HEAD:upstream/opencode`.
+- Parent cleanup implementation commit `8e9dd662be96014f382a707e395f5cf05af7d029` records submodule gitlink `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`.
+- Fast solution validation after that commit passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (1347/1347).
