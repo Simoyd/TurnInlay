@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: fast-suite regression triage fixes implemented and focused validation passed
-- Last updated: 2026-06-10
-- Current confidence: high for source-level runtime/control behavior; live current-RID sidecar/GUI proof remains outside this focused lane before parity claims
-- Next action: coordinator final review/handoff decision; no push, merge, cleanup, GUI launch, or sidecar parity claim was performed in this lane
+- Phase: post-merge delta analysis; focused follow-up required before branch merge
+- Last updated: 2026-06-11
+- Current confidence: good foundation for runtime/control behavior, but not ready because SampleHost controlled-pane lifecycle/reclassification and one runtime stale-refresh race need follow-up
+- Next action: implement focused fixes for controlled-pane reclassification/lifecycle and immediate operator-safety refresh revision guarding; no push, merge-to-dev, cleanup, GUI launch, or sidecar parity claim has been performed in this lane
 
 ## Goal
 
@@ -123,6 +123,26 @@ Match OpenCode CLI behavior for controlled foreground subagents:
 - SampleHost cannot safely infer controlled-subagent state from a raw session id or parent-ish metadata alone.
 - A new visible waiting indicator beyond existing status/badge surfaces requires a UI Affordance Precedent Brief before implementation.
 - Fake-server/source tests can prove OpenCodeAvalonia routing, but selected current-RID sidecar proof is required before claiming live OpenCode CLI parity.
+
+## Post-Merge Branch Delta Analysis
+
+- 2026-06-11 read-only delta review compared `ai/subagent-parent-routing` against merged `origin/dev` after the active-task/session-menu truth work landed.
+- Verdict: the branch direction is correct and validation is green, but the branch is not ready to merge without one more focused fix pass.
+- Good state:
+  - Runtime/control parent-routed approval/question support uses the current state-metadata-first `SessionBoundTasks` truth rather than raw child-session guessing.
+  - Active-session pending approval/question remains scoped to the active session, while child pending requests are projected separately through `IOpenCodeRoutedPendingInteractionSession`.
+  - Child replies recheck safe binding before posting to the original child request, and approval history/reuse is child-session scoped.
+  - `PendingInteractionStateChanged` gives SampleHost passive monitor-pane status without reintroducing child action ownership.
+- Follow-up required before merge:
+  1. **SampleHost controlled-pane lifecycle/reclassification:** manual child navigation only marks panes as controlled at creation time. If `SessionBoundTasks` truth arrives late, or if an existing pane is focused, the pane can remain independent/interactive. Existing controlled panes also need consistent treatment in focus/fork/reset/retarget paths.
+  2. **Fork/focus/reset edge cases:** controlled manual child panes are not `IsSubagentSlot`, so fork focus exclusion and other monitor-pane policies can still treat them like normal panes. Reset/session-target clearing should also clear or revalidate controlled-subagent state.
+  3. **Runtime stale-refresh race:** `TryApplyOperatorSafetyRoutesImmediatelyAsync` should use the same `_operatorStateRevision` stale-result guard as the normal refresh path so an in-flight immediate approval/question refresh cannot resurrect a just-resolved direct or routed request.
+- Suggested additional tests:
+  - Existing/opened-too-early child pane is reclassified to monitor-only when safe `SessionBoundTasks` truth arrives.
+  - Fork navigation does not focus an existing controlled monitor child pane as a normal interactive target.
+  - Reset/retarget clears or revalidates `IsControlledSubagentNavigationPane` and related subagent reference state.
+  - Immediate operator-safety route results are ignored when `_operatorStateRevision` changes during the await.
+  - Optional confidence hardening: routed child question HostBridge/UI parity and SampleHost passive question status.
 
 ## Human Decisions
 
