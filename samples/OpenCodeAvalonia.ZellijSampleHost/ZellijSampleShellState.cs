@@ -80,6 +80,8 @@ public sealed record ZellijSampleShellPaneState(
 
     public ZellijSampleRunTargetState? SessionRunTarget { get; init; }
 
+    public string? CustomTitleOverride { get; init; }
+
     public ZellijSampleWorkspaceTargetState? WorkspaceOverrideTarget { get; init; }
 
     public ZellijSampleSessionBindingState? SessionBinding { get; init; }

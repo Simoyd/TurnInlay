@@ -410,6 +410,25 @@ internal sealed record OpenCodeRuntimeDiagnosticEvent(
     double? ApplyToNotifyMs = null,
     bool? ActiveRefreshOverlap = null);
 
+internal sealed record OpenCodeRuntimeTaskMetadataTransition(
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    string Source,
+    string Action,
+    string? MessageId,
+    string? PartId,
+    string? ToolCallId,
+    string? Status,
+    bool IsTaskTool,
+    bool StateMetadataPresent,
+    bool TopLevelMetadataPresent,
+    bool StateMetadataChildSessionPresent,
+    bool TopLevelMetadataChildSessionPresent,
+    bool AuthoritativeChildSessionPresent,
+    string? ChildSessionId,
+    string? ParentSessionId,
+    string TerminalReason);
+
 internal sealed record OpenCodeRuntimeDiagnosticRefresh(
     long Sequence,
     DateTimeOffset TimestampUtc,

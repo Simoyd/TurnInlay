@@ -499,6 +499,7 @@ public sealed partial class OpenCodeControlTests
             var fakeSession = FakeSession.CreateRich();
             fakeSession.TodoItems =
             [
+                new OpenCodeTodoItem("Read plan first", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low),
                 new OpenCodeTodoItem("Inspect contracts", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)
                 {
                     RawStatus = "in_progress",
@@ -529,21 +530,57 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(75);
-            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
             await WaitForLayoutAsync(2);
 
-            var panel = control.FindControl<Border>("TaskProgressPanel");
+            var panel = control.FindControl<Button>("TaskProgressPanel");
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             Assert.NotNull(panel);
+            Assert.NotNull(chromeRoot);
             Assert.True(panel!.IsVisible);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Inspect contracts");
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Active");
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Done");
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "blocked");
+            Assert.True(panel.Focusable);
+            Assert.Equal(HorizontalAlignment.Stretch, panel.HorizontalAlignment);
+            var panelBounds = GetBoundsRelativeTo(panel, chromeRoot!);
+            Assert.InRange(Math.Abs(panelBounds.Left), 0, 1);
+            Assert.InRange(Math.Abs(panelBounds.Width - chromeRoot.Bounds.Width), 0, 1);
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+            Assert.Equal("Read-only task progress. Collapsed to the current todo row. Activate to expand.", AutomationProperties.GetHelpText(panel));
+
+            var collapsedText = panel.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible).Select(block => block.Text).ToArray();
+            Assert.Contains(">", collapsedText);
+            Assert.Contains("Inspect contracts", collapsedText);
+            Assert.Contains("Active", collapsedText);
+            Assert.Contains("High", collapsedText);
+            Assert.DoesNotContain("Read plan first", collapsedText);
+            Assert.DoesNotContain("Run focused tests", collapsedText);
+            Assert.DoesNotContain("Investigate unknown", collapsedText);
+            var currentTodoText = Assert.Single(panel.GetVisualDescendants().OfType<TextBlock>().Where(block => IsEffectivelyVisible(block) && block.Text == "Inspect contracts"));
+            Assert.Equal(TextAlignment.Left, currentTodoText.TextAlignment);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Complete"));
             Assert.Empty(panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible));
             Assert.Empty(panel.GetVisualDescendants().OfType<CheckBox>().Where(checkBox => checkBox.IsVisible));
             Assert.Empty(panel.GetVisualDescendants().OfType<TextBox>().Where(textBox => textBox.IsVisible));
+
+            panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+            Assert.Equal("Read-only task progress. Expanded to show all todo rows. Activate to collapse.", AutomationProperties.GetHelpText(panel));
+            var expandedText = panel.GetVisualDescendants().OfType<TextBlock>().Where(IsEffectivelyVisible).Select(block => block.Text).ToArray();
+            Assert.Contains("v", expandedText);
+            Assert.Contains("Read plan first", expandedText);
+            Assert.Contains("Inspect contracts", expandedText);
+            Assert.Contains("Run focused tests", expandedText);
+            Assert.Contains("Investigate unknown", expandedText);
+            Assert.Contains("Done", expandedText);
+            Assert.Contains("blocked", expandedText);
+
+            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
+
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
+            Assert.Equal(1, window.GetVisualDescendants().OfType<TextBlock>().Count(block => block.IsVisible && block.Text == "Inspect contracts"));
+            Assert.Equal(1, window.GetVisualDescendants().OfType<TextBlock>().Count(block => block.IsVisible && block.Text == "Run focused tests"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -579,18 +616,141 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await WaitForLayoutAsync(2);
-            FlyoutBase.ShowAttachedFlyout(unsupportedControl.FindControl<Button>("SessionMenuButton")!);
+
+            Assert.False(unsupportedControl.FindControl<Button>("TaskProgressPanel")!.IsVisible);
+            Assert.False(disabledControl.FindControl<Button>("TaskProgressPanel")!.IsVisible);
+
+            var finished = FakeSession.CreateRich();
+            finished.TodoItems =
+            [
+                new OpenCodeTodoItem("Done", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Cancelled", OpenCodeTodoStatus.Cancelled, OpenCodeTodoPriority.Low),
+            ];
+            finished.Capabilities = finished.Capabilities with { SupportsTaskProgress = true, TodoItems = finished.TodoItems };
+            var finishedControl = new OpenCodeControl { Session = finished };
+            ((StackPanel)window.Content!).Children.Add(finishedControl);
             await WaitForLayoutAsync(2);
 
-            Assert.False(unsupportedControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
-            FlyoutBase.GetAttachedFlyout(unsupportedControl.FindControl<Button>("SessionMenuButton")!)?.Hide();
-            FlyoutBase.ShowAttachedFlyout(disabledControl.FindControl<Button>("SessionMenuButton")!);
-            await WaitForLayoutAsync(2);
-            Assert.False(disabledControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+            Assert.False(finishedControl.FindControl<Button>("TaskProgressPanel")!.IsVisible);
 
             window.Close();
             await unsupported.DisposeAsync();
             await disabled.DisposeAsync();
+            await finished.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task TaskProgressPanelTogglesWithKeyboardAndResetsOnlyWhenHidden()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("First pending", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Second active", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High),
+                new OpenCodeTodoItem("Finished context", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Medium),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var panel = control.FindControl<Button>("TaskProgressPanel");
+            Assert.NotNull(panel);
+            Assert.True(panel!.IsVisible);
+            Assert.True(panel.Focus());
+            panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "Finished context");
+
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Updated pending", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Second active", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High),
+                new OpenCodeTodoItem("New raw status", OpenCodeTodoStatus.Unknown, OpenCodeTodoPriority.Unknown)
+                {
+                    RawStatus = "blocked",
+                    RawPriority = "later",
+                },
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "Updated pending");
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "blocked");
+
+            panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+
+            panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space });
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "Second active");
+            Assert.DoesNotContain(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "Updated pending");
+
+            panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Finished", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Low),
+                new OpenCodeTodoItem("Cancelled", OpenCodeTodoStatus.Cancelled, OpenCodeTodoPriority.Low),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(panel.IsVisible);
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Visible again", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)];
+            fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(panel.IsVisible);
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+            Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Text == "Visible again");
+
+            panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.Equal("Read-only task progress, expanded", AutomationProperties.GetName(panel));
+
+            control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false };
+            await WaitForLayoutAsync(2);
+            Assert.False(panel.IsVisible);
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+
+            control.FeatureToggles = OpenCodeFeatureToggles.Default;
+            await WaitForLayoutAsync(2);
+            Assert.True(panel.IsVisible);
+            Assert.Equal("Read-only task progress, collapsed", AutomationProperties.GetName(panel));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -956,8 +1116,7 @@ public sealed partial class OpenCodeControlTests
             var statusDot = control.FindControl<Border>("HeaderStatusDot");
             var statusChip = control.FindControl<Border>("StatusChip");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
-            var childItems = control.FindControl<ItemsControl>("ChildSessionItems");
-            var taskProgress = control.FindControl<Border>("TaskProgressPanel");
+            var taskProgress = control.FindControl<Button>("TaskProgressPanel");
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(topChromeRows);
@@ -976,7 +1135,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(statusChip);
             var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
             Assert.Equal(0, chromeSpacing);
-            Assert.Equal(3, chromeRoot!.RowDefinitions.Count);
+            Assert.Equal(4, chromeRoot!.RowDefinitions.Count);
             Assert.Equal(chromeSpacing, chromeRoot.RowSpacing);
             Assert.Equal(chromeSpacing, topChromeRows!.Spacing);
             Assert.Collection(
@@ -994,6 +1153,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(statusChip);
             Assert.Equal(6, ReadResource<double>(control, "OpenCodeControlTaskProgressGap"));
             Assert.Equal(3, ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"));
+            Assert.Equal(150, ReadResource<double>(control, "OpenCodeControlTaskProgressExpandedMaxHeight"));
             Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
             Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
             Assert.Equal("Ready with a deliberately long status that must trim", ToolTip.GetTip(statusDot));
@@ -1024,10 +1184,11 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             Assert.False(toolItems!.IsVisible);
-            Assert.False(childItems!.IsVisible);
+            Assert.Null(control.FindControl<ItemsControl>("ChildSessionItems"));
             Assert.False(taskProgress!.IsVisible);
-            var taskProgressStack = Assert.IsType<StackPanel>(taskProgress.Child);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"), taskProgressStack.Spacing);
+            Assert.Contains("taskProgressPanel", taskProgress.Classes);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlTaskProgressPadding"), taskProgress.Padding);
+            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlTaskProgressCornerRadius"), taskProgress.CornerRadius);
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Details");
 

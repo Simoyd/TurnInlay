@@ -337,6 +337,7 @@ public partial class OpenCodeControl : UserControl
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
         _approvalsManagerOverlay = this.FindControl<Grid>("ApprovalsManagerOverlay") ?? throw new InvalidOperationException("ApprovalsManagerOverlay was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
+        _ = this.FindControl<Button>("TaskProgressPanel") ?? throw new InvalidOperationException("TaskProgressPanel was not found.");
         _commandPaletteButton = this.FindControl<Button>("CommandPaletteButton") ?? throw new InvalidOperationException("CommandPaletteButton was not found.");
         _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");
         _workspaceSelector = this.FindControl<OpenCodeWorkspaceSelector>("WorkspaceSelector") ?? throw new InvalidOperationException("WorkspaceSelector was not found.");
@@ -607,6 +608,11 @@ public partial class OpenCodeControl : UserControl
     private void CloseSessionMenu()
     {
         FlyoutBase.GetAttachedFlyout(_sessionMenuButton)?.Hide();
+    }
+
+    private void OnTaskProgressPanelClick(object? sender, RoutedEventArgs e)
+    {
+        _viewModel.ToggleTaskProgressPanel();
     }
 
     public OpenCodeFeatureToggles FeatureToggles

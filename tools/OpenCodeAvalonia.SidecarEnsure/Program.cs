@@ -14,7 +14,7 @@ internal static class Program
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkSourceCommit = "b790269ffb4f201a38514865ce12a53e16271d56";
+    private const string ExpectedForkSourceCommit = "1db1083e6f2e7a48bdd62697539ea5f1ce72a38f";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
     private const string ManagedWslRuntimeIdentifier = "linux-x64";
@@ -47,7 +47,11 @@ internal static class Program
 
     internal static Func<ProcessRequest, Task<ProcessResult>>? ProcessRunnerForTesting { get; set; }
 
+    internal static Func<string>? CurrentRuntimeIdentifierForTesting { get; set; }
+
     internal static Func<bool>? IsWindowsHostForTesting { get; set; }
+
+    internal static Func<string>? TempPathForTesting { get; set; }
 
     internal static Func<string?>? WindowsRootForTesting { get; set; }
 
@@ -216,23 +220,41 @@ internal static class Program
             return;
         }
 
-        var bunBuildRoot = await CopyUpstreamForWindowsBunBuildAsync(upstreamRoot, identity.Identity, identity.IdentityHash, options.Force, git).ConfigureAwait(false);
+        var bunWorkspace = await CopyUpstreamForWindowsBunBuildAsync(upstreamRoot, identity.Identity, identity.IdentityHash, options.Force, git).ConfigureAwait(false);
+        var bunBuildRoot = bunWorkspace.BuildRoot;
         var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
         var bunPath = ResolveCommandPath("bun");
         var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
         WriteStep($"Building dev sidecar for {rid} from upstream commit {upstreamCommit} with Bun {bunVersion}.");
 
-        await InvokeToolAsync(
-            bunPath,
-            ["install", "--frozen-lockfile", "--ignore-scripts"],
-            bunBuildRoot,
-            failureMessage: "Bun dependency install failed.").ConfigureAwait(false);
-        await InvokeToolAsync(
-            bunPath,
-            ["run", "build", "--single", "--baseline", "--skip-install"],
-            bunPackageRoot,
-            new Dictionary<string, string> { ["OPENCODE_VERSION"] = devVersion },
-            "OpenCode sidecar build failed.").ConfigureAwait(false);
+        try
+        {
+            await RunCurrentRidBunBuildAsync(bunPath, bunBuildRoot, bunPackageRoot, devVersion).ConfigureAwait(false);
+        }
+        catch (ToolFailureException failure) when (bunWorkspace.WasReusedWindowsLocalWorkspace)
+        {
+            WriteStep($"Reused Windows-local Bun build workspace may be stale or corrupt after Bun install/build failed; refreshing once and retrying: {bunBuildRoot}");
+            var firstFailureMessage = failure.Message;
+            bunWorkspace = await RefreshWindowsBunBuildWorkspaceAsync(
+                upstreamRoot,
+                identity.Identity,
+                identity.IdentityHash,
+                git,
+                "after a reused workspace install/build failure").ConfigureAwait(false);
+            bunBuildRoot = bunWorkspace.BuildRoot;
+            bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
+
+            try
+            {
+                await RunCurrentRidBunBuildAsync(bunPath, bunBuildRoot, bunPackageRoot, devVersion).ConfigureAwait(false);
+            }
+            catch (ToolFailureException retryFailure)
+            {
+                throw new ToolFailureException(
+                    $"Bun install/build failed after refreshing reused Windows-local Bun build workspace '{bunBuildRoot}'. The refresh was attempted once. First failure: {firstFailureMessage} Retry failure: {retryFailure.Message}",
+                    retryFailure);
+            }
+        }
 
         var builtExecutable = Path.Combine(bunPackageRoot, "dist", layout.DistName, "bin", layout.ExecutableName);
         if (!File.Exists(builtExecutable))
@@ -1274,6 +1296,11 @@ internal static class Program
 
     private static string GetCurrentRid()
     {
+        if (CurrentRuntimeIdentifierForTesting is not null)
+        {
+            return CurrentRuntimeIdentifierForTesting();
+        }
+
         var os = OperatingSystem.IsWindows()
             ? "win"
             : OperatingSystem.IsLinux()
@@ -1299,6 +1326,11 @@ internal static class Program
     private static bool IsWindowsHost()
     {
         return IsWindowsHostForTesting?.Invoke() ?? OperatingSystem.IsWindows();
+    }
+
+    private static string GetTempPath()
+    {
+        return TempPathForTesting?.Invoke() ?? Path.GetTempPath();
     }
 
     private static SidecarLayout GetSidecarLayout(string rid)
@@ -1629,26 +1661,54 @@ internal static class Program
         }
     }
 
-    private static async Task<string> CopyUpstreamForWindowsBunBuildAsync(string sourceRoot, SidecarIdentity identity, string identityHash, bool force, GitTool git)
+    private static async Task RunCurrentRidBunBuildAsync(string bunPath, string bunBuildRoot, string bunPackageRoot, string devVersion)
     {
-        if (!OperatingSystem.IsWindows())
+        await InvokeToolAsync(
+            bunPath,
+            ["install", "--frozen-lockfile", "--ignore-scripts"],
+            bunBuildRoot,
+            failureMessage: "Bun dependency install failed.").ConfigureAwait(false);
+        await InvokeToolAsync(
+            bunPath,
+            ["run", "build", "--single", "--baseline", "--skip-install"],
+            bunPackageRoot,
+            new Dictionary<string, string> { ["OPENCODE_VERSION"] = devVersion },
+            "OpenCode sidecar build failed.").ConfigureAwait(false);
+    }
+
+    private static async Task<WindowsBunBuildWorkspace> CopyUpstreamForWindowsBunBuildAsync(string sourceRoot, SidecarIdentity identity, string identityHash, bool force, GitTool git)
+    {
+        if (!IsWindowsHost())
         {
-            return sourceRoot;
+            return new WindowsBunBuildWorkspace(sourceRoot, WasReusedWindowsLocalWorkspace: false);
         }
 
-        var shortHash = identityHash[..Math.Min(16, identityHash.Length)];
-        var workspaceRoot = Path.Combine(Path.GetTempPath(), "oca-b", shortHash);
-        var buildRoot = Path.Combine(workspaceRoot, "s");
-        var workspaceStampPath = Path.Combine(workspaceRoot, "workspace.stamp.json");
+        var (workspaceRoot, buildRoot, workspaceStampPath) = GetWindowsBunBuildWorkspacePaths(identityHash);
         if (!force && IsWindowsBuildWorkspaceCurrent(workspaceStampPath, buildRoot, identity, identityHash))
         {
             WriteStep($"Reusing Windows-local Bun build workspace: {buildRoot}");
-            return buildRoot;
+            return new WindowsBunBuildWorkspace(buildRoot, WasReusedWindowsLocalWorkspace: true);
         }
 
-        WriteStep(force
-            ? $"Refreshing Windows-local Bun build workspace because --force was specified: {buildRoot}"
-            : $"Refreshing Windows-local Bun build workspace: {buildRoot}");
+        return await RefreshWindowsBunBuildWorkspaceAsync(
+            sourceRoot,
+            identity,
+            identityHash,
+            git,
+            force ? "because --force was specified" : null).ConfigureAwait(false);
+    }
+
+    private static async Task<WindowsBunBuildWorkspace> RefreshWindowsBunBuildWorkspaceAsync(
+        string sourceRoot,
+        SidecarIdentity identity,
+        string identityHash,
+        GitTool git,
+        string? reason)
+    {
+        var (workspaceRoot, buildRoot, workspaceStampPath) = GetWindowsBunBuildWorkspacePaths(identityHash);
+        WriteStep(string.IsNullOrWhiteSpace(reason)
+            ? $"Refreshing Windows-local Bun build workspace: {buildRoot}"
+            : $"Refreshing Windows-local Bun build workspace {reason}: {buildRoot}");
 
         Directory.CreateDirectory(workspaceRoot);
         if (File.Exists(workspaceStampPath))
@@ -1681,7 +1741,16 @@ internal static class Program
             ExcludedNamesVersion: WindowsBuildWorkspaceExcludedNamesVersion,
             ExcludedNames: WindowsBuildWorkspaceExcludedNames.OrderBy(static name => name, StringComparer.Ordinal).ToArray());
         File.WriteAllText(workspaceStampPath, JsonSerializer.Serialize(stamp, CompactJsonOptions), Encoding.UTF8);
-        return buildRoot;
+        return new WindowsBunBuildWorkspace(buildRoot, WasReusedWindowsLocalWorkspace: false);
+    }
+
+    private static (string WorkspaceRoot, string BuildRoot, string StampPath) GetWindowsBunBuildWorkspacePaths(string identityHash)
+    {
+        var shortHash = identityHash[..Math.Min(16, identityHash.Length)];
+        var workspaceRoot = Path.Combine(GetTempPath(), "oca-b", shortHash);
+        var buildRoot = Path.Combine(workspaceRoot, "s");
+        var workspaceStampPath = Path.Combine(workspaceRoot, "workspace.stamp.json");
+        return (workspaceRoot, buildRoot, workspaceStampPath);
     }
 
     private static async Task CopyWslUpstreamForWindowsBunBuildAsync(GitTool git, string sourceRoot, string buildRoot)
@@ -2638,6 +2707,8 @@ internal sealed record GitTool(
 internal sealed record ToolInvocation(string FilePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
 
 internal sealed record WslBunTool(string Path, string Version);
+
+internal sealed record WindowsBunBuildWorkspace(string BuildRoot, bool WasReusedWindowsLocalWorkspace);
 
 internal sealed record ProcessRequest(
     string FilePath,

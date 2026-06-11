@@ -389,6 +389,8 @@ public sealed class MainWindow : Window
 
     internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
+    internal Func<Window, ZellijSamplePane, Task>? PaneRenameDialogOpenedForTesting { get; set; }
+
     internal Func<Window, ZellijSamplePane, string?, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
 
     internal Func<IManagedWslWorkspacePickerService>? ManagedWslWorkspacePickerServiceFactoryForTesting { get; set; }
@@ -1523,10 +1525,7 @@ public sealed class MainWindow : Window
 
     private static bool IsAllActiveBackgroundTaskMetadata(JsonElement metadata)
     {
-        return GetAllActiveMetadataBoolean(metadata, "background") == true
-            || GetAllActiveMetadataBoolean(metadata, "isBackground") == true
-            || GetAllActiveMetadataBoolean(metadata, "foreground") == false
-            || GetAllActiveMetadataBoolean(metadata, "isForeground") == false;
+        return GetAllActiveMetadataBoolean(metadata, "background") == true;
     }
 
     private static bool? GetAllActiveMetadataBoolean(JsonElement element, string propertyName)
@@ -2771,6 +2770,44 @@ public sealed class MainWindow : Window
     internal Task<bool> ChangePaneWorkspaceAsync(string paneId, string workspacePath)
     {
         return ChangePaneWorkspaceAsync(FindPane(paneId), workspacePath);
+    }
+
+    internal bool RenamePane(string paneId, string? title)
+    {
+        var pane = FindPane(paneId);
+        if (!TryFindPaneOwner(pane, out var ownerTab))
+        {
+            _statusText = $"Pane rename for {pane.Title} blocked because the pane is no longer open.";
+            return false;
+        }
+
+        if (TryBlockShutdownStarted($"Pane rename for {pane.Title}"))
+        {
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return false;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(ownerTab, $"Pane rename for {pane.Title}"))
+        {
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return false;
+        }
+
+        var normalizedTitle = NormalizePaneTitleOverride(title);
+        if (string.Equals(pane.CustomTitleOverride, normalizedTitle, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        pane.CustomTitleOverride = normalizedTitle;
+        ConfigurePaneForDisplay(pane);
+        UpdatePaneToolbarDetail(ownerTab, pane);
+        RequestRender(string.IsNullOrWhiteSpace(normalizedTitle) ? "pane title override cleared" : "pane renamed");
+        _statusText = string.IsNullOrWhiteSpace(normalizedTitle)
+            ? $"Cleared custom title for {pane.Title}; automatic/default naming is active."
+            : $"Renamed pane {pane.Title} to {normalizedTitle}.";
+        MarkShellStateDirty("pane title override changed");
+        return true;
     }
 
     internal async Task ShutdownStartedPanesAsync(CancellationToken cancellationToken)
@@ -6185,6 +6222,7 @@ public sealed class MainWindow : Window
     {
         var closeButton = pane.CurrentCloseButton;
         var workspaceButton = pane.CurrentWorkspaceButton;
+        var renameButton = pane.CurrentRenameButton;
         var resetWorkspaceButton = pane.CurrentResetWorkspaceButton;
         var hasOwner = TryFindPaneOwner(pane, out var ownerTab);
         var removalPending = hasOwner && IsWorkspaceRemovalPending(ownerTab);
@@ -6199,6 +6237,11 @@ public sealed class MainWindow : Window
         {
             workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
             workspaceButton.IsVisible = IsWorkspaceEditAffordanceVisible(pane);
+        }
+
+        if (renameButton is not null)
+        {
+            renameButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
         }
 
         if (resetWorkspaceButton is not null)
@@ -6216,6 +6259,7 @@ public sealed class MainWindow : Window
     private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)
     {
         var removalPending = IsWorkspaceRemovalPending(tab);
+        var currentPaneTitle = ResolvePaneHeaderTitleOverride(pane) ?? pane.Title;
         ConfigurePaneHeaderDragSurface(tab, pane);
 
         var pathText = new TextBlock
@@ -6251,6 +6295,23 @@ public sealed class MainWindow : Window
         };
         pane.CurrentWorkspaceButton = workspaceButton;
 
+        var renameButton = new Button
+        {
+            Content = "Rename pane...",
+            IsEnabled = !removalPending && !pane.IsOperationInProgress,
+        };
+        renameButton.Classes.Add("ghost");
+        renameButton.Classes.Add("headerAction");
+        AutomationProperties.SetName(renameButton, $"Rename pane {currentPaneTitle}");
+        AutomationProperties.SetHelpText(renameButton, "Set a custom pane title. Leave the dialog blank to use automatic/default naming.");
+        ToolTip.SetTip(renameButton, $"Rename pane {currentPaneTitle}");
+        renameButton.Click += async (_, _) =>
+        {
+            DismissPaneSessionMenu(pane);
+            await ShowPaneRenameDialogAndApplyAsync(pane).ConfigureAwait(true);
+        };
+        pane.CurrentRenameButton = renameButton;
+
         var canResetToTabDefault = CanResetPaneWorkspaceToTabDefault(tab, pane);
         var resetWorkspaceButton = new Button
         {
@@ -6278,7 +6339,7 @@ public sealed class MainWindow : Window
 
         var toolbarDetail = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
             ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = 4,
             RowSpacing = 10,
@@ -6289,12 +6350,15 @@ public sealed class MainWindow : Window
                 pathText,
                 resetWorkspaceButton,
                 workspaceButton,
+                renameButton,
             },
         };
         Grid.SetColumn(resetWorkspaceButton, 1);
         Grid.SetColumn(workspaceButton, 2);
+        Grid.SetRow(renameButton, 1);
+        Grid.SetColumnSpan(renameButton, 3);
         var subagentPanelsSection = CreateSubagentPanelsMenuSection(pane, removalPending);
-        Grid.SetRow(subagentPanelsSection, 1);
+        Grid.SetRow(subagentPanelsSection, 2);
         Grid.SetColumnSpan(subagentPanelsSection, 3);
         toolbarDetail.Children.Add(subagentPanelsSection);
         AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
@@ -6596,6 +6660,23 @@ public sealed class MainWindow : Window
         return await dialog.ShowDialog<ZellijSampleWorkspaceReference?>(this).ConfigureAwait(true);
     }
 
+    private async Task ShowPaneRenameDialogAndApplyAsync(ZellijSamplePane pane)
+    {
+        var dialog = CreatePaneRenameDialog(pane);
+        if (PaneRenameDialogOpenedForTesting is { } dialogOpened)
+        {
+            dialog.Opened += async (_, _) => await dialogOpened(dialog, pane).ConfigureAwait(true);
+        }
+
+        var title = await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+        if (title is null)
+        {
+            return;
+        }
+
+        RenamePane(pane.Id, title);
+    }
+
     private static void DismissPaneSessionMenu(ZellijSamplePane pane)
     {
         var sessionMenuButton = pane.Control.FindControl<Button>("SessionMenuButton");
@@ -6608,6 +6689,45 @@ public sealed class MainWindow : Window
     internal Window CreatePaneWorkspaceDialogForTesting(string paneId)
     {
         return CreatePaneWorkspaceDialog(FindPane(paneId));
+    }
+
+    internal Window CreatePaneRenameDialogForTesting(string paneId)
+    {
+        return CreatePaneRenameDialog(FindPane(paneId));
+    }
+
+    private Window CreatePaneRenameDialog(ZellijSamplePane pane)
+    {
+        var currentTitle = ResolvePaneHeaderTitleOverride(pane) ?? pane.Title;
+        var titleBox = new TextBox
+        {
+            Text = pane.CustomTitleOverride ?? string.Empty,
+            PlaceholderText = "Blank uses automatic/default title",
+            MinWidth = 420,
+        };
+        AutomationProperties.SetName(titleBox, $"Pane title editor for {currentTitle}");
+        AutomationProperties.SetHelpText(titleBox, "Leave blank to clear the custom pane title and return to automatic/default naming.");
+
+        var dialog = CreateWorkspaceDialogShell($"Rename pane - {currentTitle}");
+        var applyButton = new Button { Content = "Rename" };
+        applyButton.Click += (_, _) => dialog.Close(titleBox.Text ?? string.Empty);
+        AutomationProperties.SetName(applyButton, $"Rename pane {currentTitle}");
+
+        var clearButton = new Button { Content = "Clear" };
+        clearButton.Click += (_, _) => dialog.Close(string.Empty);
+        AutomationProperties.SetName(clearButton, $"Clear custom title for {currentTitle}");
+
+        var cancelButton = new Button { Content = "Cancel" };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+        AutomationProperties.SetName(cancelButton, $"Cancel rename pane {currentTitle}");
+
+        dialog.Content = CreateWorkspaceDialogContent(
+            new TextBlock { Text = "Rename this sample pane header only. A custom title pins the pane name until it is cleared.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = "Leave blank to clear the custom title and return to automatic/default naming.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            titleBox,
+            CreateDialogButtonRow(cancelButton, clearButton, applyButton));
+        AutomationProperties.SetName(dialog, $"Rename pane dialog for {currentTitle}");
+        return dialog;
     }
 
     private Window CreatePaneWorkspaceDialog(ZellijSamplePane pane)
@@ -8295,7 +8415,13 @@ public sealed class MainWindow : Window
 
     private string? ResolvePaneHeaderTitleOverride(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
     {
-        return ResolvePaneAssignment(pane, assignment)?.ExplicitLayoutPaneTitle;
+        return pane.CustomTitleOverride ?? ResolvePaneAssignment(pane, assignment)?.ExplicitLayoutPaneTitle;
+    }
+
+    private static string? NormalizePaneTitleOverride(string? title)
+    {
+        var normalizedTitle = title?.Trim();
+        return string.IsNullOrWhiteSpace(normalizedTitle) ? null : normalizedTitle;
     }
 
     private string ResolvePaneDisplayTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
@@ -8513,6 +8639,7 @@ public sealed class MainWindow : Window
                     PreferredModel = TryReadModelSelection(paneState.PreferredModel),
                     SubagentPanelsFixedRecentCount = fixedRecentCount,
                     SubagentPanelsMode = subagentPanelsMode,
+                    CustomTitleOverride = NormalizePaneTitleOverride(paneState.CustomTitleOverride),
                     SubagentSourcePaneId = string.IsNullOrWhiteSpace(paneState.SubagentSourcePaneId) ? null : paneState.SubagentSourcePaneId,
                     SubagentSlotIndex = paneState.SubagentSlotIndex,
                     SubagentSessionReference = paneState.SubagentSessionReference,
@@ -8664,6 +8791,7 @@ public sealed class MainWindow : Window
                     {
                         PreferredModel = pane.PreferredModel,
                         SessionRunTarget = sessionRunTarget,
+                        CustomTitleOverride = pane.CustomTitleOverride,
                         WorkspaceOverrideTarget = pane.WorkspaceOverrideReference?.ToState(),
                         SessionBinding = sessionBinding,
                         SubagentPanelsFixedRecentCount = pane.SubagentPanelsFixedRecentCount,
