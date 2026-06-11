@@ -5,7 +5,7 @@
 - Phase: state-metadata-first runtime parser/lifecycle slice, corrected route-refresh metadata adoption, and provider-only live repair/transition metrics are implemented in the task worktree with focused and fast-suite validation passing; operator current-RID proof narrowed the remaining live gap to running `task` rows where upstream still exposes only provider/top-level metadata and no authoritative child-session id
 - Last updated: 2026-06-11
 - Current confidence: high that OpenCode's deterministic live timing path is `message.part.updated` on the parent `task` tool part after `ctx.metadata(...)` writes `state.metadata.sessionId`, high from focused fake-server proof that OCA accepts either that SSE update or later persisted `session.messages` route refresh metadata without non-deterministic fallback, and high from 1.17.x source/release review that OpenCode `v1.17.0`-`v1.17.3` does not obviously change/fix this metadata timing contract
-- Next action: choose whether to keep fail-closed behavior until upstream authoritative metadata appears, pursue/update the custom sidecar with an upstream/source fix, or explicitly authorize a narrow provisional 1:1 orphan fallback for the live provider-only gap; no order/title/agent/count/parent-only/`/children` source-id-first fallback is approved
+- Next action: if further proof is desired before choosing fail-closed/custom-sidecar-fix/provisional-fallback behavior, add the documented upstream/custom-sidecar diagnostic trace and surface it through DebugHost Task Truth Copy JSON so the operator can reproduce and paste one redacted capture; no order/title/agent/count/parent-only/`/children` source-id-first fallback is approved
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -125,6 +125,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-11: Metrics/fix validation passed: focused runtime transition/repair tests `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ProviderOnlyLiveTaskPartQueues|FullyQualifiedName~RouteRefreshTaskMetadata|FullyQualifiedName~RouteRefreshMismatched" -m:1` (Passed: 4, Failed: 0, Skipped: 0), focused DebugHost task-truth tests `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~TaskTruth" -m:1` (Passed: 8, Failed: 0, Skipped: 0), fast suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (Passed: 1345, Failed: 0), `git diff --check`, conflict scan, and stale transition-log wording scan. An earlier fast-suite attempt before the repair trigger timed out at 120 seconds while already through Core/Runtime/Controls/DebugHost; the rerun with a longer timeout passed.
 - 2026-06-11: Operator live capture after the repair/transition-log lane showed route repair firing while tasks were still running and two of three concurrent running task rows bound/clickable. The remaining broken row repeatedly had provider/top-level metadata present but no `state.metadata.sessionId`/`sessionID`, no authoritative child id, and an orphan child session under the same parent, proving the remaining gap is not a control render/update problem and not a missed route refresh when upstream route/SSE data still lacks authoritative task metadata for that row.
 - 2026-06-11: Online/source review of upstream OpenCode `v1.17.0` through `v1.17.3` found no release-note claim for task child-session metadata timing. `v1.17.3` `packages/opencode/src/tool/task.ts` still creates metadata with `parentSessionId`/`sessionId` and calls `ctx.metadata(...)` before child prompt execution, `packages/opencode/src/session/prompt.ts` still writes that value into the parent task part state and preserves it on cancellation/error/completion, and upstream tests still assert running `task`/subtask rows have `tool.state.metadata.sessionId`. The visible UI/App code still primarily links from `state.metadata.sessionId`, with App-local best-effort fallback outside OCA's approved authority model. Conclusion: upgrading to official 1.17.x alone is not evidence of a fix for rows where upstream omits authoritative metadata while running.
+- 2026-06-11: Read-only upstream source trace found a concrete silent-drop candidate in the normal model-generated tool path: `TaskTool.execute` calls `ctx.metadata(...)`, `SessionTools.resolve` implements that by calling `processor.updateToolCall(toolCallId, ...)`, and `SessionProcessor.updateToolCall` returns `undefined` without publishing a part update if `ctx.toolcalls[toolCallId]` has not yet been registered by `ensureToolCall`. This exactly matches the observed provider/top-level-metadata-only shape when the later `tool-call` update records provider metadata but has no preserved task `state.metadata.sessionId`. This is high-confidence source evidence, but exact live-row causality still requires targeted upstream/custom-sidecar diagnostics.
 
 ## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
 
@@ -214,6 +215,68 @@ This section records the follow-up investigation requested after the post-fix li
   - `packages/app/src/pages/session/message-timeline.tsx:118-124` also uses parent task part `state.metadata.sessionId` to find the parent task description for a child-session page.
   - `packages/app/src/context/directory-sync.ts:300-346` stores `session.messages` route results as the catch-up/bootstrap path.
 - Upstream clients therefore make existing visible task rows deterministic by accepting a later parent `message.part.updated` event or a later persisted message refresh that contains the same `state.metadata.sessionId`. They do not require the child id to be present in the first provider/tool-call update, and the primary path does not use `/children` as source-id authority.
+
+### Upstream Metadata Drop Candidate And Proof Plan
+
+This section records the planned proof strategy only. It does not implement upstream/custom-sidecar changes, diagnostics, tests, or live validation.
+
+#### Source-Level Drop Candidate
+
+- Normal model-generated task tools use `packages/opencode/src/session/tools.ts:45-66` for `ctx.metadata(...)` rather than the direct subtask helper path in `packages/opencode/src/session/prompt.ts`.
+- `ctx.metadata(...)` calls `input.processor.updateToolCall(options.toolCallId, ...)` and expects the processor to update the running/pending parent tool part with `state.metadata.sessionId`.
+- `packages/opencode/src/session/processor.ts:177-198` implements `updateToolCall` by first reading `ctx.toolcalls[toolCallID]`. If the tool call has not yet been registered, `readToolCall` returns `undefined`, `updateToolCall` returns `undefined`, and no `Session.updatePart` / `message.part.updated` event is published.
+- `packages/opencode/src/session/processor.ts:300-350` registers tool calls in `ensureToolCall(...)`, which is reached from provider stream events such as `tool-input-start`, `tool-input-end`, or `tool-call`.
+- Therefore the race is: AI SDK starts executing the `task` tool and `TaskTool.execute` calls `ctx.metadata(...)` before the processor has registered the `toolCallId`; the task child-session metadata update is silently dropped. A later `tool-call` handler can still write top-level provider metadata (`part.metadata`) while `state.metadata.sessionId` remains absent.
+- This source-level behavior matches the live Task Truth shape for the broken row: repeated route/SSE observations showed provider/top-level metadata present, no `state.metadata.sessionId`/`sessionID`, no authoritative child id, and an orphan child session under the same parent.
+- This is high-confidence source evidence, not yet courtroom proof for the exact live row. Proof requires a targeted trace showing the actual failed row took the `updateToolCall` miss path.
+
+#### Why CLI/App Can Appear Fine Without Proving Metadata Was Received
+
+- TUI and run-mode clients do consume `state.metadata.sessionId` when it is present.
+- App/Desktop also has a best-effort task-session fallback in `packages/ui/src/components/message-part.tsx:486-500` / `1789-1818` that can infer from parent session, description/title, agent, and newest matching child. That fallback is outside OCA's approved authoritative model.
+- TUI session commands also navigate among child sessions by child-session list membership (`packages/opencode/src/cli/cmd/tui/routes/session/index.tsx:194-199` and `440-454`), independent of a specific task-row-to-child binding.
+- Therefore "CLI works" is not by itself proof that the parent task row received authoritative `state.metadata.sessionId`; it may be using a child-list navigation path or UI-local fallback.
+
+#### Targeted Upstream/Custom-Sidecar Diagnostic Points
+
+Add only bounded, redacted, development-only diagnostics at these points in a future implementation slice:
+
+1. `TaskTool.execute` before and after `ctx.metadata(...)`: record `task.metadata.publish.attempted` / `task.metadata.publish.completed`, tool-call token, parent-session token, child-session token, and whether task metadata contains a child id.
+2. `SessionTools.resolve` `ctx.metadata` callback: record whether `processor.updateToolCall(...)` returned an updated part or `undefined`; if `undefined`, record `task.metadata.update.no-registered-toolcall`.
+3. `SessionProcessor.updateToolCall`: record `processor.updateToolCall.miss` when `readToolCall(toolCallID)` returns missing, and `processor.updateToolCall.success` when it updates a part. Include only tokenized ids and small counts, not raw known key lists unless tokenized and bounded.
+4. `SessionProcessor.ensureToolCall`: record `processor.ensureToolCall.created` / `processor.ensureToolCall.existing` and the event source that reached it (`tool-input-start`, `tool-input-end`, or `tool-call`) if practical.
+5. `SessionProcessor` `tool-call` handler before/after the running-state update: record `processor.tool-call.running-update`, whether existing `state.metadata.sessionId` was present, and whether provider/top-level metadata was written.
+6. Existing OCA runtime/Task Truth receive points: keep recording `sse.message.part.updated`, `route.session.messages`, route metadata adoption, and published `SessionBoundTasks` outcomes so the same capture distinguishes upstream miss from OCA parse/merge loss.
+
+#### Expected Proof Patterns
+
+- Upstream race proven if one failed row shows this sequence in one capture-local token stream:
+  1. `task.metadata.publish.attempted` with child token present.
+  2. `processor.updateToolCall.miss` for the same tool-call token.
+  3. `task.metadata.update.no-registered-toolcall` for the same tool-call token.
+  4. `processor.ensureToolCall.created` later for the same tool-call token.
+  5. `processor.tool-call.running-update` later with `stateMetadataChildPresent=false` and `topLevelProviderMetadataPresent=true`.
+  6. OCA `sse.message.part.updated` / `route.session.messages` observations for that row continue to report no authoritative child id.
+- Upstream race disproven if `ctx.metadata` succeeds for the failed row and the resulting part contains `state.metadata.sessionId`; then the drop is later, likely projection, route serialization, SSE filtering, OCA parsing, or OCA merge.
+- OCA parse/merge bug proven if route/SSE observations include authoritative `state.metadata.sessionId` for the row while `ChildTaskLifecycles` / `SessionBoundTasks` remain absent.
+
+#### DebugHost Operator Workflow Requirement
+
+- The future diagnostics must be readable from the already implemented DebugHost Task Truth path so the operator does not dig through Bun logs, SQLite, hidden caches, temp files, or sidecar stdout.
+- Preferred operator workflow:
+  1. Run DebugHost from the task worktree/current diagnostics build.
+  2. Reproduce the multi-running-task scenario.
+  3. Click `Copy Task Truth JSON`.
+  4. Paste the copied JSON into the agent conversation.
+- Surface the upstream trace in Task Truth as a bounded redacted section, for example `upstreamTaskMetadataTrace`, or as a clearly typed extension to `transitionLog` if that keeps the schema smaller.
+- The capture must use pass-scoped opaque tokens and default redaction: no prompts, full outputs, tool inputs, headers, credentials, env vars, raw ids, provider/model/account values, raw payloads, file paths, or raw metadata values.
+- Keep row counts bounded, preserve first/last decisive transitions per task key where possible, and include watermarks/dropped-count summaries when high-volume streams would otherwise evict the decisive miss.
+
+#### Likely Upstream Fix Shape If Proven
+
+- Make task metadata publication monotonic by buffering metadata updates keyed by `toolCallId` when `updateToolCall` misses, then applying the pending metadata inside `ensureToolCall` when the part is created/registered.
+- Alternatively create/register the tool call before invoking the AI SDK tool execution path so `ctx.metadata` cannot run before a target part exists.
+- Do not fix this by OCA guessing from `/children`, order, title, agent, count, parent-only membership, or provider ids unless a separate product decision explicitly accepts a provenance-tagged provisional fallback.
 
 ### OCA Timing Gap Found By Source Investigation
 
@@ -998,6 +1061,8 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Metrics/fix lane: ran focused runtime and DebugHost task-truth tests, reran the fast solution suite with a longer timeout after the first timeout, and recorded validation results.
 - [x] Recorded operator live proof after the repair/transition-log lane showing route repair runs while tasks are active, two of three running tasks bind, and the remaining provider-only row lacks authoritative `state.metadata.sessionId`/`sessionID` in repeated route/SSE observations.
 - [x] Completed online/source review of OpenCode `v1.17.0` through `v1.17.3` release notes and relevant `task.ts`/`prompt.ts`/UI source paths; no evidence found that official 1.17.x alone fixes authoritative running-task child-session metadata omission.
+- [x] Read-only upstream source trace identified the concrete silent-drop candidate where `TaskTool.execute` metadata publication can call `processor.updateToolCall` before `ensureToolCall` registers the tool call, causing the metadata update to return `undefined` without publishing `message.part.updated`.
+- [x] Documented the future upstream/custom-sidecar diagnostic proof plan, required DebugHost Task Truth copy/export workflow, expected proof/disproof patterns, and likely upstream fix shape without implementing diagnostics or changing product behavior.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -1028,3 +1093,5 @@ Do not use this section as the next implementation plan except as historical con
 - This review-fix lane did not stage, commit, push, merge, create branches/worktrees, run the fast suite, run live sidecar proof, or launch GUI/app validation.
 - OpenCode 1.17.x online/source review is evidence only, not an implemented sidecar update or runtime proof. It found no approved replacement for OCA's fail-closed rule when a running `task` row lacks authoritative `state.metadata.sessionId`/`sessionID`.
 - A human/product decision is now required before adding any provisional fallback. The only candidate discussed so far is a tightly scoped, provenance-tagged 1:1 fallback for exactly one unbound active task plus exactly one orphan child under the same parent, replaced by authoritative metadata if it later arrives; this fallback is not approved by the current plan.
+- Upstream/custom-sidecar diagnostics are planned but not implemented in this docs-only update. Exact live-row causality remains unproven until a future diagnostic slice surfaces the upstream trace through DebugHost Task Truth and the operator provides a fresh copied JSON capture.
+- The planned upstream trace must remain redacted and easy for the operator to provide through `Copy Task Truth JSON`; it must not require manual log-file, SQLite, cache, or sidecar stdout spelunking.
