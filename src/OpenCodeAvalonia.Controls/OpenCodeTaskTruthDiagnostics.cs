@@ -47,6 +47,7 @@ internal sealed record OpenCodeTaskTruthDiagnosticSnapshot(
     OpenCodeTaskTruthControlProjectionFacts ControlProjection,
     OpenCodeTaskTruthViewProjectionFacts ViewProjection,
     IReadOnlyList<OpenCodeTaskTruthJoinRow> JoinMatrix,
+    IReadOnlyList<OpenCodeTaskTruthMetadataTransitionFact> TransitionLog,
     IReadOnlyList<string> Limitations);
 
 internal sealed record OpenCodeTaskTruthDiagnosticEnvelope(
@@ -234,6 +235,26 @@ internal sealed record OpenCodeTaskTruthJoinRow(
     string FirstDropLayer,
     IReadOnlyList<string> DropReasons);
 
+internal sealed record OpenCodeTaskTruthMetadataTransitionFact(
+    int Index,
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    string Source,
+    string Action,
+    string? MessageToken,
+    string? PartToken,
+    string? ToolCallToken,
+    string? Status,
+    bool IsTaskTool,
+    bool StateMetadataPresent,
+    bool TopLevelMetadataPresent,
+    bool StateMetadataChildSessionPresent,
+    bool TopLevelMetadataChildSessionPresent,
+    bool AuthoritativeChildSessionPresent,
+    string? ChildSessionToken,
+    string? ParentSessionToken,
+    string TerminalReason);
+
 internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
 {
     private const string SchemaVersion = "opencode-avalonia.task-truth.v1";
@@ -260,12 +281,13 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         var joinMatrix = BuildJoinMatrix(taskToolParts, toolActivities, capabilityChildren, lifecycleCandidates, projectionDecisions, normalizationGroups, published, viewProjection);
         var lifecycleGroups = BuildLifecycleGroups(lifecycleCandidates);
         var runtimeAvailable = session is OpenCodeRuntimeSession;
+        var transitionLog = BuildTransitionLog(session, tokens, boundedHistoryLimit);
         var activeChipCount = viewProjection.ActiveChips.Count;
         var transcriptTaskDetailCount = viewProjection.TranscriptTaskDetails.Count;
         var limitations = new List<string>
         {
             "capture-current-state-only; no /children refresh is triggered by task-truth diagnostics",
-            "append-only T0-T6 transition log is not retained in this slice; use repeated latest/export captures with the same DebugHost process token map",
+            "task metadata transition log is bounded and redacted; it records metadata presence/timing but not prompts, paths, raw payloads, or tool input/output",
         };
 
         taskToolParts = LimitRows(
@@ -335,6 +357,12 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             static row => !string.Equals(row.FirstDropLayer, "none", StringComparison.Ordinal),
             nameof(OpenCodeTaskTruthDiagnosticSnapshot.JoinMatrix),
             limitations);
+        transitionLog = LimitRows(
+            transitionLog,
+            boundedHistoryLimit,
+            static row => !row.AuthoritativeChildSessionPresent,
+            nameof(OpenCodeTaskTruthDiagnosticSnapshot.TransitionLog),
+            limitations);
 
         if (!runtimeAvailable)
         {
@@ -390,7 +418,41 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             new OpenCodeTaskTruthControlProjectionFacts(projectionDecisions, normalizationGroups, published),
             viewProjection,
             joinMatrix,
+            transitionLog,
             limitations);
+    }
+
+    private static IReadOnlyList<OpenCodeTaskTruthMetadataTransitionFact> BuildTransitionLog(
+        IOpenCodeSession session,
+        OpenCodeTaskTruthDiagnosticTokenMap tokens,
+        int historyLimit)
+    {
+        if (session is not OpenCodeRuntimeSession runtime)
+        {
+            return Array.Empty<OpenCodeTaskTruthMetadataTransitionFact>();
+        }
+
+        return runtime.ExportTaskMetadataTransitions(historyLimit)
+            .Select((transition, index) => new OpenCodeTaskTruthMetadataTransitionFact(
+                index,
+                transition.Sequence,
+                transition.TimestampUtc,
+                transition.Source,
+                transition.Action,
+                tokens.Get("message", transition.MessageId),
+                tokens.Get("part", transition.PartId),
+                tokens.Get("toolCall", transition.ToolCallId),
+                transition.Status,
+                transition.IsTaskTool,
+                transition.StateMetadataPresent,
+                transition.TopLevelMetadataPresent,
+                transition.StateMetadataChildSessionPresent,
+                transition.TopLevelMetadataChildSessionPresent,
+                transition.AuthoritativeChildSessionPresent,
+                tokens.Get("childSession", transition.ChildSessionId),
+                tokens.Get("session", transition.ParentSessionId),
+                transition.TerminalReason))
+            .ToArray();
     }
 
     private static IReadOnlyList<OpenCodeTaskTruthToolPartFact> BuildTaskToolParts(IReadOnlyList<OpenCodeMessage> messages, OpenCodeTaskTruthDiagnosticTokenMap tokens)

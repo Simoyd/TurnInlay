@@ -668,6 +668,14 @@ public sealed class OpenCodeRuntimeSessionTests
             () => session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()).Count(part => part.ToolName == "task") == 2,
             TimeSpan.FromSeconds(3));
         Assert.Empty(session.ChildTaskLifecycles);
+        Assert.Contains(
+            session.ExportTaskMetadataTransitions(50),
+            transition => transition.Source == "sse.message.part.updated"
+                && transition.ToolCallId == "call-task-lower"
+                && transition.StateMetadataPresent
+                && !transition.StateMetadataChildSessionPresent
+                && !transition.AuthoritativeChildSessionPresent
+                && transition.TerminalReason == "task-metadata.present-without-authoritative-child");
 
         var messageRequestsBeforeDiff = server.CountRequests($"/session/{session.SessionId}/message");
         server.SetChildrenPayload(new object[]
@@ -693,6 +701,81 @@ public sealed class OpenCodeRuntimeSessionTests
         AssertTaskLifecycle(session.ChildTaskLifecycles, session.SessionId, "msg-task", "call-task-upper", "child-upper");
         AssertChildSessionReference(session.Capabilities.ChildSessions, session.SessionId, "msg-task", "call-task-lower", "child-lower");
         AssertChildSessionReference(session.Capabilities.ChildSessions, session.SessionId, "msg-task", "call-task-upper", "child-upper");
+        var transitions = session.ExportTaskMetadataTransitions(100);
+        Assert.Contains(
+            transitions,
+            transition => transition.Source == "route.session.messages"
+                && transition.ToolCallId == "call-task-lower"
+                && transition.StateMetadataPresent
+                && transition.StateMetadataChildSessionPresent
+                && transition.AuthoritativeChildSessionPresent
+                && transition.ChildSessionId == "child-lower");
+        Assert.Contains(
+            transitions,
+            transition => transition.Source == "refresh.merge"
+                && transition.Action == "route-metadata-adopted"
+                && transition.ToolCallId == "call-task-upper"
+                && transition.AuthoritativeChildSessionPresent
+                && transition.ChildSessionId == "child-upper");
+    }
+
+    [Fact]
+    public async Task ProviderOnlyLiveTaskPartQueuesRouteMetadataRepairWhileRunning()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn one subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+
+        server.SetChildrenPayload(new object[]
+        {
+            new { id = "child-lower", parentSessionId = session.SessionId, title = "Child lower route row" },
+        });
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn one subagent"),
+            CreateAssistantMessageWithMixedTaskMetadataParts("msg-task", "msg-user", session.SessionId),
+        ]);
+        var messageRequestsBeforeTaskPart = server.CountRequests($"/session/{session.SessionId}/message");
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-lower",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-lower",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Provider-only subagent lower",
+                    metadata = new
+                    {
+                        openai = new { itemId = "provider-row-lower" },
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.ChildTaskLifecycles.Any(lifecycle => lifecycle.ChildSession.SessionId == "child-lower"),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/message") > messageRequestsBeforeTaskPart);
+        AssertTaskLifecycle(session.ChildTaskLifecycles, session.SessionId, "msg-task", "call-task-lower", "child-lower");
+        Assert.Contains(
+            session.ExportTaskMetadataTransitions(100),
+            transition => transition.Source == "route.session.messages"
+                && transition.ToolCallId == "call-task-lower"
+                && transition.AuthoritativeChildSessionPresent
+                && transition.ChildSessionId == "child-lower");
     }
 
     [Fact]
@@ -851,6 +934,14 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Empty(session.ChildTaskLifecycles);
         Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, "child-mismatch", StringComparison.Ordinal));
         Assert.DoesNotContain(session.Capabilities.ChildSessions, reference => string.Equals(reference.SessionId, session.SessionId, StringComparison.Ordinal));
+        Assert.Contains(
+            session.ExportTaskMetadataTransitions(100),
+            transition => transition.Source == "route.session.messages"
+                && transition.ToolCallId == "call-task-mismatch"
+                && transition.StateMetadataPresent
+                && transition.StateMetadataChildSessionPresent
+                && !transition.AuthoritativeChildSessionPresent
+                && transition.TerminalReason == "task-metadata.present-without-authoritative-child");
 
         var toolParts = session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()).ToArray();
         var mismatchTool = Assert.Single(toolParts.Where(part => part.CallId == "call-task-mismatch"));

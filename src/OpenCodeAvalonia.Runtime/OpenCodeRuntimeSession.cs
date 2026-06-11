@@ -51,6 +51,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
     private const int MaxDiagnosticEvents = 500;
     private const int MaxDiagnosticRefreshes = 300;
+    private const int MaxTaskMetadataTransitions = 500;
     private const int MaxStoredRawPayloadChars = 4000;
     private const int MaxRuntimeOwnedErrorTextChars = 2000;
     private const int RuntimeTerminalPromptRowsSchemaVersion = 1;
@@ -99,6 +100,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
     private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
+    private readonly Queue<OpenCodeRuntimeTaskMetadataTransition> _taskMetadataTransitions = new();
     private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
     private OpenCodeSidecarLease? _serverLease;
@@ -572,6 +574,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _diagnosticRefreshes
                     .TakeLast(historyLimit)
                     .ToArray());
+        }
+    }
+
+    internal IReadOnlyList<OpenCodeRuntimeTaskMetadataTransition> ExportTaskMetadataTransitions(int historyLimit = 300)
+    {
+        historyLimit = Math.Clamp(historyLimit, 0, MaxTaskMetadataTransitions);
+        lock (_diagnosticSync)
+        {
+            return _taskMetadataTransitions.TakeLast(historyLimit).ToArray();
         }
     }
 
@@ -3701,6 +3712,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var afterAssistantLength = 0;
         var afterReasoningLength = 0;
         var publishState = false;
+        var queueTaskMetadataRepair = false;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         var activeSubmittedPromptPartApplied = false;
         try
@@ -3744,6 +3756,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     return false;
                 }
+
+                RecordTaskMetadataTransitionFromPartElement(
+                    "sse.message.part.updated",
+                    "part-updated",
+                    messageId,
+                    partId,
+                    partElement);
+                queueTaskMetadataRepair = ShouldQueueMissingTaskMetadataRepair(part);
 
                 var parts = message.Parts.ToList();
                 var partIds = GetLivePartIds(message.Id, parts.Count);
@@ -3790,6 +3810,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         NotifyChanged(changeKind);
+        if (queueTaskMetadataRepair)
+        {
+            QueueRefresh(
+                OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities,
+                "task-metadata-missing",
+                CreateChildLifecycleReconcilePlan());
+        }
+
         return true;
     }
 
@@ -7941,6 +7969,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase);
     }
 
+    private bool ShouldQueueMissingTaskMetadataRepair(OpenCodeMessagePart part)
+    {
+        return part is OpenCodeToolMessagePart toolPart
+            && IsTaskToolPart(toolPart)
+            && IsActiveToolStatus(toolPart.Status)
+            && !TryGetTaskToolMetadataIdentity(toolPart, SessionId, out _, out _);
+    }
+
+    private static bool IsActiveToolStatus(OpenCodeToolStatus status)
+    {
+        return status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
+    }
+
     private static bool TryGetTaskToolMetadataIdentity(
         OpenCodeToolMessagePart toolPart,
         string? expectedParentSessionId,
@@ -8009,6 +8050,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         details["metadata"] = metadataText;
         mergedTool = liveTool with { Details = new ReadOnlyDictionary<string, string>(details) };
+        RecordTaskMetadataTransitionFromParsedToolPart(
+            "refresh.merge",
+            "route-metadata-adopted",
+            null,
+            null,
+            mergedTool);
         return true;
     }
 
@@ -8077,6 +8124,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var parsed = ParseMessageWithPartIds(item);
             messages.Add(parsed.Message);
             partIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
+            if (item.TryGetProperty("parts", out var partsElement) && partsElement.ValueKind == JsonValueKind.Array)
+            {
+                var partIndex = 0;
+                foreach (var partElement in partsElement.EnumerateArray())
+                {
+                    var partId = partIndex < parsed.PartIds.Count
+                        ? parsed.PartIds[partIndex]
+                        : partIndex.ToString(CultureInfo.InvariantCulture);
+                    RecordTaskMetadataTransitionFromPartElement(
+                        "route.session.messages",
+                        "message-loaded",
+                        parsed.Message.Id,
+                        partId,
+                        partElement);
+                    partIndex++;
+                }
+            }
         }
 
         return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);

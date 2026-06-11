@@ -174,6 +174,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "transcript-tool" && chip.CanOpenChildSession && chip.TerminalReason == "chip.target-found");
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "tool-activities-fallback" && chip.TerminalReason == "chip.fallback-no-source-message");
             Assert.Contains(first.ViewProjection.TranscriptTaskDetails, detail => detail.CanOpenChildSession && detail.TerminalReason == "decoration.target-set");
+            Assert.Empty(first.TransitionLog);
             var acceptedTool = first.RuntimeSources.TaskToolParts.Single(row => row.TerminalReason == "raw.accepted-task-tool" && row.IsActive && first.RuntimeSources.ToolActivities.Any(activity => activity.ToolCallToken == row.ToolCallToken));
             var acceptedJoin = first.JoinMatrix.Single(row => row.SourceMessageToken == acceptedTool.MessageToken && row.SourceToolCallToken == acceptedTool.ToolCallToken);
             Assert.Equal("none", acceptedJoin.FirstDropLayer);
@@ -256,6 +257,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         Assert.True(snapshot.ViewProjection.ActiveChips.Count <= 1);
         Assert.True(snapshot.ViewProjection.TranscriptTaskDetails.Count <= 1);
         Assert.True(snapshot.JoinMatrix.Count <= 1);
+        Assert.True(snapshot.TransitionLog.Count <= 1);
         Assert.Contains(snapshot.Limitations, limitation => limitation.StartsWith("historyLimit applied to ", StringComparison.Ordinal));
     }
 
