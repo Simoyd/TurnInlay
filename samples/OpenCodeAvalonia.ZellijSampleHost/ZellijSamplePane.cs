@@ -128,6 +128,10 @@ public sealed class ZellijSamplePane
 
     internal bool IsControlledSubagentNavigationPane { get; set; }
 
+    internal string? ControlledSubagentSourcePaneId { get; set; }
+
+    internal bool AllowsControlledSubagentNavigationReclassification { get; set; }
+
     public bool IsSubagentSlot => !string.IsNullOrWhiteSpace(SubagentSourcePaneId) && SubagentSlotIndex is not null;
 
     internal Button? CurrentCloseButton { get; set; }

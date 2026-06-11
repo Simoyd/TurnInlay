@@ -1328,6 +1328,39 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ParentControlRoutesChildQuestionThroughHostBridgeAndRepliesToRoutedRequest()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildQuestion("session-parent-question", "session-child-question", "question-routed-bridge");
+            var bridge = new FakeHostBridge();
+            var control = new OpenCodeControl
+            {
+                HostBridge = bridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            window.Show();
+
+            var request = await bridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-routed-bridge", request.RequestId);
+            Assert.Equal("session-child-question", request.SessionId);
+
+            bridge.CompleteQuestion(new OpenCodeQuestionResponse("question-routed-bridge", [["continue"]]));
+            await WaitUntilAsync(() => session.LastRoutedQuestionResponse is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("question-routed-bridge", session.LastRoutedQuestionResponse!.RequestId);
+            Assert.Null(session.LastQuestionResponse);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MonitorInteractionModeToggleClearsPendingMutationAffordances()
     {
         await _session.Dispatch(async () =>

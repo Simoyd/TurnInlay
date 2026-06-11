@@ -327,8 +327,12 @@ public partial class OpenCodeControl
             }
 
             var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
-            if (request is not null
-                && OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
+            if (request is null || !string.Equals(request.RequestId, response.RequestId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
                 && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
                 await routedSession.RespondToRoutedQuestionAsync(request, response).ConfigureAwait(false);

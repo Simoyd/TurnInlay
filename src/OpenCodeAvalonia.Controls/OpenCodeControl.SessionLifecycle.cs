@@ -349,7 +349,7 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            PublishPendingInteractionStateIfChanged(activeSession.PendingApproval, activeSession.PendingQuestion, force: false);
+            PublishPendingInteractionStateIfChanged(activeSession, force: false);
 
             var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
             var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
@@ -375,7 +375,7 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PublishPendingInteractionStateIfChanged(activeSession.PendingApproval, activeSession.PendingQuestion, force: false);
+            PublishPendingInteractionStateIfChanged(activeSession, force: false);
 
             var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
             var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
@@ -416,6 +416,14 @@ public partial class OpenCodeControl
         _lastPublishedHasPendingApprovalRequest = hasApproval;
         _lastPublishedHasPendingQuestionRequest = hasQuestion;
         RaiseOnUiThread(PendingInteractionStateChanged, new OpenCodePendingInteractionStateChangedEventArgs(hasApproval, hasQuestion));
+    }
+
+    private void PublishPendingInteractionStateIfChanged(IOpenCodeSession session, bool force)
+    {
+        PublishPendingInteractionStateIfChanged(
+            OpenCodeControlSubmissionRules.ResolvePendingApproval(session),
+            OpenCodeControlSubmissionRules.ResolvePendingQuestion(session),
+            force);
     }
 
     private void UpdateRecordedUserMessageState(IReadOnlyList<OpenCodeMessage> messages)
@@ -478,12 +486,12 @@ public partial class OpenCodeControl
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Approval))
         {
-            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.State;
+            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
         }
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Question))
         {
-            scope |= OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
+            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
         }
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.ToolActivity))

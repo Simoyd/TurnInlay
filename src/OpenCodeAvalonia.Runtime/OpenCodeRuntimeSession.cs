@@ -549,16 +549,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         get
         {
-            if (PendingApproval is not null)
-            {
-                return PendingApproval;
-            }
-
-            if (PendingQuestion is not null)
-            {
-                return null;
-            }
-
             var routed = ResolveFirstRoutedChildPendingInteraction();
             return routed?.Kind == RuntimeRoutedPendingKind.Approval
                 ? _liveRoutedChildPendingApprovals.FirstOrDefault(request => RoutedPendingInteractionMatches(routed.Value, request))
@@ -570,16 +560,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         get
         {
-            if (PendingApproval is not null)
-            {
-                return null;
-            }
-
-            if (PendingQuestion is not null)
-            {
-                return PendingQuestion;
-            }
-
             var routed = ResolveFirstRoutedChildPendingInteraction();
             return routed?.Kind == RuntimeRoutedPendingKind.Question
                 ? _liveRoutedChildPendingQuestions.FirstOrDefault(request => RoutedPendingInteractionMatches(routed.Value, request))
@@ -6482,7 +6462,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Approval))
                 {
-                    approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken), routeSummaries, static result => result.Active is null ? 0 : 1);
+                    approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken, refreshStartedOperatorStateRevision), routeSummaries, static result => result.Active is null ? 0 : 1);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Question))
@@ -7037,17 +7017,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task TryApplyOperatorSafetyRoutesImmediatelyAsync(CancellationToken cancellationToken)
     {
-        if (!HasActiveSession)
+        string sessionId;
+        long refreshGeneration;
+        long refreshStartedOperatorStateRevision;
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return;
+            if (!HasActiveSession)
+            {
+                return;
+            }
+
+            sessionId = SessionId;
+            refreshGeneration = _refreshGeneration;
+            refreshStartedOperatorStateRevision = _operatorStateRevision;
+        }
+        finally
+        {
+            _stateLock.Release();
         }
 
-        var sessionId = SessionId;
-        var refreshGeneration = _refreshGeneration;
         try
         {
             var statusTask = LoadSessionStatusAsync(cancellationToken);
-            var approvalTask = LoadPendingApprovalAsync(cancellationToken);
+            var approvalTask = LoadPendingApprovalAsync(cancellationToken, refreshStartedOperatorStateRevision);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
             await Task.WhenAll(statusTask, approvalTask, questionTask).ConfigureAwait(false);
 
@@ -7057,7 +7050,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (!string.Equals(SessionId, sessionId, StringComparison.Ordinal) || _refreshGeneration != refreshGeneration)
+                if (!string.Equals(SessionId, sessionId, StringComparison.Ordinal)
+                    || _refreshGeneration != refreshGeneration
+                    || _operatorStateRevision != refreshStartedOperatorStateRevision)
                 {
                     return;
                 }
@@ -9406,7 +9401,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .ToReadOnly();
     }
 
-    private async Task<PendingApprovalLoadResult> LoadPendingApprovalAsync(CancellationToken cancellationToken)
+    private async Task<PendingApprovalLoadResult> LoadPendingApprovalAsync(
+        CancellationToken cancellationToken,
+        long? expectedOperatorStateRevision = null)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/permission", null, cancellationToken).ConfigureAwait(false);
         var requests = new List<OpenCodeApprovalRequest>();
@@ -9459,7 +9456,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         foreach (var request in requestsToReuse)
         {
-            if (!await TryReusePersistedAlwaysApprovalAsync(request, cancellationToken).ConfigureAwait(false))
+            if (!await TryReusePersistedAlwaysApprovalAsync(request, expectedOperatorStateRevision, cancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
@@ -9474,9 +9471,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return new PendingApprovalLoadResult(activeRequest, requests.ToReadOnly());
     }
 
-    private async Task<bool> TryReusePersistedAlwaysApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken)
+    private async Task<bool> TryReusePersistedAlwaysApprovalAsync(
+        OpenCodeApprovalRequest request,
+        long? expectedOperatorStateRevision,
+        CancellationToken cancellationToken)
     {
-        if (!IsSafePendingApprovalForReuse(request))
+        if (!IsSafePendingApprovalForReuse(request)
+            || !IsCurrentOperatorStateRevision(expectedOperatorStateRevision))
         {
             return false;
         }
@@ -9484,6 +9485,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var records = await LoadApprovalHistoryRecordsAsync(request.SessionId, cancellationToken).ConfigureAwait(false);
         var matchingGrant = records.LastOrDefault(record => IsReusableAlwaysApprovalGrant(record, request));
         if (matchingGrant is null)
+        {
+            return false;
+        }
+
+        if (!IsCurrentOperatorStateRevision(expectedOperatorStateRevision)
+            || !IsStillSafePendingApprovalForReuse(request))
         {
             return false;
         }
@@ -9513,6 +9520,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 $"Automatically reused matching session grant from {matchingGrant.RequestId}"),
             cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    private bool IsCurrentOperatorStateRevision(long? expectedOperatorStateRevision)
+    {
+        return expectedOperatorStateRevision is null
+            || Volatile.Read(ref _operatorStateRevision) == expectedOperatorStateRevision.Value;
+    }
+
+    private bool IsStillSafePendingApprovalForReuse(OpenCodeApprovalRequest request)
+    {
+        return string.Equals(request.SessionId, SessionId, StringComparison.Ordinal)
+            || SelectSafeRoutedChildApprovals([request]).Any(candidate => SameRoutedApprovalRequest(candidate, request));
     }
 
     private static bool IsReusableAlwaysApprovalGrant(OpenCodeApprovalHistoryRecord record, OpenCodeApprovalRequest request)

@@ -250,9 +250,9 @@ console.log("markdown");
 
         public OpenCodeQuestionRequest? RoutedChildQuestion { get; private set; }
 
-        public OpenCodeApprovalRequest? RoutedPendingApproval => RoutedChildApproval ?? PendingApproval;
+        public OpenCodeApprovalRequest? RoutedPendingApproval => RoutedChildApproval;
 
-        public OpenCodeQuestionRequest? RoutedPendingQuestion => RoutedChildQuestion ?? PendingQuestion;
+        public OpenCodeQuestionRequest? RoutedPendingQuestion => RoutedChildQuestion;
 
         public static FakeSession CreateBaseline()
         {
@@ -956,6 +956,66 @@ var value = {index};
                 SupportsDiagnostics = true,
                 SupportsMessageActions = true,
             };
+            return session;
+        }
+
+        public static FakeSession CreateWithRoutedChildQuestion(string parentSessionId, string childSessionId, string requestId)
+        {
+            var session = CreateReady(parentSessionId);
+            session.RoutedChildQuestion = new OpenCodeQuestionRequest(
+                requestId,
+                childSessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-child-question",
+                "msg-child-question");
+            session.State = OpenCodeSessionState.WaitingForApproval;
+            session.StatusText = "Waiting for input";
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsApprovalHandling = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            return session;
+        }
+
+        public static FakeSession CreateWithQuestionAndRoutedChildApproval(string parentSessionId, string childSessionId, string questionRequestId, string approvalRequestId)
+        {
+            var session = CreateWithQuestion(parentSessionId, questionRequestId);
+            session.RoutedChildApproval = new OpenCodeApprovalRequest(
+                approvalRequestId,
+                childSessionId,
+                "edit",
+                ["src/**"],
+                "call-child",
+                "msg-child",
+                new Dictionary<string, string>());
+            return session;
+        }
+
+        public static FakeSession CreateWithApprovalAndRoutedChildQuestion(string parentSessionId, string childSessionId, string approvalRequestId, string questionRequestId)
+        {
+            var session = CreateWithApproval(parentSessionId, approvalRequestId);
+            session.RoutedChildQuestion = new OpenCodeQuestionRequest(
+                questionRequestId,
+                childSessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-child-question",
+                "msg-child-question");
             return session;
         }
 

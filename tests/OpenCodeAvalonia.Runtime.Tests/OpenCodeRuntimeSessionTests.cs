@@ -1619,6 +1619,28 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RoutedPendingPropertiesExposeOnlyChildPendingWhileActivePendingStaysDirect()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-routed-separate";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-routed-separate", "call-child-routed-separate", childSessionId, session.SessionId)]);
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-parent-direct", "edit", sessionId: session.SessionId)]);
+        server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child-routed-separate", childSessionId, "call-child-question", "msg-child-question")]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Equal("perm-parent-direct", session.PendingApproval?.RequestId);
+        Assert.Null(session.PendingQuestion);
+        Assert.Null(routed.RoutedPendingApproval);
+        Assert.Equal("question-child-routed-separate", routed.RoutedPendingQuestion?.RequestId);
+    }
+
+    [Fact]
     public async Task ParentSessionDoesNotRouteAmbiguousOrBackgroundChildApproval()
     {
         using var server = new FakeOpenCodeServer();
