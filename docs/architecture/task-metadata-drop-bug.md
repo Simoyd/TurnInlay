@@ -164,7 +164,7 @@ Conclusion: this independently reproduces the same metadata-drop race in the sam
 ## What Is Not Proven
 
 - Not proven by this investigation: the runtime frequency or provider-specific reproduction rate of the bug in an unmodified official OpenCode binary. The conclusion that official upstream source contains the bug is source-level evidence, not an official-binary smoke test.
-- Not proven until implemented and tested: whether buffering/replaying missed metadata updates fixes every remaining live clickability case, though it directly targets the proven failure path.
+- Not proven until implemented and tested: whether any future upstream synchronization fix resolves every remaining live clickability case. The options below are source-level fix analysis only; no upstream fix is implemented by this note.
 
 ## Upstream Versus OCA Customization Conclusion
 
@@ -202,26 +202,138 @@ OCA customization role: additive diagnostics/custom sidecar plumbing that observ
 OCA UI/runtime role: fail-closed consumer when upstream provides no authoritative child-session metadata
 ```
 
-## Recommended Fix Shape
+## Proper Fix Options, Not Implemented
 
-Do not fix this in OCA by guessing.
+This section records source-level fix analysis only. Do not fix this in OCA by guessing, and do not treat this documentation update as an implemented upstream fix.
 
-Fix the upstream/custom-sidecar metadata publication path instead:
+### Recommended Near-Term Fix: Register Before Local Tool Execution
 
-1. In `SessionProcessor`, keep a tiny in-memory pending metadata/update map keyed by `toolCallID` inside the current processor context.
-2. If `updateToolCall(toolCallID, update)` misses, store the pending update instead of dropping it.
-3. When `ensureToolCall(...)` creates/registers that same tool call, immediately apply the pending update to the new part.
-4. Delete the pending entry after it applies.
-5. Delete stale pending entries when a tool call finishes, errors, settles, or the assistant message/run ends.
-6. Keep it in memory only, scoped to one active processor/run, with a small defensive cap.
+Best practical fix: make the parent tool row exist before any local tool execution can call `ctx.metadata(...)`.
 
-Acceptable alternate fix: ensure the tool call is registered before tool execution can call `ctx.metadata(...)`.
+In `SessionTools.resolve(...)`, OpenCode already has the exact AI SDK tool-call id (`options.toolCallId`) and the exact tool name (`item.id`) before invoking `item.execute(args, ctx)`. A proper synchronization fix is to add a narrow processor API that idempotently registers/ensures that tool call before the tool executes. Then `ctx.metadata(...)` can update an existing row instead of racing a later stream event.
 
-Non-goals:
+Why this is a real fix:
 
-- no `/children` matching fallback
-- no order/title/agent/count matching
-- no provider-id matching
-- no parent-only matching
-- no persistent cache
-- no UI workaround
+- It uses exact `toolCallId` identity, not heuristic matching.
+- It removes the proven ordering race at the source where local tool execution begins.
+- It generalizes to all tools using `ctx.metadata(...)`, including `task`, `shell`, `edit`, and `websearch`.
+- Later `tool-input-*` / `tool-call` stream events can still update the same row with input/provider metadata through idempotent processor handling.
+
+Implementation requirements for a future fix:
+
+- Add a narrow processor handle method such as `registerToolCall(...)` or expose a safe `ensureToolCall(...)` equivalent for tool-execution entry.
+- Keep registration idempotent by `toolCallId` so later stream events do not duplicate rows or V2 tool-input events.
+- Preserve later provider metadata, input, running-state, result, error, and completion behavior.
+- Add tests for both orderings: stream event first then metadata, and tool execution/metadata first then stream event.
+
+### Recommended Durable Fix: Persist Exact Child-Session Origin
+
+Best durable companion fix: when `TaskTool.execute(...)` creates or reuses the child session, persist an exact task origin link on that child session.
+
+The task tool already knows the exact tuple at child-session creation time:
+
+- parent session id
+- parent assistant message id
+- parent task tool-call id
+- child session id
+- task agent/model/background facts
+
+A proper durable link could be stored initially in typed session metadata and later promoted to a first-class schema/column shape, for example:
+
+```text
+source.type = task
+source.parentSessionId = <parent session>
+source.parentMessageId = <parent assistant message>
+source.toolCallId = <task tool call>
+```
+
+Why this is a real fix:
+
+- It gives clients an authoritative child-to-parent-task edge without title/order/agent guessing.
+- It lets `/children` become authoritative only when the child row carries the exact parent message id and tool-call id.
+- It improves restart, route bootstrap, and historical recovery even when live parent-row stream timing is imperfect.
+- It keeps OCA's fail-closed model intact: parent-only child membership still is not enough.
+
+Recommended pairing: implement this with registration-before-execution. Registration fixes live parent rows; exact child origin fixes durable cross-reference recovery.
+
+### Defensive Processor Fix: Replay Exact Pending Updates
+
+Acceptable lower-level fix: make `SessionProcessor.updateToolCall(...)` monotonic by retaining exact missed updates until the row is registered.
+
+If `updateToolCall(toolCallID, update)` misses, store the small pending update or equivalent metadata value in the current `SessionProcessor` context, keyed by exact `toolCallID`. When `ensureToolCall(...)` later creates/registers the same call id, immediately apply the pending update and delete it.
+
+Why this is real:
+
+- It uses exact `toolCallId` identity.
+- It makes the event reducer tolerant of either ordering.
+- It directly fixes the proven `updateToolCall.miss` / later `ensureToolCall.created` path.
+
+Why it is ranked below registration-before-execution:
+
+- It tolerates the race after it occurs instead of removing the source ordering problem.
+- It needs careful composition if several metadata/progress updates arrive before row registration.
+
+Guardrails for a future implementation:
+
+- Scope the pending map to one processor/run only.
+- Keep it bounded with a tiny cap.
+- Delete entries on apply, complete, fail, settle, cancel, cleanup, and run end.
+- Preserve status/input/provider metadata behavior when replaying.
+
+### AI SDK Lifecycle Hook Option
+
+AI SDK v6 documents `experimental_onToolCallStart`, called before a tool's `execute` function runs and carrying the typed tool call with `toolCallId`, tool name, and input. OpenCode currently does not use this callback.
+
+This could register the tool call before AI SDK invokes `execute`, but it is a weaker recommendation because:
+
+- the callback is experimental;
+- callback errors are documented as caught and non-disruptive, which is a poor contract for critical persistence/synchronization;
+- it couples processor state through `LLM.stream(...)` plumbing;
+- it helps the AI SDK path only unless equivalent contracts are maintained for native/custom runtimes.
+
+This option is acceptable only if OpenCode intentionally adopts AI SDK lifecycle callbacks as part of its tool runtime contract. Otherwise, prefer OpenCode-owned registration in `SessionTools.resolve(...)`.
+
+### Long-Term Architecture Option: Processor Owns Tool Execution
+
+Clean long-term fix: stop letting AI SDK execute local tools behind the processor's back. Give the provider/runtime tool schemas, let the normalized stream emit exact `tool-call` events, have `SessionProcessor` register durable state, then dispatch local tool execution and publish progress/result/error from that single owner.
+
+This is architecturally strongest because:
+
+- the processor owns one ordered tool lifecycle;
+- parent row creation, input, metadata/progress, result, error, and completion are sequenced in one place;
+- local tool execution cannot emit metadata before the processor knows the tool-call id;
+- it aligns with the newer native runtime shape where `tool-call` events are emitted before `ToolRuntime.dispatch(...)` settles local tools.
+
+Cost: this is a larger tool-runtime refactor and should not be treated as the minimal bug fix unless OpenCode is already moving tool execution ownership into the processor/event runtime.
+
+### Native Runtime Coverage Option
+
+Expanding the native `@opencode-ai/llm` runtime can avoid this race for supported providers because the native path emits provider `tool-call` events and then dispatches local tools, so the processor can observe/register the call before local execution settles. This is useful but not sufficient alone while AI SDK fallback remains active for unsupported providers/configurations.
+
+### First-Class Tool Metadata/Event Contract
+
+Long-term contract fix: formalize tool metadata/progress as first-class events keyed by exact assistant message id and tool-call id, such as `Tool.MetadataUpdated` or a richer `Tool.Progress` contract, instead of ad hoc `ctx.metadata(...)` mutation that can silently miss. The projector/reducer must be order-tolerant or enforce registration-before-metadata so metadata events are never dropped.
+
+This is best considered alongside the processor-owned tool execution architecture. It is not needed for the minimal fix if registration-before-execution plus exact child origin are implemented first.
+
+### Rejected Non-Fixes
+
+The following remain rejected because they can open the wrong child session or hide missing upstream truth:
+
+- `/children` matching by order, title, agent, count, or newest child.
+- Parent-only child-session matching.
+- Provider metadata matching, including OpenAI item ids.
+- Sleep/retry delays around `ctx.metadata(...)` instead of an explicit lifecycle contract.
+- Waiting for row registration without a guaranteed non-deadlocking signal.
+- Relying on completed task result metadata only when the required behavior is running-time clickability.
+- OCA-side repair from current `/children` data without exact parent message/tool-call origin.
+- UI-only workarounds that make ambiguous rows clickable.
+
+### Recommendation Summary
+
+Recommended future fix order:
+
+1. Register/ensure the parent tool call before local tool execution can call `ctx.metadata(...)`.
+2. Persist exact task child-session origin at child-session creation time.
+3. Optionally add processor-scoped pending update replay as defensive reducer tolerance.
+4. Longer term, move tool execution and metadata/progress into a single first-class processor/event runtime contract.

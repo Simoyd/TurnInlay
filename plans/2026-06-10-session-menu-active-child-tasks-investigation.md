@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: upstream/custom-sidecar task metadata diagnostic trace is implemented, live DebugHost Task Truth captures `capture:23`/`capture:24` proved the exact silent-drop race, and follow-up source comparison proved the lossy path exists in official upstream OpenCode source rather than being introduced by OCA custom modifications; no fallback is approved and no upstream fix has been implemented yet
+- Phase: upstream/custom-sidecar task metadata diagnostic trace is implemented, live DebugHost Task Truth captures `capture:23`/`capture:24` proved the exact silent-drop race, follow-up source comparison proved the lossy path exists in official upstream OpenCode source rather than being introduced by OCA custom modifications, and a docs-only proper-fix hierarchy is recorded; no fallback is approved and no upstream fix has been implemented yet
 - Last updated: 2026-06-11
 - Current confidence: proven for the observed failure that OpenCode loses `task` child-session metadata when `TaskTool.execute` calls `ctx.metadata(...)` before `SessionProcessor.ensureToolCall(...)` registers the tool call; high that OCA is correctly fail-closed because it never receives authoritative `state.metadata.sessionId` for the broken rows; source-level conclusive that the bug exists in official upstream OpenCode source and OCA custom changes only instrument/expose it rather than introducing the core lossy ordering
-- Next action: when authorized, fix upstream/custom-sidecar metadata monotonicity by buffering missed metadata updates until `ensureToolCall` creates/registers the row, or by registering the row before tool execution can publish metadata; no order/title/agent/count/parent-only/`/children` source-id-first fallback is approved
+- Next action: when authorized, fix upstream/custom-sidecar metadata monotonicity by registering/ensuring the parent tool row before local tool execution can call `ctx.metadata(...)`, persist exact task child-session origin at child-session creation, and optionally add processor-scoped pending update replay as defensive tolerance; no order/title/agent/count/parent-only/`/children` source-id-first fallback is approved
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -130,6 +130,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-11: Extended DebugHost Task Truth to fetch the sidecar `/debug/stream-diagnostics` route during capture and include a bounded redacted `upstreamTaskMetadataTrace` section with Task Truth pass-scoped opaque tokens, proof-oriented terminal reasons, overflow limitations, and no prompts, raw ids, metadata values, provider/model/account values, paths, payloads, or tool input/output text.
 - 2026-06-11: Focused DebugHost Task Truth validation passed after the upstream trace implementation: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~TaskTruth" -m:1` (Passed: 9, Failed: 0, Skipped: 0). `git diff --check` and submodule `git diff --check` passed before the upstream commit. Upstream TypeScript validation is blocked in this WSL agent environment because `bun` is not installed.
 - 2026-06-11: Performed a direct read-only upstream-versus-customization source comparison after the live proof. Official/local OpenCode `v1.16.2` source base `76c631d198f9ff620e15468e45f3457d50481b57`, official `sst/opencode` `v1.17.3`, and current official upstream `dev` all contain the same lossy path: `TaskTool.execute` calls `ctx.metadata(...)`, `SessionTools.resolve` maps that to `SessionProcessor.updateToolCall(...)`, `updateToolCall(...)` returns `undefined` if `ensureToolCall(...)` has not registered the row, and later `tool-call` running updates do not replay missed task metadata. The custom diff from `76c631d19` to `ca0710c44` adds diagnostic trace calls and stream instrumentation around the path; it does not introduce the core ordering/race. Conclusion: this is an OpenCode upstream source bug, not an OCA custom-modification bug. This was source-level proof only; no official upstream binary smoke test was run.
+- 2026-06-11: Performed a direct docs-only proper-fix analysis without subagents and without implementing any fix. The recommended near-term upstream shape is to register/ensure the parent tool call before local tool execution can call `ctx.metadata(...)`, because `SessionTools.resolve(...)` has the exact AI SDK `toolCallId` and tool name before `item.execute(...)`. The recommended durable companion is to persist an exact task child-session origin tuple on child-session creation (`parentSessionId`, parent assistant message id, task `toolCallId`, child session id), making `/children` authoritative only when it carries that exact source tuple. Processor-scoped pending update replay remains an acceptable defensive reducer fix, AI SDK `experimental_onToolCallStart` is a possible but weaker lifecycle-hook option, and longer-term options are processor-owned tool execution plus first-class tool metadata/progress events. Rejected non-fixes remain `/children` order/title/agent/count/newest matching, parent-only matching, provider metadata matching, sleeps/retries, completed-only metadata, and UI-only clickable workarounds.
 
 ## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
 
@@ -357,18 +358,17 @@ The compact durable reference for this bug is `docs/architecture/task-metadata-d
   - `llm/ai-sdk.ts` was unchanged in the inspected diff.
 - Classification: OpenCode upstream source bug; OCA customization role is additive diagnostics/custom sidecar plumbing; OCA UI/runtime role is fail-closed consumer of absent authoritative metadata.
 
-#### Recommended Fix Shape
+#### Proper Fix Options, Not Implemented
 
 - Keep OCA fail-closed behavior unchanged.
-- Do not add `/children`, order, title, agent, count, provider-id, or parent-only fallback matching.
-- In upstream `SessionProcessor`, make metadata publication monotonic for a run:
-  1. If `updateToolCall(toolCallID, update)` misses, store the small update function or equivalent pending metadata entry keyed by `toolCallID` inside the current processor context.
-  2. When `ensureToolCall(...)` creates/registers that same tool call, immediately apply pending metadata to the newly created pending/running part.
-  3. Delete the pending entry after applying it.
-  4. Delete any pending entry when the tool call completes, fails, settles, or the assistant message/run ends.
-  5. Keep the pending map in-memory only, scoped to one `SessionProcessor` context, and bounded defensively with a tiny cap.
-- Alternative acceptable shape: register/create the tool call before any AI SDK tool execution can call `ctx.metadata(...)`, so the miss cannot occur.
-- Either fix should preserve existing status/input/provider metadata behavior and simply prevent the authoritative task child-session metadata from being lost.
+- Do not add `/children`, order, title, agent, count, provider-id, newest-child, or parent-only fallback matching.
+- Recommended near-term upstream fix: register/ensure the parent tool call before local tool execution can call `ctx.metadata(...)`. `SessionTools.resolve(...)` has the exact AI SDK `options.toolCallId` and the exact tool name before it invokes `item.execute(args, ctx)`, so a narrow idempotent processor registration API can remove the race at the local tool-execution entry point.
+- Recommended durable companion fix: when `TaskTool.execute(...)` creates or reuses the child session, persist an exact child-session origin tuple that includes parent session id, parent assistant message id, parent task `toolCallId`, and child session id. `/children` becomes authoritative only for rows carrying that exact source tuple; parent-only child membership remains enrichment/bootstrap data, not binding truth.
+- Acceptable defensive processor fix: if `updateToolCall(toolCallID, update)` misses, store a bounded processor/run-scoped pending update keyed by exact `toolCallID` and replay it when `ensureToolCall(...)` creates/registers the same row, then delete it on apply/settle/error/cancel/cleanup/run end. This fixes the proven lost-update path but is ranked below registration-before-execution because it tolerates the race rather than removing it at the source.
+- Weaker lifecycle-hook option: AI SDK v6 documents `experimental_onToolCallStart` as firing before tool `execute`, but it is experimental, callback failures are not supposed to break generation, and it covers only the AI SDK path unless equivalent contracts are maintained for other runtimes.
+- Long-term architecture option: make the processor/event runtime the single owner of tool execution, metadata/progress, result, and error events. This aligns with the native runtime shape where a provider `tool-call` event is observed before local tool settlement, but it is a larger refactor than the minimal bug fix.
+- Durable contract option: promote tool metadata/progress to first-class exact-id events such as `Tool.MetadataUpdated` / richer `Tool.Progress`, with reducers that either enforce registration-before-metadata or tolerate exact-id out-of-order delivery without dropping metadata.
+- Detailed option analysis lives in `docs/architecture/task-metadata-drop-bug.md`.
 
 #### Why CLI/App Can Appear Fine Without Proving Metadata Was Received
 
@@ -414,9 +414,11 @@ The diagnostics were implemented in local upstream commit `ca0710c44bcf49fa1562d
 
 #### Upstream Fix Shape For The Proven Bug
 
-- Make task metadata publication monotonic by buffering metadata updates keyed by `toolCallId` when `updateToolCall` misses, then applying the pending metadata inside `ensureToolCall` when the part is created/registered.
-- Alternatively create/register the tool call before invoking the AI SDK tool execution path so `ctx.metadata` cannot run before a target part exists.
-- Do not fix this by OCA guessing from `/children`, order, title, agent, count, parent-only membership, or provider ids unless a separate product decision explicitly accepts a provenance-tagged provisional fallback.
+- Preferred near-term fix: create/register the exact parent tool call before invoking local tool execution, so `ctx.metadata(...)` cannot run before a target part exists.
+- Preferred durable companion: persist exact task child-session origin at child-session creation so recovery/bootstrap routes can bind by parent session, parent message, and task tool-call id rather than by child-list heuristics.
+- Acceptable defensive fix: make task metadata publication monotonic by buffering exact missed updates keyed by `toolCallId` when `updateToolCall` misses, then applying the pending metadata inside `ensureToolCall` when the part is created/registered.
+- Longer-term fix: move local tool execution and tool metadata/progress into a single processor/event-owned lifecycle.
+- Do not fix this by OCA guessing from `/children`, order, title, agent, count, newest child, parent-only membership, or provider ids unless a separate product decision explicitly accepts a provenance-tagged provisional fallback.
 
 ### OCA Timing Gap Found By Source Investigation
 
@@ -1211,6 +1213,7 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Live proof documentation lane: recorded the good-row control case showing `ensureToolCall` existed before metadata publication, `processor.updateToolCall.success` set `stateMetadataChildSessionPresent=true`, and OCA published/navigated the task row, ruling out OCA UI/projection as the primary failure.
 - [x] Live proof documentation lane: added `docs/architecture/task-metadata-drop-bug.md` as a compact durable reference and linked it from current-state and repo-map.
 - [x] Upstream-versus-customization investigation lane: compared official/local `v1.16.2` source base, official upstream `v1.17.3`, current upstream `dev`, and the OCA custom diff to `ca0710c44`; documented that the bug exists in official upstream source and OCA custom changes only add diagnostics/instrumentation around it.
+- [x] Docs-only proper-fix analysis lane: documented real synchronization options without implementing them, including register-before-local-tool-execution, exact child-session origin persistence, exact pending update replay, AI SDK lifecycle-hook caveats, processor-owned tool execution, native runtime coverage, first-class metadata/progress events, and rejected non-fixes.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -1247,3 +1250,4 @@ Do not use this section as the next implementation plan except as historical con
 - The upstream trace remains redacted and easy for the operator to provide through `Copy Task Truth JSON`; it must not require manual log-file, SQLite, cache, or sidecar stdout spelunking.
 - The exact live bug is proven, but no upstream monotonic-metadata fix is implemented in this documentation lane because the user explicitly requested advice/documentation only.
 - Source-level comparison proves the race is inherited from official upstream OpenCode source semantics rather than introduced by this repo's custom sidecar changes. Runtime frequency in an unmodified official upstream binary remains not run/not proven.
+- The proper-fix hierarchy is documentation/advice only. No code fix, sidecar rebuild, upstream publish, official-binary smoke test, GUI launch, or runtime provider validation is claimed by this docs-only lane.
