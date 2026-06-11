@@ -1220,6 +1220,7 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Option 2 implementation lane: persisted exact child-session `metadata.taskOrigin` from `TaskTool.execute(...)` on create/reuse and updated OCA runtime parsing so `/children` rows bind tasks only when that exact tuple is present, while legacy top-level `/children` source ids and parent-only child rows remain non-authoritative.
 - [x] Diagnostics implementation lane: extended upstream redacted task metadata trace and DebugHost Task Truth copy JSON with register-before-execute, child-origin persistence/reuse, source-message tokens, and origin tuple presence booleans.
 - [x] Focused validation lane: runtime exact-origin/legacy-source/ambiguity/background task tests passed (4/4), DebugHost Task Truth diagnostic test class passed (9/9), upstream `git diff --check` passed, and upstream `bun typecheck` was attempted from `packages/opencode` but blocked because `bun` is not installed.
+- [x] Parent validation lane after committing the new gitlink: sidecar expected-commit filter passed in Runtime.Tests (50/50) after the parent `HEAD:upstream/opencode` gitlink matched `7e9b8598822094a95313fbb4bd2c5f1f808daa79`; fast solution suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed (1347/1347).
 
 ## Manual Blocker And Bypass Ledger
 
@@ -1256,5 +1257,5 @@ Do not use this section as the next implementation plan except as historical con
 - The upstream trace remains redacted and easy for the operator to provide through `Copy Task Truth JSON`; it must not require manual log-file, SQLite, cache, or sidecar stdout spelunking.
 - The exact live bug is proven and an upstream/source monotonic-metadata fix is now implemented in local source, but no rebuilt current-RID sidecar artifact, live provider proof, or manual DebugHost copy-JSON success capture is claimed yet.
 - Source-level comparison proves the race is inherited from official upstream OpenCode source semantics rather than introduced by this repo's custom sidecar changes. Runtime frequency in an unmodified official upstream binary remains not run/not proven.
-- The proper-fix hierarchy has source implementation for Options 1 and 2 only. No sidecar rebuild, upstream publish, official-binary smoke test, GUI launch, or runtime provider validation is claimed by this lane.
+- The proper-fix hierarchy has source implementation for Options 1 and 2 only. No sidecar rebuild, upstream publish, official-binary smoke test, GUI launch, or runtime provider validation is claimed by this lane; source validation passed after the parent gitlink commit.
 - The golden plan now records source implementation status and still requires DebugHost copy-JSON proof before product success claims; Option 3 remains unimplemented unless exact-id validation after Options 1 and 2 fails.
