@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: state-metadata-first runtime parser/lifecycle slice is implemented in the task worktree with focused runtime validation passing; fast-suite validation, current-RID live proof, and broader control/sample cleanup remain pending
+- Phase: state-metadata-first runtime parser/lifecycle slice is implemented in the task worktree with focused runtime validation passing; follow-up CLI/Desktop/App timing investigation is docs-only and records no product implementation
 - Last updated: 2026-06-10
-- Current confidence: high that OpenCode's authoritative child binding is the parent `task` tool part's state metadata child session id, and high that the implemented parser/runtime slice still needs broader validation, control/sample cleanup decisions, and operator current-RID proof before claiming fixed live navigation
-- Next action: hand back for coordinator-owned fast-suite validation, control/sample cleanup decisions, and operator current-RID live proof before claiming the live task-navigation bug fixed
+- Current confidence: high that OpenCode's deterministic live timing path is `message.part.updated` on the parent `task` tool part after `ctx.metadata(...)` writes `state.metadata.sessionId`, and high that OCA must accept either that SSE update or a later persisted `session.messages` route refresh carrying the same richer part without non-deterministic fallback
+- Next action: future implementation should preserve the upstream state-metadata authority model while fixing any OCA route-refresh merge path that lets a stale pending provider-only live part shadow a later route-richer task part carrying `state.metadata.sessionId`/`sessionID`
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -174,6 +174,47 @@ This section records planning truth only. It does not implement product code, te
 - Do not use order-based matching, parent-only matching, title matching, or agent heuristics for durable child-session navigation.
 - Parent identity can come from the active parent session/context. Parent metadata, when present, should be used for consistency validation rather than as the primary source of active parent identity.
 - Planned compatibility read policy: prefer `state.metadata.sessionId` / `state.metadata.sessionID`; use top-level `part.metadata.sessionId` / `part.metadata.sessionID` only as a legacy fallback; if state metadata conflicts with top-level metadata, prefer state metadata.
+
+### Deterministic CLI/Desktop/App Timing Model
+
+This section records the follow-up investigation requested after the post-fix live observation where one running task row had `parentSessionId`/`sessionId` and another had only provider metadata such as `openai.itemId`. It is documentation only; it does not implement product code.
+
+- Producer order in upstream OpenCode is deterministic but not single-payload-only:
+  1. The parent assistant message may expose a pending/running `task` tool part before child-session metadata exists.
+  2. `packages/opencode/src/tool/task.ts:120-168` creates or reuses the child session, builds metadata containing `parentSessionId` and `sessionId`, then calls `ctx.metadata({ title, metadata })` before starting the child prompt.
+  3. `packages/opencode/src/session/tools.ts:53-66` writes that metadata to the parent running/pending tool part state.
+  4. `packages/opencode/src/session/session.ts:678-686` publishes `SessionV1.Event.PartUpdated`; `packages/core/src/v1/session.ts:610-618` defines that event as `message.part.updated`.
+  5. If a consumer misses the live event or attaches later, persisted `session.messages` can contain the richer part and act as bootstrap/catch-up.
+- CLI TUI follows this live update path:
+  - `packages/opencode/src/cli/cmd/tui/context/sync.tsx:332-351` reconciles `message.part.updated` into `store.part[messageID]` by part id.
+  - `packages/opencode/src/cli/cmd/tui/routes/session/index.tsx:2229-2321` renders `Task`, reads `props.metadata.sessionId`, syncs child messages when a metadata-bound task card mounts, and navigates to that `sessionId` on click.
+  - The TUI task component reads lowercase `sessionId` directly; it does not bind child sessions by parent-only membership, order, title, agent, or `/children` source ids.
+- CLI `opencode run` interactive footer follows the same event model with a slightly broader compatibility read:
+  - `packages/opencode/src/cli/cmd/run/subagent-data.ts:291-316` reads metadata from `part.state.metadata` first, falls back to top-level `part.metadata`, and accepts `sessionId` then `sessionID`.
+  - `packages/opencode/src/cli/cmd/run/subagent-data.ts:779-787` creates/updates the subagent tab from parent-session `message.part.updated` events.
+  - `packages/opencode/src/cli/cmd/run/stream.transport.ts:1146-1165` buffers events while booting/replaying or before a child is tracked, then drains buffered events once the task metadata creates the tab.
+- Desktop delegates to App behavior; `packages/desktop/src/renderer/index.tsx` renders App's `AppInterface`.
+- App/Desktop live update path:
+  - `packages/app/src/context/server-sdk.tsx:62-94` coalesces and flushes `message.part.updated` events by directory/message/part.
+  - `packages/app/src/context/global-sync/event-reducer.ts:226-250` reconciles the updated part into the reactive store.
+  - `packages/ui/src/components/message-part.tsx:1372-1383` computes task links from `part().state?.metadata.sessionId`.
+  - `packages/ui/src/components/message-part.tsx:1789-1818` renders task-card clickability from `props.metadata.sessionId`, with an App-local best-effort fallback helper only when metadata is absent.
+  - `packages/app/src/pages/session/message-timeline.tsx:118-124` also uses parent task part `state.metadata.sessionId` to find the parent task description for a child-session page.
+  - `packages/app/src/context/directory-sync.ts:300-346` stores `session.messages` route results as the catch-up/bootstrap path.
+- Upstream clients therefore make existing visible task rows deterministic by accepting a later parent `message.part.updated` event or a later persisted message refresh that contains the same `state.metadata.sessionId`. They do not require the child id to be present in the first provider/tool-call update, and the primary path does not use `/children` as source-id authority.
+
+### OCA Timing Gap Found By Source Investigation
+
+- The OCA direct live path matches the upstream model in principle: `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:3687-3793` handles `message.part.updated`, parses the whole part, updates/replaces the live message part, marks transcript/tool/capability scope changed, and notifies with `Transcript | ToolActivity | Capabilities`. Because `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:928-965` now records task metadata details state-first and `OpenCodeRuntimeSession.cs:9769-9847` extracts `sessionId`/`sessionID` into child task lifecycles, a later same-part SSE update carrying task metadata should reproject into `ChildTaskLifecycles` and then `SessionBoundTasks`.
+- The OCA control projection also matches the required late-update shape once runtime exposes the lifecycle: `src/OpenCodeAvalonia.Controls/OpenCodeControl.SessionLifecycle.cs:295-315` recomputes `ChildTaskLifecycles` and normalized `SessionBoundTasks` whenever sync scope includes `Transcript`, `ToolActivity`, or `Capabilities`.
+- The likely remaining bug is route-refresh catch-up when live SSE and route snapshots race:
+  1. An early provider-only `message.part.updated` creates a visible running `task` part and `MarkPendingLivePart(...)` records the part as pending (`OpenCodeRuntimeSession.cs:3770`, `4180-4189`).
+  2. If a later same-part SSE with `state.metadata.sessionId` arrives, the direct event path should update the part.
+  3. If the authoritative child id instead appears only in a route refresh triggered by `session.diff`/message refresh, `OpenCodeRuntimeSession.cs:6998-7095` merges refreshed route state with pending live state.
+  4. `ClearCaughtUpPendingLiveState(...)` only clears pending tool parts when `IsPartCaughtUp(...)` is true; for tool parts that calls exact `ToolPartEquals(...)`, including details/metadata equality (`OpenCodeRuntimeSession.cs:7812-7864`, `7924-7967`). A route-richer tool part with new `state.metadata.sessionId` is therefore not considered caught up against the stale provider-only live part.
+  5. `MergePendingLivePart(...)` preserves text/reasoning growth but returns the live part for tool parts (`OpenCodeRuntimeSession.cs:7939-7948`), so the richer route part can be shadowed by the stale pending live tool part.
+- Future implementation acceptance criteria should include a provider-only live `task` part followed by route-only `state.metadata.sessionId`/`sessionID`, proving that route-richer metadata updates `ChildTaskLifecycles`, `SessionBoundTasks`, active task chips, and transcript task details without any order/title/agent/provider fallback.
+- Future implementation should preserve stale-refresh protections for streaming text and optimistic submitted prompts while adding a narrow task-tool merge/catch-up rule that treats a route-richer same message/part/call `task` tool part carrying authoritative `state.metadata.sessionId`/`sessionID` as a superseding update over a pending provider-only live part. It must not infer from `openai.itemId`, `/children`, parent session alone, row order, title, agent, or count.
 
 ### Deep-Dive Review Lanes
 
@@ -933,6 +974,10 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Implementation lane: updated current-state and control-contract docs for implemented source behavior without claiming current-RID/manual proof.
 - [x] Implementation lane: ran focused runtime metadata validation and `git diff --check`; both passed.
 - [x] Review-fix lane: removed unused old `/children` lifecycle inference helpers, reconciled stale plan wording, and reran focused runtime metadata validation plus `git diff --check`; both passed.
+- [x] Follow-up docs-only lane: investigated upstream CLI, upstream Desktop/App, and OCA runtime/control timing with three read-only agents constrained to this task worktree.
+- [x] Follow-up docs-only lane: verified upstream source paths directly and recorded the deterministic timing model: parent task part may start provider-only, `ctx.metadata(...)` publishes `message.part.updated` with `state.metadata.sessionId`, and persisted `session.messages` is catch-up/bootstrap.
+- [x] Follow-up docs-only lane: identified the likely OCA source-level gap as pending-live provider-only tool parts shadowing route-richer task metadata during refresh merge, not a need for non-deterministic `/children`/order/title/agent matching.
+- [x] Follow-up docs-only validation passed: `git diff --check`, Markdown conflict-marker scan, and targeted stale top-status wording scan.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -957,6 +1002,7 @@ Do not use this section as the next implementation plan except as historical con
 - Next implementation lane should use the upstream task metadata truth recorded above and must not implement order-based, parent-only, title, or agent guessing.
 - Runtime parser/lifecycle source implementation is present in this worktree with focused validation passing, but fast-suite validation, control/sample cleanup, and live DebugHost proof remain coordinator/operator-owned; do not claim the live navigation bug is fixed from source tests alone.
 - Post-fix live observation shows metadata-bound task rows can become navigable, but rows with only provider metadata (`openai.itemId`) remain non-deterministic. The remaining live gap is likely timing/metadata propagation for visible running task rows before OpenCode task metadata arrives, or a missing later merge when it arrives; capture metadata-source transitions before considering any non-deterministic fallback.
+- The follow-up timing investigation was intentionally docs-only and did not implement the suspected pending-live route-shadowing fix. Future implementation must add regression coverage before changing merge behavior and must keep provider-only rows fail-closed until authoritative task metadata arrives.
 - Manual/operator live proof remains required after implementation; this lane does not run GUI/app launches.
 - Formal max-confidence planning found no human decision required before implementation. Subagents were repo-only/read-only and did not ask user questions.
 - This review-fix lane did not stage, commit, push, merge, create branches/worktrees, run the fast suite, run live sidecar proof, or launch GUI/app validation.
