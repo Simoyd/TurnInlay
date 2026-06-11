@@ -2,9 +2,9 @@
 
 ## Status
 
-- Phase: upstream/custom-sidecar task metadata diagnostic trace is implemented and live DebugHost Task Truth captures `capture:23`/`capture:24` proved the exact silent-drop race; no fallback is approved and no upstream fix has been implemented yet
+- Phase: upstream/custom-sidecar task metadata diagnostic trace is implemented, live DebugHost Task Truth captures `capture:23`/`capture:24` proved the exact silent-drop race, and follow-up source comparison proved the lossy path exists in official upstream OpenCode source rather than being introduced by OCA custom modifications; no fallback is approved and no upstream fix has been implemented yet
 - Last updated: 2026-06-11
-- Current confidence: proven for the observed failure that OpenCode loses `task` child-session metadata when `TaskTool.execute` calls `ctx.metadata(...)` before `SessionProcessor.ensureToolCall(...)` registers the tool call; high that OCA is correctly fail-closed because it never receives authoritative `state.metadata.sessionId` for the broken rows; not proven whether this race is inherited from clean upstream or introduced/exposed by custom sidecar changes
+- Current confidence: proven for the observed failure that OpenCode loses `task` child-session metadata when `TaskTool.execute` calls `ctx.metadata(...)` before `SessionProcessor.ensureToolCall(...)` registers the tool call; high that OCA is correctly fail-closed because it never receives authoritative `state.metadata.sessionId` for the broken rows; source-level conclusive that the bug exists in official upstream OpenCode source and OCA custom changes only instrument/expose it rather than introducing the core lossy ordering
 - Next action: when authorized, fix upstream/custom-sidecar metadata monotonicity by buffering missed metadata updates until `ensureToolCall` creates/registers the row, or by registering the row before tool execution can publish metadata; no order/title/agent/count/parent-only/`/children` source-id-first fallback is approved
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
@@ -129,6 +129,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-11: Implemented the targeted upstream/custom-sidecar diagnostic trace in local upstream commit `ca0710c44bcf49fa1562d040c48d03f04d4ccdf1`: stream diagnostics now record bounded redacted task metadata events for `TaskTool.execute` publish attempts/completions, `SessionTools.resolve` `ctx.metadata` update result, `SessionProcessor.updateToolCall` miss/success, `ensureToolCall` created/existing, and provider `tool-call` running updates with state-metadata/provider-metadata booleans. The parent runtime expected fork commit and SidecarEnsure expected source commit now point at that gitlink.
 - 2026-06-11: Extended DebugHost Task Truth to fetch the sidecar `/debug/stream-diagnostics` route during capture and include a bounded redacted `upstreamTaskMetadataTrace` section with Task Truth pass-scoped opaque tokens, proof-oriented terminal reasons, overflow limitations, and no prompts, raw ids, metadata values, provider/model/account values, paths, payloads, or tool input/output text.
 - 2026-06-11: Focused DebugHost Task Truth validation passed after the upstream trace implementation: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~TaskTruth" -m:1` (Passed: 9, Failed: 0, Skipped: 0). `git diff --check` and submodule `git diff --check` passed before the upstream commit. Upstream TypeScript validation is blocked in this WSL agent environment because `bun` is not installed.
+- 2026-06-11: Performed a direct read-only upstream-versus-customization source comparison after the live proof. Official/local OpenCode `v1.16.2` source base `76c631d198f9ff620e15468e45f3457d50481b57`, official `sst/opencode` `v1.17.3`, and current official upstream `dev` all contain the same lossy path: `TaskTool.execute` calls `ctx.metadata(...)`, `SessionTools.resolve` maps that to `SessionProcessor.updateToolCall(...)`, `updateToolCall(...)` returns `undefined` if `ensureToolCall(...)` has not registered the row, and later `tool-call` running updates do not replay missed task metadata. The custom diff from `76c631d19` to `ca0710c44` adds diagnostic trace calls and stream instrumentation around the path; it does not introduce the core ordering/race. Conclusion: this is an OpenCode upstream source bug, not an OCA custom-modification bug. This was source-level proof only; no official upstream binary smoke test was run.
 
 ## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
 
@@ -335,8 +336,26 @@ The compact durable reference for this bug is `docs/architecture/task-metadata-d
 - Proven: OCA correctly fails closed when authoritative task metadata is absent.
 - Proven: route refresh/repair is not enough when the upstream route state itself has no `state.metadata.sessionId`.
 - Proven: this capture did not lose the decisive upstream diagnostic evidence to trace overflow.
-- Not proven: whether the race was introduced by OCA's custom sidecar changes or already existed in clean upstream OpenCode. Determining that would require comparing against clean upstream source/runtime behavior and is not established by these captures.
+- Proven by follow-up source comparison: official upstream OpenCode source already contains this lossy ordering; the OCA custom sidecar diff adds diagnostics around the path and does not introduce the core metadata-drop race.
+- Not proven by this investigation: runtime frequency or provider-specific reproduction rate in an unmodified official OpenCode binary. The upstream classification is source-level proof, not an official-binary smoke test.
 - Not proven until a future fix is tested: whether buffering/replaying missed metadata updates fully resolves all remaining live clickability cases, though it directly addresses the proven failure path.
+
+#### Upstream Versus OCA Customization Source Comparison
+
+- Official/local `v1.16.2` source base `76c631d198f9ff620e15468e45f3457d50481b57` already has the lossy path:
+  - `packages/opencode/src/tool/task.ts:158-168` builds task metadata with `parentSessionId` and `sessionId`, then calls `ctx.metadata(...)` before child prompt execution.
+  - `packages/opencode/src/session/tools.ts:53-66` maps `ctx.metadata(...)` directly to `processor.updateToolCall(options.toolCallId, ...)`.
+  - `packages/opencode/src/session/processor.ts:176-196` returns `undefined` from `updateToolCall(...)` when the call is not registered in `ctx.toolcalls`.
+  - `packages/opencode/src/session/processor.ts:299-349` registers rows later through `ensureToolCall(...)` when tool stream events arrive.
+  - `packages/opencode/src/session/processor.ts:472-521` processes the later `tool-call` event and provider metadata without replaying any missed task state metadata.
+- Official `sst/opencode` `v1.17.3` and current upstream `dev` raw source reviewed on 2026-06-11 retain the same semantics: no pending metadata buffer, no replay on `ensureToolCall(...)`, and no source-level guarantee that a tool row exists before tool execution can call `ctx.metadata(...)`.
+- OCA custom diff from `76c631d19` to `ca0710c44` does not introduce that ordering:
+  - `task.ts` records publish attempted/completed around the existing `ctx.metadata(...)` call.
+  - `tools.ts` records whether the existing `updateToolCall(...)` call matched.
+  - `processor.ts` records update miss/success, ensure create/existing, and running-update booleans.
+  - `llm.ts` wraps the event stream for diagnostics.
+  - `llm/ai-sdk.ts` was unchanged in the inspected diff.
+- Classification: OpenCode upstream source bug; OCA customization role is additive diagnostics/custom sidecar plumbing; OCA UI/runtime role is fail-closed consumer of absent authoritative metadata.
 
 #### Recommended Fix Shape
 
@@ -1191,6 +1210,7 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Live proof documentation lane: recorded captures `capture:23` and `capture:24` as decisive proof that failed rows publish child-session metadata before tool-call registration, hit `processor.updateToolCall.miss`, record `task.metadata.update.no-registered-toolcall`, later create the tool row, and then receive provider running updates with no `state.metadata.sessionId`.
 - [x] Live proof documentation lane: recorded the good-row control case showing `ensureToolCall` existed before metadata publication, `processor.updateToolCall.success` set `stateMetadataChildSessionPresent=true`, and OCA published/navigated the task row, ruling out OCA UI/projection as the primary failure.
 - [x] Live proof documentation lane: added `docs/architecture/task-metadata-drop-bug.md` as a compact durable reference and linked it from current-state and repo-map.
+- [x] Upstream-versus-customization investigation lane: compared official/local `v1.16.2` source base, official upstream `v1.17.3`, current upstream `dev`, and the OCA custom diff to `ca0710c44`; documented that the bug exists in official upstream source and OCA custom changes only add diagnostics/instrumentation around it.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -1221,9 +1241,9 @@ Do not use this section as the next implementation plan except as historical con
 - This review-fix lane did not stage, commit, push, merge, create branches/worktrees, run the fast suite, run live sidecar proof, or launch GUI/app validation.
 - OpenCode 1.17.x online/source review is evidence only, not an implemented sidecar update or runtime proof. It found no approved replacement for OCA's fail-closed rule when a running `task` row lacks authoritative `state.metadata.sessionId`/`sessionID`.
 - A human/product decision is now required before adding any provisional fallback. The only candidate discussed so far is a tightly scoped, provenance-tagged 1:1 fallback for exactly one unbound active task plus exactly one orphan child under the same parent, replaced by authoritative metadata if it later arrives; this fallback is not approved by the current plan.
-- Upstream/custom-sidecar diagnostics are now implemented in source and surfaced through DebugHost Task Truth, but exact live-row causality remains unproven until the operator provides a fresh copied JSON capture from a rebuilt diagnostics sidecar.
+- Upstream/custom-sidecar diagnostics are implemented in source and surfaced through DebugHost Task Truth; fresh operator captures `capture:23` and `capture:24` proved exact live-row causality for the observed bug.
 - Upstream TypeScript validation is blocked in this WSL agent environment because `bun` is not installed; no upstream `bun run typecheck`, `bun test`, or sidecar rebuild proof is claimed yet.
 - The new upstream submodule commit `ca0710c44bcf49fa1562d040c48d03f04d4ccdf1` is local in this worktree and must be published/fetchable from the approved upstream remote/ref before parent integration closeout.
 - The upstream trace remains redacted and easy for the operator to provide through `Copy Task Truth JSON`; it must not require manual log-file, SQLite, cache, or sidecar stdout spelunking.
 - The exact live bug is proven, but no upstream monotonic-metadata fix is implemented in this documentation lane because the user explicitly requested advice/documentation only.
-- It is not proven whether the race is inherited from clean upstream OpenCode or introduced/exposed by this repo's custom sidecar changes; that would require a separate comparison against clean upstream source/runtime behavior.
+- Source-level comparison proves the race is inherited from official upstream OpenCode source semantics rather than introduced by this repo's custom sidecar changes. Runtime frequency in an unmodified official upstream binary remains not run/not proven.

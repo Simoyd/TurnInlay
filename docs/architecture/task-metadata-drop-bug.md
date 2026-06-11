@@ -4,7 +4,7 @@ Last updated: 2026-06-11
 
 ## Summary
 
-The current non-clickable running `task` rows are caused by an upstream/custom-sidecar timing race, not by Avalonia UI rendering and not by OCA failing to parse available authoritative metadata.
+The current non-clickable running `task` rows are caused by an OpenCode upstream timing race that is present in official upstream source, not by Avalonia UI rendering, not by OCA failing to parse available authoritative metadata, and not by OCA custom sidecar modifications introducing the core lossy ordering.
 
 Plain English:
 
@@ -38,6 +38,8 @@ active parent session + parent message id + task tool call id + part.state.metad
   - `upstream/opencode/packages/opencode/src/tool/task.ts`
   - `upstream/opencode/packages/opencode/src/session/tools.ts`
   - `upstream/opencode/packages/opencode/src/session/processor.ts`
+  - `upstream/opencode/packages/opencode/src/session/llm.ts`
+  - `upstream/opencode/packages/opencode/src/session/llm/ai-sdk.ts`
   - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs`
   - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`
   - `src/OpenCodeAvalonia.Controls/OpenCodeControl.SessionLifecycle.cs`
@@ -157,11 +159,48 @@ Conclusion: this independently reproduces the same metadata-drop race in the sam
 - Proven: OCA correctly fails closed for those rows.
 - Proven: OCA route refresh/repair cannot recover when upstream route state also lacks `state.metadata.sessionId`.
 - Proven: the decisive upstream trace was not lost to diagnostic overflow in these captures.
+- Proven by source comparison: the same lossy ordering exists in official OpenCode upstream source; OCA custom sidecar changes instrument the path but do not introduce the underlying race.
 
 ## What Is Not Proven
 
-- Not proven: whether the race is inherited from clean upstream OpenCode or introduced/exposed by this repo's custom sidecar changes.
+- Not proven by this investigation: the runtime frequency or provider-specific reproduction rate of the bug in an unmodified official OpenCode binary. The conclusion that official upstream source contains the bug is source-level evidence, not an official-binary smoke test.
 - Not proven until implemented and tested: whether buffering/replaying missed metadata updates fixes every remaining live clickability case, though it directly targets the proven failure path.
+
+## Upstream Versus OCA Customization Conclusion
+
+Conclusion: this is an OpenCode upstream bug by source semantics. Our custom OpenCode fork exposes and traces the bug; it does not create the core metadata-drop behavior.
+
+Official/local release-base evidence from OpenCode `v1.16.2` tag commit `76c631d198f9ff620e15468e45f3457d50481b57`:
+
+- `packages/opencode/src/tool/task.ts:158-168` builds task metadata with `parentSessionId` and `sessionId`, then calls `ctx.metadata({ title, metadata })` before child prompt execution.
+- `packages/opencode/src/session/tools.ts:53-66` implements `ctx.metadata(...)` by directly calling `processor.updateToolCall(options.toolCallId, ...)` and writing the metadata into the parent tool part state.
+- `packages/opencode/src/session/processor.ts:176-196` implements `readToolCall(...)` / `updateToolCall(...)`; when the tool call is not already in `ctx.toolcalls`, `updateToolCall(...)` returns `undefined` and does not persist or replay the update.
+- `packages/opencode/src/session/processor.ts:299-349` registers tool calls only when `ensureToolCall(...)` later observes tool stream events such as `tool-input-*` or `tool-call`.
+- `packages/opencode/src/session/processor.ts:472-521` handles the later `tool-call` event by calling `ensureToolCall(...)`, then updating the running state and top-level provider metadata. It does not replay a previously missed task metadata update, so `state.metadata.sessionId` remains absent after the miss.
+
+Official upstream source review on 2026-06-11 found the same shape in `sst/opencode` `v1.17.3` and current `dev` raw source:
+
+- `TaskTool.execute` still publishes `parentSessionId` / `sessionId` through `ctx.metadata(...)`.
+- `SessionTools.resolve` still maps `ctx.metadata(...)` to `processor.updateToolCall(...)`.
+- `SessionProcessor.updateToolCall(...)` still returns `undefined` on missing registered tool calls without a pending-update buffer or replay.
+- `SessionProcessor.ensureToolCall(...)` still registers the tool call only when later stream events are processed.
+- The AI SDK adapter still converts `fullStream` tool events into processor events; upstream does not establish a source-level guarantee that a processor tool row is registered before tool execution can call `ctx.metadata(...)`.
+
+OCA custom-diff review from official `v1.16.2` commit `76c631d198f9ff620e15468e45f3457d50481b57` to custom submodule commit `ca0710c44bcf49fa1562d040c48d03f04d4ccdf1` found no custom change that introduces the lossy ordering:
+
+- `packages/opencode/src/tool/task.ts` adds redacted `StreamDiagnostics.recordTaskMetadata(...)` calls before/after the existing `ctx.metadata(...)` call.
+- `packages/opencode/src/session/tools.ts` wraps the existing `updateToolCall(...)` call so the diagnostic trace can record whether it matched or missed.
+- `packages/opencode/src/session/processor.ts` records `updateToolCall` miss/success, `ensureToolCall` create/existing, and provider running-update booleans; it does not add or remove replay behavior.
+- `packages/opencode/src/session/llm.ts` wraps the LLM event stream for diagnostics only.
+- `packages/opencode/src/session/llm/ai-sdk.ts` was unchanged by the OCA custom diff inspected for this investigation.
+
+Therefore, the correct classification is:
+
+```text
+Bug source: official OpenCode upstream source semantics
+OCA customization role: additive diagnostics/custom sidecar plumbing that observed the upstream race
+OCA UI/runtime role: fail-closed consumer when upstream provides no authoritative child-session metadata
+```
 
 ## Recommended Fix Shape
 
