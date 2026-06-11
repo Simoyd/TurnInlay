@@ -60,6 +60,11 @@ public partial class OpenCodeControl
         OpenCodeTaskTruthDiagnosticCaptureContext context,
         CancellationToken cancellationToken = default)
     {
+        var runtimeSession = await Dispatcher.UIThread.InvokeAsync(() => _activeSession as OpenCodeRuntimeSession);
+        var upstreamTaskMetadataTrace = runtimeSession is null
+            ? OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot.Unavailable("non-runtime-session")
+            : await runtimeSession.CaptureUpstreamTaskMetadataTraceAsync(context.HistoryLimit, cancellationToken).ConfigureAwait(false);
+
         return await Dispatcher.UIThread.InvokeAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -74,7 +79,8 @@ public partial class OpenCodeControl
                 _lastPublishedSessionBoundTasks,
                 viewProjection,
                 context,
-                _syncDiagnosticSequence);
+                _syncDiagnosticSequence,
+                upstreamTaskMetadataTrace);
         });
     }
 

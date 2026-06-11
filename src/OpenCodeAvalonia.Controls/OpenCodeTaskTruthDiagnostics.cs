@@ -48,6 +48,7 @@ internal sealed record OpenCodeTaskTruthDiagnosticSnapshot(
     OpenCodeTaskTruthViewProjectionFacts ViewProjection,
     IReadOnlyList<OpenCodeTaskTruthJoinRow> JoinMatrix,
     IReadOnlyList<OpenCodeTaskTruthMetadataTransitionFact> TransitionLog,
+    OpenCodeTaskTruthUpstreamTaskMetadataTrace UpstreamTaskMetadataTrace,
     IReadOnlyList<string> Limitations);
 
 internal sealed record OpenCodeTaskTruthDiagnosticEnvelope(
@@ -255,6 +256,31 @@ internal sealed record OpenCodeTaskTruthMetadataTransitionFact(
     string? ParentSessionToken,
     string TerminalReason);
 
+internal sealed record OpenCodeTaskTruthUpstreamTaskMetadataTrace(
+    string SchemaMarker,
+    bool Enabled,
+    int Limit,
+    int DroppedEventCount,
+    bool Overflow,
+    IReadOnlyList<OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent> Events);
+
+internal sealed record OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent(
+    int Index,
+    long Sequence,
+    double RelativeMs,
+    string Action,
+    string? EventSource,
+    string? ToolCallToken,
+    string? SessionToken,
+    string? ParentSessionToken,
+    string? ChildSessionToken,
+    bool? HasTaskMetadataChildSession,
+    bool? UpdateMatched,
+    int? RegisteredToolCallCount,
+    bool? StateMetadataChildSessionPresent,
+    bool? TopLevelProviderMetadataPresent,
+    string TerminalReason);
+
 internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
 {
     private const string SchemaVersion = "opencode-avalonia.task-truth.v1";
@@ -265,7 +291,8 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         IReadOnlyList<OpenCodeSessionBoundTask> publishedSessionBoundTasks,
         OpenCodeTaskTruthViewProjectionFacts viewProjection,
         OpenCodeTaskTruthDiagnosticCaptureContext context,
-        long controlSyncSequence)
+        long controlSyncSequence,
+        OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot? upstreamTaskMetadataTrace = null)
     {
         var tokens = context.Tokens;
         var boundedHistoryLimit = Math.Clamp(context.HistoryLimit, 0, 300);
@@ -288,7 +315,13 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         {
             "capture-current-state-only; no /children refresh is triggered by task-truth diagnostics",
             "task metadata transition log is bounded and redacted; it records metadata presence/timing but not prompts, paths, raw payloads, or tool input/output",
+            "upstream task metadata trace is bounded and redacted; it records sidecar timing tokens/booleans only when stream diagnostics are enabled",
         };
+        var upstreamTrace = BuildUpstreamTaskMetadataTrace(
+            upstreamTaskMetadataTrace ?? OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot.Unavailable("not-captured"),
+            tokens,
+            boundedHistoryLimit,
+            limitations);
 
         taskToolParts = LimitRows(
             taskToolParts,
@@ -419,7 +452,96 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             viewProjection,
             joinMatrix,
             transitionLog,
+            upstreamTrace,
             limitations);
+    }
+
+    private static OpenCodeTaskTruthUpstreamTaskMetadataTrace BuildUpstreamTaskMetadataTrace(
+        OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot trace,
+        OpenCodeTaskTruthDiagnosticTokenMap tokens,
+        int historyLimit,
+        ICollection<string> limitations)
+    {
+        var events = trace.Events.Select((entry, index) => new OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent(
+            index,
+            entry.Sequence,
+            entry.RelativeMs,
+            NormalizeDiagnosticLabel(entry.Action) ?? "unknown",
+            NormalizeDiagnosticLabel(entry.EventSource),
+            tokens.Get("upstreamToolCall", entry.ToolCallToken),
+            tokens.Get("upstreamSession", entry.SessionToken),
+            tokens.Get("upstreamSession", entry.ParentSessionToken),
+            tokens.Get("upstreamChildSession", entry.ChildSessionToken),
+            entry.HasTaskMetadataChildSession,
+            entry.UpdateMatched,
+            entry.RegisteredToolCallCount,
+            entry.StateMetadataChildSessionPresent,
+            entry.TopLevelProviderMetadataPresent,
+            ClassifyUpstreamTaskMetadataTrace(entry))).ToArray();
+
+        events = LimitRows(
+            events,
+            historyLimit,
+            static row => IsUpstreamTaskMetadataProofAction(row.Action),
+            nameof(OpenCodeTaskTruthDiagnosticSnapshot.UpstreamTaskMetadataTrace),
+            limitations).ToArray();
+
+        if (!trace.Enabled)
+        {
+            limitations.Add($"upstream task metadata trace unavailable: {NormalizeDiagnosticLabel(trace.SchemaMarker) ?? "unknown"}");
+        }
+
+        if (trace.Overflow || trace.DroppedEventCount > 0)
+        {
+            limitations.Add("upstream task metadata trace overflowed before task-truth capture; decisive events may have been dropped");
+        }
+
+        return new OpenCodeTaskTruthUpstreamTaskMetadataTrace(
+            NormalizeDiagnosticLabel(trace.SchemaMarker) ?? "unknown",
+            trace.Enabled,
+            trace.Limit,
+            trace.DroppedEventCount,
+            trace.Overflow,
+            events);
+    }
+
+    private static string ClassifyUpstreamTaskMetadataTrace(OpenCodeRuntimeUpstreamTaskMetadataTraceEvent entry)
+    {
+        return entry.Action switch
+        {
+            "processor.updateToolCall.miss" => "upstream.processor-updateToolCall-miss",
+            "task.metadata.update.no-registered-toolcall" => "upstream.task-metadata-update-no-registered-toolcall",
+            "processor.ensureToolCall.created" => "upstream.processor-ensureToolCall-created",
+            "processor.tool-call.running-update" when entry.StateMetadataChildSessionPresent == false && entry.TopLevelProviderMetadataPresent == true => "upstream.provider-only-running-update",
+            "processor.tool-call.running-update" => "upstream.tool-call-running-update",
+            "task.metadata.publish.attempted" => "upstream.task-metadata-publish-attempted",
+            "task.metadata.publish.completed" => "upstream.task-metadata-publish-completed",
+            "task.metadata.update.applied" => "upstream.task-metadata-update-applied",
+            "processor.updateToolCall.success" => "upstream.processor-updateToolCall-success",
+            "processor.ensureToolCall.existing" => "upstream.processor-ensureToolCall-existing",
+            _ => "upstream.unknown",
+        };
+    }
+
+    private static bool IsUpstreamTaskMetadataProofAction(string? action)
+    {
+        return action is "processor.updateToolCall.miss"
+            or "task.metadata.update.no-registered-toolcall"
+            or "processor.ensureToolCall.created"
+            or "processor.tool-call.running-update"
+            or "task.metadata.publish.attempted"
+            or "task.metadata.publish.completed";
+    }
+
+    private static string? NormalizeDiagnosticLabel(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= 96 ? trimmed : trimmed[..96];
     }
 
     private static IReadOnlyList<OpenCodeTaskTruthMetadataTransitionFact> BuildTransitionLog(

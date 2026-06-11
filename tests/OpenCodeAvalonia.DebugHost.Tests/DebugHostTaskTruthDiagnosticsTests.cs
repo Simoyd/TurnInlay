@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 using OpenCodeAvalonia.Testing;
 using System.Net;
 using System.Net.Http.Headers;
@@ -258,7 +259,51 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         Assert.True(snapshot.ViewProjection.TranscriptTaskDetails.Count <= 1);
         Assert.True(snapshot.JoinMatrix.Count <= 1);
         Assert.True(snapshot.TransitionLog.Count <= 1);
+        Assert.True(snapshot.UpstreamTaskMetadataTrace.Events.Count <= 1);
         Assert.Contains(snapshot.Limitations, limitation => limitation.StartsWith("historyLimit applied to ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TaskTruthCaptureIncludesRedactedUpstreamTaskMetadataTrace()
+    {
+        var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
+        var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", "pass", 300, tokens);
+        var session = new TaskTruthDiagnosticTestSession();
+        var view = new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>());
+        var upstreamTrace = new OpenCodeRuntimeUpstreamTaskMetadataTraceSnapshot(
+            "opencode.avalonia.stream.diagnostics.v1",
+            Enabled: true,
+            Limit: 256,
+            DroppedEventCount: 1,
+            Overflow: true,
+            [
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(1, 10, "task.metadata.publish.attempted", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_CHILD_SECRET", true, null, null, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(2, 11, "processor.updateToolCall.miss", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, false, 0, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(3, 12, "processor.tool-call.running-update", "tool-call", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, true, 1, false, true),
+            ]);
+
+        var snapshot = OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
+            session,
+            session.ChildTaskLifecycles,
+            Array.Empty<OpenCodeSessionBoundTask>(),
+            view,
+            context,
+            1,
+            upstreamTrace);
+        var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+
+        Assert.True(snapshot.UpstreamTaskMetadataTrace.Enabled);
+        Assert.True(snapshot.UpstreamTaskMetadataTrace.Overflow);
+        Assert.Equal(1, snapshot.UpstreamTaskMetadataTrace.DroppedEventCount);
+        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.processor-updateToolCall-miss");
+        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.provider-only-running-update");
+        Assert.Contains(snapshot.Limitations, limitation => limitation.Contains("upstream task metadata trace overflowed", StringComparison.Ordinal));
+        Assert.DoesNotContain("RAW_TOOL_CALL_SECRET", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("RAW_SESSION_SECRET", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("RAW_PARENT_SECRET", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("RAW_CHILD_SECRET", json, StringComparison.Ordinal);
+        Assert.Contains("upstreamToolCall:", json, StringComparison.Ordinal);
+        Assert.Contains("upstreamChildSession:", json, StringComparison.Ordinal);
     }
 
     [Fact]

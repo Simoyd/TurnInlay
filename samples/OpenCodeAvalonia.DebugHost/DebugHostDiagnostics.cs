@@ -798,6 +798,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>()),
             Array.Empty<OpenCodeTaskTruthJoinRow>(),
             Array.Empty<OpenCodeTaskTruthMetadataTransitionFact>(),
+            new OpenCodeTaskTruthUpstreamTaskMetadataTrace("unavailable", false, 0, 0, false, Array.Empty<OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent>()),
             ["task-truth capture delegate unavailable"]);
     }
 }
