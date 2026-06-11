@@ -84,6 +84,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/architecture/current-state.md` | Short live-state dashboard and current gaps |
 | `docs/architecture/product-boundary.md` | Normative product-vs-sample boundary |
 | `docs/architecture/repo-map.md` | This file |
+| `docs/architecture/task-metadata-drop-bug.md` | Proven live upstream/custom-sidecar task metadata race evidence, non-goals, and fix-shape guidance |
 | `docs/architecture/upstream-opencode-investigation.md` | Upstream seam and UI-surface research record, with historical notes where later fork seams supersede early findings |
 | `docs/architecture/adapter-strategy-*.md` | Historical adapter-strategy rationale from 2026-04-22; not current runtime/sidecar authority |
 | `docs/architecture/*feature*.md` | Future-looking feature considerations, not shipped-feature promises |
