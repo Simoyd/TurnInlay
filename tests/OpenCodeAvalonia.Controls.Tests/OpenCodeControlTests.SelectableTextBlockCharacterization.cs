@@ -125,6 +125,176 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextAddsVisualOnlyNoSourceGapsWithoutCopyingBlankLines()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("""
+            # H1 Title
+            ## H2 Title
+            ### H3 Title
+            Body paragraph.
+            - Item one
+            - Item two
+            """).Bind("msg-no-source-gaps");
+            Assert.Equal([
+                OpenCodeTextBlockKind.Heading,
+                OpenCodeTextBlockKind.Heading,
+                OpenCodeTextBlockKind.Heading,
+                OpenCodeTextBlockKind.Paragraph,
+                OpenCodeTextBlockKind.ListItem,
+                OpenCodeTextBlockKind.ListItem,
+            ], sourceBlocks.Select(static block => block.Kind).ToArray());
+            Assert.DoesNotContain(sourceBlocks, static block => block.SourceBlankLineBefore);
+
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = island.RichProseLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Empty(block.GetSourceGapVisualHeightsForTesting());
+            var visualGaps = block.GetVisualGapHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray();
+            Assert.Equal([12, 9, 7, 7], visualGaps);
+            Assert.DoesNotContain(0, visualGaps);
+            Assert.True(block.DesiredSize.Height >= block.TextLayout.Height + visualGaps.Sum() - 1,
+                $"Expected no-source visual gaps to affect only layout height. Desired={block.DesiredSize}, TextLayout={block.TextLayout.Height}, Gaps={string.Join(',', visualGaps)}.");
+
+            var expectedText = string.Join("\n", [
+                "H1 Title",
+                "H2 Title",
+                "H3 Title",
+                "Body paragraph.",
+                "• Item one",
+                "• Item two",
+            ]);
+            Assert.Equal(expectedText, NormalizeNewlines(ReadSelectableText(block)));
+            block.SelectionStart = 0;
+            block.SelectionEnd = expectedText.Length;
+            block.Focus();
+            await WaitForLayoutAsync(1);
+            Assert.Equal(expectedText, await CopySelectedTextThroughKeyboardAsync(window));
+            Assert.DoesNotContain("\n\n", await CopySelectedTextThroughKeyboardAsync(window), StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextNoSourceVisualGapFailsClosedForLinksAndKeepsAdjacentLinksActive()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Intro [Docs](https://example.com/docs)\n## [Section](https://example.com/section)")
+                .Bind("msg-no-source-link-gap");
+            Assert.Equal([OpenCodeTextBlockKind.Paragraph, OpenCodeTextBlockKind.Heading], sourceBlocks.Select(static block => block.Kind).ToArray());
+            Assert.DoesNotContain(sourceBlocks, static block => block.SourceBlankLineBefore);
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = island.RichProseLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var opened = new List<OpenCodeExternalTargetViewItem>();
+            block.LinkOpenRequested += (_, args) => opened.Add(args.Target);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Empty(block.GetSourceGapVisualHeightsForTesting());
+            var gapHeight = Assert.Single(block.GetVisualGapHeightsForTesting());
+            Assert.Equal(16, (int)Math.Round(gapHeight));
+            var ownerText = NormalizeNewlines(ReadSelectableText(block))!;
+            Assert.Equal("Intro Docs\nSection", ownerText);
+            var sectionStart = ownerText.IndexOf("Section", StringComparison.Ordinal);
+            var sectionNativeRect = block.TextLayout.HitTestTextPosition(sectionStart);
+            Assert.True(sectionNativeRect.Height > 0, $"Expected Section text position to expose a positive rectangle. Rect={sectionNativeRect}.");
+            var gapLocalPoint = new Point(4, sectionNativeRect.Y + (gapHeight / 2));
+            var gapPoint = block.TranslatePoint(gapLocalPoint, window);
+            Assert.NotNull(gapPoint);
+            Assert.False(block.IsPointOverLink(gapLocalPoint));
+
+            CtrlClick(window, gapPoint!.Value);
+            await WaitForLayoutAsync(2);
+            Assert.Empty(opened);
+
+            var docsPoint = await GetNativeTextPositionPointAsync(window, block, ownerText.IndexOf("Docs", StringComparison.Ordinal), "Docs".Length);
+            CtrlClick(window, docsPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("https://example.com/docs", Assert.Single(opened).Target);
+
+            var sectionPoint = GetVisualGapShiftedTextPoint(window, block, sectionStart, "Section".Length, gapHeight, leadingEdge: false);
+            CtrlClick(window, sectionPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/section", opened[^1].Target);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextMixesNoSourceAndExplicitSourceGapsInCopiedText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("# H1\n## H2\n\n### H3\nParagraph")
+                .Bind("msg-mixed-source-gaps");
+            Assert.Equal([false, false, true, false], sourceBlocks.Select(static block => block.SourceBlankLineBefore).ToArray());
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 320,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = island.RichProseLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Equal([9], block.GetSourceGapVisualHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
+            Assert.Equal([12, 9, 7], block.GetVisualGapHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
+            block.SelectionStart = 0;
+            block.SelectionEnd = "H1\nH2\nH3\nParagraph".Length;
+            block.Focus();
+            await WaitForLayoutAsync(1);
+            Assert.Equal("H1\nH2\n\nH3\nParagraph", await CopySelectedTextThroughKeyboardAsync(window));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task SelectableRichProseTextUsesHeadingSafeLineHeightForWrappedHeadingIslandOnly()
     {
         await _session.Dispatch(async () =>
@@ -773,6 +943,9 @@ public sealed partial class OpenCodeControlTests
         bool leadingEdge)
     {
         var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
+        var visualShift = block is SelectableRichProseText richProseText
+            ? richProseText.GetVisualGapShiftBeforeNativeOffsetForTesting(tokenStart)
+            : 0;
         var localPoint = new Point(
             glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
             glyphRect.Y + (glyphRect.Height / 2));
@@ -781,12 +954,13 @@ public sealed partial class OpenCodeControlTests
         var layoutHit = block.TextLayout.HitTestPoint(hitPoint);
         Assert.InRange(layoutHit.TextPosition, tokenStart, tokenStart + tokenLength);
 
-        var windowPoint = block.TranslatePoint(localPoint, window);
+        var shiftedLocalPoint = new Point(localPoint.X, localPoint.Y + visualShift);
+        var windowPoint = block.TranslatePoint(shiftedLocalPoint, window);
         Assert.NotNull(windowPoint);
         var ownerHit = window.InputHitTest(windowPoint!.Value);
         Assert.True(
             ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
-            $"Expected glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
+            $"Expected glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={shiftedLocalPoint}, NativeLocal={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
         return windowPoint.Value;
     }
 
@@ -808,6 +982,27 @@ public sealed partial class OpenCodeControlTests
         Assert.True(
             ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
             $"Expected shifted glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
+        return windowPoint.Value;
+    }
+
+    private static Point GetVisualGapShiftedTextPoint(
+        Window window,
+        SelectableTextBlock block,
+        int tokenStart,
+        int tokenLength,
+        double visualGapShift,
+        bool leadingEdge)
+    {
+        var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
+        var localPoint = new Point(
+            glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
+            glyphRect.Y + (glyphRect.Height / 2) + visualGapShift);
+        var windowPoint = block.TranslatePoint(localPoint, window);
+        Assert.NotNull(windowPoint);
+        var ownerHit = window.InputHitTest(windowPoint!.Value);
+        Assert.True(
+            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected visual-gap-shifted glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
         return windowPoint.Value;
     }
 

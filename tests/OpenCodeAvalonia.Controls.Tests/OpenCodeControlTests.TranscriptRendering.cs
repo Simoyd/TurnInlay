@@ -3618,6 +3618,83 @@ Safe paragraph.
     }
 
     [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NoSourceVisualGapRightClickRoutesAsOrdinaryMessageAreaAndNotLinkMenu()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Intro [Docs](https://example.com/docs)\n## Section");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(IsEffectivelyVisible)
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "Intro Docs\nSection", StringComparison.Ordinal)));
+            Assert.Empty(richOwner.GetSourceGapVisualHeightsForTesting());
+            var gapHeight = Assert.Single(richOwner.GetVisualGapHeightsForTesting());
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var sectionStart = ownerText.IndexOf("Section", StringComparison.Ordinal);
+            var sectionNativeRect = richOwner.TextLayout.HitTestTextPosition(sectionStart);
+            Assert.True(sectionNativeRect.Height > 0, $"Expected Section text position to expose a positive rectangle. Rect={sectionNativeRect}.");
+            var gapLocalPoint = new Point(4, sectionNativeRect.Y + (gapHeight / 2));
+            var gapPoint = richOwner.TranslatePoint(gapLocalPoint, window);
+            Assert.NotNull(gapPoint);
+            Assert.False(richOwner.IsPointOverLink(gapLocalPoint));
+            Assert.False(richOwner.IsPointOverSourceGap(gapLocalPoint));
+
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
+            window.MouseMove(gapPoint!.Value, RawInputModifiers.None);
+            window.MouseDown(gapPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(gapPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(messageMenu.IsOpen);
+            Assert.Equal(["Copy all"], messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header?.ToString()).ToArray());
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+
+            var linkPoint = await GetNativeTextPositionPointAsync(
+                window,
+                richOwner,
+                ownerText.IndexOf("Docs", StringComparison.Ordinal),
+                "Docs".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(linkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.True(richOwner.ContextMenu?.IsOpen ?? false);
+            var linkItems = richOwner.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", linkItems);
+            Assert.Contains("Copy link target", linkItems);
+            Assert.Contains("Copy link text", linkItems);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ExternalOpenWithoutHostRouteUsesDefaultOpen()
     {
         await _session.Dispatch(async () =>

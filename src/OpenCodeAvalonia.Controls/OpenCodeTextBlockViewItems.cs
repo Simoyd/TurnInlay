@@ -399,24 +399,23 @@ internal static class OpenCodeMarkdownVisualSpacing
 
         if (previousRole == MarkdownVisualBlockRole.Heading && nextRole is MarkdownVisualBlockRole.Paragraph or MarkdownVisualBlockRole.List)
         {
-            return hasExplicitSourceBlankLine ? line * 0.35 : line * 0.15;
+            return hasExplicitSourceBlankLine ? line * 0.35 : line * 0.35;
         }
 
         if (previousRole == MarkdownVisualBlockRole.Heading && nextRole == MarkdownVisualBlockRole.Heading)
         {
-            if (hasExplicitSourceBlankLine
-                && ResolveHeadingLevel(previous, useLastRichBlock: true) == 1
+            if (ResolveHeadingLevel(previous, useLastRichBlock: true) == 1
                 && ResolveHeadingLevel(next, useLastRichBlock: false) == 2)
             {
-                return line * 1.25;
+                return hasExplicitSourceBlankLine ? line * 1.25 : line * 0.6;
             }
 
-            return hasExplicitSourceBlankLine ? line * 0.45 : line * 0.2;
+            return hasExplicitSourceBlankLine ? line * 0.45 : line * 0.45;
         }
 
         if ((previousRole is MarkdownVisualBlockRole.Paragraph or MarkdownVisualBlockRole.List) && nextRole == MarkdownVisualBlockRole.Heading)
         {
-            return hasExplicitSourceBlankLine ? line * 0.7 : line * 0.4;
+            return hasExplicitSourceBlankLine ? line * 0.7 : line * 0.8;
         }
 
         if (previousRole == MarkdownVisualBlockRole.Paragraph && nextRole == MarkdownVisualBlockRole.Paragraph)
@@ -426,12 +425,12 @@ internal static class OpenCodeMarkdownVisualSpacing
 
         if (previousRole == MarkdownVisualBlockRole.Paragraph && nextRole == MarkdownVisualBlockRole.List)
         {
-            return hasExplicitSourceBlankLine ? line * 0.3 : line * 0.2;
+            return hasExplicitSourceBlankLine ? line * 0.3 : line * 0.35;
         }
 
         if (previousRole == MarkdownVisualBlockRole.List && nextRole == MarkdownVisualBlockRole.Paragraph)
         {
-            return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.3;
+            return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.5;
         }
 
         return hasExplicitSourceBlankLine ? line * 0.5 : line * 0.25;
