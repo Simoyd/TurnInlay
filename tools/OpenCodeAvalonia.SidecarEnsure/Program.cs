@@ -222,6 +222,11 @@ internal static class Program
         var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
         WriteStep($"Building dev sidecar for {rid} from upstream commit {upstreamCommit} with Bun {bunVersion}.");
 
+        if (OperatingSystem.IsWindows())
+        {
+            ClearWindowsBunInstallState(bunBuildRoot);
+        }
+
         await InvokeToolAsync(
             bunPath,
             ["install", "--frozen-lockfile", "--ignore-scripts"],
@@ -1766,6 +1771,43 @@ internal static class Program
             && File.Exists(Path.Combine(buildRoot, "packages", "opencode", "package.json"))
             && File.Exists(Path.Combine(buildRoot, "bun.lock"))
             && File.Exists(Path.Combine(buildRoot, "packages", "opencode", "script", "build.ts"));
+    }
+
+    internal static void ClearWindowsBunInstallState(string buildRoot)
+    {
+        if (!Directory.Exists(buildRoot))
+        {
+            return;
+        }
+
+        foreach (var nodeModulesPath in EnumerateNamedDirectoriesWithoutDescending(buildRoot, "node_modules"))
+        {
+            Directory.Delete(nodeModulesPath, recursive: true);
+        }
+    }
+
+    private static IReadOnlyList<string> EnumerateNamedDirectoriesWithoutDescending(string root, string directoryName)
+    {
+        var matches = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            foreach (var child in Directory.EnumerateDirectories(current))
+            {
+                if (string.Equals(Path.GetFileName(child), directoryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(child);
+                    continue;
+                }
+
+                pending.Push(child);
+            }
+        }
+
+        return matches;
     }
 
     private static void CopyDirectoryContents(string sourceRoot, string destinationRoot, HashSet<string> excludedNames)

@@ -309,6 +309,33 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public void WindowsBunInstallStateCleanupDeletesNodeModulesWithoutDeletingSourceWorkspace()
+    {
+        var buildRoot = Path.Combine(root, "windows-bun", "source");
+        var packageRoot = Path.Combine(buildRoot, "packages", "opencode");
+        var nestedSourceRoot = Path.Combine(packageRoot, "src");
+        Directory.CreateDirectory(nestedSourceRoot);
+        File.WriteAllText(Path.Combine(buildRoot, "package.json"), "{}", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(packageRoot, "package.json"), "{}", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(nestedSourceRoot, "index.ts"), "export {};", Encoding.UTF8);
+
+        var rootClientEntry = Path.Combine(buildRoot, "node_modules", ".bun", "vite", "node_modules", "vite", "dist", "client", "client.mjs");
+        var packageClientEntry = Path.Combine(packageRoot, "node_modules", ".bun", "vite", "node_modules", "vite", "dist", "client", "client.mjs");
+        Directory.CreateDirectory(Path.GetDirectoryName(rootClientEntry)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(packageClientEntry)!);
+        File.WriteAllText(rootClientEntry, "root", Encoding.UTF8);
+        File.WriteAllText(packageClientEntry, "package", Encoding.UTF8);
+
+        Program.ClearWindowsBunInstallState(buildRoot);
+
+        Assert.False(Directory.Exists(Path.Combine(buildRoot, "node_modules")));
+        Assert.False(Directory.Exists(Path.Combine(packageRoot, "node_modules")));
+        Assert.True(File.Exists(Path.Combine(buildRoot, "package.json")));
+        Assert.True(File.Exists(Path.Combine(packageRoot, "package.json")));
+        Assert.True(File.Exists(Path.Combine(nestedSourceRoot, "index.ts")));
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlyAutoBuildsColdDefaultCacheAndEmitsPackage()
     {
         using var repo = FakeSidecarEnsureRepo.Create(root);
