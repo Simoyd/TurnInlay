@@ -273,8 +273,15 @@ internal sealed record OpenCodeTaskTruthUpstreamTaskMetadataTraceEvent(
     string? ToolCallToken,
     string? SessionToken,
     string? ParentSessionToken,
+    string? SourceMessageToken,
     string? ChildSessionToken,
     bool? HasTaskMetadataChildSession,
+    bool? ChildSessionOriginPresent,
+    bool? ChildSessionReused,
+    bool? OriginParentSessionPresent,
+    bool? OriginSourceMessagePresent,
+    bool? OriginToolCallPresent,
+    bool? OriginChildSessionPresent,
     bool? UpdateMatched,
     int? RegisteredToolCallCount,
     bool? StateMetadataChildSessionPresent,
@@ -471,8 +478,15 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             tokens.Get("upstreamToolCall", entry.ToolCallToken),
             tokens.Get("upstreamSession", entry.SessionToken),
             tokens.Get("upstreamSession", entry.ParentSessionToken),
+            tokens.Get("upstreamMessage", entry.SourceMessageToken),
             tokens.Get("upstreamChildSession", entry.ChildSessionToken),
             entry.HasTaskMetadataChildSession,
+            entry.ChildSessionOriginPresent,
+            entry.ChildSessionReused,
+            entry.OriginParentSessionPresent,
+            entry.OriginSourceMessagePresent,
+            entry.OriginToolCallPresent,
+            entry.OriginChildSessionPresent,
             entry.UpdateMatched,
             entry.RegisteredToolCallCount,
             entry.StateMetadataChildSessionPresent,
@@ -509,6 +523,9 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
     {
         return entry.Action switch
         {
+            "processor.tool-call.registered-before-execute" => "upstream.processor-tool-call-registered-before-execute",
+            "task.child-session.created-or-reused" when entry.ChildSessionOriginPresent == true => "upstream.task-child-session-origin-persisted",
+            "task.child-session.created-or-reused" => "upstream.task-child-session-origin-missing",
             "processor.updateToolCall.miss" => "upstream.processor-updateToolCall-miss",
             "task.metadata.update.no-registered-toolcall" => "upstream.task-metadata-update-no-registered-toolcall",
             "processor.ensureToolCall.created" => "upstream.processor-ensureToolCall-created",
@@ -527,10 +544,15 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
     {
         return action is "processor.updateToolCall.miss"
             or "task.metadata.update.no-registered-toolcall"
+            or "processor.tool-call.registered-before-execute"
+            or "task.child-session.created-or-reused"
             or "processor.ensureToolCall.created"
+            or "processor.ensureToolCall.existing"
             or "processor.tool-call.running-update"
             or "task.metadata.publish.attempted"
-            or "task.metadata.publish.completed";
+            or "task.metadata.publish.completed"
+            or "task.metadata.update.applied"
+            or "processor.updateToolCall.success";
     }
 
     private static string? NormalizeDiagnosticLabel(string? value)

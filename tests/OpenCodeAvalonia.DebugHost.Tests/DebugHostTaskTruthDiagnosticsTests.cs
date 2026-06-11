@@ -277,9 +277,11 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             DroppedEventCount: 1,
             Overflow: true,
             [
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(1, 10, "task.metadata.publish.attempted", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_CHILD_SECRET", true, null, null, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(2, 11, "processor.updateToolCall.miss", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, false, 0, null, null),
-                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(3, 12, "processor.tool-call.running-update", "tool-call", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, true, 1, false, true),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(1, 10, "processor.tool-call.registered-before-execute", "tool-execute-before", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_MESSAGE_SECRET", null, null, null, null, null, null, null, null, true, 1, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(2, 11, "task.child-session.created-or-reused", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", "RAW_MESSAGE_SECRET", "RAW_CHILD_SECRET", true, true, false, true, true, true, true, null, null, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(3, 12, "task.metadata.publish.attempted", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", "RAW_PARENT_SECRET", null, "RAW_CHILD_SECRET", true, null, null, null, null, null, null, null, null, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(4, 13, "processor.updateToolCall.miss", null, "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, null, null, null, null, null, null, null, false, 0, null, null),
+                new OpenCodeRuntimeUpstreamTaskMetadataTraceEvent(5, 14, "processor.tool-call.running-update", "tool-call", "RAW_TOOL_CALL_SECRET", "RAW_SESSION_SECRET", null, null, null, null, null, null, null, null, null, null, true, 1, false, true),
             ]);
 
         var snapshot = OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
@@ -296,13 +298,17 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         Assert.True(snapshot.UpstreamTaskMetadataTrace.Overflow);
         Assert.Equal(1, snapshot.UpstreamTaskMetadataTrace.DroppedEventCount);
         Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.processor-updateToolCall-miss");
+        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.processor-tool-call-registered-before-execute");
+        Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.task-child-session-origin-persisted");
         Assert.Contains(snapshot.UpstreamTaskMetadataTrace.Events, entry => entry.TerminalReason == "upstream.provider-only-running-update");
         Assert.Contains(snapshot.Limitations, limitation => limitation.Contains("upstream task metadata trace overflowed", StringComparison.Ordinal));
         Assert.DoesNotContain("RAW_TOOL_CALL_SECRET", json, StringComparison.Ordinal);
         Assert.DoesNotContain("RAW_SESSION_SECRET", json, StringComparison.Ordinal);
         Assert.DoesNotContain("RAW_PARENT_SECRET", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("RAW_MESSAGE_SECRET", json, StringComparison.Ordinal);
         Assert.DoesNotContain("RAW_CHILD_SECRET", json, StringComparison.Ordinal);
         Assert.Contains("upstreamToolCall:", json, StringComparison.Ordinal);
+        Assert.Contains("upstreamMessage:", json, StringComparison.Ordinal);
         Assert.Contains("upstreamChildSession:", json, StringComparison.Ordinal);
     }
 

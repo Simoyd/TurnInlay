@@ -9801,10 +9801,114 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
+        if (childSessions is not null)
+        {
+            var taskToolPartsByKey = BuildTaskToolPartIndex(messagesSnapshot, parentSessionId);
+            foreach (var childSession in childSessions)
+            {
+                if (TryCreateExactOriginChildSessionLifecycle(childSession, taskToolPartsByKey, parentSessionId, out var lifecycle))
+                {
+                    AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: false);
+                }
+            }
+        }
+
         return candidatesByTaskCall.Values
             .Where(static candidates => candidates.Count == 1)
             .Select(static candidates => candidates.Values.First())
             .ToReadOnly();
+    }
+
+    private static IReadOnlyDictionary<string, TaskToolPartReference> BuildTaskToolPartIndex(
+        IReadOnlyList<OpenCodeMessage> messages,
+        string? expectedParentSessionId)
+    {
+        if (string.IsNullOrWhiteSpace(expectedParentSessionId))
+        {
+            return new Dictionary<string, TaskToolPartReference>(StringComparer.Ordinal);
+        }
+
+        var index = new Dictionary<string, TaskToolPartReference>(StringComparer.Ordinal);
+        var parentSessionId = expectedParentSessionId.Trim();
+        foreach (var message in messages)
+        {
+            if (string.IsNullOrWhiteSpace(message.Id))
+            {
+                continue;
+            }
+
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (!IsTaskToolPart(toolPart) || string.IsNullOrWhiteSpace(toolPart.CallId))
+                {
+                    continue;
+                }
+
+                var key = $"{parentSessionId}\u001f{message.Id.Trim()}\u001f{toolPart.CallId.Trim()}";
+                index.TryAdd(key, new TaskToolPartReference(message, toolPart));
+            }
+        }
+
+        return index;
+    }
+
+    private static bool TryCreateExactOriginChildSessionLifecycle(
+        OpenCodeSessionReference childSession,
+        IReadOnlyDictionary<string, TaskToolPartReference> taskToolPartsByKey,
+        string? expectedParentSessionId,
+        out OpenCodeChildTaskLifecycle lifecycle)
+    {
+        lifecycle = null!;
+        if (string.IsNullOrWhiteSpace(expectedParentSessionId)
+            || string.IsNullOrWhiteSpace(childSession.SessionId)
+            || string.IsNullOrWhiteSpace(childSession.ParentSessionId)
+            || string.IsNullOrWhiteSpace(childSession.SourceMessageId)
+            || string.IsNullOrWhiteSpace(childSession.SourceToolCallId))
+        {
+            return false;
+        }
+
+        var parentSessionId = expectedParentSessionId.Trim();
+        if (!string.Equals(parentSessionId, childSession.ParentSessionId.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var sourceMessageId = childSession.SourceMessageId.Trim();
+        var sourceToolCallId = childSession.SourceToolCallId.Trim();
+        if (!taskToolPartsByKey.TryGetValue($"{parentSessionId}\u001f{sourceMessageId}\u001f{sourceToolCallId}", out var taskTool)
+            || IsBackgroundTaskToolPart(taskTool.ToolPart))
+        {
+            return false;
+        }
+
+        var reference = childSession with
+        {
+            SessionId = childSession.SessionId.Trim(),
+            ParentSessionId = parentSessionId,
+            SourceMessageId = sourceMessageId,
+            SourceToolCallId = sourceToolCallId,
+        };
+        lifecycle = new OpenCodeChildTaskLifecycle(
+            reference,
+            parentSessionId,
+            sourceMessageId,
+            sourceToolCallId,
+            taskTool.ToolPart.Status,
+            taskTool.Message.CreatedAt);
+        return true;
+    }
+
+    private static bool IsBackgroundTaskToolPart(OpenCodeToolMessagePart toolPart)
+    {
+        if (!toolPart.Details.TryGetValue("metadata", out var metadataText)
+            || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return false;
+        }
+
+        using var metadataDocument = TryParseJsonObject(metadataText);
+        return metadataDocument is not null && IsBackgroundTaskMetadata(metadataDocument.RootElement);
     }
 
     private static OpenCodeChildTaskLifecycle EnrichChildTaskLifecycleFromChildSession(
@@ -10630,6 +10734,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodeRuntimeRouteSupport? SessionCatalogRouteState,
         OpenCodeRuntimeRouteSupport? ChildSessionsRouteState,
         bool StartCatalogSubscription);
+
+    private sealed record TaskToolPartReference(
+        OpenCodeMessage Message,
+        OpenCodeToolMessagePart ToolPart);
 
     private sealed record AuthoritativeWorkBoundaryDocumentLoadResult(
         JsonDocument? Document,

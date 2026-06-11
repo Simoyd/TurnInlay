@@ -202,9 +202,11 @@ OCA customization role: additive diagnostics/custom sidecar plumbing that observ
 OCA UI/runtime role: fail-closed consumer when upstream provides no authoritative child-session metadata
 ```
 
-## Proper Fix Options, Not Implemented
+## Proper Fix Options And Current Implementation
 
-This section records source-level fix analysis only. Do not fix this in OCA by guessing, and do not treat this documentation update as an implemented upstream fix. The locked docs-only implementation route is `docs/architecture/task-metadata-fix-golden-plan.md`.
+This section records source-level fix analysis and the current targeted fork implementation. Do not fix this in OCA by guessing. The locked implementation route and proof gate live in `docs/architecture/task-metadata-fix-golden-plan.md`.
+
+Current source status: local upstream commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` implements register-before-local-tool-execution plus exact child-session `metadata.taskOrigin` persistence. Option 3 exact pending replay is not implemented and remains conditional on DebugHost Task Truth copy-JSON proof that Options 1 and 2 still leave an exact-id miss.
 
 ### Recommended Near-Term Fix: Register Before Local Tool Execution
 
@@ -219,7 +221,7 @@ Why this is a real fix:
 - It generalizes to all tools using `ctx.metadata(...)`, including `task`, `shell`, `edit`, and `websearch`.
 - Later `tool-input-*` / `tool-call` stream events can still update the same row with input/provider metadata through idempotent processor handling.
 
-Implementation requirements for a future fix:
+Implementation requirements, now covered by `7e9b8598822094a95313fbb4bd2c5f1f808daa79` source:
 
 - Add a narrow processor handle method such as `registerToolCall(...)` or expose a safe `ensureToolCall(...)` equivalent for tool-execution entry.
 - Keep registration idempotent by `toolCallId` so later stream events do not duplicate rows or V2 tool-input events.
@@ -238,7 +240,7 @@ The task tool already knows the exact tuple at child-session creation time:
 - child session id
 - task agent/model/background facts
 
-A proper durable link could be stored initially in typed session metadata and later promoted to a first-class schema/column shape, for example:
+A proper durable link is now stored initially in session metadata as `metadata.taskOrigin` and can later be promoted to a first-class schema/column shape. Its logical shape is:
 
 ```text
 source.type = task

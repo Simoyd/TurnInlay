@@ -271,19 +271,143 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
-        return new OpenCodeSessionReference(
-            id,
-            GetOptionalString(item, "parentID")
+        var hasExactTaskOrigin = TryGetExactTaskOrigin(item, id, parentSessionId, out var exactTaskOrigin);
+        var allowTopLevelSourceFields = !string.IsNullOrWhiteSpace(sourceMessageId)
+            || !string.IsNullOrWhiteSpace(sourceToolCallId);
+        var resolvedParentSessionId = GetOptionalString(item, "parentID")
             ?? GetOptionalString(item, "parentId")
             ?? GetOptionalString(item, "parentSessionID")
             ?? GetOptionalString(item, "parentSessionId")
-            ?? parentSessionId,
+            ?? (hasExactTaskOrigin ? exactTaskOrigin.ParentSessionId : null)
+            ?? parentSessionId;
+        var resolvedSourceMessageId = hasExactTaskOrigin
+            ? exactTaskOrigin.SourceMessageId
+            : allowTopLevelSourceFields
+                ? GetOptionalString(item, "messageID") ?? GetOptionalString(item, "sourceMessageID") ?? sourceMessageId
+                : sourceMessageId;
+        var resolvedSourceToolCallId = hasExactTaskOrigin
+            ? exactTaskOrigin.SourceToolCallId
+            : allowTopLevelSourceFields
+                ? GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId
+                : sourceToolCallId;
+
+        return new OpenCodeSessionReference(
+            id,
+            resolvedParentSessionId,
             NormalizeUpstreamSessionTitle(GetOptionalString(item, "title")),
             GetOptionalString(item, "description") ?? GetOptionalString(item, "summary"),
             GetOptionalString(item, "agent"),
             ParseModel(item),
-            GetOptionalString(item, "messageID") ?? GetOptionalString(item, "sourceMessageID") ?? sourceMessageId,
-            GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId);
+            resolvedSourceMessageId,
+            resolvedSourceToolCallId);
+    }
+
+    private static bool TryGetExactTaskOrigin(
+        JsonElement sessionElement,
+        string childSessionId,
+        string? expectedParentSessionId,
+        out ExactTaskOrigin origin)
+    {
+        origin = default;
+        if (sessionElement.ValueKind != JsonValueKind.Object
+            || !sessionElement.TryGetProperty("metadata", out var metadata)
+            || metadata.ValueKind != JsonValueKind.Object
+            || !TryGetTaskOriginElement(metadata, out var originElement))
+        {
+            return false;
+        }
+
+        if (TryGetOptionalBoolean(originElement, "background") == true
+            || TryGetOptionalBoolean(originElement, "isBackground") == true)
+        {
+            return false;
+        }
+
+        var originParentSessionId = GetOptionalString(originElement, "parentSessionID")
+                                    ?? GetOptionalString(originElement, "parentSessionId")
+                                    ?? GetOptionalString(originElement, "parentID")
+                                    ?? GetOptionalString(originElement, "parentId");
+        var originSourceMessageId = GetOptionalString(originElement, "sourceMessageID")
+                                    ?? GetOptionalString(originElement, "sourceMessageId")
+                                    ?? GetOptionalString(originElement, "messageID")
+                                    ?? GetOptionalString(originElement, "messageId");
+        var originSourceToolCallId = GetOptionalString(originElement, "sourceToolCallID")
+                                     ?? GetOptionalString(originElement, "sourceToolCallId")
+                                     ?? GetOptionalString(originElement, "toolCallID")
+                                     ?? GetOptionalString(originElement, "toolCallId")
+                                     ?? GetOptionalString(originElement, "callID")
+                                     ?? GetOptionalString(originElement, "callId");
+        var originChildSessionId = GetOptionalString(originElement, "childSessionID")
+                                   ?? GetOptionalString(originElement, "childSessionId")
+                                   ?? GetOptionalString(originElement, "sessionID")
+                                   ?? GetOptionalString(originElement, "sessionId");
+        if (string.IsNullOrWhiteSpace(originParentSessionId)
+            || string.IsNullOrWhiteSpace(originSourceMessageId)
+            || string.IsNullOrWhiteSpace(originSourceToolCallId)
+            || string.IsNullOrWhiteSpace(originChildSessionId))
+        {
+            return false;
+        }
+
+        var normalizedParentSessionId = originParentSessionId.Trim();
+        var normalizedExpectedParentSessionId = string.IsNullOrWhiteSpace(expectedParentSessionId)
+            ? null
+            : expectedParentSessionId.Trim();
+        if (normalizedExpectedParentSessionId is not null
+            && !string.Equals(normalizedParentSessionId, normalizedExpectedParentSessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.Equals(originChildSessionId.Trim(), childSessionId.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var itemParentSessionId = GetOptionalString(sessionElement, "parentID")
+                                  ?? GetOptionalString(sessionElement, "parentId")
+                                  ?? GetOptionalString(sessionElement, "parentSessionID")
+                                  ?? GetOptionalString(sessionElement, "parentSessionId");
+        if (!string.IsNullOrWhiteSpace(itemParentSessionId)
+            && !string.Equals(itemParentSessionId.Trim(), normalizedParentSessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        origin = new ExactTaskOrigin(
+            normalizedParentSessionId,
+            originSourceMessageId.Trim(),
+            originSourceToolCallId.Trim());
+        return true;
+    }
+
+    private static bool TryGetTaskOriginElement(JsonElement metadata, out JsonElement origin)
+    {
+        if (metadata.TryGetProperty("taskOrigin", out origin) && origin.ValueKind == JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        if (metadata.TryGetProperty("task_origin", out origin) && origin.ValueKind == JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        if (metadata.TryGetProperty("task", out var task) && task.ValueKind == JsonValueKind.Object)
+        {
+            if (task.TryGetProperty("origin", out origin) && origin.ValueKind == JsonValueKind.Object)
+            {
+                return true;
+            }
+
+            if (task.TryGetProperty("source", out origin) && origin.ValueKind == JsonValueKind.Object)
+            {
+                return true;
+            }
+        }
+
+        origin = default;
+        return false;
     }
 
     private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(
@@ -1067,6 +1191,11 @@ public sealed partial class OpenCodeRuntimeSession
     }
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
+
+    private readonly record struct ExactTaskOrigin(
+        string ParentSessionId,
+        string SourceMessageId,
+        string SourceToolCallId);
 
     private sealed record UpstreamSessionInfo(
         string Id,

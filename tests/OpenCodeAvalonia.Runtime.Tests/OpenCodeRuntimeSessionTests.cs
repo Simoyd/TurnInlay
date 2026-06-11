@@ -565,6 +565,65 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RunningTaskToolWithoutMetadataBindsExactOriginChildReference()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new
+            {
+                id = "child-live",
+                parentSessionId = server.SessionId,
+                title = "Live child",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = server.SessionId,
+                        sourceMessageId = "msg-task",
+                        toolCallId = "call-task-live",
+                        childSessionId = "child-live",
+                    },
+                },
+            },
+        });
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Capabilities.ChildSessions.Any(reference => reference.SessionId == "child-live"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    title = "Provider-only running subagent",
+                    metadata = new
+                    {
+                        openai = new { itemId = "provider-row-live" },
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 1, TimeSpan.FromSeconds(3));
+
+        AssertTaskLifecycle(session.ChildTaskLifecycles, session.SessionId, "msg-task", "call-task-live", "child-live");
+        AssertChildSessionReference(session.Capabilities.ChildSessions, session.SessionId, "msg-task", "call-task-live", "child-live");
+    }
+
+    [Fact]
     public async Task SessionDiffRefreshesMessagesWhenStateMetadataBindsTaskLifecycle()
     {
         using var server = new FakeOpenCodeServer();
@@ -965,16 +1024,32 @@ public sealed class OpenCodeRuntimeSessionTests
                 id = "child-one",
                 parentSessionId = server.SessionId,
                 title = "Child one",
-                messageID = "msg-task",
-                callID = "call-task-live",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = server.SessionId,
+                        sourceMessageId = "msg-task",
+                        toolCallId = "call-task-live",
+                        childSessionId = "child-one",
+                    },
+                },
             },
             new
             {
                 id = "child-two",
                 parentSessionId = server.SessionId,
                 title = "Child two",
-                messageID = "msg-task",
-                callID = "call-task-live",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = server.SessionId,
+                        sourceMessageId = "msg-task",
+                        toolCallId = "call-task-live",
+                        childSessionId = "child-two",
+                    },
+                },
             },
         });
         server.SetMessages(server.SessionId,
@@ -1020,8 +1095,17 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 id = "child-background",
                 parentSessionId = server.SessionId,
-                messageID = "msg-task",
-                callID = "call-task-background",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = server.SessionId,
+                        sourceMessageId = "msg-task",
+                        toolCallId = "call-task-background",
+                        childSessionId = "child-background",
+                        background = true,
+                    },
+                },
             },
         });
         server.SetMessages(server.SessionId,

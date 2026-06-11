@@ -4,9 +4,7 @@ Last updated: 2026-06-11
 
 ## Purpose
 
-This is the locked plan for the proven running `task` child-session metadata race documented in `docs/architecture/task-metadata-drop-bug.md`.
-
-This file is a plan, not an implementation record. No fix is implemented by this note.
+This is the locked plan and current implementation status for the proven running `task` child-session metadata race documented in `docs/architecture/task-metadata-drop-bug.md`.
 
 ## Decision Summary
 
@@ -17,6 +15,18 @@ Implement the proper synchronization fix in this order when implementation is au
 3. **Only if Options 1 and 2 fail validation, add Option 3: exact pending metadata replay inside `SessionProcessor`.**
 
 Keep OCA fail-closed. Do not add fallback matching from `/children`, order, title, agent, count, newest child, parent-only membership, or provider metadata.
+
+## Current Implementation Status
+
+Source implementation for Options 1 and 2 now exists in local upstream commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` and the parent repo expects that gitlink. The source changes are:
+
+- `SessionProcessor.Handle.registerToolCall(...)` idempotently ensures the exact parent tool row.
+- `SessionTools.resolve(...)` calls that registration before invoking local `item.execute(args, ctx)`.
+- `TaskTool.execute(...)` persists child session `metadata.taskOrigin` with parent session id, parent assistant message id, task tool-call id, child session id, agent/model facts, and background flag when applicable.
+- OCA runtime parsing treats `/children` rows as source-binding authority only when that exact persisted `taskOrigin` tuple is present; parent-only membership and legacy top-level `/children` source fields remain non-authoritative.
+- DebugHost Task Truth copy JSON now includes redacted upstream events for register-before-execute and child-origin persistence/reuse.
+
+Option 3 remains unimplemented. Add it only if copied DebugHost Task Truth JSON from a rebuilt current-RID custom sidecar proves an exact-id miss after Options 1 and 2.
 
 ## Recommendation Table
 
@@ -157,7 +167,7 @@ If this appears after Option 1 was implemented, investigate whether a code path 
 
 ## Validation Plan
 
-Minimum validation for the future implementation:
+Minimum validation for implementation/live acceptance:
 
 - Unit/source tests proving `ctx.metadata(...)` succeeds when invoked before any provider stream `tool-call` event.
 - Tests proving later stream events update the same row, not a duplicate row.
