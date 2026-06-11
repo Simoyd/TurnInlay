@@ -227,6 +227,7 @@ Use the narrowest meaningful validation per cleanup slice, then broader validati
 - [x] Run focused validation.
 - [x] Run final source validation or record blockers.
 - [x] Commit cleanup implementation handoff.
+- [x] Reconcile stale docs/plan contradictions found by post-cleanup read-only review.
 
 ## Validation Ledger
 
@@ -241,3 +242,4 @@ Use the narrowest meaningful validation per cleanup slice, then broader validati
 - [blocked] Upstream TypeScript validation: `bun typecheck` failed before running because `/bin/bash: line 1: bun: command not found`.
 - [passed] Parent cleanup implementation commit `8e9dd662be96014f382a707e395f5cf05af7d029` records gitlink `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`; `git rev-parse HEAD:upstream/opencode` and `git -C upstream/opencode rev-parse HEAD` both returned that SHA.
 - [passed] Fast solution suite after the parent gitlink commit: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (1347/1347), including `SidecarGitlinkMatchesResolverExpectedCommit`.
+- [passed] Docs-only hygiene for the final stale-doc reconciliation update: `git diff --check`, Markdown conflict-marker scan, and targeted stale-wording scan.

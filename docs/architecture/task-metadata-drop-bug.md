@@ -164,7 +164,7 @@ Conclusion: this independently reproduces the same metadata-drop race in the sam
 ## What Is Not Proven
 
 - Not proven by this investigation: the runtime frequency or provider-specific reproduction rate of the bug in an unmodified official OpenCode binary. The conclusion that official upstream source contains the bug is source-level evidence, not an official-binary smoke test.
-- Not proven until implemented and tested: whether any future upstream synchronization fix resolves every remaining live clickability case. The options below are source-level fix analysis only; no upstream fix is implemented by this note.
+- Not proven by this branch without rebuilt-current-RID/manual provider proof: whether the implemented source fix resolves every remaining live clickability case. The options below are source-level fix analysis and current fork status; Options 1 and 2 are implemented in local upstream commit `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`, while Option 3 remains conditional and unimplemented.
 
 ## Upstream Versus OCA Customization Conclusion
 
