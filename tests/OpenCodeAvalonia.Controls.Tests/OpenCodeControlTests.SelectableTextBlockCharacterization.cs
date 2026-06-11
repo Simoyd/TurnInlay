@@ -116,7 +116,7 @@ public sealed partial class OpenCodeControlTests
                 .Bind("msg-link-click-once");
             var block = new SelectableRichProseText
             {
-                Width = 320,
+                Width = 220,
                 Background = Brushes.Transparent,
                 Blocks = sourceBlocks,
                 FontSize = 16,
@@ -227,7 +227,7 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task SelectableRichProseTextKeepsSourceBlankSeparatorOutsideAdjacentLinkOwners()
+    public async Task SelectableRichProseTextCopiesLogicalSourceBlankLineAndFailsClosedOnBlankRowLinkHits()
     {
         await _session.Dispatch(async () =>
         {
@@ -236,14 +236,12 @@ public sealed partial class OpenCodeControlTests
             var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks);
             Assert.Equal([
                 OpenCodeTextBlockKind.SelectableProseIsland,
-                OpenCodeTextBlockKind.SourceBlankLineSeparator,
-                OpenCodeTextBlockKind.SelectableProseIsland,
             ], rendered.Select(block => block.Kind).ToArray());
-            Assert.Empty(rendered[1].Links);
             var island = rendered[0];
+            Assert.Equal("First\n\nSecond", island.Text);
             var block = new SelectableRichProseText
             {
-                Width = 320,
+                Width = 220,
                 Background = Brushes.Transparent,
                 Blocks = island.RichProseBlocks,
                 FontSize = 16,
@@ -258,15 +256,47 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             await WaitForLayoutAsync(3);
 
-            Assert.Equal("First", NormalizeNewlines(island.Text));
-            var firstPoint = await GetNativeTextPositionPointAsync(window, block, 0, "First".Length);
-            var origin = block.TranslatePoint(new Point(), window);
-            Assert.NotNull(origin);
-            Assert.True(block.IsPointOverLink(new Point(firstPoint.X - origin!.Value.X, firstPoint.Y - origin.Value.Y)));
+            Assert.Equal("First\nSecond", NormalizeNewlines(ReadSelectableText(block)));
+            Assert.True(block.Bounds.Height >= block.TextLayout.Height + block.LineHeight - 1, $"Expected source gap to add one visual blank row. Bounds={block.Bounds}, TextLayoutHeight={block.TextLayout.Height}, LineHeight={block.LineHeight}.");
+
+            var firstPoint = GetValidatedGlyphPoint(window, block, 0, "First".Length, leadingEdge: true);
+            var secondStart = "First\n".Length;
+            var secondPoint = GetShiftedTextPositionPoint(window, block, secondStart, "Second".Length, leadingEdge: false, sourceGapRowsBefore: 1);
+            var blankLocalPoint = new Point(4, block.LineHeight * 1.5);
+            var blankPoint = block.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankPoint);
+            Assert.False(block.IsPointOverLink(blankLocalPoint));
+
+            window.MouseMove(firstPoint, RawInputModifiers.None);
+            window.MouseDown(firstPoint, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(secondPoint, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(secondPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("First\n\nSecond", await CopySelectedTextThroughKeyboardAsync(window));
+
+            window.MouseMove(blankPoint!.Value, RawInputModifiers.None);
+            window.MouseDown(blankPoint.Value, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(secondPoint, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(secondPoint, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("\nSecond", await CopySelectedTextThroughKeyboardAsync(window));
+
+            CtrlClick(window, blankPoint.Value);
+            await WaitForLayoutAsync(2);
+            Assert.Empty(opened);
 
             CtrlClick(window, firstPoint);
             await WaitForLayoutAsync(2);
             Assert.Equal("https://example.com/first", Assert.Single(opened).Target);
+
+            CtrlClick(window, secondPoint);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(2, opened.Count);
+            Assert.Equal("https://example.com/second", opened[^1].Target);
 
             window.Close();
             return true;
@@ -287,11 +317,9 @@ public sealed partial class OpenCodeControlTests
             """).Bind("msg-screenshot-select");
             var rendered = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks);
             Assert.Equal([
-                OpenCodeTextBlockKind.Heading,
-                OpenCodeTextBlockKind.SourceBlankLineSeparator,
                 OpenCodeTextBlockKind.SelectableProseIsland,
             ], rendered.Select(block => block.Kind).ToArray());
-            var island = rendered[2];
+            var island = rendered[0];
             var block = new SelectableRichProseText
             {
                 Width = 620,
@@ -301,7 +329,7 @@ public sealed partial class OpenCodeControlTests
                 LineHeight = 20,
                 TextWrapping = TextWrapping.Wrap,
             };
-            var expectedText = NormalizeNewlines(island.Text)!;
+            var expectedText = NormalizeNewlines(ReadSelectableText(block))!;
             var window = new Window
             {
                 Width = 760,
@@ -318,7 +346,23 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
             await WaitForLayoutAsync(3);
 
-            await AssertNativeDragSelectionAsync(window, block, expectedText, "This paragraph", "link to GitHub", expectedWrapped: true);
+            var startIndex = expectedText.IndexOf("This paragraph", StringComparison.Ordinal);
+            var endIndex = expectedText.IndexOf("link to GitHub", StringComparison.Ordinal);
+            var start = GetShiftedTextPositionPoint(window, block, startIndex, "This paragraph".Length, leadingEdge: true, sourceGapRowsBefore: 1);
+            var end = GetShiftedTextPositionPoint(window, block, endIndex, "link to GitHub".Length, leadingEdge: false, sourceGapRowsBefore: 1);
+            window.MouseMove(start, RawInputModifiers.None);
+            await WaitForLayoutAsync(1);
+            window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            await WaitForLayoutAsync(1);
+            window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            var selected = NormalizeNewlines(block.SelectedText);
+            Assert.Contains("This paragraph", selected, StringComparison.Ordinal);
+            Assert.Contains("link to GitHub", selected, StringComparison.Ordinal);
+            Assert.Equal(selected, await CopySelectedTextThroughKeyboardAsync(window));
 
             window.Close();
             return true;
@@ -597,6 +641,27 @@ public sealed partial class OpenCodeControlTests
         Assert.True(
             ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
             $"Expected glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
+        return windowPoint.Value;
+    }
+
+    private static Point GetShiftedTextPositionPoint(
+        Window window,
+        SelectableTextBlock block,
+        int tokenStart,
+        int tokenLength,
+        bool leadingEdge,
+        int sourceGapRowsBefore)
+    {
+        var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
+        var localPoint = new Point(
+            glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
+            glyphRect.Y + (glyphRect.Height / 2) + (ResolveLineHeight(block) * sourceGapRowsBefore));
+        var windowPoint = block.TranslatePoint(localPoint, window);
+        Assert.NotNull(windowPoint);
+        var ownerHit = window.InputHitTest(windowPoint!.Value);
+        Assert.True(
+            ownerHit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
+            $"Expected shifted glyph point for token range {tokenStart}..{tokenStart + tokenLength} to hit selectable owner, but hit '{ownerHit?.GetType().Name ?? "<null>"}'. Local={localPoint}, Window={windowPoint.Value}, Glyph={glyphRect}, BlockBounds={block.Bounds}.");
         return windowPoint.Value;
     }
 

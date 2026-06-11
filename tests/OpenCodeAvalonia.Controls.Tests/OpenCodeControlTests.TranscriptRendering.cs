@@ -3446,7 +3446,7 @@ Safe paragraph.
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task SourceBlankSeparatorBetweenRichLinksFailsClosedForCtrlClickAndContextMenu()
+    public async Task SourceBlankRowInsideRichLinksFailsClosedForCtrlClickAndKeepsAdjacentLinksActive()
     {
         await _session.Dispatch(async () =>
         {
@@ -3470,47 +3470,135 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(6);
 
-            var richOwners = window.GetVisualDescendants()
+            var richOwner = Assert.Single(window.GetVisualDescendants()
                 .OfType<SelectableRichProseText>()
                 .Where(IsEffectivelyVisible)
-                .ToArray();
-            var firstOwner = Assert.Single(richOwners.Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "First", StringComparison.Ordinal)));
-            var secondOwner = Assert.Single(richOwners.Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "Second", StringComparison.Ordinal)));
-            var separator = Assert.Single(window.GetVisualDescendants()
-                .OfType<Border>()
-                .Where(border => border.Name == "MarkdownSourceBlankLineSeparator" && IsEffectivelyVisible(border)));
-            Assert.False(separator.IsHitTestVisible);
-            Assert.True(separator.Bounds.Height > 0, "The explicit source blank separator should reserve a visible blank row.");
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "First\nSecond", StringComparison.Ordinal)));
+            Assert.True(richOwner.Bounds.Height >= richOwner.TextLayout.Height + richOwner.LineHeight - 1, $"Expected source gap to add one visual blank row. Bounds={richOwner.Bounds}, TextLayoutHeight={richOwner.TextLayout.Height}, LineHeight={richOwner.LineHeight}.");
+            var blankLocalPoint = new Point(4, richOwner.LineHeight * 1.5);
+            var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankPoint);
+            Assert.False(richOwner.IsPointOverLink(blankLocalPoint));
 
-            var separatorPoint = separator.TranslatePoint(new Point(separator.Bounds.Width / 2, separator.Bounds.Height / 2), window);
-            Assert.NotNull(separatorPoint);
-            CtrlClick(window, separatorPoint!.Value);
+            CtrlClick(window, blankPoint!.Value);
             await WaitForLayoutAsync(2);
 
             Assert.Empty(raised);
             Assert.Equal(0, hostBridge.ExternalOpenRequestCount);
-            Assert.False(firstOwner.ContextMenu?.IsOpen ?? false);
-            Assert.False(secondOwner.ContextMenu?.IsOpen ?? false);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
 
-            window.MouseMove(separatorPoint.Value, RawInputModifiers.None);
-            window.MouseDown(separatorPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            window.MouseMove(blankPoint.Value, RawInputModifiers.None);
+            window.MouseDown(blankPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
             await WaitForLayoutAsync(2);
-            window.MouseUp(separatorPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            window.MouseUp(blankPoint.Value, MouseButton.Right, RawInputModifiers.None);
             await WaitForLayoutAsync(2);
 
             Assert.Empty(raised);
             Assert.Equal(0, hostBridge.ExternalOpenRequestCount);
-            Assert.False(firstOwner.ContextMenu?.IsOpen ?? false);
-            Assert.False(secondOwner.ContextMenu?.IsOpen ?? false);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
             var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
             Assert.False(messageMenu.IsOpen);
 
-            var firstPoint = await GetNativeTextPositionPointAsync(window, firstOwner, 0, "First".Length);
+            var firstPoint = await GetNativeTextPositionPointAsync(window, richOwner, 0, "First".Length);
             CtrlClick(window, firstPoint);
             await WaitUntilAsync(() => raised.Count == 1 && hostBridge.ExternalOpenRequestCount == 1, TimeSpan.FromSeconds(2));
 
             Assert.Equal("https://example.com/first", Assert.Single(raised).Request.Target);
             Assert.Equal("https://example.com/first", hostBridge.LastExternalOpenRequest?.Target);
+
+            var secondPoint = GetShiftedTextPositionPoint(window, richOwner, "First\n".Length, "Second".Length, leadingEdge: false, sourceGapRowsBefore: 1);
+            CtrlClick(window, secondPoint);
+            await WaitUntilAsync(() => raised.Count == 2 && hostBridge.ExternalOpenRequestCount == 2, TimeSpan.FromSeconds(2));
+            Assert.Equal("https://example.com/second", raised[^1].Request.Target);
+            Assert.Equal("https://example.com/second", hostBridge.LastExternalOpenRequest?.Target);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SourceGapRichTextRightClickRoutesActualTextContextsAndSuppressesBlankRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Intro [Docs](https://example.com/docs)\n\nPlain tail");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(IsEffectivelyVisible)
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "Intro Docs\nPlain tail", StringComparison.Ordinal)));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
+            Assert.False(messageMenu.IsOpen);
+
+            var blankLocalPoint = new Point(4, richOwner.LineHeight * 1.5);
+            var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankPoint);
+            window.MouseMove(blankPoint!.Value, RawInputModifiers.None);
+            window.MouseDown(blankPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(blankPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+
+            var nonLinkPoint = GetShiftedTextPositionPoint(
+                window,
+                richOwner,
+                ownerText.IndexOf("Plain", StringComparison.Ordinal),
+                "Plain".Length,
+                leadingEdge: false,
+                sourceGapRowsBefore: 1);
+            window.MouseMove(nonLinkPoint, RawInputModifiers.None);
+            window.MouseDown(nonLinkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(nonLinkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(messageMenu.IsOpen);
+            Assert.Equal(["Copy all"], messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header?.ToString()).ToArray());
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+
+            var linkPoint = await GetNativeTextPositionPointAsync(
+                window,
+                richOwner,
+                ownerText.IndexOf("Docs", StringComparison.Ordinal),
+                "Docs".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(linkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.True(richOwner.ContextMenu?.IsOpen ?? false);
+            var linkItems = richOwner.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", linkItems);
+            Assert.Contains("Copy link target", linkItems);
+            Assert.Contains("Copy link text", linkItems);
+            Assert.DoesNotContain("Copy all", linkItems);
 
             window.Close();
             await control.ResetAsync();

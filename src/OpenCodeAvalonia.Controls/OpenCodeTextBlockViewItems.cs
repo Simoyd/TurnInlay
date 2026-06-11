@@ -218,12 +218,7 @@ internal sealed class OpenCodeTextBlockViewItem
             var block = blocks[index];
             if (block.CanJoinSelectionIsland)
             {
-                if (block.SourceBlankLineBefore && pendingProse.Count > 0)
-                {
-                    FlushProseIsland();
-                    AddSourceBlankLineSeparatorIfNeeded(block);
-                }
-                else if (pendingProse.Count == 0)
+                if (pendingProse.Count == 0)
                 {
                     AddSourceBlankLineSeparatorIfNeeded(block);
                 }
@@ -234,12 +229,7 @@ internal sealed class OpenCodeTextBlockViewItem
 
             if (CanJoinInlineLinkBlock(block))
             {
-                if (block.SourceBlankLineBefore && pendingProse.Count > 0)
-                {
-                    FlushProseIsland();
-                    AddSourceBlankLineSeparatorIfNeeded(block);
-                }
-                else if (pendingProse.Count == 0)
+                if (pendingProse.Count == 0)
                 {
                     AddSourceBlankLineSeparatorIfNeeded(block);
                 }

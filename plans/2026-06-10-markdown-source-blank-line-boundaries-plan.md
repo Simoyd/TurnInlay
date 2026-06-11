@@ -2,7 +2,7 @@
 
 ## Status
 
-Review-blocker fixes are implemented and validated on the existing task worktree/branch after refreshing from current `origin/dev`; changes are intentionally left uncommitted for coordinator review per instruction.
+The clarified selectable source blank-line target is implemented in the existing task worktree on `ai/markdown-source-boundaries` with a custom `SelectableRichProseText` logical source-gap layer. The implementation avoids fragile native `\n\n` layout by keeping one native newline, adding source-gap visual rows, mapping blank-row pointer selection to logical offsets, and overriding selected clipboard copy for logical `\n\n` output.
 
 Max-confidence review completed on 2026-06-10 with four read-only `investigate` lanes:
 
@@ -38,7 +38,7 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - Define the smallest renderer-level fix that makes the screenshot-style Markdown match source structure.
 - Preserve explicit source blank-line boundaries only; do not add generic CommonMark block margins where the source has no blank line.
 - Prefer compact source-faithful behavior: render one empty row for one-or-more explicit blank source lines between logical Markdown blocks, ignoring leading/trailing blank padding at message edges unless a later product decision says otherwise.
-- Preserve existing selectable text behavior. Explicit source blank rows render visibly but remain a hard owner boundary unless a later product decision accepts a cross-control selected-copy bridge.
+- Preserve hard rendered-surface boundaries, but keep compatible prose-to-prose source blank rows selectable inside one rich prose owner with logical selected copy.
 - Keep link hit-testing fail-closed and avoid introducing fake hidden characters or invisible link targets.
 
 ## Non-Goals
@@ -75,15 +75,15 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 
 - Human decisions: none currently required if the defaults in this plan are accepted.
 - Default: message-level copy remains raw/source-preserving through existing message copy paths.
-- Default after implementation triage: native selected rich-prose copy remains owner-scoped at explicit source blank separators. Message-level `Copy all` remains the source-preserving path for copying complete message text with source blank boundaries.
+- Default after clarified-target implementation: compatible prose-to-prose source blank gaps stay inside one owner and selected copy across the gap returns logical `\n\n`. Message-level `Copy all` remains the source-preserving path for copying complete message text with source blank boundaries.
 - Default: preserve explicit source blank lines only, capped to one empty rendered row for one-or-more blank source lines, not blanket CommonMark margins.
 - Default: headings, paragraphs, list groups, links, quotes, tables, and code blocks receive source-aware separation uniformly only when the source gap exists, while code/table/quote/horizontal-rule/message/action boundaries remain separate selectable/rendered surfaces.
-- Reopen as a human decision only if product wants cross-control selected-copy bridging across explicit blank separators, exact multiple-blank-line fidelity beyond one empty row, or implicit blank rows between CommonMark blocks that have no source blank line.
+- Reopen as a human decision only if product wants cross-control selected-copy bridging across hard boundaries, exact multiple-blank-line fidelity beyond one empty row, or implicit blank rows between CommonMark blocks that have no source blank line.
 
 ## Acceptance Criteria For A Later Implementation
 
 - The screenshot-style Markdown renders with the intended empty-line/block separation without blanket synthetic spacing.
-- Copy behavior is documented/tested and matches the narrowed owner-scoped selected-copy decision above while preserving message-level raw/source copy.
+- Copy behavior is documented/tested and returns logical `\n\n` for compatible prose source gaps while preserving message-level raw/source copy.
 - Existing rich prose selection and link activation behavior remain covered by tests.
 - Links do not activate from empty separator areas unless the separator is explicitly part of the link text, which should not be the default.
 - Code/table/quote/message/action boundaries remain boundaries unless a later explicit selection-scope decision changes that.
@@ -99,7 +99,7 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 
 - Add parser/render tests for source blank lines across heading, paragraph, list, link, quote, table, and code fixtures.
 - Add negative tests proving no blank row appears when the source has no blank line.
-- Add rich-prose selected-text/keyboard-copy or renderer/control tests proving explicit blank boundaries use the documented owner-scoped selected-copy behavior and message-level raw/source copy remains intact.
+- Add rich-prose selected-text/keyboard-copy or renderer/control tests proving compatible prose source gaps copy as logical `\n\n` and message-level raw/source copy remains intact.
 - Add link hit/context tests proving blank separator rows near links fail closed while actual link text still activates/copies correctly.
 - Add hard-boundary tests proving code, table, quote, horizontal-rule, message, and action boundaries remain separate.
 - Run focused Controls tests, then `Risk=TranscriptRendering`; add `Risk=ControlRichSurface` if link hit/context behavior changes; then run the fast suite before handoff.
@@ -124,14 +124,21 @@ Working hypothesis: OpenCodeAvalonia's Markdown projection/rendering pipeline is
 - 2026-06-10: Added actual separator interaction coverage proving Ctrl-click and right-click/context interaction on the separator between rich Markdown links do not open link targets or link menus, while the adjacent actual link still opens normally.
 - 2026-06-10: Cleaned stale test wording by renaming the screenshot formatting selectable-island test to describe source blank-line splitting and link-label selection.
 - 2026-06-10: Validation after review-blocker fixes: exact former timeout tests passed (`3/3`); focused `OpenCodeMarkdownRendererTests` passed (`22/22`); source separator link interaction tests passed (`2/2`); `Risk=ControlRichSurface` passed (`18/18`); `Risk=TranscriptRendering` passed (`50/50`) after updating stale rich-prose grouping expectations to the narrowed source-blank separator behavior; first fast suite failed one unrelated Runtime test that passed on exact rerun, and second fast suite passed all matching projects (`Core 16`, `Runtime 562`, `Controls 354`, `DebugHost 74`, `ZellijSampleHost 298`, `LspBroker 13`); `git diff --check` passed; strict conflict-marker scans passed.
+- 2026-06-10: Clarified target requires prose-to-prose source blank boundaries to participate in selected copy as logical `\n\n` and blank-row clicks to anchor selection. Attempted regrouping safe prose across `SourceBlankLineBefore` and rendering the separator inside one `SelectableRichProseText` owner.
+- 2026-06-10: Focused headless validation reproduced the technical blocker for actual blank lines inside a selectable owner: `Run` text with `\n\n`, plain `Text` with `\n\n`/`\r\n\r\n`, and `LineBreak` separators all caused Avalonia `TextLayout` to expose only the line before the blank boundary plus repeated zero-width blank lines; glyph positions after the boundary were unavailable, so selecting/copying from paragraph A to paragraph B could not be proven. The exploratory product/test edits were reverted rather than leaving a broken rendering path.
+- 2026-06-11: Implemented the custom logical source-gap path: compatible prose/source-rich blocks now regroup across explicit source blank lines into one `SelectableRichProseText` owner; native inlines keep one layout-safe newline; the owner records logical `\n\n` source gaps, adds one visual blank row, shifts/render-maps following lines, maps blank-row pointer anchors to the logical blank-line offset, and overrides selected clipboard copy through `CopyingToClipboardEvent`.
+- 2026-06-11: Updated focused renderer/control/transcript tests for prose source-gap regrouping, hard-boundary preservation, selected copy returning `\n\n`, blank-row drag copy including a newline, blank-row link fail-closed behavior, adjacent link activation, and message-level `Copy all` source preservation.
+- 2026-06-11: Validation passed for focused Markdown/source-gap selection tests (`25/25`), exact source-gap link behavior tests (`2/2`), combined `Risk=ControlRichSurface|Risk=TranscriptRendering` Controls tests (`61/61`), `git diff --check`, and strict conflict-marker scan. A broad fast suite was not run per current scope/expense guidance.
+- 2026-06-11: Fixed final source-gap context-routing review blockers by limiting custom pointer capture/handling to left-button logical selection, letting actual source-gap rich text use the normal transcript context route, suppressing blank source-gap row context routing, and updating stale transcript projection wording so non-text rows are no longer claimed for compatible prose gaps.
+- 2026-06-11: Added source-gap rich-text right-click coverage for actual link text, actual non-link text, and blank-row fail-closed behavior. Validation passed for exact source-gap context tests (`2/2`), combined `Risk=ControlRichSurface|Risk=TranscriptRendering` Controls tests (`62/62`), `git diff --check`, and a strict conflict-marker scan (`^(<<<<<<<|>>>>>>>)|^=======$`).
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
 | Manual GUI validation | Not run | UI proof remains operator-owned unless explicitly delegated; headless coverage is the agent-run validation path for this change. |
-| Copy behavior decision | Narrowed/documented/tested | Native selected copy remains owner-scoped at explicit source blank separators; message-level `Copy all` remains the source-preserving path. Reopen only if cross-control selected-copy bridging, visual-only blank rows, or exact multi-blank fidelity is desired. |
-| Rich-prose `\n\n` selected copy | Bypassed / narrowed | Focused tests showed Avalonia rich-inline layout could not safely carry `\n\n` inside one `SelectableRichProseText`; this implementation preserves the visible source blank row as a non-text separator row and does not create a cross-control selection bridge. |
+| Copy behavior decision | Implemented for compatible prose gaps | Selected copy across a compatible prose source blank boundary now returns logical `\n\n`; message-level `Copy all` remains source-preserving. Hard boundaries remain separate and are not bridged. |
+| Rich-prose `\n\n` selected copy | Implemented via custom logical layer | Native `\n\n` remains avoided because Avalonia layout proof failed; the product path uses one native newline plus source-gap metadata, visual row insertion, point mapping, and clipboard override. |
 | Old spacing branch cleanup | Not performed | User explicitly asked not to delete the old branch. |
-| Implementation | Review-ready / uncommitted by request | Implemented and validated on `ai/markdown-source-boundaries`; no stage/commit/push/merge/cleanup performed per current user instruction. |
+| Clarified target implementation | Implemented / uncommitted by request | Product, tests, docs, and this plan are updated in the existing worktree. No stage/commit/push/merge/cleanup performed per current user instruction. |
 | Branch freshness before implementation | Completed | Merged current `origin/dev` into the task branch before code changes. |
