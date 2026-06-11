@@ -298,10 +298,30 @@ public partial class OpenCodeControl : UserControl
     {
         _defaultExternalOpenAsync = opener ?? OpenCodeDefaultExternalOpenLauncher.OpenAsync;
     }
-    private int? _promptHistoryIndex;
-    private string? _promptHistoryDraft;
+    private PromptHistorySlot _promptHistorySlot = PromptHistorySlot.Live;
+    private int? _promptHistorySubmittedIndex;
+    private string? _promptHistoryLiveDraft;
+    private string? _promptHistoryEditedRecallDraft;
+    private ComposerPromptHistoryKeyRequest? _pendingPromptHistoryKeyRequest;
     private bool _isApplyingPromptHistory;
     private long _composerDraftVersion;
+
+    private enum PromptHistorySlot
+    {
+        Live,
+        Submitted,
+        EditedRecall,
+    }
+
+    private readonly record struct ComposerPromptHistoryKeyRequest(
+        Key Key,
+        string Text,
+        int CaretIndex,
+        int SelectionStart,
+        int SelectionEnd)
+    {
+        public bool SelectionWasCollapsed => SelectionStart == SelectionEnd;
+    }
 
     private static readonly RuntimeActionCommandDescriptor[] RuntimeActionCommandDescriptors =
     [
@@ -371,6 +391,7 @@ public partial class OpenCodeControl : UserControl
         AddHandler(KeyDownEvent, OnControlKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.PropertyChanged += OnComposerTextBoxPropertyChanged;
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
+        _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDownAfterTextBox, RoutingStrategies.Bubble, handledEventsToo: true);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
         DragDrop.SetAllowDrop(_composerTextBox, true);
         _composerTextBox.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble);

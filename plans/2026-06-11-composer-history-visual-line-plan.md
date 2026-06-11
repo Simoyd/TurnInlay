@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-uncommitted
 - Last updated: 2026-06-11
 - Current confidence: high after four read-only investigate/xhigh review lanes
-- Next action: implement in a separate implementation prompt/worktree lane, then validate with routed headless controls tests and the fast suite.
+- Next action: coordinator review/handoff; commit remains intentionally deferred by user instruction.
 
 ## Goal
 
@@ -148,9 +148,17 @@ None.
 - 2026-06-11: User clarified visual-line-first Up/Down behavior, selection-first editor behavior, non-cyclic Down-from-live behavior, suggestions priority, IME suppression, and transient edited-recalled draft semantics.
 - 2026-06-11: Four read-only investigate/xhigh review lanes completed; no human decisions or blockers remain.
 - 2026-06-11: Plan artifact created and marked ready for separate implementation.
+- 2026-06-11: Implemented control-local routed Up/Down fallback: tunnel handling preserves suggestions/Escape/Tab/Ctrl+J/Enter priority, bubble handling lets `TextBox` visual-line movement run first, and prompt history runs only when native movement leaves text/caret/selection unchanged.
+- 2026-06-11: Replaced cyclic nullable history index/draft navigation with live/submitted/edited-recalled private state, including no-op Down on live and one transient edited-recalled slot above live.
+- 2026-06-11: Added routed headless controls tests for visual wrapped-line editor-first movement, no-cycle Down-from-live, transient edited-recalled slot semantics, selection/modifier/preedit suppression, and updated existing history tests to use routed key input where history navigation is under test.
+- 2026-06-11: Added explicit routed headless proof for plain Down inside soft-wrapped live composer text: a no-newline draft is forced to wrap by layout, then Down must move the native `TextBox` caret before any prompt-history recall can occur.
+- 2026-06-11: Updated `docs/reference/control-contract.md` with visual-line-first, non-cyclic, transient edited-recalled, IME/selection/modifier, and attachment-history contract wording.
+- 2026-06-11: Focused composer validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerHistory|FullyQualifiedName~FirstAutomaticComposerRuntime" -m:1` passed 8/8.
+- 2026-06-11: Full fast-suite validation sequence recorded honestly: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed due to `OpenCodeAvalonia.ZellijSampleHost.Tests.ZellijSampleHostTests.StackedSubTabSelectionMountsOnlySelectedPaneAndPersistsAcrossRerender` throwing a cross-thread `InvalidOperationException`; exact rerun with `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~StackedSubTabSelectionMountsOnlySelectedPaneAndPersistsAcrossRerender" -m:1` passed 1/1; `git diff --check` passed; changed-file conflict-marker scan passed; final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` rerun passed across all fast projects: Core 16, Runtime 574, Controls 368, DebugHost 82, ZellijSampleHost 298, LspBroker 13.
 
 ## Manual Blocker And Bypass Ledger
 
 - No manual blockers.
 - No bypasses accepted.
-- Manual UI validation is not required for this keyboard behavior unless implementation changes visible affordances, which is out of scope.
+- Manual UI validation was not run and is not claimed; it is not required for this keyboard behavior unless implementation changes visible affordances, which is out of scope.
+- No commit/push/merge/cleanup performed in this lane per user instruction; handoff remains uncommitted in the assigned task worktree.

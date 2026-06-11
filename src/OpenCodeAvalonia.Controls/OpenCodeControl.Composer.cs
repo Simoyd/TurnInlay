@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Dispatcher = Avalonia.Threading.Dispatcher;
 using OpenCodeAvalonia.Core;
 
@@ -479,15 +481,15 @@ public partial class OpenCodeControl
 
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_composerSuggestions.Count == 0 && TryNavigatePromptHistory(e))
-        {
-            return;
-        }
-
         if (_composerSuggestions.Count > 0 && (e.Key == Key.Escape || (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control))))
         {
             e.Handled = true;
             ClearComposerSuggestions();
+            return;
+        }
+
+        if (IsComposerPreeditActive())
+        {
             return;
         }
 
@@ -497,6 +499,8 @@ public partial class OpenCodeControl
             MoveComposerSuggestionSelection(e.Key == Key.Down ? 1 : -1);
             return;
         }
+
+        CapturePromptHistoryFallbackRequest(e);
 
         if (e.Key == Key.Tab && _composerSuggestions.Count > 0)
         {
@@ -545,66 +549,183 @@ public partial class OpenCodeControl
         RunUiAction(SubmitComposerDraftAsync);
     }
 
-    private bool TryNavigatePromptHistory(KeyEventArgs e)
+    private void OnComposerKeyDownAfterTextBox(object? sender, KeyEventArgs e)
     {
-        if (_promptHistory.Count == 0 || e.KeyModifiers != KeyModifiers.None)
+        if (_pendingPromptHistoryKeyRequest is not { } request || request.Key != e.Key)
+        {
+            _pendingPromptHistoryKeyRequest = null;
+            return;
+        }
+
+        _pendingPromptHistoryKeyRequest = null;
+        if (IsComposerPreeditActive()
+            || _composerSuggestions.Count > 0
+            || e.KeyModifiers != KeyModifiers.None
+            || !request.SelectionWasCollapsed
+            || !IsComposerSelectionCollapsed())
+        {
+            return;
+        }
+
+        var currentText = _composerTextBox.Text ?? string.Empty;
+        if (!string.Equals(request.Text, currentText, StringComparison.Ordinal)
+            || request.CaretIndex != _composerTextBox.CaretIndex
+            || request.SelectionStart != _composerTextBox.SelectionStart
+            || request.SelectionEnd != _composerTextBox.SelectionEnd)
+        {
+            return;
+        }
+
+        if (TryNavigatePromptHistory(e.Key))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void CapturePromptHistoryFallbackRequest(KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Up or Key.Down)
+            || e.KeyModifiers != KeyModifiers.None
+            || _composerSuggestions.Count > 0
+            || IsComposerPreeditActive()
+            || !IsComposerSelectionCollapsed()
+            || (_promptHistory.Count == 0 && _promptHistoryEditedRecallDraft is null))
+        {
+            _pendingPromptHistoryKeyRequest = null;
+            return;
+        }
+
+        _pendingPromptHistoryKeyRequest = new ComposerPromptHistoryKeyRequest(
+            e.Key,
+            _composerTextBox.Text ?? string.Empty,
+            _composerTextBox.CaretIndex,
+            _composerTextBox.SelectionStart,
+            _composerTextBox.SelectionEnd);
+    }
+
+    private bool TryNavigatePromptHistory(Key key)
+    {
+        if (_promptHistory.Count == 0 && _promptHistoryEditedRecallDraft is null)
         {
             return false;
         }
 
-        if (e.Key == Key.Up && IsComposerCaretAtStartBoundary())
+        return key switch
         {
-            e.Handled = true;
-            MovePromptHistory(-1);
-            return true;
+            Key.Up => MovePromptHistory(-1),
+            Key.Down => MovePromptHistory(1),
+            _ => false,
+        };
+    }
+
+    private bool MovePromptHistory(int direction)
+    {
+        if (direction < 0)
+        {
+            return MovePromptHistoryUp();
         }
 
-        if (e.Key == Key.Down && IsComposerCaretAtEndBoundary())
+        if (direction > 0)
         {
-            e.Handled = true;
-            MovePromptHistory(1);
-            return true;
+            return MovePromptHistoryDown();
         }
 
         return false;
     }
 
-    private bool IsComposerCaretAtStartBoundary()
+    private bool MovePromptHistoryUp()
     {
-        var text = _composerTextBox.Text ?? string.Empty;
-        var caret = Math.Clamp(_composerTextBox.CaretIndex, 0, text.Length);
-        return caret == 0 || !text[..caret].Contains('\n', StringComparison.Ordinal);
+        switch (_promptHistorySlot)
+        {
+            case PromptHistorySlot.Live:
+                _promptHistoryLiveDraft = _composerTextBox.Text ?? string.Empty;
+                if (_promptHistoryEditedRecallDraft is not null)
+                {
+                    _promptHistorySlot = PromptHistorySlot.EditedRecall;
+                    SetComposerTextFromHistory(_promptHistoryEditedRecallDraft);
+                    return true;
+                }
+
+                if (_promptHistory.Count == 0)
+                {
+                    return false;
+                }
+
+                _promptHistorySlot = PromptHistorySlot.Submitted;
+                _promptHistorySubmittedIndex = _promptHistory.Count - 1;
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                return true;
+
+            case PromptHistorySlot.EditedRecall:
+                if (_promptHistory.Count == 0)
+                {
+                    return false;
+                }
+
+                _promptHistorySlot = PromptHistorySlot.Submitted;
+                _promptHistorySubmittedIndex = _promptHistory.Count - 1;
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                return true;
+
+            case PromptHistorySlot.Submitted:
+                if (_promptHistorySubmittedIndex is null || _promptHistorySubmittedIndex <= 0)
+                {
+                    return true;
+                }
+
+                _promptHistorySubmittedIndex--;
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                return true;
+
+            default:
+                return false;
+        }
     }
 
-    private bool IsComposerCaretAtEndBoundary()
+    private bool MovePromptHistoryDown()
     {
-        var text = _composerTextBox.Text ?? string.Empty;
-        var caret = Math.Clamp(_composerTextBox.CaretIndex, 0, text.Length);
-        return caret == text.Length || !text[caret..].Contains('\n', StringComparison.Ordinal);
-    }
-
-    private void MovePromptHistory(int direction)
-    {
-        if (_promptHistoryIndex is null)
+        switch (_promptHistorySlot)
         {
-            _promptHistoryDraft = _composerTextBox.Text ?? string.Empty;
-            _promptHistoryIndex = direction < 0 ? _promptHistory.Count - 1 : 0;
-        }
-        else
-        {
-            _promptHistoryIndex += direction;
-        }
+            case PromptHistorySlot.Live:
+                return true;
 
-        if (_promptHistoryIndex < 0 || _promptHistoryIndex >= _promptHistory.Count)
-        {
-            _promptHistoryIndex = null;
-            SetComposerTextFromHistory(_promptHistoryDraft ?? string.Empty);
-            _promptHistoryDraft = null;
-            return;
-        }
+            case PromptHistorySlot.EditedRecall:
+                _promptHistorySlot = PromptHistorySlot.Live;
+                _promptHistorySubmittedIndex = null;
+                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                return true;
 
-        var entry = _promptHistory[_promptHistoryIndex.Value];
-        SetComposerTextFromHistory(entry.Text);
+            case PromptHistorySlot.Submitted:
+                if (_promptHistorySubmittedIndex is null)
+                {
+                    _promptHistorySlot = PromptHistorySlot.Live;
+                    SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                    return true;
+                }
+
+                var nextIndex = _promptHistorySubmittedIndex.Value + 1;
+                if (nextIndex < _promptHistory.Count)
+                {
+                    _promptHistorySubmittedIndex = nextIndex;
+                    SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                    return true;
+                }
+
+                _promptHistorySubmittedIndex = null;
+                if (_promptHistoryEditedRecallDraft is not null)
+                {
+                    _promptHistorySlot = PromptHistorySlot.EditedRecall;
+                    SetComposerTextFromHistory(_promptHistoryEditedRecallDraft);
+                    return true;
+                }
+
+                _promptHistorySlot = PromptHistorySlot.Live;
+                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                return true;
+
+            default:
+                return false;
+        }
     }
 
     private void SetComposerTextFromHistory(string text)
@@ -678,8 +799,11 @@ public partial class OpenCodeControl
 
     private void ResetPromptHistoryNavigation()
     {
-        _promptHistoryIndex = null;
-        _promptHistoryDraft = null;
+        _promptHistorySlot = PromptHistorySlot.Live;
+        _promptHistorySubmittedIndex = null;
+        _promptHistoryLiveDraft = null;
+        _promptHistoryEditedRecallDraft = null;
+        _pendingPromptHistoryKeyRequest = null;
     }
 
     private void ClearPromptHistory()
@@ -703,8 +827,40 @@ public partial class OpenCodeControl
                 return;
             }
 
+            if (e.Property == TextBox.TextProperty)
+            {
+                CaptureEditedPromptHistoryDraft();
+            }
+
             RefreshComposerSuggestions();
         }
+    }
+
+    private void CaptureEditedPromptHistoryDraft()
+    {
+        if (_promptHistorySlot == PromptHistorySlot.Submitted)
+        {
+            _promptHistorySlot = PromptHistorySlot.EditedRecall;
+            _promptHistorySubmittedIndex = null;
+            _promptHistoryEditedRecallDraft = _composerTextBox.Text ?? string.Empty;
+            return;
+        }
+
+        if (_promptHistorySlot == PromptHistorySlot.EditedRecall)
+        {
+            _promptHistoryEditedRecallDraft = _composerTextBox.Text ?? string.Empty;
+        }
+    }
+
+    private bool IsComposerSelectionCollapsed()
+    {
+        return _composerTextBox.SelectionStart == _composerTextBox.SelectionEnd;
+    }
+
+    private bool IsComposerPreeditActive()
+    {
+        var presenter = _composerTextBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        return !string.IsNullOrEmpty(presenter?.PreeditText);
     }
 
     private void RefreshComposerSuggestions()
@@ -715,7 +871,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        if (_promptHistoryIndex is not null)
+        if (_promptHistorySlot == PromptHistorySlot.Submitted)
         {
             ClearComposerSuggestions();
             return;
