@@ -7936,7 +7936,35 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         };
     }
 
-    private static OpenCodeMessagePart MergePendingLivePart(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
+    private static bool IsTaskToolPart(OpenCodeToolMessagePart toolPart)
+    {
+        return string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryGetTaskToolMetadataIdentity(
+        OpenCodeToolMessagePart toolPart,
+        string? expectedParentSessionId,
+        out string sessionId,
+        out string parentSessionId)
+    {
+        sessionId = string.Empty;
+        parentSessionId = string.Empty;
+        if (!toolPart.Details.TryGetValue("metadata", out var metadataText)
+            || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return false;
+        }
+
+        using var metadataDocument = TryParseJsonObject(metadataText);
+        if (metadataDocument is null)
+        {
+            return false;
+        }
+
+        return TryGetTaskMetadataIdentity(metadataDocument.RootElement, expectedParentSessionId, out sessionId, out parentSessionId);
+    }
+
+    private OpenCodeMessagePart MergePendingLivePart(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
     {
         return (refreshedPart, livePart) switch
         {
@@ -7944,8 +7972,44 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 when refreshedText.Text.Length > liveText.Text.Length => liveText with { Text = refreshedText.Text },
             (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning)
                 when refreshedReasoning.Text.Length > liveReasoning.Text.Length => liveReasoning with { Text = refreshedReasoning.Text },
+            (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool)
+                when TryMergeRouteRicherTaskToolMetadata(refreshedTool, liveTool, out var mergedTool) => mergedTool,
             _ => livePart,
         };
+    }
+
+    private bool TryMergeRouteRicherTaskToolMetadata(
+        OpenCodeToolMessagePart refreshedTool,
+        OpenCodeToolMessagePart liveTool,
+        out OpenCodeToolMessagePart mergedTool)
+    {
+        mergedTool = liveTool;
+        if (!IsTaskToolPart(refreshedTool)
+            || !IsTaskToolPart(liveTool)
+            || !string.Equals(refreshedTool.CallId, liveTool.CallId, StringComparison.Ordinal)
+            || !TryGetTaskToolMetadataIdentity(refreshedTool, SessionId, out _, out _)
+            || TryGetTaskToolMetadataIdentity(liveTool, SessionId, out _, out _)
+            || !refreshedTool.Details.TryGetValue("metadata", out var metadataText)
+            || string.IsNullOrWhiteSpace(metadataText))
+        {
+            return false;
+        }
+
+        var details = new Dictionary<string, string>(liveTool.Details, StringComparer.OrdinalIgnoreCase);
+        foreach (var detail in refreshedTool.Details)
+        {
+            if (string.Equals(detail.Key, "metadata", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(detail.Value))
+            {
+                continue;
+            }
+
+            details.TryAdd(detail.Key, detail.Value);
+        }
+
+        details["metadata"] = metadataText;
+        mergedTool = liveTool with { Details = new ReadOnlyDictionary<string, string>(details) };
+        return true;
     }
 
     private static bool MetadataEquals(IReadOnlyDictionary<string, string> left, IReadOnlyDictionary<string, string> right)
@@ -9787,36 +9851,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var metadata = metadataDocument.RootElement;
-        if (IsBackgroundTaskMetadata(metadata))
-        {
-            return false;
-        }
-
-        var sessionId = GetOptionalString(metadata, "sessionID") ?? GetOptionalString(metadata, "sessionId");
-        var metadataParentSessionId = GetOptionalString(metadata, "parentSessionID")
-                                      ?? GetOptionalString(metadata, "parentSessionId")
-                                      ?? GetOptionalString(metadata, "parentID")
-                                      ?? GetOptionalString(metadata, "parentId");
-        if (string.IsNullOrWhiteSpace(sessionId))
-        {
-            return false;
-        }
-
-        sessionId = sessionId.Trim();
-        var normalizedExpectedParentSessionId = string.IsNullOrWhiteSpace(expectedParentSessionId)
-            ? null
-            : expectedParentSessionId.Trim();
-        var parentSessionId = string.IsNullOrWhiteSpace(metadataParentSessionId)
-            ? normalizedExpectedParentSessionId
-            : metadataParentSessionId.Trim();
-        if (string.IsNullOrWhiteSpace(parentSessionId))
-        {
-            return false;
-        }
-
-        if (string.Equals(sessionId, parentSessionId, StringComparison.Ordinal)
-            || (normalizedExpectedParentSessionId is not null
-                && !string.Equals(parentSessionId, normalizedExpectedParentSessionId, StringComparison.Ordinal)))
+        if (!TryGetTaskMetadataIdentity(metadata, expectedParentSessionId, out var sessionId, out var parentSessionId))
         {
             return false;
         }
@@ -9844,6 +9879,53 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             toolCallId,
             toolPart.Status,
             message.CreatedAt);
+        return true;
+    }
+
+    private static bool TryGetTaskMetadataIdentity(
+        JsonElement metadata,
+        string? expectedParentSessionId,
+        out string sessionId,
+        out string parentSessionId)
+    {
+        sessionId = string.Empty;
+        parentSessionId = string.Empty;
+        if (IsBackgroundTaskMetadata(metadata))
+        {
+            return false;
+        }
+
+        var rawSessionId = GetOptionalString(metadata, "sessionID") ?? GetOptionalString(metadata, "sessionId");
+        if (string.IsNullOrWhiteSpace(rawSessionId))
+        {
+            return false;
+        }
+
+        var metadataParentSessionId = GetOptionalString(metadata, "parentSessionID")
+                                      ?? GetOptionalString(metadata, "parentSessionId")
+                                      ?? GetOptionalString(metadata, "parentID")
+                                      ?? GetOptionalString(metadata, "parentId");
+        var normalizedExpectedParentSessionId = string.IsNullOrWhiteSpace(expectedParentSessionId)
+            ? null
+            : expectedParentSessionId.Trim();
+        var normalizedParentSessionId = string.IsNullOrWhiteSpace(metadataParentSessionId)
+            ? normalizedExpectedParentSessionId
+            : metadataParentSessionId.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedParentSessionId))
+        {
+            return false;
+        }
+
+        var normalizedSessionId = rawSessionId.Trim();
+        if (string.Equals(normalizedSessionId, normalizedParentSessionId, StringComparison.Ordinal)
+            || (normalizedExpectedParentSessionId is not null
+                && !string.Equals(normalizedParentSessionId, normalizedExpectedParentSessionId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        sessionId = normalizedSessionId;
+        parentSessionId = normalizedParentSessionId;
         return true;
     }
 
