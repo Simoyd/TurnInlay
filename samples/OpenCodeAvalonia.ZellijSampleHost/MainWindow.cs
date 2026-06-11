@@ -3297,6 +3297,8 @@ public sealed class MainWindow : Window
                 _paneGridLayoutFingerprint = layoutFingerprint;
             }
 
+            RefreshRenderedPaneActivityChrome();
+
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
@@ -3412,7 +3414,7 @@ public sealed class MainWindow : Window
         }
 
         var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
-        var containsUnread = WorkspaceHasUnreadCompletedTurn(tab);
+        var containsUnread = WorkspaceHasUnreadOperatorInput(tab);
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
@@ -3429,9 +3431,9 @@ public sealed class MainWindow : Window
         };
         var defaultDescription = DescribeWorkspaceModelDefault(tab);
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
-        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.{(containsUnread ? " Contains unread pane." : string.Empty)}");
+        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.{(containsUnread ? " Contains unread operator input pane." : string.Empty)}");
         ToolTip.SetTip(selectButton, containsUnread
-            ? $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}\nContains unread pane"
+            ? $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}\nContains unread operator input pane"
             : $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
 
         var removeButton = new HoldToCloseButton
@@ -3511,7 +3513,7 @@ public sealed class MainWindow : Window
 
     private Control CreateWorkspaceTabContent(ZellijSampleTab tab, ZellijWorkspaceIconDefinition icon, TextBlock titleText)
     {
-        var containsUnread = WorkspaceHasUnreadCompletedTurn(tab);
+        var containsUnread = WorkspaceHasUnreadOperatorInput(tab);
         if (icon.Geometry is null && !containsUnread)
         {
             return titleText;
@@ -3553,9 +3555,9 @@ public sealed class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
             };
             unreadDot.Classes.Add("zellijUnreadDot");
-            AutomationProperties.SetName(unreadDot, $"Unread completed turn in {tab.Title}");
-            AutomationProperties.SetHelpText(unreadDot, "Contains unread pane.");
-            ToolTip.SetTip(unreadDot, "Contains unread pane");
+            AutomationProperties.SetName(unreadDot, $"Unread operator input in {tab.Title}");
+            AutomationProperties.SetHelpText(unreadDot, "Contains unread operator input pane.");
+            ToolTip.SetTip(unreadDot, "Contains unread operator input pane");
             content.Children.Add(unreadDot);
         }
 
@@ -3563,9 +3565,9 @@ public sealed class MainWindow : Window
         return content;
     }
 
-    private static bool WorkspaceHasUnreadCompletedTurn(ZellijSampleTab tab)
+    private static bool WorkspaceHasUnreadOperatorInput(ZellijSampleTab tab)
     {
-        return tab.Panes.Any(static pane => pane.HasUnreadCompletedTurn);
+        return tab.Panes.Any(static pane => pane.HasUnreadOperatorInput);
     }
 
     private static bool HasVisualAncestor<T>(object? source)
@@ -4600,6 +4602,7 @@ public sealed class MainWindow : Window
     {
         var text = CreatePaneActivityBadgeText(pane);
         var badge = CreateActivityBadge(automationName, text, CreatePaneActivityHelpText(pane));
+        badge.Tag = pane.Id;
         RegisterPaneActivityBadge(pane.Id, (TextBlock)badge.Child!);
         UpdateActivityBadgeClasses(badge, ResolvePaneActivityClass(pane));
         return badge;
@@ -4638,7 +4641,34 @@ public sealed class MainWindow : Window
             _paneActivityBadges[paneId] = badges;
         }
 
-        badges.Add(textBlock);
+        if (!badges.Contains(textBlock))
+        {
+            badges.Add(textBlock);
+        }
+    }
+
+    private void RefreshRenderedPaneActivityChrome()
+    {
+        RegisterExistingPaneActivityBadges(_paneGrid);
+        foreach (var pane in ActiveTab.Panes)
+        {
+            RefreshLightweightPaneActivityChrome(pane);
+        }
+    }
+
+    private void RegisterExistingPaneActivityBadges(Visual scope)
+    {
+        foreach (var badge in scope.GetVisualDescendants().OfType<Border>())
+        {
+            if (!badge.Classes.Contains("zellijActivityBadge")
+                || badge.Tag is not string paneId
+                || badge.Child is not TextBlock textBlock)
+            {
+                continue;
+            }
+
+            RegisterPaneActivityBadge(paneId, textBlock);
+        }
     }
 
     private void RefreshLightweightPaneActivityChrome(ZellijSamplePane pane)
@@ -5945,7 +5975,7 @@ public sealed class MainWindow : Window
             pane.HasPendingApprovalRequest = false;
             pane.HasPendingQuestionRequest = false;
             pane.HasRaisedError = false;
-            pane.HasUnreadCompletedTurn = false;
+            pane.HasUnreadOperatorInput = false;
             pane.LastRaisedErrorMessage = null;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
@@ -8296,15 +8326,15 @@ public sealed class MainWindow : Window
         pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         pane.Control.TaskStarted += (_, args) => ObserveSourcePaneTaskStarted(pane, args.Task);
         pane.Control.TaskFinished += (_, args) => ObserveSourcePaneTaskFinished(pane, args.Task);
-        pane.Control.UnreadCompletedTurnStateChanged += (_, args) =>
+        pane.Control.UnreadOperatorInputStateChanged += (_, args) =>
         {
-            if (pane.HasUnreadCompletedTurn == args.HasUnreadCompletedTurn)
+            if (pane.HasUnreadOperatorInput == args.HasUnreadOperatorInput)
             {
                 return;
             }
 
-            pane.HasUnreadCompletedTurn = args.HasUnreadCompletedTurn;
-            RequestRender(args.HasUnreadCompletedTurn ? "pane unread completed turn set" : "pane unread completed turn cleared");
+            pane.HasUnreadOperatorInput = args.HasUnreadOperatorInput;
+            RequestRender(args.HasUnreadOperatorInput ? "pane unread operator input set" : "pane unread operator input cleared");
         };
         pane.Control.SessionStateChanged += (_, args) =>
         {

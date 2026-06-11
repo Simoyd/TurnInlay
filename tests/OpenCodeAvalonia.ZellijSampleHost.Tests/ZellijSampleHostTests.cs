@@ -4204,7 +4204,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WorkspaceHeaderUnreadDotAggregatesPaneStateIncludingUnmountedStackedPanesWithoutPersistence()
+    public async Task WorkspaceHeaderUnreadDotAggregatesOperatorInputPaneStateIncludingUnmountedStackedPanesWithoutPersistence()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -4219,32 +4219,32 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var mountedPaneIds = GetMountedPaneIds(window).ToHashSet(StringComparer.Ordinal);
             var unreadPane = window.Tabs[0].Panes.FirstOrDefault(pane => !mountedPaneIds.Contains(pane.Id));
             Assert.NotNull(unreadPane);
-            unreadPane.HasUnreadCompletedTurn = true;
+            unreadPane.HasUnreadOperatorInput = true;
             window.SelectTab(1);
             window.SelectTab(0);
             await WaitForRenderHydrationAsync(window);
 
             Assert.DoesNotContain(unreadPane.Id, GetMountedPaneIds(window));
-            var workspaceAUnreadDot = Assert.Single(FindControls<Border>(window, "Unread completed turn in Workspace A"));
+            var workspaceAUnreadDot = Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
             Assert.Contains("zellijUnreadDot", workspaceAUnreadDot.Classes);
-            Assert.Empty(FindControls<Border>(window, "Unread completed turn in Workspace B"));
-            Assert.Contains("Contains unread pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
-            Assert.DoesNotContain("Contains unread pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace B")) ?? string.Empty, StringComparison.Ordinal);
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace B"));
+            Assert.Contains("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace B")) ?? string.Empty, StringComparison.Ordinal);
             Assert.DoesNotContain("Unread", JsonSerializer.Serialize(window.ExportShellStateForTesting(), new JsonSerializerOptions(JsonSerializerDefaults.Web)), StringComparison.OrdinalIgnoreCase);
 
-            unreadPane.HasUnreadCompletedTurn = false;
+            unreadPane.HasUnreadOperatorInput = false;
             window.SelectTab(1);
             window.SelectTab(0);
             await WaitForRenderHydrationAsync(window);
 
-            Assert.Empty(FindControls<Border>(window, "Unread completed turn in Workspace A"));
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace A"));
             window.Close();
             return true;
         }, CancellationToken.None);
     }
 
     [Fact]
-    public async Task WorkspaceHeaderUnreadDotUpdatesFromOpenCodeControlUnreadEvent()
+    public async Task WorkspaceHeaderUnreadDotUpdatesFromOpenCodeControlPendingApprovalUnreadEvent()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -4257,19 +4257,16 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForRenderHydrationAsync(window);
 
             var pane = window.Tabs[0].Panes[0];
-            var user = CreateZellijMessage("user-unread", OpenCodeMessageRole.User, "hello");
             var session = new ZellijTestSession("ses-unread");
-            session.SetMessages(user);
             pane.Control.Session = session;
 
-            session.SetMessages(user, CreateZellijMessage("assistant-unread", OpenCodeMessageRole.Assistant, "done", completed: true));
-            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
-            await WaitUntilAsync(() => pane.HasUnreadCompletedTurn);
+            session.SetPendingApproval("approval-unread");
+            await WaitUntilAsync(() => pane.HasUnreadOperatorInput);
             await WaitForRenderHydrationAsync(window);
 
-            Assert.True(pane.Control.HasUnreadCompletedTurn);
-            Assert.Single(FindControls<Border>(window, "Unread completed turn in Workspace A"));
-            Assert.Contains("Contains unread pane", ToolTip.GetTip(FindButton(window, "Select workspace Workspace A"))?.ToString() ?? string.Empty, StringComparison.Ordinal);
+            Assert.True(pane.Control.HasUnreadOperatorInput);
+            Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
+            Assert.Contains("Contains unread operator input pane", ToolTip.GetTip(FindButton(window, "Select workspace Workspace A"))?.ToString() ?? string.Empty, StringComparison.Ordinal);
 
             window.Close();
             return true;

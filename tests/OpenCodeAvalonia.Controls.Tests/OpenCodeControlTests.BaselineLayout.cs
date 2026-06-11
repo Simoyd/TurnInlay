@@ -1157,8 +1157,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
             Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
             Assert.False(statusDot.IsVisible);
-            Assert.Equal("Unread completed turn waiting", ToolTip.GetTip(statusDot));
-            Assert.Equal("Unread completed turn waiting for operator input.", AutomationProperties.GetHelpText(statusDot));
+            Assert.Equal("Unread operator input waiting", ToolTip.GetTip(statusDot));
+            Assert.Equal("Unread operator input waiting.", AutomationProperties.GetHelpText(statusDot));
             Assert.Contains("headerAction", commandButton!.Classes);
             Assert.Contains("headerAction", sessionMenuButton!.Classes);
             Assert.Equal("Open session menu", AutomationProperties.GetName(sessionMenuButton));

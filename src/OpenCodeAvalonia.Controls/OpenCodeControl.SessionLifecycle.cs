@@ -44,7 +44,7 @@ public partial class OpenCodeControl
         var approvalHistoryLoadVersion = InvalidateApprovalHistoryLoads();
         _shareConsentAccepted = false;
         ResetTranscriptInteractionState();
-        ResetUnreadCompletedTurnObservation();
+        ResetUnreadOperatorInputObservation();
 
         if (session is not null)
         {
@@ -91,7 +91,7 @@ public partial class OpenCodeControl
         ClearPromptHistory();
         _selectedFileMentions.Clear();
         ResetTranscriptInteractionState();
-        ResetUnreadCompletedTurnObservation();
+        ResetUnreadOperatorInputObservation();
         _viewModel.ClearApprovalHistoryRecords();
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
@@ -194,7 +194,7 @@ public partial class OpenCodeControl
         _isAttachedToVisualTree = false;
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
-        CancelUnreadCompletedTurnClearTimer();
+        CancelUnreadOperatorInputClearTimer();
         ClearStartupBackdropSnapshot();
     }
 
@@ -309,9 +309,11 @@ public partial class OpenCodeControl
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.State)
-            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)
+            || scope.HasFlag(OpenCodeControlSyncScope.Approval)
+            || scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            ObserveUnreadCompletedTurnFromSession(activeSession);
+            ObserveUnreadOperatorInputFromSession(activeSession);
         }
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {

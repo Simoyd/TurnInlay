@@ -120,14 +120,14 @@ public partial class OpenCodeControl
         public string Message { get; }
     }
 
-    public sealed class OpenCodeUnreadCompletedTurnStateChangedEventArgs : EventArgs
+    public sealed class OpenCodeUnreadOperatorInputStateChangedEventArgs : EventArgs
     {
-        public OpenCodeUnreadCompletedTurnStateChangedEventArgs(bool hasUnreadCompletedTurn)
+        public OpenCodeUnreadOperatorInputStateChangedEventArgs(bool hasUnreadOperatorInput)
         {
-            HasUnreadCompletedTurn = hasUnreadCompletedTurn;
+            HasUnreadOperatorInput = hasUnreadOperatorInput;
         }
 
-        public bool HasUnreadCompletedTurn { get; }
+        public bool HasUnreadOperatorInput { get; }
     }
 
 #pragma warning disable CS0067

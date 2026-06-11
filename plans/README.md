@@ -80,7 +80,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
-| OpenCodeControl unread completed-turn attention dot | `plans/2026-06-11-unread-turn-attention-dot-plan.md` |
+| OpenCodeControl unread operator-input attention dot | `plans/2026-06-11-unread-turn-attention-dot-plan.md` |
 | Runtime persistence boundary investigation | `plans/2026-05-28-runtime-persistence-boundary-investigation-plan.md` |
 | Managed sidecar process containment planning | `plans/2026-05-28-managed-sidecar-containment-plan.md` |
 | Mapped-drive global event routing fix | `plans/2026-05-25-mapped-drive-event-routing-plan.md` |

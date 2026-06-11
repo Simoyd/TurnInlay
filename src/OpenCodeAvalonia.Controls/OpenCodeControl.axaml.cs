@@ -90,10 +90,10 @@ public partial class OpenCodeControl : UserControl
             nameof(HasRecordedUserMessage),
             control => control.HasRecordedUserMessage);
 
-    public static readonly DirectProperty<OpenCodeControl, bool> HasUnreadCompletedTurnProperty =
+    public static readonly DirectProperty<OpenCodeControl, bool> HasUnreadOperatorInputProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
-            nameof(HasUnreadCompletedTurn),
-            control => control.HasUnreadCompletedTurn);
+            nameof(HasUnreadOperatorInput),
+            control => control.HasUnreadOperatorInput);
 
     public static readonly DirectProperty<OpenCodeControl, string?> PlaceholderTextProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
@@ -156,7 +156,7 @@ public partial class OpenCodeControl : UserControl
     private readonly OpenCodeControlViewModel _viewModel = new();
     private readonly DispatcherTimer _thinkingAnimationTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
-    private readonly DispatcherTimer _unreadCompletedTurnClearTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _unreadOperatorInputClearTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Grid _chromeRoot;
     private readonly Grid _startupOverlay;
     private readonly Button _startupOverlayButton;
@@ -170,6 +170,8 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _toolbarPresenter;
     private readonly ContentPresenter _toolbarDetailPresenter;
     private readonly Grid _approvalsManagerOverlay;
+    private readonly Border _approvalCard;
+    private readonly Border _questionCard;
     private readonly Button _sessionMenuButton;
     private readonly Button _commandPaletteButton;
     private readonly StackPanel _toolbarDetailMenuSection;
@@ -186,10 +188,13 @@ public partial class OpenCodeControl : UserControl
     private readonly ObservableCollection<ComposerSuggestionViewItem> _composerSuggestions = new();
     private readonly ObservableCollection<CommandPaletteItemViewItem> _commandPaletteItems = new();
     private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
-    private string? _lastObservedCompletedTurnKey;
-    private bool _hasObservedCompletedTurnBaseline;
-    private long _unreadCompletedTurnGeneration;
-    private long _unreadCompletedTurnClearGeneration;
+    private string? _lastObservedUnreadOperatorInputKey;
+    private string? _lastObservedPendingOperatorInputKey;
+    private string? _lastObservedCompletedTurnOperatorInputKey;
+    private string? _activeUnreadOperatorInputKey;
+    private bool _hasObservedUnreadOperatorInputBaseline;
+    private long _unreadOperatorInputGeneration;
+    private long _unreadOperatorInputClearGeneration;
     private readonly Border _composerSuggestionCard;
     private readonly ItemsControl _composerSuggestionItems;
     private readonly Border _composerCommandHintCard;
@@ -210,7 +215,7 @@ public partial class OpenCodeControl : UserControl
     private bool _allowUserInput = true;
     private OpenCodeControlInteractionMode _interactionMode = OpenCodeControlInteractionMode.Interactive;
     private bool _hasRecordedUserMessage;
-    private bool _hasUnreadCompletedTurn;
+    private bool _hasUnreadOperatorInput;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private string? _headerTitle;
     private object? _headerContent;
@@ -346,6 +351,8 @@ public partial class OpenCodeControl : UserControl
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
         _approvalsManagerOverlay = this.FindControl<Grid>("ApprovalsManagerOverlay") ?? throw new InvalidOperationException("ApprovalsManagerOverlay was not found.");
+        _approvalCard = this.FindControl<Border>("ApprovalCard") ?? throw new InvalidOperationException("ApprovalCard was not found.");
+        _questionCard = this.FindControl<Border>("QuestionCard") ?? throw new InvalidOperationException("QuestionCard was not found.");
         _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
         _ = this.FindControl<Button>("TaskProgressPanel") ?? throw new InvalidOperationException("TaskProgressPanel was not found.");
         _commandPaletteButton = this.FindControl<Button>("CommandPaletteButton") ?? throw new InvalidOperationException("CommandPaletteButton was not found.");
@@ -385,6 +392,10 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.PropertyChanged += OnComposerTextBoxPropertyChanged;
         _composerTextBox.GotFocus += OnComposerFocusChanged;
         _composerTextBox.LostFocus += OnComposerFocusChanged;
+        _approvalCard.AddHandler(InputElement.GotFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        _approvalCard.AddHandler(InputElement.LostFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        _questionCard.AddHandler(InputElement.GotFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        _questionCard.AddHandler(InputElement.LostFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
         DragDrop.SetAllowDrop(_composerTextBox, true);
@@ -405,10 +416,10 @@ public partial class OpenCodeControl : UserControl
         _chromeRoot.SizeChanged += OnChromeRootSizeChanged;
         _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
         _startupOverlayHideTimer.Tick += OnStartupOverlayHideTimerTick;
-        _unreadCompletedTurnClearTimer.Tick += OnUnreadCompletedTurnClearTimerTick;
+        _unreadOperatorInputClearTimer.Tick += OnUnreadOperatorInputClearTimerTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
-        UpdateUnreadCompletedTurnAccessibility(false);
+        UpdateUnreadOperatorInputAccessibility(false);
         ApplyPropertyState();
     }
 
@@ -418,7 +429,7 @@ public partial class OpenCodeControl : UserControl
 
     public event EventHandler? RecordedUserMessageStateChanged;
 
-    public event EventHandler<OpenCodeUnreadCompletedTurnStateChangedEventArgs>? UnreadCompletedTurnStateChanged;
+    public event EventHandler<OpenCodeUnreadOperatorInputStateChangedEventArgs>? UnreadOperatorInputStateChanged;
 
     public event EventHandler? CancelRequested;
 
@@ -542,7 +553,7 @@ public partial class OpenCodeControl : UserControl
 
     public bool HasRecordedUserMessage => _hasRecordedUserMessage;
 
-    public bool HasUnreadCompletedTurn => _hasUnreadCompletedTurn;
+    public bool HasUnreadOperatorInput => _hasUnreadOperatorInput;
 
     public OpenCodeRunTarget? CurrentRunTarget => CreateCurrentRunTarget(_activeSession?.Capabilities);
 

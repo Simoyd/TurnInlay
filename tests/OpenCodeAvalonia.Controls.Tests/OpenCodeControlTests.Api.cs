@@ -88,7 +88,7 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskFinishedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskStartedEventArgs",
-                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeUnreadCompletedTurnStateChangedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeUnreadOperatorInputStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControlInteractionMode",
                 "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
                 "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
@@ -165,7 +165,7 @@ public sealed partial class OpenCodeControlTests
                 nameof(OpenCodeControl.DiagnosticsEnabledProperty),
                 nameof(OpenCodeControl.FeatureTogglesProperty),
                 nameof(OpenCodeControl.HasRecordedUserMessageProperty),
-                nameof(OpenCodeControl.HasUnreadCompletedTurnProperty),
+                nameof(OpenCodeControl.HasUnreadOperatorInputProperty),
                 nameof(OpenCodeControl.HeaderContentProperty),
                 nameof(OpenCodeControl.HeaderTitleProperty),
                 nameof(OpenCodeControl.HostBridgeProperty),
@@ -209,7 +209,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(control.AllowUserInput);
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, control.InteractionMode);
             Assert.False(control.HasRecordedUserMessage);
-            Assert.False(control.HasUnreadCompletedTurn);
+            Assert.False(control.HasUnreadOperatorInput);
             Assert.Empty(control.ChildSessions);
             Assert.Empty(control.SessionBoundTasks);
             Assert.Equal("Ask about your code, paste files/images, or attach context", control.PlaceholderText);
@@ -330,7 +330,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildTaskLifecyclesChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskStarted))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskFinished))!,
-            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.UnreadCompletedTurnStateChanged))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.UnreadOperatorInputStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
