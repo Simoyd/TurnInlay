@@ -31,6 +31,7 @@ public sealed class MainWindow : Window
     private const double WorkspaceChromeRowHeight = 26;
     private const double WorkspaceChromeControlHeight = 24;
     private const double WorkspaceChromeIconTarget = 24;
+    private const double WorkspaceUnreadDotSize = 6;
     private const double WorkspaceLeftRailWidth = 206;
     private const double WorkspaceLayoutSelectorTopMinWidth = 134;
     private const double WorkspaceLayoutSelectorTopMaxWidth = 150;
@@ -3411,6 +3412,7 @@ public sealed class MainWindow : Window
         }
 
         var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
+        var containsUnread = WorkspaceHasUnreadCompletedTurn(tab);
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
@@ -3427,8 +3429,10 @@ public sealed class MainWindow : Window
         };
         var defaultDescription = DescribeWorkspaceModelDefault(tab);
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
-        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.");
-        ToolTip.SetTip(selectButton, $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
+        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.{(containsUnread ? " Contains unread pane." : string.Empty)}");
+        ToolTip.SetTip(selectButton, containsUnread
+            ? $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}\nContains unread pane"
+            : $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
 
         var removeButton = new HoldToCloseButton
         {
@@ -3507,35 +3511,61 @@ public sealed class MainWindow : Window
 
     private Control CreateWorkspaceTabContent(ZellijSampleTab tab, ZellijWorkspaceIconDefinition icon, TextBlock titleText)
     {
-        if (icon.Geometry is null)
+        var containsUnread = WorkspaceHasUnreadCompletedTurn(tab);
+        if (icon.Geometry is null && !containsUnread)
         {
             return titleText;
         }
 
-        var iconControl = new PathIcon
+        var content = new StackPanel
         {
-            Data = icon.Geometry,
-            Width = 14,
-            Height = 14,
             Focusable = false,
-            IsHitTestVisible = false,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        iconControl.Classes.Add("zellijWorkspaceIcon");
-        AutomationProperties.SetName(iconControl, $"{icon.AccessibilityLabel} for {tab.Title}");
-
-        return new StackPanel
-        {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Focusable = false,
             VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                iconControl,
-                titleText,
-            },
         };
+
+        if (icon.Geometry is not null)
+        {
+            var iconControl = new PathIcon
+            {
+                Data = icon.Geometry,
+                Width = 14,
+                Height = 14,
+                Focusable = false,
+                IsHitTestVisible = false,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            iconControl.Classes.Add("zellijWorkspaceIcon");
+            AutomationProperties.SetName(iconControl, $"{icon.AccessibilityLabel} for {tab.Title}");
+            content.Children.Add(iconControl);
+        }
+
+        if (containsUnread)
+        {
+            var unreadDot = new Border
+            {
+                Width = WorkspaceUnreadDotSize,
+                Height = WorkspaceUnreadDotSize,
+                CornerRadius = new CornerRadius(999),
+                Focusable = false,
+                IsHitTestVisible = false,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            unreadDot.Classes.Add("zellijUnreadDot");
+            AutomationProperties.SetName(unreadDot, $"Unread completed turn in {tab.Title}");
+            AutomationProperties.SetHelpText(unreadDot, "Contains unread pane.");
+            ToolTip.SetTip(unreadDot, "Contains unread pane");
+            content.Children.Add(unreadDot);
+        }
+
+        content.Children.Add(titleText);
+        return content;
+    }
+
+    private static bool WorkspaceHasUnreadCompletedTurn(ZellijSampleTab tab)
+    {
+        return tab.Panes.Any(static pane => pane.HasUnreadCompletedTurn);
     }
 
     private static bool HasVisualAncestor<T>(object? source)
@@ -5915,6 +5945,7 @@ public sealed class MainWindow : Window
             pane.HasPendingApprovalRequest = false;
             pane.HasPendingQuestionRequest = false;
             pane.HasRaisedError = false;
+            pane.HasUnreadCompletedTurn = false;
             pane.LastRaisedErrorMessage = null;
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
@@ -8265,6 +8296,16 @@ public sealed class MainWindow : Window
         pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         pane.Control.TaskStarted += (_, args) => ObserveSourcePaneTaskStarted(pane, args.Task);
         pane.Control.TaskFinished += (_, args) => ObserveSourcePaneTaskFinished(pane, args.Task);
+        pane.Control.UnreadCompletedTurnStateChanged += (_, args) =>
+        {
+            if (pane.HasUnreadCompletedTurn == args.HasUnreadCompletedTurn)
+            {
+                return;
+            }
+
+            pane.HasUnreadCompletedTurn = args.HasUnreadCompletedTurn;
+            RequestRender(args.HasUnreadCompletedTurn ? "pane unread completed turn set" : "pane unread completed turn cleared");
+        };
         pane.Control.SessionStateChanged += (_, args) =>
         {
             var activityFingerprint = CreatePaneActivityFingerprint(pane);

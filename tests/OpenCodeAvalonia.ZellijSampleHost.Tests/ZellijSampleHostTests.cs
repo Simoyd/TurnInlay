@@ -4204,6 +4204,79 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task WorkspaceHeaderUnreadDotAggregatesPaneStateIncludingUnmountedStackedPanesWithoutPersistence()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SelectLayout("stacked");
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+
+            var mountedPaneIds = GetMountedPaneIds(window).ToHashSet(StringComparer.Ordinal);
+            var unreadPane = window.Tabs[0].Panes.FirstOrDefault(pane => !mountedPaneIds.Contains(pane.Id));
+            Assert.NotNull(unreadPane);
+            unreadPane.HasUnreadCompletedTurn = true;
+            window.SelectTab(1);
+            window.SelectTab(0);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.DoesNotContain(unreadPane.Id, GetMountedPaneIds(window));
+            var workspaceAUnreadDot = Assert.Single(FindControls<Border>(window, "Unread completed turn in Workspace A"));
+            Assert.Contains("zellijUnreadDot", workspaceAUnreadDot.Classes);
+            Assert.Empty(FindControls<Border>(window, "Unread completed turn in Workspace B"));
+            Assert.Contains("Contains unread pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("Contains unread pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace B")) ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unread", JsonSerializer.Serialize(window.ExportShellStateForTesting(), new JsonSerializerOptions(JsonSerializerDefaults.Web)), StringComparison.OrdinalIgnoreCase);
+
+            unreadPane.HasUnreadCompletedTurn = false;
+            window.SelectTab(1);
+            window.SelectTab(0);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Empty(FindControls<Border>(window, "Unread completed turn in Workspace A"));
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceHeaderUnreadDotUpdatesFromOpenCodeControlUnreadEvent()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+
+            var pane = window.Tabs[0].Panes[0];
+            var user = CreateZellijMessage("user-unread", OpenCodeMessageRole.User, "hello");
+            var session = new ZellijTestSession("ses-unread");
+            session.SetMessages(user);
+            pane.Control.Session = session;
+
+            session.SetMessages(user, CreateZellijMessage("assistant-unread", OpenCodeMessageRole.Assistant, "done", completed: true));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
+            await WaitUntilAsync(() => pane.HasUnreadCompletedTurn);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.True(pane.Control.HasUnreadCompletedTurn);
+            Assert.Single(FindControls<Border>(window, "Unread completed turn in Workspace A"));
+            Assert.Contains("Contains unread pane", ToolTip.GetTip(FindButton(window, "Select workspace Workspace A"))?.ToString() ?? string.Empty, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkspaceTabShellClickSelectsBlankTabSurfaceAndRestoresSelectFocus()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -12145,6 +12218,20 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             DateTimeOffset.UtcNow,
             [new OpenCodeToolMessagePart(toolCallId, "task", status, "Task", null, null) { Details = details }],
             new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeMessage CreateZellijMessage(string messageId, OpenCodeMessageRole role, string text, bool completed = false)
+    {
+        return new OpenCodeMessage(
+            messageId,
+            role,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeTextMessagePart(text)],
+            completed
+                ? new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow }
+                : new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
     }

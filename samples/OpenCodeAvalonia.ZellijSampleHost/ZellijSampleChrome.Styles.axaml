@@ -91,6 +91,9 @@
   <Style Selector="PathIcon.zellijWorkspaceIcon">
     <Setter Property="Foreground" Value="#9AA6B4" />
   </Style>
+  <Style Selector="Border.zellijUnreadDot">
+    <Setter Property="Background" Value="#7AA2F7" />
+  </Style>
   <Style Selector="Border.zellijWorkspaceTab.zellijChromeActive PathIcon.zellijWorkspaceIcon">
     <Setter Property="Foreground" Value="#D9E7FF" />
   </Style>

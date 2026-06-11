@@ -1156,8 +1156,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(150, ReadResource<double>(control, "OpenCodeControlTaskProgressExpandedMaxHeight"));
             Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
             Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
-            Assert.Equal("Ready with a deliberately long status that must trim", ToolTip.GetTip(statusDot));
-            Assert.Equal("Ready with a deliberately long status that must trim", AutomationProperties.GetHelpText(statusDot));
+            Assert.False(statusDot.IsVisible);
+            Assert.Equal("Unread completed turn waiting", ToolTip.GetTip(statusDot));
+            Assert.Equal("Unread completed turn waiting for operator input.", AutomationProperties.GetHelpText(statusDot));
             Assert.Contains("headerAction", commandButton!.Classes);
             Assert.Contains("headerAction", sessionMenuButton!.Classes);
             Assert.Equal("Open session menu", AutomationProperties.GetName(sessionMenuButton));

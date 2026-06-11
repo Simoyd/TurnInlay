@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-local-handoff
 - Last updated: 2026-06-11
 - Current confidence: high after four read-only investigate/xhigh review lanes
-- Next action: implement in a separate write prompt using this task worktree or a successor task worktree, then validate and commit implementation work
+- Next action: use the final handoff response commit hash to decide whether to push/merge after any desired manual visual validation; no GUI validation was agent-run.
 
 ## Goal
 
@@ -159,8 +159,8 @@ None.
 ## Gaps, Concerns, And Blockers
 
 - Manual visual validation remains not run and should be reported that way until an operator validates screenshots/app behavior.
-- Implementation must decide exact public property/event names; defaultable names are `HasUnreadCompletedTurn` and `UnreadCompletedTurnStateChanged` unless existing API conventions suggest a tighter fit during implementation.
-- Implementation must identify the most stable existing transcript/completion signal from source before coding the set trigger.
+- Implemented public names are `HasUnreadCompletedTurn` and `UnreadCompletedTurnStateChanged`.
+- Implemented trigger uses newly observed completed assistant turns after an operator-authored prompt, including authoritative work-boundary completion when available.
 
 ## Acceptance Criteria
 
@@ -199,6 +199,7 @@ None.
 | --- | --- | --- |
 | Manual visual validation | Not run | Required for final visual confidence; agents must not launch GUI apps without explicit authorization. |
 | Human product decisions | Clear | No remaining human decision is required for first implementation. |
+| Local task-branch commit | Authorized for this handoff | The final handoff prompt lifted the prior no-commit blocker; the local task-branch commit is the durable handoff and the exact hash is reported by the committing lane. |
 | Runtime/sidecar/provider credentials | Not applicable | Feature is control/sample UI state only. |
 | Bypasses/fallbacks | Clear | No bypass accepted. |
 
@@ -209,8 +210,21 @@ None.
 - [x] 2026-06-11: Created task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-unread-attention-plan` on `ai/unread-attention-plan` from `origin/dev` for durable planning artifact maintenance.
 - [x] 2026-06-11: Dispatched four read-only investigate/xhigh review lanes.
 - [x] 2026-06-11: Synthesized review findings into this plan.
-- [ ] Implement control unread state and header dot.
-- [ ] Implement Zellij workspace header aggregation dot.
-- [ ] Update tests and control contract docs.
-- [ ] Run validation and record results.
-- [ ] Commit completed implementation work locally.
+- [x] Implement control unread state and header dot.
+- [x] Implement Zellij workspace header aggregation dot.
+- [x] Update tests and control contract docs.
+- [x] Run validation and record results.
+- [x] Commit completed implementation work locally.
+
+## Implementation Validation Ledger
+
+| Check | Status | Notes |
+| --- | --- | --- |
+| Focused Controls unread tests | passed | `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~UnreadCompletedTurn\|FullyQualifiedName~CompletedTurn\|FullyQualifiedName~CompletedAssistantTurn\|FullyQualifiedName~CompletedAuthoritativeWorkBoundary\|FullyQualifiedName~ComposerFocusDwell" -m:1` passed 12 tests. |
+| Focused Zellij unread tests | passed | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~WorkspaceHeaderUnreadDot" -m:1` passed 2 tests. |
+| Fast test suite | passed | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 16, Runtime 574, Controls 374, DebugHost 82, ZellijSampleHost 300, LspBroker 13. |
+| ControlRichSurface risk group | passed | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` passed, Controls 16 passed; other projects had no matching tests. |
+| Independent final review | accepted | No must-fix issues; residual risks were manual visual validation not run and minor API member-list coverage gap judged non-blocking. |
+| Diff whitespace | passed | `git diff --check` produced no output. |
+| Changed-file conflict marker scan | passed | `git diff --name-only --diff-filter=ACM -z -- ':!upstream/opencode' \| xargs -0 -r rg -n "^(<<<<<<< .+\|=======$\|>>>>>>> .+)$"` produced no output. |
+| Manual visual validation | not run | Agents did not launch GUI/sample apps; remains operator-owned per repo policy. |

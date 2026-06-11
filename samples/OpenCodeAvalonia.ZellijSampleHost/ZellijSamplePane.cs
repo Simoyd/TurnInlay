@@ -98,6 +98,8 @@ public sealed class ZellijSamplePane
 
     public bool HasRaisedError { get; set; }
 
+    public bool HasUnreadCompletedTurn { get; set; }
+
     public string? LastRaisedErrorMessage { get; set; }
 
     public bool ObservedActiveSessionInCurrentRun { get; set; }

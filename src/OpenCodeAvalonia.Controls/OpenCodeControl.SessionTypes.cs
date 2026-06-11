@@ -120,6 +120,16 @@ public partial class OpenCodeControl
         public string Message { get; }
     }
 
+    public sealed class OpenCodeUnreadCompletedTurnStateChangedEventArgs : EventArgs
+    {
+        public OpenCodeUnreadCompletedTurnStateChangedEventArgs(bool hasUnreadCompletedTurn)
+        {
+            HasUnreadCompletedTurn = hasUnreadCompletedTurn;
+        }
+
+        public bool HasUnreadCompletedTurn { get; }
+    }
+
 #pragma warning disable CS0067
     private sealed class EmptySession : IOpenCodeSession
     {
