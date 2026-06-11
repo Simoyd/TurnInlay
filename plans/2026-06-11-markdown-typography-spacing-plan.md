@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: follow-up clipping fix implemented / focused validation run
+- Phase: implementation and follow-up clipping fix committed at `de85e65`; validation passed
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: local task-branch commit, then coordinator/broader review or manual visual comparison; manual GUI comparison remains operator-owned.
+- Next action: coordinator/broader review or operator-owned manual visual comparison; manual GUI comparison remains `not run` in this lane.
 
 ## Goal
 
