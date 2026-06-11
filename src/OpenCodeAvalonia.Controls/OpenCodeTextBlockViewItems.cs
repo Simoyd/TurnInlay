@@ -366,7 +366,7 @@ internal static class OpenCodeMarkdownVisualSpacing
     internal const double Heading2FontSize = 18;
     internal const double Heading3FontSize = 16;
     internal const double ReferenceLineHeight = 20;
-    internal const double HeadingLineHeight = 24;
+    internal const double HeadingLineHeight = 26;
 
     internal static double ResolveSourceBlankLineGap(OpenCodeTextBlockViewItem previous, OpenCodeTextBlockViewItem next)
     {

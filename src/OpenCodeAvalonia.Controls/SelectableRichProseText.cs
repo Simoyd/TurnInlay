@@ -75,9 +75,13 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
 
         var desired = base.MeasureOverride(availableSize);
-        return _visualGapBoundaries.Count == 0
-            ? desired
-            : new Size(desired.Width, desired.Height + _visualGapBoundaries.Sum(static boundary => boundary.VisualHeight));
+        if (_visualGapBoundaries.Count == 0)
+        {
+            return desired;
+        }
+
+        var visualGapHeight = _visualGapBoundaries.Sum(static boundary => boundary.VisualHeight);
+        return new Size(desired.Width, desired.Height + visualGapHeight + ResolvePositiveVisualTextBottomOverhang());
     }
 
     protected override void RenderTextLayout(DrawingContext context, Point origin)
@@ -91,17 +95,12 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         RenderSourceGapSelectionRows(context, origin);
 
         var lineTops = GetTextLineTops();
-        var clipWidth = Math.Max(Bounds.Width, TextLayout.WidthIncludingTrailingWhitespace + Padding.Left + Padding.Right + 1);
         for (var lineIndex = 0; lineIndex < TextLayout.TextLines.Count; lineIndex++)
         {
             var line = TextLayout.TextLines[lineIndex];
             var nativeTop = lineTops[lineIndex];
             var shift = SumVisualGapHeightsBeforeLine(line);
-            using (context.PushTransform(Matrix.CreateTranslation(0, shift)))
-            using (context.PushClip(new Rect(origin.X, origin.Y + nativeTop, clipWidth, line.Height)))
-            {
-                base.RenderTextLayout(context, origin);
-            }
+            line.Draw(context, new Point(origin.X, origin.Y + nativeTop + shift));
         }
     }
 
@@ -480,6 +479,15 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             .Sum(static boundary => boundary.VisualHeight);
     }
 
+    internal double GetRequiredVisualTextHeightForTesting()
+    {
+        return TextLayout is null
+            ? 0
+            : TextLayout.Height
+              + _visualGapBoundaries.Sum(static boundary => boundary.VisualHeight)
+              + ResolvePositiveVisualTextBottomOverhang();
+    }
+
     private IReadOnlyList<Rect> GetSelectedSourceGapMarkerRects()
     {
         if (TextLayout is null || !TryGetSelectedLogicalRange(out var first, out var last))
@@ -609,6 +617,27 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
 
         return tops;
+    }
+
+    private double ResolvePositiveVisualTextBottomOverhang()
+    {
+        if (TextLayout is null || TextLayout.TextLines.Count == 0)
+        {
+            return 0;
+        }
+
+        var visualTextBottom = 0d;
+        var lineTops = GetTextLineTops();
+        for (var lineIndex = 0; lineIndex < TextLayout.TextLines.Count; lineIndex++)
+        {
+            var line = TextLayout.TextLines[lineIndex];
+            var nativeTop = lineTops[lineIndex];
+            var shift = SumVisualGapHeightsBeforeLine(line);
+            visualTextBottom = Math.Max(visualTextBottom, nativeTop + shift + line.Height + Math.Max(0, line.OverhangAfter));
+        }
+
+        var shiftedLayoutBottom = TextLayout.Height + _visualGapBoundaries.Sum(static boundary => boundary.VisualHeight);
+        return Math.Max(0, visualTextBottom - shiftedLayoutBottom);
     }
 
     private double SumVisualGapHeightsBeforeLine(TextLine line)

@@ -1789,6 +1789,43 @@ Following paragraph carries BoundaryParagraphToken.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptStandaloneMarkdownHeadingsUseDescenderSafeLineHeight()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("# gypqgj standalone heading\n\n```text\ngypqgj code boundary\n```");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 420,
+                Height = 320,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(5);
+
+            var heading = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && block.Classes.Contains("markdownHeading")
+                    && string.Equals(block.Text, "gypqgj standalone heading", StringComparison.Ordinal)));
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, heading.LineHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlMarkdownHeadingLineHeight"), heading.LineHeight);
+            AssertDescenderSafeTextLayout(heading, "standalone transcript heading descenders");
+            Assert.True(heading.Bounds.Height >= heading.TextLayout.Height - 0.5,
+                $"Standalone heading owner should measure its descender-safe line box. Bounds={heading.Bounds.Height}, TextLayout={heading.TextLayout.Height}, Lines={FormatLineMetrics(heading)}.");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("standalone heading", StringComparison.Ordinal) == true);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task RenderedTranscriptRichProseIslandKeepsNestedListItemsAsBoundaries()
     {
         await _session.Dispatch(async () =>

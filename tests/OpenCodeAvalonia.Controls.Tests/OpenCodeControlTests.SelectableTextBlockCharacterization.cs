@@ -346,6 +346,116 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextKeepsHeadingDescendersWithinLineBoxesAcrossHeadingLevels()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var (island, block) = CreateRichProseTextForMarkdown(
+                "# gypqgj H1\n## gypqgj H2\n### gypqgj H3\n#### gypqgj H4\n##### gypqgj H5\n###### gypqgj H6\nBody gypqgj tail",
+                "msg-heading-descenders-levels",
+                width: 360);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, island.RichProseLineHeight);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, block.LineHeight);
+            Assert.Equal(6, island.RichProseBlocks.Count(static item => item.IsHeading));
+            AssertDescenderSafeTextLayout(block, "H1-H6 rich heading descenders");
+            Assert.True(block.Bounds.Height >= block.GetRequiredVisualTextHeightForTesting() - 0.5,
+                $"Rich prose owner should measure all shifted descender ink. Bounds={block.Bounds.Height}, Required={block.GetRequiredVisualTextHeightForTesting()}, Lines={FormatLineMetrics(block)}.");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptRichProseHeadingDescendersStayWithinMeasuredBubbleAcrossSourceAndNoSourceGaps()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var (_, block) = CreateRichProseTextForMarkdown("# gypqgj H1\n## gypqgj H2\n\n### gypqgj H3\nBody gypqgj paragraph", "msg-heading-descenders-gaps", width: 320);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.Equal([9], block.GetSourceGapVisualHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
+            Assert.Equal([12, 9, 7], block.GetVisualGapHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
+            AssertDescenderSafeTextLayout(block, "heading descenders around source/no-source gaps");
+            Assert.True(block.Bounds.Height >= block.GetRequiredVisualTextHeightForTesting() - 0.5,
+                $"Source/no-source heading gaps should measure shifted descender ink. Bounds={block.Bounds.Height}, Required={block.GetRequiredVisualTextHeightForTesting()}, Lines={FormatLineMetrics(block)}.");
+            block.SelectionStart = 0;
+            block.SelectionEnd = "gypqgj H1\ngypqgj H2\ngypqgj H3\nBody gypqgj paragraph".Length;
+            block.Focus();
+            await WaitForLayoutAsync(1);
+            Assert.Equal("gypqgj H1\ngypqgj H2\n\ngypqgj H3\nBody gypqgj paragraph", await CopySelectedTextThroughKeyboardAsync(window));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextKeepsStyledHeadingDescendersWithinLineBoxes()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var (_, block) = CreateRichProseTextForMarkdown("# **gypqgj** `gypqgj` [gypqgj](https://example.com/descenders)\nBody gypqgj", "msg-styled-heading-descenders", width: 360);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            var runs = block.Inlines!.OfType<Run>().ToArray();
+            Assert.Contains(runs, run => run.Text == "gypqgj" && run.FontWeight == FontWeight.SemiBold);
+            Assert.Contains(runs, run => run.Text == "gypqgj" && run.FontFamily?.ToString().Contains("Cascadia", StringComparison.Ordinal) == true);
+            Assert.Contains("gypqgj", NormalizeNewlines(ReadSelectableText(block)), StringComparison.Ordinal);
+            AssertDescenderSafeTextLayout(block, "styled rich heading descenders");
+            Assert.True(block.Bounds.Height >= block.GetRequiredVisualTextHeightForTesting() - 0.5,
+                $"Styled heading descenders should stay inside measured rich owner bounds. Bounds={block.Bounds.Height}, Required={block.GetRequiredVisualTextHeightForTesting()}, Lines={FormatLineMetrics(block)}.");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextKeepsWrappedHeadingDescendersWithinShiftedBounds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var (_, block) = CreateRichProseTextForMarkdown("# gypqgj alpha gypqgj beta gypqgj gamma gypqgj delta\nFollowing gypqgj paragraph", "msg-wrapped-heading-descenders", width: 115);
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            Assert.True(block.TextLayout.TextLines.Count > 2, $"Expected wrapped H1 plus body lines. Lines={FormatLineMetrics(block)}.");
+            AssertDescenderSafeTextLayout(block, "wrapped H1 descenders");
+            Assert.True(block.Bounds.Height >= block.GetRequiredVisualTextHeightForTesting() - 0.5,
+                $"Wrapped H1 descenders should stay inside shifted rich owner bounds. Bounds={block.Bounds.Height}, Required={block.GetRequiredVisualTextHeightForTesting()}, Lines={FormatLineMetrics(block)}.");
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public void MarkdownPairwiseSpacingCompactsHardBoundarySourceSeparatorsWithoutJoiningThem()
     {
@@ -896,6 +1006,36 @@ public sealed partial class OpenCodeControlTests
                 Child = block,
             },
         };
+    }
+
+    private static (OpenCodeTextBlockViewItem Island, SelectableRichProseText Block) CreateRichProseTextForMarkdown(string markdown, string messageId, double width)
+    {
+        var sourceBlocks = OpenCodeMarkdownRenderer.Render(markdown).Bind(messageId);
+        var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+        var block = new SelectableRichProseText
+        {
+            Width = width,
+            Background = Brushes.Transparent,
+            Blocks = island.RichProseBlocks,
+            FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+            LineHeight = island.RichProseLineHeight,
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        return (island, block);
+    }
+
+    private static void AssertDescenderSafeTextLayout(SelectableTextBlock block, string label)
+    {
+        Assert.NotNull(block.TextLayout);
+        Assert.NotEmpty(block.TextLayout.TextLines);
+        Assert.All(block.TextLayout.TextLines, line => Assert.True(line.OverhangAfter <= 0.5,
+            $"{label} should fit within each text line box. OverhangAfter={line.OverhangAfter}, Height={line.Height}, Baseline={line.Baseline}, Extent={line.Extent}, Lines={FormatLineMetrics(block)}."));
+    }
+
+    private static string FormatLineMetrics(SelectableTextBlock block)
+    {
+        return string.Join(";", block.TextLayout.TextLines.Select(static line => $"{line.FirstTextSourceIndex}+{line.Length}@h{line.Height:0.###}/o{line.OverhangAfter:0.###}/b{line.Baseline:0.###}"));
     }
 
     private static async Task AssertNativeDragSelectionAsync(

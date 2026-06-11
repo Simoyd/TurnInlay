@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: no-source rich-prose visual gap follow-up implemented; focused validation passed
+- Phase: heading descender clipping follow-up implemented; focused and fast validation passed
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: coordinator/broader review or operator-owned manual visual comparison; manual GUI comparison remains `not run` in this lane.
+- Next action: local task-branch commit if review state remains clean; manual GUI comparison remains `not run` in this lane.
 
 ## Goal
 
@@ -167,6 +167,9 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Narrow H1→H2 explicit source-gap follow-up adds a roomier 1.25-line title-pair gap while leaving H2→H3 and heading→body compact, with focused rich-prose spacing/copy validation passing.
 - 2026-06-11: No-source compatible rich-prose boundaries now use layout-only pair-aware visual gaps inside `SelectableRichProseText` while preserving one native/logical newline for selection/copy; no-source visual gaps fail closed for links and right-click as ordinary non-link message area, while explicit source gaps retain logical `\n\n` copy and selected source-gap markers.
 - 2026-06-11: New exact no-source visual gap tests and the requested focused rich-prose/spacing/source-blank/headings filter passed; `git diff --check` and changed-file conflict-marker scan passed.
+- 2026-06-11: Heading descender clipping follow-up replaces exact per-line rich-prose visual-gap clipping with per-`TextLine` drawing, reserves any positive shifted bottom overhang in rich-prose measurement, and raises the shared Markdown heading line-height token from 24 to 26 for H1 metric safety across rich and standalone heading paths.
+- 2026-06-11: Added focused descender-safe H1-H6, source/no-source gap, styled heading, wrapped H1, and standalone transcript heading tests; exact `FullyQualifiedName~Descender` controls test filter passed.
+- 2026-06-11: Requested broader focused rich-prose/spacing/source-blank/screenshot/heading/descender controls filter, `git diff --check`, changed-file conflict-marker scan, and solution `Speed!=Slow` validation all passed.
 
 ## Manual Blocker And Bypass Ledger
 
