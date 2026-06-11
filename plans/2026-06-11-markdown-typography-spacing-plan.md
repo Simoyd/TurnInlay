@@ -2,7 +2,7 @@
 
 ## Status
 
-- Phase: implementation and follow-up clipping fix committed at `de85e65`; validation passed
+- Phase: narrow H1→H2 source-gap follow-up implemented; focused validation passed
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
 - Next action: coordinator/broader review or operator-owned manual visual comparison; manual GUI comparison remains `not run` in this lane.
@@ -164,6 +164,7 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Updated `docs/reference/transcript-projection.md` and `docs/architecture/current-state.md` for the live typography/spacing/source-gap selection behavior.
 - 2026-06-11: Follow-up fix keeps body-only rich prose on body line height but binds grouped rich prose containing headings to a heading-safe line height, with wrapped-heading/image/escaped-text and transcript grouping assertions that text layout line boxes do not remain at body height.
 - 2026-06-11: Ran focused rich-prose/source-gap/link/context validation successfully; fast non-slow solution validation had one unrelated runtime test failure that passed on exact rerun; `git diff --check` and exact conflict-marker scan passed.
+- 2026-06-11: Narrow H1→H2 explicit source-gap follow-up adds a roomier 1.25-line title-pair gap while leaving H2→H3 and heading→body compact, with focused rich-prose spacing/copy validation passing.
 
 ## Manual Blocker And Bypass Ledger
 

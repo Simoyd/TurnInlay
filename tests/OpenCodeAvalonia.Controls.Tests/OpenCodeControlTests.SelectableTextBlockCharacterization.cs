@@ -104,9 +104,18 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(FontWeight.SemiBold, h3.FontWeight);
 
             var sourceGaps = block.GetSourceGapVisualHeightsForTesting();
-            Assert.Equal([9, 9, 7], sourceGaps.Select(static value => (int)Math.Round(value)).ToArray());
+            var roundedSourceGaps = sourceGaps.Select(static value => (int)Math.Round(value)).ToArray();
+            Assert.Equal([25, 9, 7], roundedSourceGaps);
+            Assert.True(sourceGaps[0] > sourceGaps[1], $"Explicit H1→H2 source gap should be roomier than compact H2→H3. Gaps={string.Join(',', sourceGaps)}");
+            Assert.Equal((int)Math.Round(OpenCodeMarkdownVisualSpacing.ReferenceLineHeight * 0.45), roundedSourceGaps[1]);
+            Assert.Equal((int)Math.Round(OpenCodeMarkdownVisualSpacing.ReferenceLineHeight * 0.35), roundedSourceGaps[2]);
             Assert.True(block.DesiredSize.Height < block.TextLayout.Height + (OpenCodeMarkdownVisualSpacing.ReferenceLineHeight * sourceGaps.Count) - 1,
                 $"Source gaps should be compact pairwise gaps, not full blank rows. Desired={block.DesiredSize.Height}, TextLayout={block.TextLayout.Height}, Gaps={string.Join(',', sourceGaps)}");
+            block.SelectionStart = 0;
+            block.SelectionEnd = "H1 Title\nH2 Title".Length;
+            block.Focus();
+            await WaitForLayoutAsync(1);
+            Assert.Equal("H1 Title\n\nH2 Title", await CopySelectedTextThroughKeyboardAsync(window));
 
             window.Close();
             return true;

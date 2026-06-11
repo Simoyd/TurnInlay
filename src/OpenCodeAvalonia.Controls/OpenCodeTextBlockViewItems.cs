@@ -404,6 +404,13 @@ internal static class OpenCodeMarkdownVisualSpacing
 
         if (previousRole == MarkdownVisualBlockRole.Heading && nextRole == MarkdownVisualBlockRole.Heading)
         {
+            if (hasExplicitSourceBlankLine
+                && ResolveHeadingLevel(previous, useLastRichBlock: true) == 1
+                && ResolveHeadingLevel(next, useLastRichBlock: false) == 2)
+            {
+                return line * 1.25;
+            }
+
             return hasExplicitSourceBlankLine ? line * 0.45 : line * 0.2;
         }
 
@@ -478,6 +485,16 @@ internal static class OpenCodeMarkdownVisualSpacing
         }
 
         return MarkdownVisualBlockRole.Other;
+    }
+
+    private static int ResolveHeadingLevel(OpenCodeTextBlockViewItem block, bool useLastRichBlock)
+    {
+        if (block.IsSelectableProseIsland && block.RichProseBlocks.Count > 0)
+        {
+            return ResolveHeadingLevel(useLastRichBlock ? block.RichProseBlocks[^1] : block.RichProseBlocks[0], useLastRichBlock);
+        }
+
+        return block.IsHeading ? block.HeadingLevel : 0;
     }
 
     private enum MarkdownVisualBlockRole
