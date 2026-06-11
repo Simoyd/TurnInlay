@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: upstream task metadata truth is identified and cleanup/refactor planning is recorded; product parser/control/sample implementation has not started in this planning-only update
+- Phase: max-confidence implementation plan is recorded for state-metadata-first task binding; product parser/control/sample implementation has not started in this planning-only update
 - Last updated: 2026-06-10
 - Current confidence: high that OpenCode's authoritative child binding is the parent `task` tool part's state metadata child session id, and high that OCA must refactor parser/runtime cleanup around that source before claiming fixed live navigation
-- Next action: implement a state-metadata-first task metadata parser/refactor with characterization tests, demote `/children` source-id inference to non-authoritative compatibility only, then clean sample/control paths to keep `SessionBoundTasks` as fail-closed navigation truth
+- Next action: add characterization tests first, implement the narrow state-metadata-first runtime parser/lifecycle fix, prove control projection, then remove/demote stale `/children`/sample inference only after focused tests and operator live proof establish the canonical path
 - Implementation: commit `599d55c` exists on `ai/session-menu-active-tasks` but should not be merged as-is; corrective commit `530621c` removes the duplicate visible `Active child tasks` section, makes deterministic active `task` chips navigable from `Active tools`, and adds transcript `Open child session` actions for deterministic task details, but live manual validation shows those deterministic targets are not resolving for real running subagent tasks
 
 ## Goal
@@ -21,6 +21,8 @@ Investigate why the session menu at the top of a pane continues to show child ta
 
 ## Scope
 
+- Current next implementation scope, after the upstream truth discovery, is runtime/parser/control/sample cleanup planning only until a separate implementation prompt starts the code changes.
+- The original menu/navigation investigation scope below is historical context for this plan's earlier lanes.
 - Inspect source, tests, docs, and existing plans relevant to the pane-top menu and child task projection.
 - Identify the current data source for menu entries, active/completed task status semantics, and where clearing/filtering should happen.
 - Record the corrective plan after manual UI feedback: do not keep a duplicate `Active child tasks` menu section; make task tool affordances navigable when a child session is known and add explicit transcript task navigation.
@@ -29,9 +31,10 @@ Investigate why the session menu at the top of a pane continues to show child ta
 
 ## Out Of Scope
 
-- SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control menu projection.
+- For this planning update: product implementation, test implementation, sample implementation, runtime parser changes, live app launches, and runtime sidecar proof.
+- For the future implementation: SampleHost/runtime sidecar/product-shell redesigns beyond the reusable-control/runtime task-binding cleanup.
 - New icons, new shell chrome, SampleHost pane redesign, or duplicate active-child task lists.
-- Runtime sidecar changes, live sidecar proof, diagnostics implementation, product fixes, test changes, forwarding/permissions scope, or new Zellij SampleHost product features.
+- Runtime sidecar changes, forwarding/permissions scope, or new Zellij SampleHost product features.
 - GUI/manual app launch.
 - Pushing, merging, or task-worktree cleanup.
 
@@ -102,6 +105,7 @@ The menu likely uses a snapshot/read model that includes all known child task li
 - 2026-06-10: Read-only query of `GET /debug/diagnostic-windows/latest` through Windows `curl.exe` confirmed the diagnostics-capable custom dev sidecar was active, but retained upstream details overflowed (`eventLossTree` classified as `insufficient/retention-overflow`, `droppedEventCount` about 97266), so the retained window did not prove whether upstream omitted task metadata or OCA failed to parse/merge it.
 - 2026-06-10: Upstream OpenCode source investigation determined the authoritative task-to-child binding is carried by the parent `task` tool part's state metadata, specifically `part.state.metadata.sessionId`; `/children` rows are child membership/enrichment/bootstrap data and are not authoritative for source message/tool-call binding.
 - 2026-06-10: Ran a compact deep-dive review with four read-only lenses: runtime/parser impact, controls/sample impact, diagnostics/tests/docs impact, and architecture/product-boundary impact. Synthesis is recorded below without raw transcripts or raw diagnostic payloads.
+- 2026-06-10: Ran a formal max-confidence planning review with five repo-only read-only lanes and no subagent questions: runtime/parser, controls/sample, diagnostics/tests/docs, contracts/boundary, and sequencing/risk. Synthesis tightened the implementation sequence, fallback policy, parent-metadata rule, stale scope wording, test matrix, and docs requirements.
 
 ## Live Task-Truth Capture Findings Before OpenCode CLI/Desktop Research
 
@@ -166,8 +170,9 @@ This section records planning truth only. It does not implement product code, te
 
 ### Deep-Dive Review Lanes
 
-- Review lane count: four read-only lanes.
-- Lenses: runtime/parser impact; controls/sample impact; diagnostics/tests/docs impact; architecture/product-boundary impact.
+- Initial review lane count: four read-only lanes.
+- Formal max-confidence lane count: five additional repo-only read-only lanes with no subagent questions or outside-repo access.
+- Lenses: runtime/parser impact; controls/sample impact; diagnostics/tests/docs impact; architecture/product-boundary impact; implementation sequencing/risk.
 - Synthesis only is recorded here; raw subagent transcripts and raw diagnostic payloads are intentionally not copied into the repo.
 
 ### Runtime And Parser Refactor Findings
@@ -175,13 +180,14 @@ This section records planning truth only. It does not implement product code, te
 - The parser currently flattens metadata with top-level-first behavior through `TryReadToolDetail(part,state,"metadata")`; the task metadata path should become state-first to align with upstream truth.
 - Runtime lifecycle extraction has a mostly canonical public shape, but `/children` source-id inference is over-promoted. Plan to demote it or remove it as source-binding authority; if retained initially, it should be a harmless internal legacy fallback only.
 - Task metadata should provide the child session id; active parent session/context plus parent message id and tool call id provide the rest of the durable source tuple.
-- Start implementation with characterization/focused tests for `state.metadata` shape, `sessionId`/`sessionID` compatibility, and state-over-top-level conflict precedence.
+- Start implementation with characterization/focused tests for `state.metadata` shape, `sessionId`/`sessionID` compatibility, state-over-top-level conflict precedence, and `state.metadata.sessionId` without parent metadata using active parent context.
+- Do not broadly flip all tool-detail precedence unless required. Prefer an internal task-metadata extractor or narrowly scoped metadata-source helper so unrelated tool detail display behavior does not change unnecessarily.
 
 ### Controls And Sample Impact
 
 - Controls already use `SessionBoundTasks` as fail-closed navigation truth for active task chips and transcript `Open child session` actions; most visible UI can remain unchanged.
 - Preserve public APIs/events: `ChildTaskLifecycles`, `SessionBoundTasks`, `TaskStarted`, `TaskFinished`, and existing navigation events/source behavior.
-- Internal sample-host child-session inference helpers and child-session-only activation paths are cleanup candidates. Route sample behavior through runtime/control `SessionBoundTasks` and task events instead.
+- Internal sample-host child-session inference helpers, stale menu child-session projections, and child-session-only activation paths are cleanup candidates. Route sample behavior through runtime/control `SessionBoundTasks` and task events instead, but do not delete broad sample paths until the runtime parser/control proof is green.
 - Do not add sample orchestration, host-owned task matching heuristics, or SampleHost-only runtime workarounds.
 
 ### Diagnostics, Tests, And Docs Impact
@@ -190,6 +196,26 @@ This section records planning truth only. It does not implement product code, te
 - Tests should move from top-level metadata and `/children` source-id positives to state-metadata canonical tests. Keep old paths only if consciously retained as compatibility.
 - Later validation should include focused runtime task metadata tests, controls session-bound task/chip/detail tests, DebugHost task-truth tests, the fast solution suite, and manual DebugHost live proof by the operator.
 - If implementation changes diagnostics or contract wording, update `docs/reference/control-contract.md` and `docs/playbooks/debug-host-live-diagnostics.md` in that implementation slice.
+
+### Max-Confidence Defaults And Fallback Policy
+
+- Parent metadata on the task part is optional. When it is absent, the active runtime session/context supplies the parent session id. When it is present and mismatches the active parent, fail closed.
+- State metadata is identity authority. Top-level metadata is legacy fallback only when state metadata has no child session id; conflicting top-level metadata must not override or invalidate a valid state metadata child id unless state metadata itself carries a parent mismatch.
+- `/children` source message/tool-call ids are not authoritative. If a legacy fallback is retained, it must be explicitly scoped, deterministic, and never override state metadata. Parent-only, order-based, title, agent, and count matching remain rejected.
+- `/children` rows without source ids may still enrich a metadata-bound child reference by child id with title/agent/model/parent facts while preserving the parent message/tool-call source tuple from task metadata.
+- Keep current UI fail-closed behavior: absent/malformed/conflicting/ambiguous metadata yields visible status-only task facts, no clickable chip, and no transcript `Open child session` action.
+
+### Max-Confidence Implementation Sequence
+
+1. Add focused characterization tests before product edits for canonical `part.state.metadata.sessionId` and `sessionID` with no top-level metadata and no `/children` source ids.
+2. Add tests for `state.metadata.sessionId` without parent metadata, matching parent metadata, mismatched parent metadata fail-closed, state-over-top-level conflict precedence, top-level-only legacy fallback if retained, background/malformed/no-child-id drops, and multiple concurrent tasks under one parent.
+3. Implement the narrow runtime task-metadata extraction/lifecycle fix: state metadata first, active parent context for parent id, parent metadata as validation, top-level metadata as legacy fallback only.
+4. Prove route/event races: metadata-before-children, children-before-metadata, `message.part.updated`, `session.diff`, and parent-child lifecycle refresh paths all converge through state metadata without `/children` source ids.
+5. Prove control projection without visible UI redesign: `ChildTaskLifecycles` and `SessionBoundTasks` publish, active `task` chips become navigable, transcript details show `Open child session`, and missing/ambiguous facts remain status-only.
+6. Only after focused runtime/control proof, narrow or remove stale `/children` source-id inference and stale SampleHost child-session-only activation/inference helpers. Keep any legacy fallback explicit and tested as compatibility, not primary behavior.
+7. Add redaction-safe diagnostics shape facts if needed to prove live behavior: metadata source used, state/top-level presence, child id token present, parent present/matched/mismatched, conflict state-wins, accepted/drop reason. Do not emit raw metadata, raw keys/values, titles, providers, models, paths, prompts, outputs, exception text, or raw ids.
+8. Update `docs/architecture/current-state.md`, `docs/reference/control-contract.md`, and `docs/playbooks/debug-host-live-diagnostics.md` in the implementation slice when code/diagnostics semantics change.
+9. Run focused tests, then the fast suite, then operator-owned DebugHost live proof before claiming the live navigation bug fixed.
 
 ### Cleanup Candidates And Sequencing
 
@@ -201,10 +227,12 @@ This section records planning truth only. It does not implement product code, te
 6. Remove or narrow sample-host child-session inference helpers and child-session-only activation paths so sample behavior routes through runtime/control task events and snapshots.
 7. Update tests and docs to state state-metadata-first semantics and reject order/parent/title/agent heuristics.
 
+Do not run broad cleanup before the state-metadata parser path and control projection are green. The cleanup order is intentionally conservative so a rollback can preserve current fail-closed UI behavior and public contracts.
+
 ### Human Decisions And Current Limits
 
 - No human product decision is required if the default is accepted: make state metadata canonical and keep public contracts stable.
-- Optional implementation choice: remove legacy child-row inference immediately or keep only a harmless internal fallback initially. Recommended default is to keep only harmless legacy fallback if needed, while making state metadata canonical in tests/docs.
+- Optional implementation choice is defaulted for implementation: keep only harmless legacy fallback if needed during the first parser slice, but make state metadata canonical in tests/docs and remove/demote old inference after proof. No user answer is needed before implementation.
 - Product implementation has not started in this planning-only update, and the live bug is not fixed by this record.
 - Live proof remains manual/operator-owned after implementation; source-only/fake-server tests will not prove current-RID provider behavior by themselves.
 
@@ -798,7 +826,19 @@ Do not use this section as the next implementation plan except as historical con
 
 ## Validation Plan For Future Implementation
 
-- For the corrective implementation, use the `Corrective Tests To Plan` section as authoritative.
+- The bullets below are historical validation requirements for corrective UI work and remain useful for control projection, but the current next implementation is the state-metadata runtime/parser cleanup.
+- Current state-metadata implementation validation must add focused runtime tests proving:
+   - `part.state.metadata.sessionId` and `sessionID` publish child references and `ChildTaskLifecycles` before `/children` has source ids;
+   - `state.metadata.sessionId` without parent metadata uses active parent context;
+   - matching parent metadata is accepted and mismatched parent metadata fails closed;
+   - state metadata wins over conflicting top-level metadata;
+   - top-level metadata is accepted only as legacy fallback if retained;
+   - `/children` rows without canonical metadata do not create lifecycle/navigation truth;
+   - `/children` rows can enrich a state-metadata-bound child by child id without overwriting source message/tool-call identity;
+   - metadata-before-children, children-before-metadata, `message.part.updated`, `session.diff`, and parent-child lifecycle refresh paths converge.
+- Add focused control/runtime-to-control tests proving metadata-derived `SessionBoundTasks` drive active task chip navigation, transcript `Open child session`, `TaskStarted`, and `TaskFinished`, while missing/ambiguous/conflicting facts remain status-only/fail-closed.
+- Add focused Zellij SampleHost tests before removing sample paths: All Active and Fixed Recent must not open/assign panes from child-session-only facts unless an explicitly retained legacy recovery path is tested and documented.
+- Add DebugHost task-truth tests if metadata-shape diagnostics are added, including redaction canaries for raw metadata keys/values and conflicting raw ids.
 - Add focused control tests proving:
    - no visible/named duplicate `Active child tasks` section remains;
    - active `task` chip with deterministic child-session target is keyboard/click navigable and raises `SessionNavigationRequested` for that child session;
@@ -811,6 +851,9 @@ Do not use this section as the next implementation plan except as historical con
    - transcript action remains correct after render-cache reuse, reset, and session switch;
    - cumulative `control.ChildSessions` / `ChildSessionsChanged` still publish child-session references for compatibility.
 - Run the exact new/changed `OpenCodeAvalonia.Controls.Tests` tests.
+- Run the exact new/changed `OpenCodeAvalonia.Runtime.Tests` task metadata tests.
+- Run the exact new/changed DebugHost task-truth diagnostics tests if diagnostics change.
+- Run the exact new/changed Zellij SampleHost tests if sample cleanup changes.
 - Run focused menu/header tests around session menu layout if label/automation/named controls change.
 - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` for the implementation slice unless scope stays docs-only.
 - Manual GUI validation remains operator-owned unless explicitly authorized.
@@ -876,6 +919,8 @@ Do not use this section as the next implementation plan except as historical con
 - [x] Recorded next research handoff to inspect upstream OpenCode CLI and OpenCode Desktop before designing any OCA fallback.
 - [x] Recorded upstream task metadata truth: parent `task` tool part `state.metadata.sessionId` is canonical for child session binding, while `/children` rows are membership/enrichment/bootstrap data only.
 - [x] Recorded four-lane cleanup/refactor planning synthesis across runtime/parser, controls/sample, diagnostics/tests/docs, and architecture/product-boundary lenses.
+- [x] Ran formal max-confidence planning review with five repo-only read-only lanes and no subagent questions.
+- [x] Recorded max-confidence refinements: stale scope clarification, parent metadata optional/default rule, state/top-level conflict policy, exact runtime/control/sample/diagnostics test matrix, conservative sequencing, and no-human-decision status.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -900,3 +945,4 @@ Do not use this section as the next implementation plan except as historical con
 - Next implementation lane should use the upstream task metadata truth recorded above and must not implement order-based, parent-only, title, or agent guessing.
 - Upstream mapping truth is now known, but product parser/runtime/control/sample implementation has not started in this planning-only update; do not claim the live navigation bug is fixed.
 - Manual/operator live proof remains required after implementation; this planning update ran no build/test/restore/package commands and no GUI/app launches.
+- Formal max-confidence planning found no human decision required before implementation. Subagents were repo-only/read-only and did not ask user questions; implementation remains unstarted.
