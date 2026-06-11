@@ -204,7 +204,7 @@ OCA UI/runtime role: fail-closed consumer when upstream provides no authoritativ
 
 ## Proper Fix Options, Not Implemented
 
-This section records source-level fix analysis only. Do not fix this in OCA by guessing, and do not treat this documentation update as an implemented upstream fix.
+This section records source-level fix analysis only. Do not fix this in OCA by guessing, and do not treat this documentation update as an implemented upstream fix. The locked docs-only implementation route is `docs/architecture/task-metadata-fix-golden-plan.md`.
 
 ### Recommended Near-Term Fix: Register Before Local Tool Execution
 
@@ -337,3 +337,5 @@ Recommended future fix order:
 2. Persist exact task child-session origin at child-session creation time.
 3. Optionally add processor-scoped pending update replay as defensive reducer tolerance.
 4. Longer term, move tool execution and metadata/progress into a single first-class processor/event runtime contract.
+
+The golden plan narrows that order further: implement Options 1 and 2 first, and add Option 3 only if DebugHost Task Truth copy-JSON validation shows an exact-id out-of-order path remains.
