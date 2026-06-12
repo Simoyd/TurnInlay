@@ -8,6 +8,7 @@ Use this playbook to inspect the live `DebugHost` debug/proof app when transcrip
 - The listener is disabled by default.
 - The listener binds only to `127.0.0.1`.
 - Endpoints are read-only and require a bearer token.
+- Task-truth diagnostics are purpose-built, no-text, no-raw-ID exports for child task/session join failures; they do not wrap the general `DebugHostDiagnosticSnapshot` or `OpenCodeControlDiagnosticSnapshot` DTOs.
 - MCP is not implemented in this slice; future MCP should wrap the same diagnostic provider and DTOs.
 
 ## Enable
@@ -33,7 +34,7 @@ When DebugHost diagnostics HTTP is enabled, DebugHost also enables the internal 
 
 The built-in sidecar lease identity includes the stream-diagnostics enabled state and schema marker so a diagnostics run cannot silently reuse a non-diagnostic sidecar process.
 
-The DebugHost debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
+The DebugHost debug log prints the endpoint, token, a general diagnostics `Invoke-WebRequest` example, and a task-truth `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
 
 ## Discover The Active Endpoint
 
@@ -45,7 +46,7 @@ Before asking the user for the port or for `Copy JSON`, agents should read the l
 
 On non-Windows hosts this is the same relative path under `Path.GetTempPath()`, for example `/tmp/OpenCodeAvalonia/debug-host-diagnostics.json`.
 
-The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `diagnosticWindowsLatestUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator so local agents can authenticate without asking the user; do not paste or store the locator as normal exported diagnostics.
+The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `diagnosticWindowsLatestUrl`, `taskTruthLatestUrl`, `taskTruthExportUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator so local agents can authenticate without asking the user; do not paste or store the locator as normal exported diagnostics.
 
 Discovery flow:
 
@@ -53,6 +54,7 @@ Discovery flow:
 2. Verify `processId` still belongs to a running DebugHost process when the platform makes that practical.
 3. Call `healthUrl` with `Authorization: Bearer <token>` and require HTTP `200` before using the endpoint.
 4. Use `snapshotUrl` or `diagnosticWindowsLatestUrl` from the locator instead of assuming port `51234`.
+   Use `taskTruthLatestUrl` or `taskTruthExportUrl` for child-task join failures rather than the general snapshot URL.
 5. If the locator is missing, stale, invalid, or the health check fails, then ask the user for DebugHost `Copy JSON` output or the live diagnostics log line.
 
 DebugHost deletes the locator on clean diagnostics server stop only when the file still matches the current process and endpoint. Stale locators can remain after crashes; agents must treat `processId` and `/debug/health` as the freshness checks.
@@ -73,6 +75,8 @@ DebugHost deletes the locator on clean diagnostics server stop only when the fil
 - `GET /debug/diagnostic-windows/latest`
 - `GET /debug/diagnostic-windows/current`
 - `GET /debug/diagnostic-windows/{windowId}`
+- `GET /debug/task-truth/latest`
+- `GET /debug/task-truth/export`
 
 Example:
 
@@ -81,6 +85,25 @@ Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<
 ```
 
 If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSON` button and paste the resulting JSON.
+
+For child-task/session join failures, prefer the Debug Log header action `Copy Task Truth JSON` or the task-truth endpoints instead of the general `Copy JSON` button. `Copy Task Truth JSON` is enabled only when diagnostics HTTP is enabled for the DebugHost process; when diagnostics HTTP is disabled, the button stays disabled and the handler refuses capture. It is no-text by design and excludes prompts, outputs, paths, filenames, raw ids, provider/model/agent/account values, titles/display titles, summaries, diagnostics key/value text, tool inputs, raw payloads, secrets, headers, tokens, environment variables, and status/exception text. Task-truth endpoint and copy failures report generic failure text rather than serializing or logging exception messages.
+
+## Task-Truth Child Session Runbook
+
+Use this route when live `task Running` chips exist but the chip is not navigable or expanded task details do not show `Open child session`.
+
+1. Operator manually launches DebugHost from the assigned task worktree under diagnosis, not protected-root `dev`. Agents must not run GUI launch commands unless explicitly authorized for that exact launch.
+2. Enable diagnostics HTTP and verify freshness with the locator file plus `GET /debug/health` before capture. Confirm the locator `endpoint` belongs to the running DebugHost process and that `taskTruthLatestUrl`/`taskTruthExportUrl` are present.
+3. Capture T0 baseline with `GET /debug/task-truth/latest` or `Copy Task Truth JSON` before submitting the task trigger.
+4. T1: operator submits one short non-secret foreground-task trigger. Do not store or paste the prompt text.
+5. T2: capture when the first visible `task` chip or task detail appears.
+6. T3: capture when child-session evidence appears, or after about 10 seconds if it does not.
+7. T4: expand the task detail and capture the bug moment: chip visible but not navigable and/or `Open child session` absent.
+8. T5: capture terminal task status/output state without copying output text.
+9. T6: capture final settle using `GET /debug/task-truth/export` or `Copy Task Truth JSON`.
+10. Stop after one primary prompt plus at most one explicit retry. If DebugHost cannot produce foreground `task` behavior, record that blocker and plan an attach-existing-session or host-neutral structural export; do not promote Zellij SampleHost diagnostics by default.
+
+Task-truth captures use one DebugHost process-scoped token map so repeated captures in the same operator pass can compare opaque session/message/tool/child tokens. The token map is memory-only and is not serialized. Current task-truth capture is passive/current-state only: it does not refresh `/children`, does not force runtime repair, and does not change product navigation behavior. It records current-state candidates, accepted/drop reasons, active chip origin (`transcript-tool` versus `tool-activities-fallback`), task detail action state, join rows, watermarks, explicit limitations, and a bounded redacted `transitionLog` for OCA task metadata timing. `transitionLog` rows record source (`sse.message.part.updated`, `route.session.messages`, or `refresh.merge`), action, status, opaque message/part/tool/child/session tokens, metadata-presence booleans, whether an authoritative child session id was present, and a terminal reason. It does not include prompts, paths, raw payloads, raw identifiers, provider/model/account values, titles, metadata values, or tool input/output text. `historyLimit` bounds the source, lifecycle, control projection, view projection, join, and transition collections while prioritizing terminal/drop and metadata-missing rows during truncation; watermarks still report full current-state counts.
 
 ## Post-Hoc Windows
 
@@ -91,7 +114,7 @@ Each retained window includes compact metadata-only summaries for refresh attemp
 When stream diagnostics are enabled, retained windows also include:
 
 - `sidecarProvenance`: safe artifact kind, current RID, expected fork commit, stamp/source and executable-hash match booleans, diagnostic schema marker, diagnostic-enabled state, source-launch-disabled state, version label, and an opaque launch label.
-- `upstreamChain`: a bounded metadata-only snapshot from the sidecar private `/debug/stream-diagnostics` route, correlated through the opaque prompt/window label sent as `x-opencode-avalonia-stream-diagnostic`. It includes retention-proof aggregate stage summaries by stage/action/event type/shape/route/correlation with first/last/min/max relative timing and count/length ranges, plus bounded raw events for detail when retained.
+- `upstreamChain`: a bounded metadata-only snapshot from the sidecar private `/debug/stream-diagnostics` route, correlated through the opaque prompt/window label sent as `x-opencode-avalonia-stream-diagnostic`. It includes retention-proof aggregate stage summaries by stage/action/event type/shape/route/correlation with first/last/min/max relative timing and count/length ranges, plus bounded raw events for detail when retained. This remains a generic stream diagnostic route; Task Truth no longer consumes a task-specific upstream trace section.
 - `protocolProbe`: independent bounded probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event`; these probes include useful-event cadence, burst, gap, and delta-length counters and do not feed transcript state.
 - `routeCorrelation` and `eventLossTree`: safe booleans/classifications that use upstream aggregate summaries for provider/chunk, bus/global, and route-write evidence when raw upstream events overflow. Raw-event overflow is reported as a detail limitation; aggregate-summary overflow, subscription races, missing correlation, or unproven instrumented artifacts still downgrade to `insufficient`.
 

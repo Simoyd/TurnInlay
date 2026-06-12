@@ -44,6 +44,7 @@ public partial class OpenCodeControl
         var approvalHistoryLoadVersion = InvalidateApprovalHistoryLoads();
         _shareConsentAccepted = false;
         ResetTranscriptInteractionState();
+        ResetUnreadOperatorInputObservation();
 
         if (session is not null)
         {
@@ -90,11 +91,12 @@ public partial class OpenCodeControl
         ClearPromptHistory();
         _selectedFileMentions.Clear();
         ResetTranscriptInteractionState();
+        ResetUnreadOperatorInputObservation();
         _viewModel.ClearApprovalHistoryRecords();
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
@@ -192,6 +194,7 @@ public partial class OpenCodeControl
         _isAttachedToVisualTree = false;
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
+        CancelUnreadOperatorInputClearTimer();
         ClearStartupBackdropSnapshot();
     }
 
@@ -283,8 +286,9 @@ public partial class OpenCodeControl
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
+            PublishPendingInteractionStateIfChanged(null, null, force: false);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
             PublishSessionBoundTasksIfChanged(Array.Empty<OpenCodeSessionBoundTask>(), force: true);
@@ -292,8 +296,26 @@ public partial class OpenCodeControl
             return;
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
+        IReadOnlyList<OpenCodeChildTaskLifecycle>? childTaskLifecycles = null;
+        IReadOnlyList<OpenCodeSessionBoundTask>? normalizedSessionBoundTasks = null;
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            childTaskLifecycles = activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
+                ? lifecycleSession.ChildTaskLifecycles
+                : Array.Empty<OpenCodeChildTaskLifecycle>();
+            normalizedSessionBoundTasks = NormalizeSessionBoundTasks(ProjectSessionBoundTasks(activeSession, childTaskLifecycles));
+        }
+
+        _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, HeaderTitle);
         UpdateRecordedUserMessageState(activeSession.Messages);
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.State)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)
+            || scope.HasFlag(OpenCodeControlSyncScope.Approval)
+            || scope.HasFlag(OpenCodeControlSyncScope.Question))
+        {
+            ObserveUnreadOperatorInputFromSession(activeSession);
+        }
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
             PublishChildSessionsIfChanged(activeSession.Capabilities.ChildSessions, force: false);
@@ -301,11 +323,8 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            var childTaskLifecycles = activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
-                ? lifecycleSession.ChildTaskLifecycles
-                : Array.Empty<OpenCodeChildTaskLifecycle>();
-            PublishChildTaskLifecyclesIfChanged(childTaskLifecycles, force: false);
-            PublishSessionBoundTasksIfChanged(ProjectSessionBoundTasks(activeSession, childTaskLifecycles), force: false);
+            PublishChildTaskLifecyclesIfChanged(childTaskLifecycles ?? Array.Empty<OpenCodeChildTaskLifecycle>(), force: false);
+            PublishNormalizedSessionBoundTasksIfChanged(normalizedSessionBoundTasks ?? Array.Empty<OpenCodeSessionBoundTask>(), force: false);
         }
 
         ApplyPropertyState();
@@ -341,8 +360,10 @@ public partial class OpenCodeControl
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
-            var approval = activeSession.PendingApproval;
-            var approvalRequestId = approval?.RequestId;
+            PublishPendingInteractionStateIfChanged(activeSession, force: false);
+
+            var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
+            var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
             if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
             {
                 _lastPublishedApprovalRequestId = approvalRequestId;
@@ -356,17 +377,19 @@ public partial class OpenCodeControl
             {
                 _handledApprovalRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approval.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
             {
-                _handledApprovalRequestId = approval.RequestId;
+                _handledApprovalRequestId = approvalRequestId;
                 _ = HandleApprovalThroughHostBridgeAsync(activeSession, approval);
             }
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            var question = activeSession.PendingQuestion;
-            var questionRequestId = question?.RequestId;
+            PublishPendingInteractionStateIfChanged(activeSession, force: false);
+
+            var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
+            var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
             if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
             {
                 _lastPublishedQuestionRequestId = questionRequestId;
@@ -380,12 +403,38 @@ public partial class OpenCodeControl
             {
                 _handledQuestionRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, question.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, questionRequestId, StringComparison.Ordinal))
             {
-                _handledQuestionRequestId = question.RequestId;
+                _handledQuestionRequestId = questionRequestId;
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
+    }
+
+    private void PublishPendingInteractionStateIfChanged(OpenCodeApprovalRequest? approval, OpenCodeQuestionRequest? question, bool force)
+    {
+        var hasApproval = approval is not null;
+        var hasQuestion = question is not null;
+        if (!force
+            && _hasPublishedPassivePendingInteractionState
+            && _lastPublishedHasPendingApprovalRequest == hasApproval
+            && _lastPublishedHasPendingQuestionRequest == hasQuestion)
+        {
+            return;
+        }
+
+        _hasPublishedPassivePendingInteractionState = true;
+        _lastPublishedHasPendingApprovalRequest = hasApproval;
+        _lastPublishedHasPendingQuestionRequest = hasQuestion;
+        RaiseOnUiThread(PendingInteractionStateChanged, new OpenCodePendingInteractionStateChangedEventArgs(hasApproval, hasQuestion));
+    }
+
+    private void PublishPendingInteractionStateIfChanged(IOpenCodeSession session, bool force)
+    {
+        PublishPendingInteractionStateIfChanged(
+            OpenCodeControlSubmissionRules.ResolvePendingApproval(session),
+            OpenCodeControlSubmissionRules.ResolvePendingQuestion(session),
+            force);
     }
 
     private void UpdateRecordedUserMessageState(IReadOnlyList<OpenCodeMessage> messages)
@@ -401,6 +450,32 @@ public partial class OpenCodeControl
     }
 
     private bool ShouldRoutePendingRequestsToHostBridge => IsInteractive && RoutePendingRequestsToHostBridge && HostBridge is not null;
+
+    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static string? CreatePublishedPendingRequestKey(string? sessionId, string? requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return null;
+        }
+
+        return string.IsNullOrWhiteSpace(sessionId)
+            ? requestId.Trim()
+            : $"{sessionId.Trim()}\u001f{requestId.Trim()}";
+    }
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
     {
@@ -422,12 +497,12 @@ public partial class OpenCodeControl
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Approval))
         {
-            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.State;
+            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
         }
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Question))
         {
-            scope |= OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
+            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
         }
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.ToolActivity))
@@ -570,13 +645,12 @@ public partial class OpenCodeControl
 
     private void PublishSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> tasks, bool force)
     {
-        var normalized = tasks
-            .Where(static task => IsValidSessionBoundTask(task))
-            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
-            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
-            .Select(static group => group.Last())
-            .OrderBy(static task => task.Timestamp)
-            .ToArray();
+        PublishNormalizedSessionBoundTasksIfChanged(NormalizeSessionBoundTasks(tasks), force);
+    }
+
+    private void PublishNormalizedSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> normalizedTasks, bool force)
+    {
+        var normalized = normalizedTasks.ToArray();
         if (!force && SessionBoundTaskListsEqual(_lastPublishedSessionBoundTasks, normalized))
         {
             return;
@@ -596,6 +670,17 @@ public partial class OpenCodeControl
                 RaiseOnUiThread(TaskFinished, new OpenCodeTaskFinishedEventArgs(task));
             }
         }
+    }
+
+    private static IReadOnlyList<OpenCodeSessionBoundTask> NormalizeSessionBoundTasks(IReadOnlyList<OpenCodeSessionBoundTask> tasks)
+    {
+        return tasks
+            .Where(static task => IsValidSessionBoundTask(task))
+            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
+            .Select(static group => group.Last())
+            .OrderBy(static task => task.Timestamp)
+            .ToArray();
     }
 
     private static IReadOnlyList<OpenCodeSessionBoundTask> ProjectSessionBoundTasks(
@@ -764,9 +849,18 @@ public partial class OpenCodeControl
             if (version == Interlocked.Read(ref _hostBridgeVersion)
                 && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
-                && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
+                && SamePendingApproval(OpenCodeControlSubmissionRules.ResolvePendingApproval(originatingSession), request))
             {
-                await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+                if (OpenCodeControlSubmissionRules.IsRoutedPendingApproval(originatingSession, request)
+                    && originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                {
+                    await routedSession.RespondToRoutedApprovalAsync(request, decision, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+                }
+
                 await RecordApprovalDecisionForReviewAsync(originatingSession, request, decision, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -794,9 +888,17 @@ public partial class OpenCodeControl
             if (version == Interlocked.Read(ref _hostBridgeVersion)
                 && IsInteractive
                 && ReferenceEquals(originatingSession, _activeSession)
-                && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
+                && SamePendingQuestion(OpenCodeControlSubmissionRules.ResolvePendingQuestion(originatingSession), request))
             {
-                await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+                if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(originatingSession, request)
+                    && originatingSession is IOpenCodeRoutedPendingInteractionSession routedSession)
+                {
+                    await routedSession.RespondToRoutedQuestionAsync(request, response, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)

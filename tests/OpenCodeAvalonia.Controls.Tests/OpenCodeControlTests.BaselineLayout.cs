@@ -1116,7 +1116,6 @@ public sealed partial class OpenCodeControlTests
             var statusDot = control.FindControl<Border>("HeaderStatusDot");
             var statusChip = control.FindControl<Border>("StatusChip");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
-            var childItems = control.FindControl<ItemsControl>("ChildSessionItems");
             var taskProgress = control.FindControl<Button>("TaskProgressPanel");
 
             Assert.NotNull(chromeRoot);
@@ -1157,8 +1156,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(150, ReadResource<double>(control, "OpenCodeControlTaskProgressExpandedMaxHeight"));
             Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
             Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
-            Assert.Equal("Ready with a deliberately long status that must trim", ToolTip.GetTip(statusDot));
-            Assert.Equal("Ready with a deliberately long status that must trim", AutomationProperties.GetHelpText(statusDot));
+            Assert.False(statusDot.IsVisible);
+            Assert.Equal("Unread operator input waiting", ToolTip.GetTip(statusDot));
+            Assert.Equal("Unread operator input waiting.", AutomationProperties.GetHelpText(statusDot));
             Assert.Contains("headerAction", commandButton!.Classes);
             Assert.Contains("headerAction", sessionMenuButton!.Classes);
             Assert.Equal("Open session menu", AutomationProperties.GetName(sessionMenuButton));
@@ -1185,7 +1185,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             Assert.False(toolItems!.IsVisible);
-            Assert.False(childItems!.IsVisible);
+            Assert.Null(control.FindControl<ItemsControl>("ChildSessionItems"));
             Assert.False(taskProgress!.IsVisible);
             Assert.Contains("taskProgressPanel", taskProgress.Classes);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlTaskProgressPadding"), taskProgress.Padding);

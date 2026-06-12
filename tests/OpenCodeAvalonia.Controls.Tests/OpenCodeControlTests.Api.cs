@@ -84,10 +84,12 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeErrorRaisedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeExternalOpenRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodePendingInteractionStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskFinishedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeTaskStartedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeUnreadOperatorInputStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControlInteractionMode",
                 "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
                 "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
@@ -164,6 +166,7 @@ public sealed partial class OpenCodeControlTests
                 nameof(OpenCodeControl.DiagnosticsEnabledProperty),
                 nameof(OpenCodeControl.FeatureTogglesProperty),
                 nameof(OpenCodeControl.HasRecordedUserMessageProperty),
+                nameof(OpenCodeControl.HasUnreadOperatorInputProperty),
                 nameof(OpenCodeControl.HeaderContentProperty),
                 nameof(OpenCodeControl.HeaderTitleProperty),
                 nameof(OpenCodeControl.HostBridgeProperty),
@@ -207,6 +210,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(control.AllowUserInput);
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, control.InteractionMode);
             Assert.False(control.HasRecordedUserMessage);
+            Assert.False(control.HasUnreadOperatorInput);
             Assert.Empty(control.ChildSessions);
             Assert.Empty(control.SessionBoundTasks);
             Assert.Equal("Ask about your code, paste files/images, or attach context", control.PlaceholderText);
@@ -322,11 +326,13 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.MessageInvoked))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ApprovalRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PendingInteractionStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildSessionsChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ChildTaskLifecyclesChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskStarted))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.TaskFinished))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.UnreadOperatorInputStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
@@ -671,28 +677,462 @@ public sealed partial class OpenCodeControlTests
             OpenCodeMessageActionAvailability.Copy);
     }
 
+    private static (OpenCodeSessionReference Child, OpenCodeChildTaskLifecycle Lifecycle, OpenCodeMessage Message) CreateBoundTaskFacts(
+        int index,
+        OpenCodeToolStatus status,
+        string parentSessionId = "parent-1",
+        string? title = null,
+        string? output = null,
+        string? error = null)
+    {
+        var messageId = $"msg-task-{index}";
+        var toolCallId = $"tool-task-{index}";
+        var child = new OpenCodeSessionReference(
+            $"child-{index}",
+            parentSessionId,
+            title ?? $"Child {index}",
+            null,
+            "agent",
+            null,
+            messageId,
+            toolCallId);
+        return (
+            child,
+            new OpenCodeChildTaskLifecycle(child, parentSessionId, messageId, toolCallId, status, DateTimeOffset.UtcNow.AddTicks(index)),
+            CreateTaskMessage(messageId, toolCallId, status, title ?? $"Child {index}", $"input-{index}", output, error));
+    }
+
     [Fact]
-    public async Task SessionMenuBoundsChildSessionNavigationAndShowsOverflowSummary()
+    public async Task ActiveTaskChipFailsClosedWhenSessionBoundTaskIsAmbiguous()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var childA = new OpenCodeSessionReference("child-a", "parent-1", "Child A", null, "agent", null, "msg-task", "tool-task");
+            var childB = new OpenCodeSessionReference("child-b", "parent-1", "Child B", null, "agent", null, "msg-task", "tool-task");
+            var timestamp = DateTimeOffset.UtcNow;
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Ambiguous", "input", null, null)];
+            session.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(childA, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
+                new OpenCodeChildTaskLifecycle(childB, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
+            ];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [childA, childB],
+            };
+
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Empty(control.SessionBoundTasks);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.Equal("task", chip.ToolName);
+            Assert.False(chip.CanOpenChildSession);
+            Assert.True(chip.IsStatusOnly);
+            Assert.Null(chip.ChildSession);
+            Assert.Equal(["child-a", "child-b"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveTaskChipUsesDeduplicatedSessionBoundTaskTarget()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-task");
+            var timestamp = DateTimeOffset.UtcNow;
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Duplicate", "input", null, null)];
+            session.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
+                new OpenCodeChildTaskLifecycle(child with { Title = "Child updated" }, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
+            ];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [child],
+            };
+
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var publicTask = Assert.Single(control.SessionBoundTasks);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.Equal("child-1", publicTask.ChildSession.SessionId);
+            Assert.Equal("Child updated", publicTask.ChildSession.Title);
+            Assert.True(chip.CanOpenChildSession);
+            Assert.Equal("child-1", chip.ChildSession!.SessionId);
+            Assert.Equal("Child updated", chip.ChildSession.Title);
+            Assert.Equal("Open child session for task", chip.AutomationName);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveToolsRemainSingleSurfaceWhilePreservingCumulativeChildSessionOutputs()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child", output: "partial output");
+            var completed = CreateBoundTaskFacts(2, OpenCodeToolStatus.Completed, title: "Completed child", output: "done");
+            var errored = CreateBoundTaskFacts(3, OpenCodeToolStatus.Error, title: "Errored child", error: "failed");
+            var rawOnly = new OpenCodeSessionReference("child-raw", "parent-1", "Raw only", null, null, null, "msg-raw", "tool-raw");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message, completed.Message, errored.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle, completed.Lifecycle, errored.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child, completed.Child, errored.Child, rawOnly],
+            };
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal(["child-1", "child-2", "child-3", "child-raw"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());
+            Assert.Equal(4, viewModel.ChildSessions.Count);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.Equal("task", chip.ToolName);
+            Assert.Equal("Running", chip.StatusText);
+            Assert.True(chip.CanOpenChildSession);
+            Assert.Equal("child-1", chip.ChildSession!.SessionId);
+            Assert.Equal("partial output", Assert.Single(control.SessionBoundTasks.Where(task => task.IsActive)).Output);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveTaskChipClearsOnTranscriptTransitionWithoutCapabilitiesChange()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child],
+            };
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal("child-1", Assert.Single(viewModel.ActiveToolActivityChips).ChildSession!.SessionId);
+
+            session.Messages = [CreateTaskMessage("msg-task-1", "tool-task-1", OpenCodeToolStatus.Completed, "Running child", "input-1", "done", null)];
+            session.ChildTaskLifecycles = [running.Lifecycle with { Status = OpenCodeToolStatus.Completed }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Empty(viewModel.ActiveToolActivityChips);
+            Assert.Equal(["child-1"], control.ChildSessions.Select(reference => reference.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionMenuDoesNotRenderDuplicateActiveChildTaskSection()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child],
+            };
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            window.Show();
+            await Task.Delay(50);
+            await OpenSessionMenuAsync(control);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.Null(control.FindControl<ItemsControl>("ChildSessionItems"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "Active child tasks");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "Active tools");
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NavigableActiveTaskChipRaisesChildSessionNavigation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child],
+            };
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+
+            window.Show();
+            await Task.Delay(75);
+            await OpenSessionMenuAsync(control);
+
+            var items = control.FindControl<ItemsControl>("ToolActivityItems");
+            Assert.NotNull(items);
+            var chip = Assert.Single(Assert.IsAssignableFrom<IEnumerable<OpenCodeToolActivityChipViewItem>>(items!.ItemsSource));
+            Assert.True(chip.CanOpenChildSession);
+            var open = new Button { CommandParameter = chip.ChildSession };
+            InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+
+            Assert.NotNull(request);
+            Assert.Equal("child-1", request!.Target.SessionId);
+            Assert.Equal(OpenCodeSessionNavigationDirection.Specific, request.Direction);
+            Assert.Equal("child-session", request.Source);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveTaskChipWithoutDeterministicTargetDoesNotAdvertiseNavigation()
     {
         await _session.Dispatch(async () =>
         {
             var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Pending child", "input", null, null)];
             var control = new OpenCodeControl { Session = session };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.False(chip.CanOpenChildSession);
+            Assert.True(chip.IsStatusOnly);
+            Assert.Null(chip.ChildSession);
+            Assert.Equal("task Running", chip.AutomationName);
+
+            var open = new Button { CommandParameter = chip.ChildSession };
+            InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(request);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveTaskChipWithMismatchedChildSessionFactsFailsClosed()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "other-message", "tool-task");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Child", "input", null, null)];
+            session.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             session.Capabilities = session.Capabilities with
             {
                 SupportsChildSessions = true,
-                ChildSessions = Enumerable.Range(1, 8)
-                    .Select(index => new OpenCodeSessionReference($"child-{index}", "parent-1", $"Child {index}", null, null, null, $"msg-{index}", $"tool-{index}"))
-                    .ToArray(),
+                ChildSessions = [child],
+            };
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Empty(control.SessionBoundTasks);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.False(chip.CanOpenChildSession);
+            Assert.Null(chip.ChildSession);
+            Assert.Equal(["child-1"], control.ChildSessions.Select(reference => reference.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NonTaskActiveToolChipRemainsStatusOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.Equal("bash", chip.ToolName);
+            Assert.False(chip.CanOpenChildSession);
+            Assert.True(chip.IsStatusOnly);
+            Assert.Null(chip.ChildSession);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LateChildSessionTargetArrivalUpdatesActiveTaskChipNavigation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message];
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.False(Assert.Single(viewModel.ActiveToolActivityChips).CanOpenChildSession);
+
+            session.ChildTaskLifecycles = [running.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child],
             };
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
             await Task.Delay(50);
 
+            var chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.True(chip.CanOpenChildSession);
+            Assert.Equal("child-1", chip.ChildSession!.SessionId);
+
+            session.ChildTaskLifecycles = [];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children);
+            await Task.Delay(50);
+
+            chip = Assert.Single(viewModel.ActiveToolActivityChips);
+            Assert.False(chip.CanOpenChildSession);
+            Assert.Null(chip.ChildSession);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeToolStatus.Completed)]
+    [InlineData(OpenCodeToolStatus.Error)]
+    public async Task FinishedTranscriptTaskDetailShowsOpenChildSessionAction(OpenCodeToolStatus status)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var facts = CreateBoundTaskFacts(1, status, title: "Finished child", output: status == OpenCodeToolStatus.Completed ? "done" : null, error: status == OpenCodeToolStatus.Error ? "failed" : null);
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [facts.Message];
+            session.ChildTaskLifecycles = [facts.Lifecycle];
+            var control = new OpenCodeControl { Session = session };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+            await Task.Delay(50);
+
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
-            Assert.Equal(8, viewModel.ChildSessions.Count);
-            Assert.Equal(6, viewModel.VisibleChildSessions.Count);
-            Assert.True(viewModel.ShowChildSessionOverflow);
-            Assert.Equal("+2 more child sessions", viewModel.ChildSessionOverflowText);
+            Assert.Empty(viewModel.ActiveToolActivityChips);
+            var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
+            Assert.True(tool.CanOpenChildSession);
+            Assert.Equal("child-1", tool.ChildSessionNavigationTarget!.SessionId);
+
+            var open = new Button { CommandParameter = tool.ChildSessionNavigationTarget };
+            InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.NotNull(request);
+            Assert.Equal("child-1", request!.Target.SessionId);
+            Assert.Equal("child-session", request.Source);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptTaskDetailWithoutDeterministicTargetOmitsOpenChildSessionAction()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Completed, "Finished", "input", "done", null)];
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
+            Assert.False(tool.CanOpenChildSession);
+            Assert.Null(tool.ChildSessionNavigationTarget);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptTaskDetailNavigationTargetUpdatesAcrossCacheAndSessionSwitch()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completed = CreateBoundTaskFacts(1, OpenCodeToolStatus.Completed, title: "Completed child", output: "done");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [completed.Message];
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
+            Assert.False(tool.CanOpenChildSession);
+
+            session.ChildTaskLifecycles = [completed.Lifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
+            Assert.True(tool.CanOpenChildSession);
+            Assert.Equal("child-1", tool.ChildSessionNavigationTarget!.SessionId);
+
+            await control.ResetAsync();
+            control.Session = FakeSession.CreateReady("parent-2");
+            await Task.Delay(50);
+
+            Assert.Empty(viewModel.Messages);
+            Assert.Empty(viewModel.ActiveToolActivityChips);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShowChildSessionsToggleHidesTaskNavigationAffordancesWithoutDroppingBoundFacts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var running = CreateBoundTaskFacts(1, OpenCodeToolStatus.Running, title: "Running child");
+            var completed = CreateBoundTaskFacts(2, OpenCodeToolStatus.Completed, title: "Completed child", output: "done");
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [running.Message, completed.Message];
+            session.ChildTaskLifecycles = [running.Lifecycle, completed.Lifecycle];
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsChildSessions = true,
+                ChildSessions = [running.Child, completed.Child],
+            };
+            var control = new OpenCodeControl
+            {
+                FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false },
+                Session = session,
+            };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal(["child-1", "child-2"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());
+            Assert.Equal(["child-1", "child-2"], control.SessionBoundTasks.Select(task => task.ChildSession.SessionId).Order(StringComparer.Ordinal).ToArray());
+            Assert.False(Assert.Single(viewModel.ActiveToolActivityChips).CanOpenChildSession);
+            Assert.False(viewModel.Messages.SelectMany(message => message.ToolSegments).Single(tool => tool.CallId == "tool-task-2").CanOpenChildSession);
             return true;
         }, CancellationToken.None);
     }
@@ -847,6 +1287,79 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(session.LastQuestionResponse);
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorInteractionModeSuppressesRoutedChildPendingApprovalAndHostBridge()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildApproval("session-parent-monitor", "session-child-monitor", "approval-routed-monitor");
+            var bridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                HostBridge = bridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            var approvalEvents = 0;
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.Equal(0, approvalEvents);
+            Assert.Equal(0, bridge.ApprovalRequestCount);
+            Assert.Null(session.LastRoutedApprovalDecision);
+            Assert.Null(session.LastApprovalDecision);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParentControlRoutesChildQuestionThroughHostBridgeAndRepliesToRoutedRequest()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildQuestion("session-parent-question", "session-child-question", "question-routed-bridge");
+            var bridge = new FakeHostBridge();
+            var control = new OpenCodeControl
+            {
+                HostBridge = bridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            window.Show();
+
+            var request = await bridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-routed-bridge", request.RequestId);
+            Assert.Equal("session-child-question", request.SessionId);
+
+            bridge.CompleteQuestion(new OpenCodeQuestionResponse("question-routed-bridge", [["continue"]]));
+            await WaitUntilAsync(() => session.LastRoutedQuestionResponse is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("question-routed-bridge", session.LastRoutedQuestionResponse!.RequestId);
+            Assert.Null(session.LastQuestionResponse);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

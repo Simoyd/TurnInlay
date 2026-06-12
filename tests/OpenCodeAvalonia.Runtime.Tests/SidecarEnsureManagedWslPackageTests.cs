@@ -1413,7 +1413,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     private static void ResetProgramTestHooks()
     {
         Program.ProcessRunnerForTesting = null;
+        Program.CurrentRuntimeIdentifierForTesting = null;
         Program.IsWindowsHostForTesting = null;
+        Program.TempPathForTesting = null;
         Program.WindowsRootForTesting = null;
         Program.WslExecutableExistsForTesting = null;
     }

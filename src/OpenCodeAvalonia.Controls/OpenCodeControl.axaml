@@ -32,7 +32,7 @@
         <StackPanel x:Name="ToolbarRows" Spacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
           <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
             <controls:HeaderIdentityPanel x:Name="HeaderIdentityCluster" Gap="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
-              <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusText}" automation:AutomationProperties.Name="Session status" automation:AutomationProperties.HelpText="{Binding StatusText}" />
+              <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}" VerticalAlignment="Center" IsVisible="False" ToolTip.Tip="Unread operator input waiting" automation:AutomationProperties.Name="Unread operator input" automation:AutomationProperties.HelpText="Unread operator input waiting." />
               <TextBlock x:Name="HeaderTitleTextBlock" Classes="ocaChrome" FontSize="13" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Button x:Name="SessionMenuButton" Classes="ocaChrome ghost headerAction" Click="OnSessionMenuClick" Content="&#x22EE;" ToolTip.Tip="Session details and actions" automation:AutomationProperties.Name="Open session menu">
                 <primitives:FlyoutBase.AttachedFlyout>
@@ -86,40 +86,31 @@
                               </ItemsControl.ItemsPanel>
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="controls:OpenCodeToolActivityChipViewItem">
-                                  <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}">
+                                  <Panel>
+                                  <Button Classes="ocaChrome toolActivityChipButton"
+                                          Margin="{DynamicResource OpenCodeControlToolbarChipMargin}"
+                                          Click="OnChildSessionClick"
+                                          CommandParameter="{Binding ChildSession}"
+                                          IsVisible="{Binding CanOpenChildSession}"
+                                          ToolTip.Tip="Open child session"
+                                          automation:AutomationProperties.Name="{Binding AutomationName}"
+                                          automation:AutomationProperties.HelpText="{Binding HelpText}">
+                                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
+                                       <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ToolName}" />
+                                       <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
+                                     </StackPanel>
+                                  </Button>
+                                  <Border IsVisible="{Binding IsStatusOnly}" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}" automation:AutomationProperties.Name="{Binding AutomationName}" automation:AutomationProperties.HelpText="{Binding HelpText}">
                                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
                                       <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ToolName}" />
                                       <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
                                     </StackPanel>
                                   </Border>
+                                  </Panel>
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
                           </StackPanel>
-
-                          <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowChildSessions}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Child sessions" />
-                             <ItemsControl x:Name="ChildSessionItems"
-                                           IsVisible="{Binding ShowChildSessions}"
-                                           ItemsSource="{Binding VisibleChildSessions}"
-                                           automation:AutomationProperties.Name="Child session navigation">
-                              <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                  <WrapPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                              </ItemsControl.ItemsPanel>
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="core:OpenCodeSessionReference">
-                                  <Button Classes="ocaChrome ghost headerAction" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
-                                </DataTemplate>
-                               </ItemsControl.ItemTemplate>
-                             </ItemsControl>
-                            <TextBlock FontSize="11"
-                                       Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
-                                       Text="{Binding ChildSessionOverflowText}"
-                                       IsVisible="{Binding ShowChildSessionOverflow}"
-                                       automation:AutomationProperties.Name="Child session overflow summary" />
-                           </StackPanel>
 
                         </StackPanel>
                       </ScrollViewer>
@@ -492,6 +483,15 @@
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
                               <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextWrapping="Wrap" />
                             </Grid>
+                            <Button Classes="ocaChrome ghost"
+                                    HorizontalAlignment="Left"
+                                    Click="OnChildSessionClick"
+                                    CommandParameter="{Binding Tool.ChildSessionNavigationTarget}"
+                                    Content="Open child session"
+                                    IsVisible="{Binding Tool.CanOpenChildSession}"
+                                    ToolTip.Tip="Open child session"
+                                    automation:AutomationProperties.Name="{Binding Tool.ChildSessionNavigationAutomationName}"
+                                    automation:AutomationProperties.HelpText="{Binding Tool.ChildSessionNavigationHelpText}" />
                             <StackPanel IsVisible="{Binding Tool.HasPatchProgress}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Patch progress" />
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}" DataContext="{Binding Tool.PatchProgress}" automation:AutomationProperties.Name="Patch progress details">

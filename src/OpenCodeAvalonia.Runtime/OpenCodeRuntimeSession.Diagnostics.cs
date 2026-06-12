@@ -420,6 +420,145 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
+    private void RecordTaskMetadataTransitionFromPartElement(
+        string source,
+        string action,
+        string? messageId,
+        string? partId,
+        JsonElement part)
+    {
+        if (!string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(GetOptionalString(part, "tool"), "task", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var stateMetadataPresent = false;
+        var topLevelMetadataPresent = false;
+        var stateMetadataChildPresent = false;
+        var topLevelMetadataChildPresent = false;
+        var authoritative = false;
+        var childSessionId = (string?)null;
+        var parentSessionId = (string?)null;
+
+        if (part.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.Object)
+        {
+            if (state.TryGetProperty("metadata", out var stateMetadata) && stateMetadata.ValueKind == JsonValueKind.Object)
+            {
+                stateMetadataPresent = true;
+                stateMetadataChildPresent = TaskMetadataHasChildSessionId(stateMetadata);
+                authoritative = TryGetTaskMetadataIdentity(stateMetadata, SessionId, out var parsedChildSessionId, out var parsedParentSessionId);
+                if (authoritative)
+                {
+                    childSessionId = parsedChildSessionId;
+                    parentSessionId = parsedParentSessionId;
+                }
+            }
+        }
+
+        if (!authoritative && part.TryGetProperty("metadata", out var topLevelMetadata) && topLevelMetadata.ValueKind == JsonValueKind.Object)
+        {
+            topLevelMetadataPresent = true;
+            topLevelMetadataChildPresent = TaskMetadataHasChildSessionId(topLevelMetadata);
+            authoritative = TryGetTaskMetadataIdentity(topLevelMetadata, SessionId, out var parsedChildSessionId, out var parsedParentSessionId);
+            if (authoritative)
+            {
+                childSessionId = parsedChildSessionId;
+                parentSessionId = parsedParentSessionId;
+            }
+        }
+
+        var hasAnyMetadata = stateMetadataPresent || topLevelMetadataPresent;
+        RecordTaskMetadataTransition(new OpenCodeRuntimeTaskMetadataTransition(
+            Interlocked.Increment(ref _diagnosticSequence),
+            DateTimeOffset.UtcNow,
+            NormalizeDiagnosticMetadata(source) ?? "unknown",
+            NormalizeDiagnosticMetadata(action) ?? "unknown",
+            NormalizeDiagnosticMetadata(messageId),
+            NormalizeDiagnosticMetadata(partId),
+            NormalizeDiagnosticMetadata(GetOptionalString(part, "callID") ?? GetOptionalString(part, "callId")),
+            part.TryGetProperty("state", out var statusState) && statusState.ValueKind == JsonValueKind.Object
+                ? NormalizeDiagnosticMetadata(GetOptionalString(statusState, "status"))
+                : null,
+            true,
+            stateMetadataPresent,
+            topLevelMetadataPresent,
+            stateMetadataChildPresent,
+            topLevelMetadataChildPresent,
+            authoritative,
+            NormalizeDiagnosticMetadata(childSessionId),
+            NormalizeDiagnosticMetadata(parentSessionId),
+            authoritative
+                ? "task-metadata.authoritative-child-present"
+                : hasAnyMetadata
+                    ? "task-metadata.present-without-authoritative-child"
+                    : "task-metadata.absent"));
+    }
+
+    private void RecordTaskMetadataTransitionFromParsedToolPart(
+        string source,
+        string action,
+        string? messageId,
+        string? partId,
+        OpenCodeToolMessagePart toolPart)
+    {
+        var isTask = string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase);
+        if (!isTask)
+        {
+            return;
+        }
+
+        var hasMetadata = toolPart.Details.TryGetValue("metadata", out var metadataText)
+            && !string.IsNullOrWhiteSpace(metadataText);
+        var childSessionId = (string?)null;
+        var parentSessionId = (string?)null;
+        var authoritative = false;
+        if (hasMetadata)
+        {
+            authoritative = TryGetTaskToolMetadataIdentity(toolPart, SessionId, out var parsedChildSessionId, out var parsedParentSessionId);
+            if (authoritative)
+            {
+                childSessionId = parsedChildSessionId;
+                parentSessionId = parsedParentSessionId;
+            }
+        }
+
+        RecordTaskMetadataTransition(new OpenCodeRuntimeTaskMetadataTransition(
+            Interlocked.Increment(ref _diagnosticSequence),
+            DateTimeOffset.UtcNow,
+            NormalizeDiagnosticMetadata(source) ?? "unknown",
+            NormalizeDiagnosticMetadata(action) ?? "unknown",
+            NormalizeDiagnosticMetadata(messageId),
+            NormalizeDiagnosticMetadata(partId),
+            NormalizeDiagnosticMetadata(toolPart.CallId),
+            toolPart.Status.ToString(),
+            true,
+            false,
+            false,
+            false,
+            false,
+            authoritative,
+            NormalizeDiagnosticMetadata(childSessionId),
+            NormalizeDiagnosticMetadata(parentSessionId),
+            authoritative
+                ? "task-metadata.authoritative-child-present"
+                : hasMetadata
+                    ? "task-metadata.present-without-authoritative-child"
+                    : "task-metadata.absent"));
+    }
+
+    private void RecordTaskMetadataTransition(OpenCodeRuntimeTaskMetadataTransition transition)
+    {
+        lock (_diagnosticSync)
+        {
+            _taskMetadataTransitions.Enqueue(transition);
+            while (_taskMetadataTransitions.Count > MaxTaskMetadataTransitions)
+            {
+                _taskMetadataTransitions.Dequeue();
+            }
+        }
+    }
+
     private void RecordDiagnosticSnapshotSseTextGrowth(string eventType, int assistantDelta, int reasoningDelta)
     {
         if (assistantDelta <= 0 && reasoningDelta <= 0)

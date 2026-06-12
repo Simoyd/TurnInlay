@@ -33,10 +33,67 @@ internal static class OpenCodeControlSubmissionRules
     {
         return session is IOpenCodeActiveRunPromptSession
                && session.Capabilities.SupportsActiveRunPromptFollowUp
-               && session.PendingApproval is null
-               && session.PendingQuestion is null
+               && ResolvePendingApproval(session) is null
+               && ResolvePendingQuestion(session) is null
                && session.CanCancel
                && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+    }
+
+    public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)
+    {
+        if (session.PendingApproval is not null)
+        {
+            return session.PendingApproval;
+        }
+
+        return session.PendingQuestion is null
+            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingApproval
+            : null;
+    }
+
+    public static OpenCodeQuestionRequest? ResolvePendingQuestion(IOpenCodeSession session)
+    {
+        if (session.PendingQuestion is not null)
+        {
+            return session.PendingQuestion;
+        }
+
+        return session.PendingApproval is null
+            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingQuestion
+            : null;
+    }
+
+    public static bool IsRoutedPendingApproval(IOpenCodeSession session, OpenCodeApprovalRequest request)
+    {
+        return !HasActiveParentPendingInteraction(session)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingApproval(routedSession.RoutedPendingApproval, request);
+    }
+
+    public static bool IsRoutedPendingQuestion(IOpenCodeSession session, OpenCodeQuestionRequest request)
+    {
+        return !HasActiveParentPendingInteraction(session)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingQuestion(routedSession.RoutedPendingQuestion, request);
+    }
+
+    private static bool HasActiveParentPendingInteraction(IOpenCodeSession session)
+    {
+        return session.PendingApproval is not null || session.PendingQuestion is not null;
+    }
+
+    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
     }
 }
 
@@ -50,7 +107,6 @@ internal sealed record OpenCodeVariantPickerItem(string DisplayName, string? Var
 internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 {
     private const string DefaultTitleText = "OpenCode";
-    private const int MaxVisibleChildSessionsInMenu = 6;
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
@@ -79,8 +135,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showAgentMentions;
     private bool _showFileMentions;
     private bool _showShellCommands;
-    private bool _showChildSessions;
-    private bool _showChildSessionOverflow;
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private bool _isTaskProgressExpanded;
@@ -89,7 +143,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
-    private string _childSessionOverflowText = string.Empty;
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -122,8 +175,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeCommandOption> AvailableCommands { get; } = new();
 
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
-
-    public ObservableCollection<OpenCodeSessionReference> VisibleChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
@@ -460,24 +511,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _showShellCommands, value);
     }
 
-    public bool ShowChildSessions
-    {
-        get => _showChildSessions;
-        private set => SetField(ref _showChildSessions, value);
-    }
-
-    public bool ShowChildSessionOverflow
-    {
-        get => _showChildSessionOverflow;
-        private set => SetField(ref _showChildSessionOverflow, value);
-    }
-
-    public string ChildSessionOverflowText
-    {
-        get => _childSessionOverflowText;
-        private set => SetField(ref _childSessionOverflowText, value);
-    }
-
     public bool ShowRuntimeActions
     {
         get => _showRuntimeActions;
@@ -605,6 +638,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void SyncFromSession(
         IOpenCodeSession session,
         OpenCodeControlSyncScope scope,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
         bool allowUserInput,
@@ -646,14 +680,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ErrorText = session.LastError;
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Approval) || scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingApproval = allowMutationAffordances ? session.PendingApproval : null;
-        }
-
-        if (scope.HasFlag(OpenCodeControlSyncScope.Question))
-        {
-            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(session.PendingQuestion, PendingQuestion) : null;
+            PendingApproval = allowMutationAffordances ? OpenCodeControlSubmissionRules.ResolvePendingApproval(session) : null;
+            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))
@@ -664,12 +694,15 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
             SyncCollection(ToolActivities, session.ToolActivities);
-            SyncCollection(
-                ActiveToolActivityChips,
-                session.ToolActivities
-                    .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
-                    .Select(OpenCodeToolActivityChipViewItem.Create)
-                    .ToArray());
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            var showChildSessionNavigation = toggles.ShowChildSessions;
+            SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
+            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks, showChildSessionNavigation));
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
@@ -679,7 +712,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncCapabilities(session, toggles, diagnosticsEnabled);
+            SyncCapabilities(session, toggles, diagnosticsEnabled, sessionBoundTasks);
             SyncTaskProgress(session, toggles);
         }
 
@@ -1682,7 +1715,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             .Select(detail => detail!);
     }
 
-    private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
+    private void SyncCapabilities(
+        IOpenCodeSession session,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
     {
         _allAvailableModels = session.Capabilities.AvailableModels
             .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
@@ -1740,7 +1777,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(MentionableAgents, mentionableAgents);
         SyncCollection(AvailableCommands, commands);
         SyncCollection(ChildSessions, childSessions);
-        SyncCollection(VisibleChildSessions, childSessions.Take(MaxVisibleChildSessionsInMenu).ToArray());
         SyncCollection(RuntimeActions, runtimeActions);
         SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
             ? AvailablePrimaryAgents.FirstOrDefault()
@@ -1752,18 +1788,179 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
-        ShowChildSessions = toggles.ShowChildSessions && session.Capabilities.SupportsChildSessions && ChildSessions.Count > 0;
-        var hiddenChildSessionCount = Math.Max(0, ChildSessions.Count - VisibleChildSessions.Count);
-        ShowChildSessionOverflow = ShowChildSessions && hiddenChildSessionCount > 0;
-        ChildSessionOverflowText = hiddenChildSessionCount == 0
-            ? string.Empty
-            : $"+{hiddenChildSessionCount.ToString(CultureInfo.InvariantCulture)} more child sessions";
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
         RefreshContextSizeText();
+    }
+
+    private static IReadOnlyList<OpenCodeToolActivityChipViewItem> CreateActiveToolActivityChips(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
+        bool showChildSessionNavigation)
+    {
+        var childSessionsByTaskKey = sessionBoundTasks
+            .Where(static task => task.IsActive)
+            .ToDictionary(static task => task.TaskKey.StableId, static task => task.ChildSession, StringComparer.Ordinal);
+        var chips = new List<OpenCodeToolActivityChipViewItem>();
+        var transcriptToolCallIds = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (messageId, toolPart) in EnumerateActiveTranscriptToolParts(session.Messages))
+        {
+            var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId.Trim();
+            if (!string.IsNullOrWhiteSpace(toolCallId))
+            {
+                transcriptToolCallIds.Add(toolCallId);
+            }
+
+            OpenCodeSessionReference? childSession = null;
+            if (showChildSessionNavigation
+                && string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(messageId)
+                && !string.IsNullOrWhiteSpace(toolCallId))
+            {
+                childSessionsByTaskKey.TryGetValue(
+                    new OpenCodeSessionBoundTaskKey(session.SessionId.Trim(), messageId.Trim(), toolCallId).StableId,
+                    out childSession);
+            }
+
+            chips.Add(OpenCodeToolActivityChipViewItem.Create(toolPart, messageId, childSession));
+        }
+
+        foreach (var activity in session.ToolActivities.Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        {
+            if (!string.IsNullOrWhiteSpace(activity.CallId) && transcriptToolCallIds.Contains(activity.CallId.Trim()))
+            {
+                continue;
+            }
+
+            chips.Add(OpenCodeToolActivityChipViewItem.Create(activity));
+        }
+
+        return chips;
+    }
+
+    private static IEnumerable<(string MessageId, OpenCodeToolMessagePart ToolPart)> EnumerateActiveTranscriptToolParts(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            if (string.IsNullOrWhiteSpace(message.Id))
+            {
+                continue;
+            }
+
+            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            {
+                if (toolPart.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
+                {
+                    yield return (message.Id, toolPart);
+                }
+            }
+        }
+    }
+
+    private void SyncToolChildSessionNavigationTargets(
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
+        bool showChildSessionNavigation)
+    {
+        var childSessionsBySourceToolKey = sessionBoundTasks
+            .ToDictionary(static task => CreateSourceToolKey(task.SourceMessageId, task.ToolCallId), static task => task.ChildSession, StringComparer.Ordinal);
+
+        foreach (var tool in Messages.SelectMany(EnumerateToolDetails))
+        {
+            OpenCodeSessionReference? target = null;
+            if (showChildSessionNavigation
+                && string.Equals(tool.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(tool.MessageId)
+                && !string.IsNullOrWhiteSpace(tool.CallId))
+            {
+                childSessionsBySourceToolKey.TryGetValue(CreateSourceToolKey(tool.MessageId, tool.CallId), out target);
+            }
+
+            tool.SetChildSessionNavigationTarget(target);
+        }
+    }
+
+    private static string CreateSourceToolKey(string sourceMessageId, string toolCallId)
+    {
+        return $"{sourceMessageId.Trim()}\u001f{toolCallId.Trim()}";
+    }
+
+    private static IEnumerable<OpenCodeToolDetailViewItem> EnumerateToolDetails(OpenCodeMessageViewItem message)
+    {
+        foreach (var tool in message.ToolSegments)
+        {
+            yield return tool;
+        }
+
+        foreach (var nestedMessage in message.Blocks.SelectMany(EnumerateNestedMessages))
+        {
+            foreach (var tool in EnumerateToolDetails(nestedMessage))
+            {
+                yield return tool;
+            }
+        }
+    }
+
+    private static IEnumerable<OpenCodeMessageViewItem> EnumerateNestedMessages(OpenCodeTranscriptBlockViewItem block)
+    {
+        if (block.Working is not null)
+        {
+            foreach (var message in block.Working.Messages)
+            {
+                yield return message;
+            }
+        }
+
+        if (block.CompactionSummary is not null)
+        {
+            foreach (var message in block.CompactionSummary.Messages)
+            {
+                yield return message;
+            }
+        }
+    }
+
+    internal OpenCodeTaskTruthViewProjectionFacts ExportTaskTruthViewProjectionDiagnostics(OpenCodeTaskTruthDiagnosticTokenMap tokens)
+    {
+        var chips = ActiveToolActivityChips.Select((chip, index) =>
+        {
+            var toolKind = OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(chip.ToolName);
+            var origin = string.IsNullOrWhiteSpace(chip.SourceMessageId) ? "tool-activities-fallback" : "transcript-tool";
+            var terminalReason = chip.CanOpenChildSession ? "chip.target-found"
+                : origin == "tool-activities-fallback" ? "chip.fallback-no-source-message"
+                : toolKind == "task" ? "chip.task-no-session-bound-task"
+                : "chip.non-task-status-only";
+            return new OpenCodeTaskTruthActiveChipFact(
+                index,
+                origin,
+                tokens.Get("message", chip.SourceMessageId),
+                tokens.Get("toolCall", chip.ToolCallId),
+                toolKind,
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatusText(chip.StatusText),
+                chip.CanOpenChildSession,
+                tokens.Get("childSession", chip.ChildSession?.SessionId),
+                terminalReason);
+        }).ToArray();
+
+        var details = Messages
+            .SelectMany(EnumerateToolDetails)
+            .Where(static detail => OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(detail.ToolName) == "task")
+            .Select((detail, index) => new OpenCodeTaskTruthTaskDetailFact(
+                index,
+                tokens.Get("message", detail.MessageId),
+                tokens.Get("toolCall", detail.CallId),
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(detail.ToolName),
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatusText(detail.StatusText),
+                detail.IsExpanded,
+                detail.CanOpenChildSession,
+                tokens.Get("childSession", detail.ChildSessionNavigationTarget?.SessionId),
+                detail.CanOpenChildSession ? "decoration.target-set" : "decoration.no-session-bound-task"))
+            .ToArray();
+
+        return new OpenCodeTaskTruthViewProjectionFacts(chips, details);
     }
 
     private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)

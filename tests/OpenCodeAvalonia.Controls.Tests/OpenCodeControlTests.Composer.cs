@@ -2498,40 +2498,257 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreatePowerUser();
             var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             Assert.NotNull(composer);
 
-            composer!.Text = "Explain the plan";
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "Explain the plan";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("data:image/png;base64,AAAA", "image/png", "clipboard.png")]);
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
 
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
 
             composer.Text = "current draft";
+            composer.CaretIndex = composer.Text.Length;
+            await PressComposerKeyAsync(window, Key.Down);
+            Assert.Equal("current draft", composer.Text);
+
             composer.CaretIndex = 0;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal("!dotnet test", composer.Text);
 
             composer.CaretIndex = 0;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal("Explain the plan", composer.Text);
 
             composer.CaretIndex = composer.Text.Length;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            await PressComposerKeyAsync(window, Key.Down);
             Assert.Equal("!dotnet test", composer.Text);
 
             composer.CaretIndex = composer.Text.Length;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            await PressComposerKeyAsync(window, Key.Down);
             Assert.Equal("current draft", composer.Text);
 
             var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
             Assert.False(attachments!.IsVisible);
 
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerHistoryWaitsForNativeWrappedVisualLineMovement()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 520, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "previous prompt";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            var wrappedDraft = string.Join(' ', Enumerable.Repeat("wrapped-navigation-token", 10));
+            composer.Text = wrappedDraft;
+            composer.CaretIndex = wrappedDraft.Length;
+            composer.SelectionStart = composer.CaretIndex;
+            composer.SelectionEnd = composer.CaretIndex;
+            await WaitForLayoutAsync(6);
+            Assert.True(composer.GetLineCount() > 1, "The draft must soft-wrap to prove visual-line, not newline, navigation.");
+
+            var endCaret = composer.CaretIndex;
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.Equal(wrappedDraft, composer.Text);
+            Assert.True(composer.CaretIndex < endCaret, "The first Up should be owned by the TextBox visual-line movement.");
+
+            for (var attempt = 0; attempt < composer.GetLineCount() + 3 && string.Equals(composer.Text, wrappedDraft, StringComparison.Ordinal); attempt++)
+            {
+                await PressComposerKeyAsync(window, Key.Up);
+            }
+
+            Assert.Equal("previous prompt", composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerHistoryWaitsForNativeWrappedVisualLineDownMovement()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 520, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "previous prompt";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            var wrappedDraft = string.Join(' ', Enumerable.Repeat("wrapped-navigation-token", 10));
+            Assert.DoesNotContain('\r', wrappedDraft);
+            Assert.DoesNotContain('\n', wrappedDraft);
+            composer.Text = wrappedDraft;
+            composer.CaretIndex = 0;
+            composer.SelectionStart = 0;
+            composer.SelectionEnd = 0;
+            await WaitForLayoutAsync(6);
+            Assert.True(composer.GetLineCount() > 1, "The draft must soft-wrap to prove visual-line, not newline, navigation.");
+
+            var startCaret = composer.CaretIndex;
+            await PressComposerKeyAsync(window, Key.Down);
+            Assert.Equal(wrappedDraft, composer.Text);
+            Assert.True(composer.CaretIndex > startCaret, "Plain Down inside wrapped live draft should be owned by TextBox visual-line movement before prompt history runs.");
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerHistoryKeepsEditedRecallAsTransientSlotAboveLiveDraft()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "matching older history";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            composer.Text = "newest submitted history";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            composer.Text = "absolute live draft";
+            composer.CaretIndex = 0;
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.Equal("newest submitted history", composer.Text);
+
+            composer.Text = "matching older history";
+            composer.CaretIndex = composer.Text.Length;
+            composer.SelectionStart = composer.CaretIndex;
+            composer.SelectionEnd = composer.CaretIndex;
+
+            await PressComposerKeyAsync(window, Key.Down);
+            Assert.Equal("absolute live draft", composer.Text);
+
+            composer.CaretIndex = 0;
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.Equal("matching older history", composer.Text);
+
+            composer.CaretIndex = 0;
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.Equal("newest submitted history", composer.Text);
+
+            composer.CaretIndex = composer.Text.Length;
+            await PressComposerKeyAsync(window, Key.Down);
+            Assert.Equal("matching older history", composer.Text);
+
+            composer.CaretIndex = composer.Text.Length;
+            await PressComposerKeyAsync(window, Key.Down);
+            Assert.Equal("absolute live draft", composer.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerHistoryDoesNotRunForSelectionModifiersOrPreedit()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "history prompt";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+
+            composer.Text = "selected draft";
+            composer.CaretIndex = 0;
+            composer.SelectionStart = 0;
+            composer.SelectionEnd = composer.Text.Length;
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.NotEqual("history prompt", composer.Text);
+
+            composer.Text = "modified draft";
+            composer.CaretIndex = 0;
+            composer.SelectionStart = 0;
+            composer.SelectionEnd = 0;
+            await PressComposerKeyAsync(window, Key.Up, KeyModifiers.Control);
+            Assert.Equal("modified draft", composer.Text);
+
+            composer.Text = "preedit draft";
+            composer.CaretIndex = 0;
+            composer.SelectionStart = 0;
+            composer.SelectionEnd = 0;
+            await WaitForLayoutAsync(2);
+            var presenter = Assert.Single(composer.GetVisualDescendants().OfType<TextPresenter>());
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "ni");
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.Equal("preedit draft", composer.Text);
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, string.Empty);
+
+            window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
@@ -2545,29 +2762,36 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreatePowerUser();
             var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             Assert.NotNull(composer);
 
-            composer!.Text = "/review branch";
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            composer.Text = "/review branch";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
 
             Assert.NotNull(fakeSession.LastCommandInvocation);
             Assert.Equal(string.Empty, composer.Text);
 
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal(string.Empty, composer.Text);
 
             composer.Text = "normal prompt";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
 
             composer.CaretIndex = 0;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal("normal prompt", composer.Text);
 
+            window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
@@ -2601,7 +2825,9 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            composer!.Text = "/review branch";
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            composer.Text = "/review branch";
             composer.CaretIndex = composer.Text.Length;
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
@@ -2614,7 +2840,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(string.Empty, composer.Text);
 
             composer.CaretIndex = 0;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
@@ -2655,7 +2881,9 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            composer!.Text = "/compact";
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            composer.Text = "/compact";
             composer.CaretIndex = composer.Text.Length;
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
@@ -2665,7 +2893,7 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
 
             composer.CaretIndex = 0;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            await PressComposerKeyAsync(window, Key.Up);
             Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
@@ -3883,6 +4111,28 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static async Task PressComposerKeyAsync(Window window, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        var rawModifiers = RawInputModifiers.None;
+        if (modifiers.HasFlag(KeyModifiers.Shift))
+        {
+            rawModifiers |= RawInputModifiers.Shift;
+        }
+
+        if (modifiers.HasFlag(KeyModifiers.Control))
+        {
+            rawModifiers |= RawInputModifiers.Control;
+        }
+
+        if (modifiers.HasFlag(KeyModifiers.Alt))
+        {
+            rawModifiers |= RawInputModifiers.Alt;
+        }
+
+        window.KeyPress(key, rawModifiers, default, null);
+        await WaitForLayoutAsync(2);
     }
 
     private static TextBlock GetVisibleComposerSelectorText(Control selector)

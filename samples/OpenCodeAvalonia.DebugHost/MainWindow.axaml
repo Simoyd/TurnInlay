@@ -160,10 +160,11 @@
                   <TextBlock DockPanel.Dock="Left" Classes="section-title" Text="Debug Log" />
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="CopyDiagnosticsButton" Click="OnCopyDiagnosticsClick" Content="Copy JSON" AutomationProperties.Name="Copy redacted diagnostic JSON" ToolTip.Tip="Copy a bounded, redacted diagnostic snapshot to the clipboard." />
+                    <Button x:Name="CopyTaskTruthJsonButton" Click="OnCopyTaskTruthJsonClick" Content="Copy Task Truth JSON" AutomationProperties.Name="Copy redacted task-truth diagnostic JSON" ToolTip.Tip="Copy no-text task-truth diagnostics. Excludes prompts, outputs, paths, raw IDs, secrets, tool inputs, and raw payloads." />
                     <Button x:Name="ClearLogButton" Click="OnClearLogClick" Content="Clear" AutomationProperties.Name="Clear debug log" ToolTip.Tip="Clear the debug log entries in this host window." />
                   </StackPanel>
                 </DockPanel>
-                <TextBlock Grid.Row="1" Classes="helper-copy" Text="Notifications only. Paths, tool inputs, raw payloads, and bearer tokens are excluded by default from diagnostic exports." />
+                <TextBlock Grid.Row="1" Classes="helper-copy" Text="Notifications only. General diagnostics exclude paths, tool inputs, raw payloads, and bearer tokens by default; Task Truth JSON also excludes prompts, outputs, titles, summaries, raw IDs, provider/model/agent/account values, secrets, and raw payloads." />
                 <ListBox x:Name="DebugLogList" Grid.Row="2" AutomationProperties.Name="Debug log entries">
                   <ListBox.ItemTemplate>
                     <DataTemplate>

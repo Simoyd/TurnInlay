@@ -98,6 +98,8 @@ public sealed class ZellijSamplePane
 
     public bool HasRaisedError { get; set; }
 
+    public bool HasUnreadOperatorInput { get; set; }
+
     public string? LastRaisedErrorMessage { get; set; }
 
     public bool ObservedActiveSessionInCurrentRun { get; set; }
@@ -125,6 +127,12 @@ public sealed class ZellijSamplePane
     public OpenCodeSessionReference? SubagentSessionReference { get; set; }
 
     public long? SubagentActivationOrdinal { get; set; }
+
+    internal bool IsControlledSubagentNavigationPane { get; set; }
+
+    internal string? ControlledSubagentSourcePaneId { get; set; }
+
+    internal bool AllowsControlledSubagentNavigationReclassification { get; set; }
 
     public bool IsSubagentSlot => !string.IsNullOrWhiteSpace(SubagentSourcePaneId) && SubagentSlotIndex is not null;
 
