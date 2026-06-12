@@ -11,12 +11,12 @@ Max-confidence review completed on 2026-06-10 with four read-only `investigate` 
 - UX/accessibility/performance/precedent for visible Markdown rendering changes.
 - Validation strategy, test coverage, workflow, and handoff durability.
 
-Synthesis: the source blank-line/block-boundary direction is the right next route. The previous synthetic spacing branch should remain preserved but not integrated without a fresh explicit decision. The implementation branch was refreshed from current `origin/dev` before product code changes.
+Synthesis: the source blank-line/block-boundary direction is the right next route. The previous synthetic spacing branch was later deleted after explicit cleanup approval and should not be restored or integrated without a fresh explicit decision. The implementation branch was refreshed from current `origin/dev` before product code changes.
 
-The previous spacing branch is intentionally preserved but abandoned for now:
+The previous spacing branch was abandoned and then locally deleted during the 2026-06-12 obsolete-branch cleanup:
 
-- Preserved branch: `ai/markdown-gap-selection`
-- Preserved commit: `ea9eccdf8d7cc27c4105f62cb3dcf9f7825f7099`
+- Deleted branch: `ai/markdown-gap-selection`
+- Deleted branch tip: `ea9eccdf8d7cc27c4105f62cb3dcf9f7825f7099`
 - Reason to avoid integration now: it adds synthetic visual spacing inside `SelectableRichProseText`, which may solve the tightness symptom in the wrong layer and can make Markdown output look over-spaced.
 
 Current planning branch/worktree:
