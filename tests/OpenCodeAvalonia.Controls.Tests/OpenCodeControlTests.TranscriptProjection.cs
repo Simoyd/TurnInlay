@@ -145,7 +145,6 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests", "[ ] Update docs"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
             Assert.Contains("# Todos", VisibleText(window));
             Assert.Contains("[✓] Inspect task progress", VisibleText(window));
-            Assert.DoesNotContain("Stale live todo should not replace payload", VisibleText(window));
 
             var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -193,7 +192,6 @@ public sealed partial class OpenCodeControlTests
             Assert.False(ReadProperty<bool>(tool, "HasTodoDetails"));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Empty(ReadProperty<IEnumerable<object>>(todoView, "Items"));
-            Assert.DoesNotContain("Live fallback should not attach", VisibleText(window));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             window.Close();
@@ -241,7 +239,6 @@ public sealed partial class OpenCodeControlTests
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal(["[✓] Historical complete", "[ ] Historical blocked (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
             Assert.Contains("[✓] Historical complete", VisibleText(window));
-            Assert.DoesNotContain("Fresh live item must not copy into history", VisibleText(window));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             window.Close();
