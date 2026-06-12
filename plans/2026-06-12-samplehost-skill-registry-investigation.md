@@ -22,6 +22,10 @@ Preserve the current investigation state for the Windows packaged Zellij SampleH
 - Pane 13 actually called the `skill` tool with `name = avalonia`; this is not only model self-reporting.
 - The live WAL contained the authoritative failure:
   - `Skill "avalonia" not found. Available skills: customize-opencode, max-confidence, worktree-flow`.
+- The latest bad WAL timeline for Pane 13 is session `session-id-0358`:
+  - Tool call timestamp: `2026-06-12T01:53:53.339Z`.
+  - Tool error timestamp: `2026-06-12T01:53:53.341Z`.
+  - Error: available skills were exactly `customize-opencode, max-confidence, worktree-flow`.
 - The same package binary can expose all five skills in isolated/manual probes, so the remaining issue is not simply "the Windows package cannot parse any v0.1 skill files".
 - The two skills missing from SampleHost prompt/tool execution are exactly:
   - `avalonia`
@@ -57,6 +61,7 @@ Preserve the current investigation state for the Windows packaged Zellij SampleH
 - DB/WAL containing the Pane 13 tool failure:
   - `/mnt/c/Users/operator/AppData/Local/OpenCodeAvalonia/v0.1/sidecar-state/data/opencode.db`
   - `/mnt/c/Users/operator/AppData/Local/OpenCodeAvalonia/v0.1/sidecar-state/data/opencode.db-wal`
+- Matching latest SampleHost sidecar data-log evidence is absent for the Pane 13 timeline because SampleHost native serve launches with `--print-logs`; upstream print mode writes logs to stderr instead of `sidecar-state/data/log`, and OpenCodeAvalonia drains startup stdout/stderr into a non-durable startup buffer after successful native launch.
 - v0.1 skill files:
   - `/mnt/c/Users/operator/AppData/Local/OpenCodeAvalonia/v0.1/sidecar-state/config/skills`
 
@@ -91,6 +96,19 @@ The verified mechanism is `gray-matter@4.0.3` cache poisoning after an initial t
 
 This explains why direct fresh probes can show all five skills while the native Windows SampleHost shows three after a rebuild. SampleHost and the direct wrapper use the same executable/config when configured for `v0.1`, but SampleHost runs a long-lived runtime-owned authenticated `serve` process with neutral cwd, `OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING=1`, `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, per-request `x-opencode-directory`, and instance leasing. Fresh direct probes may only exercise the first parse in a new process, where the thrown parse is rescued by sanitized retry. SampleHost's long-lived same-process instance lifecycle exercises the later cached parse and exposes the silent skip.
 
+## Latest Refined Investigation Conclusion
+
+The accepted root cause is `gray-matter@4.0.3` parser cache poisoning after the first sanitized parse, with the visible failure triggered by same-process instance recycle/rebuild. The first raw YAML parse of the `avalonia` and `ui-precedent` skill descriptions throws because their frontmatter contains unquoted colon scalars. OpenCode's sanitized retry then loads the skills successfully, but `gray-matter` has already cached the original bad content with invalid/empty data. A later same-process parse after instance disposal/recreation returns that poisoned cache entry without throwing, so the old skill loader silently skips invalid frontmatter instead of retrying or logging.
+
+This final conclusion rejects or qualifies the major alternative explanations:
+
+- Config-root-loss is rejected as the primary root cause. `Global.Path.config` is process/static and cannot be changed by `InstanceStore` dispose/recreate; post-recycle logs still reference the v0.1 `sidecar-state` config directory and MCP configuration; and no smaller global/user skill set with exactly `max-confidence` plus `worktree-flow` was found.
+- A Windows-only parser or packaging explanation is qualified, not accepted. Historical Windows and WSL evidence both show the same lifecycle pattern: `service=skill count=5` followed by dispose/recreate and then `service=skill count=3`.
+- Current WSL success is explained by lack of recycle exposure, not Linux immunity. The current WSL runner shows `serve --print-logs`, `service=skill count=5`, and no observed dispose/recreate or `count=3` transition.
+- The latest Windows bad WAL has a precise tool timeline but no matching durable sidecar log file because `--print-logs` routes native serve logs to stderr, and OpenCodeAvalonia currently keeps that stream only in a non-durable startup buffer after successful native launch.
+
+Caveat: the latest live PID's `gray-matter` cache was not directly instrumented. The conclusion is still strong enough for handoff because source inspection, in-memory parser behavior, historical cross-platform `count=5 -> dispose/recreate -> count=3` logs, the exact missing skill pair, the latest WAL error, and falsified config-root-loss / Windows-only alternatives all point to the same mechanism.
+
 Evidence supporting this root cause:
 
 - Persisted log `/mnt/c/Users/operator/AppData/Local/OpenCodeAvalonia/v0.1/sidecar-state/data/log/2026-06-10T125807.log` shows `service=skill count=5 init` at line 40, `disposing instance` / `creating instance` at lines 57-58, and `service=skill count=3 init` at line 84, with no parse failure log.
@@ -98,6 +116,8 @@ Evidence supporting this root cause:
 - Bad SampleHost sessions and the good manual session used the same Unity/Burn Window directory.
 - Source-level verification found the `gray-matter@4.0.3` cache behavior described above and confirmed the package sidecar stamp points to prepatch upstream `1db1083e6...`.
 - In-memory reproduction showed the first `ConfigMarkdownCore.parse` returns `name`/`description` data after sanitized retry, while a second same-content parse returns `data: {}` without throwing.
+- Historical Windows and WSL logs both show `service=skill count=5` before instance disposal/recreation and `service=skill count=3` after the same-process rebuild.
+- Current WSL no-recycle evidence shows `serve --print-logs` and `service=skill count=5`, with no observed dispose/recreate or `count=3` transition; this explains the current WSL pass as no cache-reuse trigger.
 
 Observed source-level risk areas:
 
@@ -162,6 +182,10 @@ Recommended next steps:
 - [done] Corrected the handoff to state that commit `a8db3d107` fixes the observed silent-drop mechanism but does not yet prove why only native Windows SampleHost sidecar reaches that mechanism.
 - [done] Verified the actual source-level root cause: `gray-matter@4.0.3` caches the original invalid content before the thrown parse, then returns cached invalid/empty data without reparsing on later same-process registry rebuilds.
 - [done] Connected direct fresh probe versus SampleHost behavior to process lifetime: fresh probes can observe only the rescued first parse, while long-lived SampleHost `serve` instance rebuilds exercise the poisoned cache on the later parse.
+- [done] Recorded the latest Windows bad WAL timeline for `session-id-0358`: tool call at `2026-06-12T01:53:53.339Z`, error at `01:53:53.341Z`, available skills `customize-opencode, max-confidence, worktree-flow`.
+- [done] Explained why the matching latest data-log file is absent: SampleHost native serve uses `--print-logs`, upstream print mode writes logs to stderr, and OpenCodeAvalonia's successful-launch startup buffer is non-durable.
+- [done] Rejected config-root-loss as the primary root cause using process/static `Global.Path.config`, post-recycle sidecar-state config/MCP references, and absence of a smaller exactly matching skill set.
+- [done] Qualified Windows-only explanations by recording historical cross-platform recycle failures and current WSL no-recycle success.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -173,6 +197,7 @@ Recommended next steps:
 - The code fix is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; it is not validated against a rebuilt Windows sidecar artifact yet.
 - Live rebuilt Windows sidecar/SampleHost validation is still not run; source-level root cause is verified, but artifact/runtime proof remains a manual/operator or later-lane blocker.
 - The next product fix should address parser cache poisoning centrally by disabling `gray-matter` cache or clearing the bad original cache entry around sanitized retry, and should add a same-process double-parse regression. Do not present the `a8db3d107` loader guard alone as the complete fix.
+- No direct instrumentation was captured from the latest live PID's `gray-matter` cache; the accepted root-cause conclusion rests on source behavior, historical cross-platform logs, exact missing-skill correlation, latest WAL evidence, and falsified alternatives.
 
 ## Validation Status For This Handoff
 
