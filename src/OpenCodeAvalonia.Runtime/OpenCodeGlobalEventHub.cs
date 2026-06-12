@@ -477,7 +477,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         var dispatchStarted = Stopwatch.GetTimestamp();
         Subscriber[] subscribers;
-        var sessionIdDirectoryMismatchTolerated = false;
+        HashSet<Subscriber>? sessionIdDirectoryMismatchToleratedSubscribers = null;
         var directoryMismatchDrop = false;
         lock (_sync)
         {
@@ -499,17 +499,28 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 if (subscribers.Length == 0 && candidates.Length > 0 && HasAuthoritativeSessionId(delivery))
                 {
                     subscribers = candidates;
-                    sessionIdDirectoryMismatchTolerated = delivery.Directory is not null;
+                    if (delivery.Directory is not null)
+                    {
+                        sessionIdDirectoryMismatchToleratedSubscribers = subscribers.ToHashSet();
+                    }
                 }
                 else
                 {
                     directoryMismatchDrop = subscribers.Length == 0 && candidates.Length > 0 && delivery.Directory is not null;
                 }
+
+                subscribers = AddSameDirectoryChildActivitySubscribers(delivery, subscribers);
             }
             else
             {
-                subscribers = [];
+                subscribers = AddSameDirectoryChildActivitySubscribers(delivery, []);
             }
+        }
+
+        var sessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers is { Count: > 0 };
+        if (subscribers.Length > 0)
+        {
+            directoryMismatchDrop = false;
         }
 
         foreach (var subscriber in subscribers)
@@ -519,7 +530,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 continue;
             }
 
-            await subscriber.Handler(CreateSubscriberDelivery(delivery, subscriber, sessionIdDirectoryMismatchTolerated), cancellationToken).ConfigureAwait(false);
+            var subscriberSessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers?.Contains(subscriber) == true;
+            await subscriber.Handler(CreateSubscriberDelivery(delivery, subscriber, subscriberSessionIdDirectoryMismatchTolerated), cancellationToken).ConfigureAwait(false);
         }
 
         var dispatchAction = subscribers.Length == 0
@@ -547,6 +559,35 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             subscribers.Length,
             delivery.Directory,
             delivery.SessionId);
+    }
+
+    private Subscriber[] AddSameDirectoryChildActivitySubscribers(OpenCodeGlobalEventDelivery delivery, Subscriber[] subscribers)
+    {
+        if (!IsChildActivityCandidateEvent(delivery.EventType)
+            || string.IsNullOrWhiteSpace(delivery.SessionId)
+            || delivery.Directory is null)
+        {
+            return subscribers;
+        }
+
+        var existing = subscribers.ToHashSet();
+        foreach (var group in _subscribersBySessionId)
+        {
+            if (string.Equals(group.Key, delivery.SessionId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var subscriber in group.Value)
+            {
+                if (SubscriberMatchesDirectory(subscriber, delivery.Directory))
+                {
+                    existing.Add(subscriber);
+                }
+            }
+        }
+
+        return existing.Count == subscribers.Length ? subscribers : existing.ToArray();
     }
 
     private static bool HasAuthoritativeSessionId(OpenCodeGlobalEventDelivery delivery)
@@ -613,6 +654,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return string.Equals(type, "session.created", StringComparison.Ordinal)
                || string.Equals(type, "session.updated", StringComparison.Ordinal)
                || string.Equals(type, "session.deleted", StringComparison.Ordinal);
+    }
+
+    private static bool IsChildActivityCandidateEvent(string? type)
+    {
+        return type is "message.updated" or "message.part.updated" or "message.part.delta" or "session.status";
     }
 
     private bool DirectoryHeaderPresent => !string.IsNullOrWhiteSpace(_requestDirectory);

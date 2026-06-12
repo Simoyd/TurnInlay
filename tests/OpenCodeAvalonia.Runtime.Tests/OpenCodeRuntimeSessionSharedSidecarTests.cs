@@ -888,6 +888,93 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task SharedGlobalChildActivityFanoutReachesSameDirectoryExactParentOnly()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-a");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-b");
+        server.SetSessionInfo("ses-parent", workspace);
+        server.SetSessionInfo("ses-unbound", workspace);
+        server.SetSessionInfo("ses-cross", otherWorkspace);
+        server.SetSessionInfo("child-live", workspace);
+        server.SetMessages("ses-parent", [server.CreateTaskMessage("msg-task-parent", "call-task-parent", "child-live", "ses-parent")]);
+        server.SetMessages("ses-unbound", [server.CreateAssistantMessage("msg-unbound", "UNBOUND")]);
+        server.SetMessages("ses-cross", [server.CreateTaskMessage("msg-task-cross", "call-task-cross", "child-live", "ses-cross")]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-parent",
+            CreateSessionOnStart = false,
+        });
+        await using var unbound = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-unbound",
+            CreateSessionOnStart = false,
+        });
+        await using var crossWorkspaceParent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = otherWorkspace,
+            ExistingSessionId = "ses-cross",
+            CreateSessionOnStart = false,
+        });
+        await using var child = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "child-live",
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await unbound.InitializeAsync();
+        await crossWorkspaceParent.InitializeAsync();
+        await child.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Count == 1 && crossWorkspaceParent.ChildTaskLifecycles.Count == 1,
+            TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-child-bash",
+                messageID = "child-msg-1",
+                type = "tool",
+                callID = "call-child-bash",
+                tool = "bash",
+                state = new
+                {
+                    status = "running",
+                    title = "Inventory workspace",
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue("child-live", out var summary)
+                && summary.ToolName == "bash"
+                && summary.Status == OpenCodeToolStatus.Running
+                && summary.Title == "Inventory workspace"
+                && child.ExportDiagnosticSnapshot().Events.Count(entry =>
+                    entry.Kind == "sse"
+                    && entry.EventType == "message.part.updated"
+                    && entry.Action == "received") == 1,
+            TimeSpan.FromSeconds(3));
+        await Task.Delay(150);
+
+        Assert.Empty(unbound.ChildTaskActivitySummaries);
+        Assert.Empty(crossWorkspaceParent.ChildTaskActivitySummaries);
+        Assert.Equal(1, child.ExportDiagnosticSnapshot().Events.Count(entry =>
+            entry.Kind == "sse"
+            && entry.EventType == "message.part.updated"
+            && entry.Action == "received"));
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
     public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -1999,7 +2086,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-without-subscriber" });
+        server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-without-subscriber" });
 
         await WaitUntilAsync(
             () => diagnostics.Any(entry => entry.Phase == "dispatch" && entry.Action == "drop-no-subscriber" && entry.ReceiveState == "no-subscriber"),
@@ -2968,6 +3055,54 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     {
                         type = "text",
                         text,
+                    },
+                },
+            };
+        }
+
+        public object CreateTaskMessage(
+            string id,
+            string callId,
+            string childSessionId,
+            string parentSessionId,
+            string status = "running")
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "tool",
+                        callID = callId,
+                        tool = "task",
+                        state = new
+                        {
+                            status,
+                            title = "Task",
+                            output = status == "completed" ? "done" : null,
+                            metadata = new
+                            {
+                                sessionID = childSessionId,
+                                parentSessionID = parentSessionId,
+                                foreground = true,
+                            },
+                        },
                     },
                 },
             };

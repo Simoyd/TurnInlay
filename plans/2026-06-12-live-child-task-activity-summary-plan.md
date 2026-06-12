@@ -27,6 +27,8 @@ Implement the minimal vertical slice that lets an existing deterministic parent 
 - [x] Docs updated for contract and transcript projection truth.
 - [x] Focused validation run and recorded.
 - [x] Review blocker fix: summary text is data-model normalized to bounded single-line values, controls suppress non-active summaries, and runtime clears/ignores missing, terminal, or unknown-status child tool facts instead of fabricating `Pending`.
+- [x] Shared `/global/event` delivery now includes bounded same-directory fanout for child activity candidate event types while leaving exact session delivery and runtime exact-binding guards in place.
+- [x] Regression coverage proves the shared/global path updates the parent child-task activity summary and preserves same-directory exact-binding fail-closed plus cross-workspace isolation.
 
 ## Validation Ledger
 
@@ -41,6 +43,9 @@ Implement the minimal vertical slice that lets an existing deterministic parent 
 - passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SafeChildToolEventPublishesSummaryOnlyTaskActivity" -m:1` after review-blocker fixes; covers bounded single-line normalization and terminal/unknown child tool fact clearing.
 - passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptTaskReplacementShowsLiveChildActivitySummaryWithoutStandaloneRows|FullyQualifiedName~TranscriptTaskReplacementRequiresDeterministicChildLifecycle" -m:1` after review-blocker fixes; covers sanitized accessibility/tooltip text and terminal child activity suppression.
 - passed: `git diff --check` after review-blocker fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedGlobalChildActivityFanoutReachesSameDirectoryExactParentOnly|FullyQualifiedName~GlobalHubDiagnosticsRecordNoSubscriberDropsWithoutPayloadValues|FullyQualifiedName~GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch|FullyQualifiedName~CrossWorkspaceManagedSessionsShareOneGlobalStreamAndKeepDifferentSessionEventsIsolated" -m:1`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SafeChildToolEventPublishesSummaryOnlyTaskActivity" -m:1`.
+- passed: `git diff --check` after shared/global fanout changes.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -52,3 +57,4 @@ Implement the minimal vertical slice that lets an existing deterministic parent 
 
 - The runtime summary path is real-event-backed and fail-closed, but this slice only derives visible summaries from child `message.part.updated` tool parts and compatible `message.updated` payloads that carry parts. Child `message.part.delta` events are recognized as relevant child activity but do not fabricate summaries without a complete tool part/title fact.
 - Manual visual review of the muted second line is not claimed because GUI/sample app launch is out of scope.
+- Same-directory fanout is intentionally candidate-type bounded. Non-parent same-directory sessions can receive candidate metadata internally, but existing runtime guards reject summaries unless the child session is an exact active foreground task binding; runtime diagnostics still do not store raw SSE payloads.
