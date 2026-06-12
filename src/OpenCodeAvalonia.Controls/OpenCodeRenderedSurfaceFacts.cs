@@ -20,6 +20,7 @@ internal enum OpenCodeRenderedSurfaceFlags
     IsUnknownBlockFallback = 1 << 13,
     IsUnknownInlineFallback = 1 << 14,
     RequiresListFidelityBoundary = 1 << 15,
+    IsSourceBlankLineSeparator = 1 << 16,
 }
 
 internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSurfaceFlags Flags)
@@ -39,7 +40,8 @@ internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSur
         | OpenCodeRenderedSurfaceFlags.HasLinkBudgetOverflow
         | OpenCodeRenderedSurfaceFlags.IsUnknownBlockFallback
         | OpenCodeRenderedSurfaceFlags.IsUnknownInlineFallback
-        | OpenCodeRenderedSurfaceFlags.RequiresListFidelityBoundary;
+        | OpenCodeRenderedSurfaceFlags.RequiresListFidelityBoundary
+        | OpenCodeRenderedSurfaceFlags.IsSourceBlankLineSeparator;
 
     public bool RendersAsOrdinaryTextLine => Has(OpenCodeRenderedSurfaceFlags.RendersAsOrdinaryTextLine);
 
@@ -72,6 +74,8 @@ internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSur
     public bool IsUnknownInlineFallback => Has(OpenCodeRenderedSurfaceFlags.IsUnknownInlineFallback);
 
     public bool RequiresListFidelityBoundary => Has(OpenCodeRenderedSurfaceFlags.RequiresListFidelityBoundary);
+
+    public bool IsSourceBlankLineSeparator => Has(OpenCodeRenderedSurfaceFlags.IsSourceBlankLineSeparator);
 
     public bool CanJoinSelectionIsland => RendersAsOrdinaryTextLine && (Flags & BoundaryFlags) == 0;
 
@@ -133,6 +137,13 @@ internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSur
             | OpenCodeRenderedSurfaceFlags.RequiresListFidelityBoundary);
     }
 
+    public static OpenCodeRenderedSurfaceFacts SourceBlankLineSeparator()
+    {
+        return new OpenCodeRenderedSurfaceFacts(
+            OpenCodeRenderedSurfaceFlags.RendersAsOrdinaryTextLine
+            | OpenCodeRenderedSurfaceFlags.IsSourceBlankLineSeparator);
+    }
+
     public static OpenCodeRenderedSurfaceFacts FromLegacyKind(OpenCodeTextBlockKind kind, IReadOnlyList<OpenCodeExternalTargetViewItem> links, bool isSimpleFlatListItem)
     {
         return kind switch
@@ -144,6 +155,7 @@ internal readonly record struct OpenCodeRenderedSurfaceFacts(OpenCodeRenderedSur
             OpenCodeTextBlockKind.HorizontalRule => VisualChrome(),
             OpenCodeTextBlockKind.Table => TableSurface(),
             OpenCodeTextBlockKind.SelectableProseIsland => OrdinaryText(),
+            OpenCodeTextBlockKind.SourceBlankLineSeparator => SourceBlankLineSeparator(),
             _ => VisualChrome(),
         };
     }

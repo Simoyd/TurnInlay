@@ -34,7 +34,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
     IReadOnlyList<OpenCodeExternalTargetSpec> Links,
     OpenCodeRenderedSurfaceFacts SurfaceFacts,
     OpenCodeRichTextLineSpec? RichLine = null,
-    bool IsSimpleFlatListItem = false)
+    bool IsSimpleFlatListItem = false,
+    bool SourceBlankLineBefore = false)
 {
     public OpenCodeTextBlockViewItem Bind(string messageId)
     {
@@ -50,7 +51,8 @@ internal sealed record OpenCodeMarkdownBlockSpec(
             Links.Select(link => link.Bind(messageId)).ToArray(),
             RichLine?.Bind(messageId),
             surfaceFacts: SurfaceFacts,
-            isSimpleFlatListItem: IsSimpleFlatListItem);
+            isSimpleFlatListItem: IsSimpleFlatListItem,
+            sourceBlankLineBefore: SourceBlankLineBefore);
     }
 
     public static OpenCodeMarkdownBlockSpec CreateParagraph(
@@ -229,9 +231,17 @@ internal static class OpenCodeMarkdownRenderer
         }
 
         var blocks = new List<OpenCodeMarkdownBlockSpec>();
+        Block? previousSourceBlock = null;
         foreach (var block in document)
         {
-            AppendBlocks(blocks, ConvertBlock(block, nesting: 0));
+            var converted = ConvertBlock(block, nesting: 0, normalized);
+            if (previousSourceBlock is not null && HasExplicitBlankSourceLineBetween(normalized, previousSourceBlock, block))
+            {
+                converted = MarkFirstRenderableBlockWithSourceBlankLine(converted);
+            }
+
+            AppendBlocks(blocks, converted);
+            previousSourceBlock = block;
             if (blocks.Count > MaxRenderedBlocks)
             {
                 return CreatePlainFallback(normalized, OpenCodeRenderedSurfaceFlags.IsRenderedBlockBudgetFallback);
@@ -245,7 +255,7 @@ internal static class OpenCodeMarkdownRenderer
     {
         foreach (var block in blocks)
         {
-            if (block.Kind == OpenCodeTextBlockKind.Paragraph && string.IsNullOrWhiteSpace(block.Text) && block.Links.Count == 0)
+            if (IsDiscardableEmptyParagraph(block))
             {
                 continue;
             }
@@ -254,7 +264,72 @@ internal static class OpenCodeMarkdownRenderer
         }
     }
 
-    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> ConvertBlock(Block block, int nesting)
+    private static bool IsDiscardableEmptyParagraph(OpenCodeMarkdownBlockSpec block)
+    {
+        return block.Kind == OpenCodeTextBlockKind.Paragraph && string.IsNullOrWhiteSpace(block.Text) && block.Links.Count == 0;
+    }
+
+    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> MarkFirstRenderableBlockWithSourceBlankLine(
+        IEnumerable<OpenCodeMarkdownBlockSpec> blocks,
+        bool sourceBlankLineBefore = true)
+    {
+        var result = blocks.ToArray();
+        if (!sourceBlankLineBefore)
+        {
+            return result;
+        }
+
+        for (var index = 0; index < result.Length; index++)
+        {
+            if (IsDiscardableEmptyParagraph(result[index]))
+            {
+                continue;
+            }
+
+            result[index] = result[index] with { SourceBlankLineBefore = true };
+            break;
+        }
+
+        return result;
+    }
+
+    private static bool HasExplicitBlankSourceLineBetween(string source, Block previous, Block current)
+    {
+        var currentStart = current.Span.Start;
+        var previousStart = previous.Span.Start;
+        if (previousStart < 0 || currentStart < 0 || currentStart > source.Length)
+        {
+            return false;
+        }
+
+        var lowerBound = Math.Clamp(previousStart, 0, source.Length);
+        var newlineCount = 0;
+        for (var index = Math.Clamp(currentStart, 0, source.Length) - 1; index >= lowerBound; index--)
+        {
+            var character = source[index];
+            if (character == '\n')
+            {
+                newlineCount++;
+                if (newlineCount >= 2)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (character is ' ' or '\t')
+            {
+                continue;
+            }
+
+            break;
+        }
+
+        return false;
+    }
+
+    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> ConvertBlock(Block block, int nesting, string source)
     {
         switch (block)
         {
@@ -297,10 +372,10 @@ internal static class OpenCodeMarkdownRenderer
                 return [OpenCodeMarkdownBlockSpec.CreateHorizontalRule()];
 
             case QuoteBlock quote:
-                return [RenderQuote(quote)];
+                return [RenderQuote(quote, source)];
 
             case ListBlock list:
-                return RenderList(list, nesting);
+                return RenderList(list, nesting, source);
 
             case Table table:
                 return [RenderTable(table)];
@@ -324,15 +399,21 @@ internal static class OpenCodeMarkdownRenderer
         }
     }
 
-    private static OpenCodeMarkdownBlockSpec RenderQuote(QuoteBlock quote)
+    private static OpenCodeMarkdownBlockSpec RenderQuote(QuoteBlock quote, string source)
     {
         var lines = new List<string>();
         var links = new List<OpenCodeExternalTargetSpec>();
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Block? previousChild = null;
 
         foreach (var child in quote)
         {
-            foreach (var block in ConvertBlock(child, nesting: 0))
+            if (previousChild is not null && HasExplicitBlankSourceLineBetween(source, previousChild, child))
+            {
+                lines.Add(string.Empty);
+            }
+
+            foreach (var block in ConvertBlock(child, nesting: 0, source))
             {
                 var text = block.DetailTextForQuote();
                 if (!string.IsNullOrWhiteSpace(text))
@@ -348,6 +429,8 @@ internal static class OpenCodeMarkdownRenderer
                     }
                 }
             }
+
+            previousChild = child;
         }
 
         var quoteText = string.Join(Environment.NewLine, lines).Trim();
@@ -355,7 +438,7 @@ internal static class OpenCodeMarkdownRenderer
         return OpenCodeMarkdownBlockSpec.CreateQuote(quoteText, links);
     }
 
-    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> RenderList(ListBlock list, int nesting)
+    private static IReadOnlyList<OpenCodeMarkdownBlockSpec> RenderList(ListBlock list, int nesting, string source)
     {
         var blocks = new List<OpenCodeMarkdownBlockSpec>();
         var orderedStart = 1;
@@ -365,8 +448,10 @@ internal static class OpenCodeMarkdownRenderer
         }
 
         var index = 0;
+        ListItemBlock? previousItem = null;
         foreach (var item in list.OfType<ListItemBlock>())
         {
+            var itemBlocks = new List<OpenCodeMarkdownBlockSpec>();
             var marker = list.IsOrdered ? $"{orderedStart + index}." : "•";
             var children = item.ToArray();
             var paragraph = children.OfType<ParagraphBlock>().FirstOrDefault();
@@ -383,7 +468,7 @@ internal static class OpenCodeMarkdownRenderer
             var isSimpleFlatListItem = nesting == 0 && paragraph is not null && !hasAdditionalNonListBlocks;
             var markerPrefix = CreateListMarkerPrefix(marker, nesting);
 
-            blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(
+            itemBlocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(
                 markerPrefix,
                 inline.Text,
                 inline.Links,
@@ -397,6 +482,7 @@ internal static class OpenCodeMarkdownRenderer
                     OpenCodeRichTextListContinuationKind.Marker,
                     markerPrefix)));
 
+            Block? previousChild = primaryBlock;
             foreach (var child in children)
             {
                 if (ReferenceEquals(child, primaryBlock))
@@ -404,16 +490,31 @@ internal static class OpenCodeMarkdownRenderer
                     continue;
                 }
 
+                var hasSourceBlankLineBefore = previousChild is not null && HasExplicitBlankSourceLineBetween(source, previousChild, child);
                 if (child is ListBlock childList)
                 {
-                    blocks.AddRange(RenderList(childList, nesting + 1));
+                    itemBlocks.AddRange(MarkFirstRenderableBlockWithSourceBlankLine(RenderList(childList, nesting + 1, source), hasSourceBlankLineBefore));
+                    previousChild = child;
                     continue;
                 }
 
-                AppendBlocks(blocks, ConvertBlock(child, nesting).Select(block => CreateListContinuationBlock(block, nesting, marker.Length)));
+                AppendBlocks(
+                    itemBlocks,
+                    MarkFirstRenderableBlockWithSourceBlankLine(
+                        ConvertBlock(child, nesting, source).Select(block => CreateListContinuationBlock(block, nesting, marker.Length)).ToArray(),
+                        hasSourceBlankLineBefore));
+                previousChild = child;
             }
 
+            if (previousItem is not null && HasExplicitBlankSourceLineBetween(source, previousItem, item))
+            {
+                itemBlocks = MarkFirstRenderableBlockWithSourceBlankLine(itemBlocks).ToList();
+            }
+
+            blocks.AddRange(itemBlocks);
+
             index++;
+            previousItem = item;
         }
 
         return blocks;

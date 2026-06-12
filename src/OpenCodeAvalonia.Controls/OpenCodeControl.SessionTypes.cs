@@ -47,6 +47,19 @@ public partial class OpenCodeControl
         public bool HandledByHostBridge { get; }
     }
 
+    public sealed class OpenCodePendingInteractionStateChangedEventArgs : EventArgs
+    {
+        public OpenCodePendingInteractionStateChangedEventArgs(bool hasPendingApprovalRequest, bool hasPendingQuestionRequest)
+        {
+            HasPendingApprovalRequest = hasPendingApprovalRequest;
+            HasPendingQuestionRequest = hasPendingQuestionRequest;
+        }
+
+        public bool HasPendingApprovalRequest { get; }
+
+        public bool HasPendingQuestionRequest { get; }
+    }
+
     public sealed class OpenCodeExternalOpenRequestedEventArgs : EventArgs
     {
         public OpenCodeExternalOpenRequestedEventArgs(OpenCodeExternalOpenRequest request, bool handledByHostBridge = false)
@@ -118,6 +131,16 @@ public partial class OpenCodeControl
         }
 
         public string Message { get; }
+    }
+
+    public sealed class OpenCodeUnreadOperatorInputStateChangedEventArgs : EventArgs
+    {
+        public OpenCodeUnreadOperatorInputStateChangedEventArgs(bool hasUnreadOperatorInput)
+        {
+            HasUnreadOperatorInput = hasUnreadOperatorInput;
+        }
+
+        public bool HasUnreadOperatorInput { get; }
     }
 
 #pragma warning disable CS0067

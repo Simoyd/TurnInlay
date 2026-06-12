@@ -92,7 +92,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeRoutedPendingInteractionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -166,7 +166,13 @@ console.log("markdown");
 
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
 
+        public OpenCodeApprovalDecision? LastRoutedApprovalDecision { get; private set; }
+
         public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
+
+        public OpenCodeQuestionResponse? LastRoutedQuestionResponse { get; private set; }
+
+        public string? LastRoutedQuestionRejectRequestId { get; private set; }
 
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
@@ -239,6 +245,14 @@ console.log("markdown");
         public TaskCompletionSource<bool>? LoadApprovalHistoryStarted { get; set; }
 
         public TaskCompletionSource<IReadOnlyList<OpenCodeApprovalHistoryRecord>>? LoadApprovalHistoryRelease { get; set; }
+
+        public OpenCodeApprovalRequest? RoutedChildApproval { get; private set; }
+
+        public OpenCodeQuestionRequest? RoutedChildQuestion { get; private set; }
+
+        public OpenCodeApprovalRequest? RoutedPendingApproval => RoutedChildApproval;
+
+        public OpenCodeQuestionRequest? RoutedPendingQuestion => RoutedChildQuestion;
 
         public static FakeSession CreateBaseline()
         {
@@ -923,6 +937,88 @@ var value = {index};
             };
         }
 
+        public static FakeSession CreateWithRoutedChildApproval(string parentSessionId, string childSessionId, string requestId)
+        {
+            var session = CreateReady(parentSessionId);
+            session.RoutedChildApproval = new OpenCodeApprovalRequest(
+                requestId,
+                childSessionId,
+                "edit",
+                ["src/**"],
+                "call-child",
+                "msg-child",
+                new Dictionary<string, string>());
+            session.State = OpenCodeSessionState.WaitingForApproval;
+            session.StatusText = "Waiting for approval";
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsApprovalHandling = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            return session;
+        }
+
+        public static FakeSession CreateWithRoutedChildQuestion(string parentSessionId, string childSessionId, string requestId)
+        {
+            var session = CreateReady(parentSessionId);
+            session.RoutedChildQuestion = new OpenCodeQuestionRequest(
+                requestId,
+                childSessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-child-question",
+                "msg-child-question");
+            session.State = OpenCodeSessionState.WaitingForApproval;
+            session.StatusText = "Waiting for input";
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsApprovalHandling = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            return session;
+        }
+
+        public static FakeSession CreateWithQuestionAndRoutedChildApproval(string parentSessionId, string childSessionId, string questionRequestId, string approvalRequestId)
+        {
+            var session = CreateWithQuestion(parentSessionId, questionRequestId);
+            session.RoutedChildApproval = new OpenCodeApprovalRequest(
+                approvalRequestId,
+                childSessionId,
+                "edit",
+                ["src/**"],
+                "call-child",
+                "msg-child",
+                new Dictionary<string, string>());
+            return session;
+        }
+
+        public static FakeSession CreateWithApprovalAndRoutedChildQuestion(string parentSessionId, string childSessionId, string approvalRequestId, string questionRequestId)
+        {
+            var session = CreateWithApproval(parentSessionId, approvalRequestId);
+            session.RoutedChildQuestion = new OpenCodeQuestionRequest(
+                questionRequestId,
+                childSessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-child-question",
+                "msg-child-question");
+            return session;
+        }
+
         public ValueTask DisposeAsync()
         {
             DisposeAsyncCallCount++;
@@ -1390,6 +1486,16 @@ var value = {index};
             return Task.CompletedTask;
         }
 
+        public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            LastRoutedApprovalDecision = decision;
+            RoutedChildApproval = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            return Task.CompletedTask;
+        }
+
         public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
         {
             LoadApprovalHistoryStarted?.TrySetResult(true);
@@ -1440,9 +1546,25 @@ var value = {index};
             return Task.CompletedTask;
         }
 
+        public Task RespondToRoutedQuestionAsync(OpenCodeQuestionRequest request, OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+        {
+            LastRoutedQuestionResponse = response;
+            RoutedChildQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
         {
             PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            LastRoutedQuestionRejectRequestId = request.RequestId;
+            RoutedChildQuestion = null;
             RaiseChanged(OpenCodeSessionChangeKind.Question);
             return Task.CompletedTask;
         }
@@ -1633,6 +1755,16 @@ var value = {index};
         Assert.Equal(expectedAnchor.MessageId, currentAnchor!.Value.MessageId);
         Assert.InRange(Math.Abs(currentAnchor.Value.Y - expectedAnchor.Y), 0, tolerance);
         Assert.InRange(Math.Abs(currentState.OffsetY - expectedState.OffsetY), 0, tolerance);
+        Assert.False(IsAtScrollBottom(scrollViewer));
+    }
+
+    private static void AssertOffBottomCenterAnchorPreserved(OpenCodeControl control, ScrollViewer scrollViewer, MessageAnchor expectedAnchor, ScrollState expectedState, int messageTolerance)
+    {
+        var currentState = ReadScrollState(scrollViewer);
+        var currentAnchor = GetCenterVisibleMessageAnchor(control, scrollViewer);
+        Assert.NotNull(currentAnchor);
+        Assert.True(AreWithinLongMessageIds(expectedAnchor.MessageId, currentAnchor!.Value.MessageId, messageTolerance), $"Expected center anchor to stay within {messageTolerance} row(s). Before={expectedAnchor.MessageId}, After={currentAnchor.Value.MessageId}");
+        Assert.InRange(Math.Abs(currentState.OffsetY - expectedState.OffsetY), 0, Math.Max(20, scrollViewer.Viewport.Height * 0.25));
         Assert.False(IsAtScrollBottom(scrollViewer));
     }
 
@@ -2236,12 +2368,27 @@ var value = {index};
         return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-huge-");
     }
 
+    private static bool AreWithinHugeMessageIds(string expected, string actual, int tolerance)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, "msg-huge-", tolerance);
+    }
+
+    private static bool AreWithinLongMessageIds(string expected, string actual, int tolerance)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, "msg-long-", tolerance);
+    }
+
     private static bool AreSameOrAdjacentVariableMessageIds(string expected, string actual)
     {
         return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-variable-");
     }
 
     private static bool AreSameOrAdjacentIndexedMessageIds(string expected, string actual, string prefix)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, prefix, tolerance: 1);
+    }
+
+    private static bool AreWithinIndexedMessageIds(string expected, string actual, string prefix, int tolerance)
     {
         if (string.Equals(expected, actual, StringComparison.Ordinal))
         {
@@ -2255,7 +2402,7 @@ var value = {index};
 
         return int.TryParse(expected[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var expectedIndex)
             && int.TryParse(actual[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var actualIndex)
-            && Math.Abs(expectedIndex - actualIndex) <= 1;
+            && Math.Abs(expectedIndex - actualIndex) <= tolerance;
     }
 
     private static string ReadFirstStringSegment(object instance, string propertyName)

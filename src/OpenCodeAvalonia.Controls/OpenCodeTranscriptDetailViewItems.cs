@@ -475,6 +475,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 {
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
+    private OpenCodeSessionReference? _childSessionNavigationTarget;
 
     public OpenCodeToolDetailViewItem(
         string messageId,
@@ -606,6 +607,32 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public string AutomationHelpText => HasTodoDetails
         ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
         : "Press Enter or Space to show or hide original tool details.";
+
+    public OpenCodeSessionReference? ChildSessionNavigationTarget => _childSessionNavigationTarget;
+
+    public bool CanOpenChildSession => ChildSessionNavigationTarget is not null;
+
+    public string ChildSessionNavigationAutomationName => CanOpenChildSession
+        ? "Open child session"
+        : "Child session unavailable";
+
+    public string ChildSessionNavigationHelpText => CanOpenChildSession
+        ? "Opens the child session for this task."
+        : string.Empty;
+
+    public void SetChildSessionNavigationTarget(OpenCodeSessionReference? target)
+    {
+        if (Equals(_childSessionNavigationTarget, target))
+        {
+            return;
+        }
+
+        _childSessionNavigationTarget = target;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChildSessionNavigationTarget)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenChildSession)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChildSessionNavigationAutomationName)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChildSessionNavigationHelpText)));
+    }
 
     public static OpenCodeToolDetailViewItem Create(
         OpenCodeToolMessagePart part,

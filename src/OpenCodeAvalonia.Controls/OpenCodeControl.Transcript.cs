@@ -96,11 +96,20 @@ public partial class OpenCodeControl
     private bool TryOpenMessageContextMenuFromSelectableText(SelectableTextBlock selectableText, ContextRequestedEventArgs e)
     {
         if (selectableText is SelectableRichProseText richText
-            && e.TryGetPosition(richText, out var point)
-            && richText.IsPointOverLink(point))
+            && e.TryGetPosition(richText, out var point))
         {
-            CloseTranscriptContextMenusExcept(richText.ContextMenu);
-            return false;
+            if (richText.IsPointOverSourceGap(point))
+            {
+                CloseTranscriptContextMenusExcept(null);
+                e.Handled = true;
+                return true;
+            }
+
+            if (richText.IsPointOverLink(point))
+            {
+                CloseTranscriptContextMenusExcept(richText.ContextMenu);
+                return false;
+            }
         }
 
         var opened = TryOpenMessageContextMenuFromSelectableText(selectableText);

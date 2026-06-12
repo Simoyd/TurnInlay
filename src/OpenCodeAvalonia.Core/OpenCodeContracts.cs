@@ -978,6 +978,28 @@ public interface IOpenCodeApprovalHistorySession
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeRoutedPendingInteractionSession
+{
+    OpenCodeApprovalRequest? RoutedPendingApproval { get; }
+
+    OpenCodeQuestionRequest? RoutedPendingQuestion { get; }
+
+    Task RespondToRoutedApprovalAsync(
+        OpenCodeApprovalRequest request,
+        OpenCodeApprovalDecision decision,
+        CancellationToken cancellationToken = default);
+
+    Task RespondToRoutedQuestionAsync(
+        OpenCodeQuestionRequest request,
+        OpenCodeQuestionResponse response,
+        CancellationToken cancellationToken = default);
+
+    Task RejectRoutedQuestionAsync(
+        OpenCodeQuestionRequest request,
+        CancellationToken cancellationToken = default);
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodePromptSubmissionSession
 {
     Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);

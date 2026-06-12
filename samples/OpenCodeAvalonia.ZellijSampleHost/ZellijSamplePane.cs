@@ -56,6 +56,8 @@ public sealed class ZellijSamplePane
 
     public string Title { get; }
 
+    public string? CustomTitleOverride { get; set; }
+
     public string? WorkspaceOverride { get; set; }
 
     public ZellijSampleWorkspaceReference? WorkspaceOverrideReference { get; set; }
@@ -96,6 +98,8 @@ public sealed class ZellijSamplePane
 
     public bool HasRaisedError { get; set; }
 
+    public bool HasUnreadOperatorInput { get; set; }
+
     public string? LastRaisedErrorMessage { get; set; }
 
     public bool ObservedActiveSessionInCurrentRun { get; set; }
@@ -124,11 +128,19 @@ public sealed class ZellijSamplePane
 
     public long? SubagentActivationOrdinal { get; set; }
 
+    internal bool IsControlledSubagentNavigationPane { get; set; }
+
+    internal string? ControlledSubagentSourcePaneId { get; set; }
+
+    internal bool AllowsControlledSubagentNavigationReclassification { get; set; }
+
     public bool IsSubagentSlot => !string.IsNullOrWhiteSpace(SubagentSourcePaneId) && SubagentSlotIndex is not null;
 
     internal Button? CurrentCloseButton { get; set; }
 
     internal Button? CurrentWorkspaceButton { get; set; }
+
+    internal Button? CurrentRenameButton { get; set; }
 
     internal Button? CurrentSubagentPanelsButton { get; set; }
 

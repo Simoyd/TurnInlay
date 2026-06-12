@@ -27,6 +27,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     private readonly DebugHostDiagnosticsSettings _settings;
     private readonly Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> _captureAsync;
     private readonly Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>> _captureWindowsAsync;
+    private readonly Func<string, int, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>> _captureTaskTruthAsync;
     private readonly Action<string> _log;
     private readonly string _locatorPath;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -38,11 +39,13 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> captureAsync,
         Action<string> log,
         Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>>? captureWindowsAsync = null,
+        Func<string, int, CancellationToken, Task<OpenCodeTaskTruthDiagnosticSnapshot>>? captureTaskTruthAsync = null,
         string? locatorPath = null)
     {
         _settings = settings;
         _captureAsync = captureAsync;
         _captureWindowsAsync = captureWindowsAsync ?? (_ => Task.FromResult(DebugHostDiagnosticWindowsSnapshot.Empty));
+        _captureTaskTruthAsync = captureTaskTruthAsync ?? ((_, _, _) => Task.FromResult(CreateUnavailableTaskTruthSnapshot()));
         _log = log;
         _locatorPath = string.IsNullOrWhiteSpace(locatorPath) ? GetLocatorPath() : locatorPath;
         Token = string.IsNullOrWhiteSpace(settings.Token) ? GenerateToken() : settings.Token.Trim();
@@ -95,6 +98,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             WriteLocatorFile(configuredPort, port, fallbackUsed, DateTimeOffset.UtcNow);
             _log($"debug-only read-only diagnostics HTTP enabled on loopback at {Endpoint}; bearer token: {Token}");
             _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&includePaths=false&includeRawPayload=false&historyLimit=300'");
+            _log($"task-truth diagnostics example (no text/raw IDs): Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/task-truth/latest'");
             await Task.CompletedTask;
             return;
         }
@@ -173,6 +177,8 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             new Uri(endpoint, "debug/health").ToString(),
             new Uri(endpoint, "debug/diagnostic-snapshot").ToString(),
             new Uri(endpoint, "debug/diagnostic-windows/latest").ToString(),
+            new Uri(endpoint, "debug/task-truth/latest").ToString(),
+            new Uri(endpoint, "debug/task-truth/export").ToString(),
             string.IsNullOrWhiteSpace(_settings.Token) ? "generated-per-process" : "provided",
             Token,
             configuredPort,
@@ -253,6 +259,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         try
         {
+            SetNoStore(context.Response);
             if (!string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.MethodNotAllowed;
@@ -279,21 +286,31 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             }
 
             context.Response.StatusCode = StatusCodes.Ok;
-            context.Response.Headers["Cache-Control"] = "no-store";
+            SetNoStore(context.Response);
             context.Response.ContentType = "application/json; charset=utf-8";
             await JsonSerializer.SerializeAsync(context.Response.OutputStream, payload, JsonOptions, cancellationToken).ConfigureAwait(false);
             context.Response.Close();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _log($"diagnostics HTTP request failed: {ex.Message}");
+            var taskTruthRequest = IsTaskTruthPath(context.Request.Url?.AbsolutePath ?? string.Empty);
+            var safeError = taskTruthRequest ? "task-truth diagnostic capture failed" : ex.Message;
+            _log(taskTruthRequest
+                ? $"diagnostics HTTP task-truth request failed: exception={ex.GetType().Name}"
+                : $"diagnostics HTTP request failed: {ex.Message}");
             if (context.Response.OutputStream.CanWrite)
             {
                 context.Response.StatusCode = StatusCodes.InternalServerError;
-                await JsonSerializer.SerializeAsync(context.Response.OutputStream, new { error = ex.Message }, JsonOptions, cancellationToken).ConfigureAwait(false);
+                SetNoStore(context.Response);
+                await JsonSerializer.SerializeAsync(context.Response.OutputStream, new { error = safeError }, JsonOptions, cancellationToken).ConfigureAwait(false);
                 context.Response.Close();
             }
         }
+    }
+
+    private static void SetNoStore(HttpListenerResponse response)
+    {
+        response.Headers["Cache-Control"] = "no-store";
     }
 
     private bool IsAuthorized(HttpListenerRequest request)
@@ -323,6 +340,12 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 
     private async Task<object?> SelectPayloadAsync(DebugHostDiagnosticsRequest request, CancellationToken cancellationToken)
     {
+        if (IsTaskTruthPath(request.Path))
+        {
+            var trigger = string.Equals(request.Path, "/debug/task-truth/export", StringComparison.Ordinal) ? "export" : "latest";
+            return await _captureTaskTruthAsync(trigger, request.HistoryLimit, cancellationToken).ConfigureAwait(false);
+        }
+
         if (IsDiagnosticWindowPath(request.Path))
         {
             var windows = await _captureWindowsAsync(cancellationToken).ConfigureAwait(false);
@@ -331,6 +354,12 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 
         var snapshot = await _captureAsync(request, cancellationToken).ConfigureAwait(false);
         return SelectPayload(request.Path, snapshot);
+    }
+
+    private static bool IsTaskTruthPath(string path)
+    {
+        return string.Equals(path, "/debug/task-truth/latest", StringComparison.Ordinal)
+               || string.Equals(path, "/debug/task-truth/export", StringComparison.Ordinal);
     }
 
     private static bool IsDiagnosticWindowPath(string path)
@@ -747,6 +776,30 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         RandomNumberGenerator.Fill(bytes);
         return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
+
+    private static OpenCodeTaskTruthDiagnosticSnapshot CreateUnavailableTaskTruthSnapshot()
+    {
+        var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
+        return new OpenCodeTaskTruthDiagnosticSnapshot(
+            new OpenCodeTaskTruthDiagnosticEnvelope(
+                "opencode-avalonia.task-truth.v1",
+                tokens.Get("capture", Guid.NewGuid().ToString("N"))!,
+                DateTimeOffset.UtcNow,
+                "latest",
+                "debug-host.task-truth.unavailable",
+                new OpenCodeTaskTruthRedaction(false, false, false, false, "pass-scoped-opaque-tokens", false),
+                0,
+                new OpenCodeTaskTruthWatermarks(0, 0, 0, 0, 0, 0, 0, 0),
+                new OpenCodeTaskTruthRuntimeProvenance(false, "unavailable", "unavailable", "No task-truth capture delegate is configured.")),
+            new OpenCodeTaskTruthHostSessionContext(null, "Unavailable", false, false, false, false, 0, 0, 0, 0, 0, 0, 0),
+            new OpenCodeTaskTruthRuntimeSourceFacts(Array.Empty<OpenCodeTaskTruthToolPartFact>(), Array.Empty<OpenCodeTaskTruthToolActivityFact>(), Array.Empty<OpenCodeTaskTruthCapabilityChildFact>()),
+            new OpenCodeTaskTruthRuntimeLifecycleFacts(Array.Empty<OpenCodeTaskTruthLifecycleCandidate>(), Array.Empty<OpenCodeTaskTruthCandidateGroup>()),
+            new OpenCodeTaskTruthControlProjectionFacts(Array.Empty<OpenCodeTaskTruthProjectionDecision>(), Array.Empty<OpenCodeTaskTruthCandidateGroup>(), Array.Empty<OpenCodeTaskTruthPublishedTaskFact>()),
+            new OpenCodeTaskTruthViewProjectionFacts(Array.Empty<OpenCodeTaskTruthActiveChipFact>(), Array.Empty<OpenCodeTaskTruthTaskDetailFact>()),
+            Array.Empty<OpenCodeTaskTruthJoinRow>(),
+            Array.Empty<OpenCodeTaskTruthMetadataTransitionFact>(),
+            ["task-truth capture delegate unavailable"]);
+    }
 }
 
 internal sealed record DebugHostDiagnosticsStartupFailure(
@@ -764,6 +817,8 @@ internal sealed record DebugHostDiagnosticsLocator(
     string HealthUrl,
     string SnapshotUrl,
     string DiagnosticWindowsLatestUrl,
+    string TaskTruthLatestUrl,
+    string TaskTruthExportUrl,
     string TokenMode,
     string Token,
     int ConfiguredPort,

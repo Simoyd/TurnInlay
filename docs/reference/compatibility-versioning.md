@@ -8,6 +8,7 @@ OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only.
 - The normal supported integration path is the black-box `OpenCodeControl` with built-in runtime startup.
 - `OpenCodeControl.StartupMode`, `OpenCodeControlStartupMode`, `WorkspacePath`, and the narrow reusable `OpenCodeWorkspaceSelector` control are new pre-release public API in this slice. `Automatic` is the default and `HostManaged` is the compatibility path for hosts that already own startup choreography.
 - Public control properties, methods, events, and core contracts are pre-release and may still change before a stable package release.
+- Until a stable release, current repo decision, active plan, or explicit human instruction locks a surface, repo-owned public API shape alone is not a compatibility promise; current-scope changes should update affected callers, docs, and tests and be called out clearly.
 - Compatibility-sensitive removals should be made before a stable `1.0` package; after that, use SemVer and prefer additive optional contracts.
 - Unbacked public placeholders should be trimmed before stable package claims rather than preserved as compatibility debt.
 - The public `Session` property, `SessionProperty`, `StageContextAsync`, base/optional `IOpenCode*Session` contracts including `IOpenCodeApprovalHistorySession`, staged-context and approval-history models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` constructors are advanced preview escape hatches marked `EditorBrowsable(Advanced)`, not a hardened third-party adapter framework.

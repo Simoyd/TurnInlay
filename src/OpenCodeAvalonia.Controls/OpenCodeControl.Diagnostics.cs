@@ -56,6 +56,28 @@ public partial class OpenCodeControl
         });
     }
 
+    internal async Task<OpenCodeTaskTruthDiagnosticSnapshot> ExportTaskTruthDiagnosticsAsync(
+        OpenCodeTaskTruthDiagnosticCaptureContext context,
+        CancellationToken cancellationToken = default)
+    {
+        return await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var session = _activeSession ?? EmptySessionInstance;
+            var childTaskLifecycles = session is IOpenCodeChildTaskLifecycleSession lifecycleSession
+                ? lifecycleSession.ChildTaskLifecycles
+                : Array.Empty<OpenCodeChildTaskLifecycle>();
+            var viewProjection = _viewModel.ExportTaskTruthViewProjectionDiagnostics(context.Tokens);
+            return OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
+                session,
+                childTaskLifecycles,
+                _lastPublishedSessionBoundTasks,
+                viewProjection,
+                context,
+                _syncDiagnosticSequence);
+        });
+    }
+
     private IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> ExportControlSyncDiagnostics(int historyLimit)
     {
         historyLimit = Math.Clamp(historyLimit, 0, 1000);

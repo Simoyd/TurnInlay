@@ -114,6 +114,42 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
+  <Style Selector="Button.ocaChrome.toolActivityChipButton">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlToolBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource OpenCodeControlToolStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource OpenCodeControlPillCornerRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlChipPadding}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.ocaChrome.toolActivityChipButton:pointerover">
+    <Setter Property="Background" Value="{StaticResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource OpenCodeControlStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.taskProgressPanel">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlTaskProgressCornerRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlTaskProgressPadding}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.ocaChrome.taskProgressPanel:pointerover">
+    <Setter Property="Background" Value="{StaticResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource OpenCodeControlStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.taskProgressPanel:pressed">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlAccentPressedBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.taskProgressPanel:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlAccentBrush}" />
+  </Style>
   <Style Selector="Button.ocaChrome.toolDetailToggle">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />

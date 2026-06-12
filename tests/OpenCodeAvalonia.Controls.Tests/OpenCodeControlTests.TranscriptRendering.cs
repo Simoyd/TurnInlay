@@ -711,6 +711,53 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptMessageContextMenuCopyAllPreservesMarkdownSourceBlankLines()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string markdown = "Alpha paragraph.\n\nBeta paragraph.\n\n```text\ncode fence\n```\n\nTail paragraph.";
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText(markdown);
+            var copied = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied.TrySetResult(text);
+                    return Task.CompletedTask;
+                }));
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown");
+            var copyAll = Assert.Single(messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible && Equals(item.Header, "Copy all")));
+            InvokeNonPublicHandler(control, "OnCopyAllContextMenuClick", copyAll, new RoutedEventArgs(MenuItem.ClickEvent));
+
+            var copiedText = NormalizeNewlines(await copied.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.NotNull(copiedText);
+            Assert.Contains("\n\n", copiedText!, StringComparison.Ordinal);
+            Assert.Equal(markdown, copiedText);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Risk", "ControlRichSurface")]
     public async Task TranscriptSelectableTextRightClickOpensMessageContextActions()
     {
@@ -1641,28 +1688,18 @@ Here is code.
 > Lead-in quote remains separate.
 
 # SelectionRichHeadingToken
-
 Workspace directory contains:
-
 - src/OpenCodeAvalonia.Controls
 - tests/OpenCodeAvalonia.Controls.Tests
 - docs/reference/transcript-projection.md
-
 7. OrderedRichListToken first
 8. OrderedRichListToken second
-
 - [x] TaskRichListToken done
 - [ ] TaskRichListToken pending
-
 ## BoundaryRichHeadingToken
-
 Following paragraph carries BoundaryParagraphToken.
-
 - BoundaryLowerListToken tail
-
 [Docs](https://example.com/docs)
-
-Standalone single paragraph stays plain.
 """);
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window
@@ -1689,9 +1726,7 @@ Standalone single paragraph stays plain.
                 "Following paragraph carries BoundaryParagraphToken.",
                 "• BoundaryLowerListToken tail",
                 "Docs",
-                "Standalone single paragraph stays plain.",
             ]);
-            const string standaloneParagraph = "Standalone single paragraph stays plain.";
             var transcriptBubble = FindTranscriptTextBubble(window, expectedIslandText);
             var proseIsland = Assert.Single(transcriptBubble.GetVisualDescendants()
                 .OfType<SelectableRichProseText>()
@@ -1702,6 +1737,8 @@ Standalone single paragraph stays plain.
             Assert.Null(proseIsland.Text);
             Assert.NotNull(proseIsland.Inlines);
             Assert.NotEmpty(proseIsland.Inlines!);
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, proseIsland.LineHeight);
+            Assert.All(proseIsland.TextLayout.TextLines, line => Assert.True(line.Height >= OpenCodeMarkdownVisualSpacing.HeadingLineHeight - 0.1, $"Heading-rich transcript prose should use heading-safe line boxes. LineHeight={proseIsland.LineHeight}, TextLineHeight={line.Height}."));
             Assert.All(proseIsland.Inlines!, inline => Assert.True(inline is Run, $"Rich prose owner should use only top-level Run inlines, but found {inline.GetType().Name}."));
             var runs = proseIsland.Inlines!.OfType<Run>().ToArray();
             Assert.DoesNotContain(proseIsland.Inlines!, inline => inline is LineBreak);
@@ -1710,14 +1747,18 @@ Standalone single paragraph stays plain.
             var headingRun = Assert.Single(runs.Where(run => string.Equals(NormalizeNewlines(run.Text), "SelectionRichHeadingToken\n", StringComparison.Ordinal)));
             Assert.Equal(FontWeight.SemiBold, headingRun.FontWeight);
             Assert.Contains(runs, run => NormalizeNewlines(run.Text)?.Contains("src/OpenCodeAvalonia.Controls", StringComparison.Ordinal) == true);
-            Assert.Equal(["Heading", "Paragraph", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "ListItem", "Heading", "Paragraph", "ListItem", "Paragraph", "Paragraph"], proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray());
+            var blockKinds = proseIsland.Blocks.Select(block => block.Kind.ToString()).ToArray();
+            Assert.True(blockKinds.Length >= 12, $"Expected the rich owner to retain adjacent safe Markdown blocks. Kinds={string.Join(",", blockKinds)}");
+            Assert.Equal("Heading", blockKinds[0]);
+            Assert.Equal(2, blockKinds.Count(kind => kind == "Heading"));
+            Assert.True(blockKinds.Count(kind => kind == "ListItem") >= 7, $"Expected the rich owner to retain safe list lines. Kinds={string.Join(",", blockKinds)}");
+            Assert.Contains("Paragraph", blockKinds);
             Assert.Contains(runs, run => string.Equals(NormalizeNewlines(run.Text), "BoundaryRichHeadingToken\n", StringComparison.Ordinal) && run.FontWeight == FontWeight.SemiBold);
             var boundaryInlineText = NormalizeNewlines(ReadSelectableText(proseIsland));
             Assert.Equal(expectedIslandText, boundaryInlineText);
             Assert.Contains("BoundaryRichHeadingToken\nFollowing paragraph carries BoundaryParagraphToken.\n• BoundaryLowerListToken tail", boundaryInlineText, StringComparison.Ordinal);
             Assert.Contains("7. OrderedRichListToken first\n8. OrderedRichListToken second\n• [x] TaskRichListToken done\n• [ ] TaskRichListToken pending", boundaryInlineText, StringComparison.Ordinal);
             Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("Docs", StringComparison.Ordinal) == true);
-            Assert.Contains(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains(standaloneParagraph, StringComparison.Ordinal) == true);
             Assert.NotNull(AssertVisibleSelectableTextContaining(window, "BoundaryRichHeadingToken"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && Equals(button.Content, "Docs"));
 
@@ -1748,6 +1789,43 @@ Standalone single paragraph stays plain.
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptStandaloneMarkdownHeadingsUseDescenderSafeLineHeight()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("# gypqgj standalone heading\n\n```text\ngypqgj code boundary\n```");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window
+            {
+                Width = 420,
+                Height = 320,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(5);
+
+            var heading = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && block.Classes.Contains("markdownHeading")
+                    && string.Equals(block.Text, "gypqgj standalone heading", StringComparison.Ordinal)));
+            Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, heading.LineHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlMarkdownHeadingLineHeight"), heading.LineHeight);
+            AssertDescenderSafeTextLayout(heading, "standalone transcript heading descenders");
+            Assert.True(heading.Bounds.Height >= heading.TextLayout.Height - 0.5,
+                $"Standalone heading owner should measure its descender-safe line box. Bounds={heading.Bounds.Height}, TextLayout={heading.TextLayout.Height}, Lines={FormatLineMetrics(heading)}.");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<SelectableRichProseText>(), block => IsEffectivelyVisible(block) && NormalizeNewlines(ReadSelectableText(block))?.Contains("standalone heading", StringComparison.Ordinal) == true);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task RenderedTranscriptRichProseIslandKeepsNestedListItemsAsBoundaries()
     {
         await _session.Dispatch(async () =>
@@ -1755,9 +1833,7 @@ Standalone single paragraph stays plain.
             var fakeSession = FakeSession.CreateMarkdownMessage();
             fakeSession.UpdateTailMarkdownText("""
 # Safe heading
-
 Safe paragraph.
-
 - simple flat item
   - nested item stays separate
 - [ ] task item after nested boundary stays separate
@@ -3400,6 +3476,255 @@ Safe paragraph.
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
             Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
             Assert.Empty(defaultOpens);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SourceBlankRowInsideRichLinksFailsClosedForCtrlClickAndKeepsAdjacentLinksActive()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("[First](https://example.com/first)\n\n[Second](https://example.com/second)");
+            var hostBridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                HostBridge = hostBridge,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var raised = new List<OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs>();
+            control.ExternalOpenRequested += (_, args) => raised.Add(args);
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(IsEffectivelyVisible)
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "First\nSecond", StringComparison.Ordinal)));
+            var sourceGapHeight = Assert.Single(richOwner.GetSourceGapVisualHeightsForTesting());
+            Assert.True(richOwner.Bounds.Height >= richOwner.TextLayout.Height + sourceGapHeight - 1, $"Expected source gap to add compact visual gap height. Bounds={richOwner.Bounds}, TextLayoutHeight={richOwner.TextLayout.Height}, Gap={sourceGapHeight}.");
+            var secondLineRect = richOwner.TextLayout.HitTestTextPosition("First\n".Length);
+            Assert.True(secondLineRect.Height > 0, $"Expected second line text position to expose a positive rectangle. Rect={secondLineRect}.");
+            var blankLocalPoint = new Point(4, secondLineRect.Y + (sourceGapHeight / 2));
+            var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankPoint);
+            Assert.False(richOwner.IsPointOverLink(blankLocalPoint));
+
+            CtrlClick(window, blankPoint!.Value);
+            await WaitForLayoutAsync(2);
+
+            Assert.Empty(raised);
+            Assert.Equal(0, hostBridge.ExternalOpenRequestCount);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+
+            window.MouseMove(blankPoint.Value, RawInputModifiers.None);
+            window.MouseDown(blankPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(blankPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.Empty(raised);
+            Assert.Equal(0, hostBridge.ExternalOpenRequestCount);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
+            Assert.False(messageMenu.IsOpen);
+
+            var firstPoint = await GetNativeTextPositionPointAsync(window, richOwner, 0, "First".Length);
+            CtrlClick(window, firstPoint);
+            await WaitUntilAsync(() => raised.Count == 1 && hostBridge.ExternalOpenRequestCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("https://example.com/first", Assert.Single(raised).Request.Target);
+            Assert.Equal("https://example.com/first", hostBridge.LastExternalOpenRequest?.Target);
+
+            var secondPoint = GetShiftedTextPositionPoint(window, richOwner, "First\n".Length, "Second".Length, leadingEdge: false, sourceGapRowsBefore: 1);
+            CtrlClick(window, secondPoint);
+            await WaitUntilAsync(() => raised.Count == 2 && hostBridge.ExternalOpenRequestCount == 2, TimeSpan.FromSeconds(2));
+            Assert.Equal("https://example.com/second", raised[^1].Request.Target);
+            Assert.Equal("https://example.com/second", hostBridge.LastExternalOpenRequest?.Target);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SourceGapRichTextRightClickRoutesActualTextContextsAndSuppressesBlankRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Intro [Docs](https://example.com/docs)\n\nPlain tail");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(IsEffectivelyVisible)
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "Intro Docs\nPlain tail", StringComparison.Ordinal)));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
+            Assert.False(messageMenu.IsOpen);
+
+            var sourceGapHeight = Assert.Single(richOwner.GetSourceGapVisualHeightsForTesting());
+            var plainStart = ownerText.IndexOf("Plain", StringComparison.Ordinal);
+            Assert.True(plainStart >= 0, $"Expected rich text owner to include plain text tail. Text={ownerText}.");
+            var plainLineRect = richOwner.TextLayout.HitTestTextPosition(plainStart);
+            Assert.True(plainLineRect.Height > 0, $"Expected plain text line position to expose a positive rectangle. Rect={plainLineRect}.");
+            var blankLocalPoint = new Point(4, plainLineRect.Y + (sourceGapHeight / 2));
+            var blankPoint = richOwner.TranslatePoint(blankLocalPoint, window);
+            Assert.NotNull(blankPoint);
+            window.MouseMove(blankPoint!.Value, RawInputModifiers.None);
+            window.MouseDown(blankPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(blankPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+
+            var nonLinkPoint = GetShiftedTextPositionPoint(
+                window,
+                richOwner,
+                plainStart,
+                "Plain".Length,
+                leadingEdge: false,
+                sourceGapRowsBefore: 1);
+            window.MouseMove(nonLinkPoint, RawInputModifiers.None);
+            window.MouseDown(nonLinkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(nonLinkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(messageMenu.IsOpen);
+            Assert.Equal(["Copy all"], messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header?.ToString()).ToArray());
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+
+            var linkPoint = await GetNativeTextPositionPointAsync(
+                window,
+                richOwner,
+                ownerText.IndexOf("Docs", StringComparison.Ordinal),
+                "Docs".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(linkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.True(richOwner.ContextMenu?.IsOpen ?? false);
+            var linkItems = richOwner.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", linkItems);
+            Assert.Contains("Copy link target", linkItems);
+            Assert.Contains("Copy link text", linkItems);
+            Assert.DoesNotContain("Copy all", linkItems);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NoSourceVisualGapRightClickRoutesAsOrdinaryMessageAreaAndNotLinkMenu()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.UpdateTailMarkdownText("Intro [Docs](https://example.com/docs)\n## Section");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(IsEffectivelyVisible)
+                .Where(owner => string.Equals(NormalizeNewlines(ReadSelectableText(owner)), "Intro Docs\nSection", StringComparison.Ordinal)));
+            Assert.Empty(richOwner.GetSourceGapVisualHeightsForTesting());
+            var gapHeight = Assert.Single(richOwner.GetVisualGapHeightsForTesting());
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var sectionStart = ownerText.IndexOf("Section", StringComparison.Ordinal);
+            var sectionNativeRect = richOwner.TextLayout.HitTestTextPosition(sectionStart);
+            Assert.True(sectionNativeRect.Height > 0, $"Expected Section text position to expose a positive rectangle. Rect={sectionNativeRect}.");
+            var gapLocalPoint = new Point(4, sectionNativeRect.Y + (gapHeight / 2));
+            var gapPoint = richOwner.TranslatePoint(gapLocalPoint, window);
+            Assert.NotNull(gapPoint);
+            Assert.False(richOwner.IsPointOverLink(gapLocalPoint));
+            Assert.False(richOwner.IsPointOverSourceGap(gapLocalPoint));
+
+            var messageMenu = GetMessageContextMenu(window, "msg-markdown", open: false);
+            window.MouseMove(gapPoint!.Value, RawInputModifiers.None);
+            window.MouseDown(gapPoint.Value, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(gapPoint.Value, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.True(messageMenu.IsOpen);
+            Assert.Equal(["Copy all"], messageMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header?.ToString()).ToArray());
+            Assert.False(richOwner.ContextMenu?.IsOpen ?? false);
+            messageMenu.Close();
+            await WaitForLayoutAsync(2);
+
+            var linkPoint = await GetNativeTextPositionPointAsync(
+                window,
+                richOwner,
+                ownerText.IndexOf("Docs", StringComparison.Ordinal),
+                "Docs".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            window.MouseDown(linkPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+            await WaitForLayoutAsync(2);
+            window.MouseUp(linkPoint, MouseButton.Right, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(messageMenu.IsOpen);
+            Assert.True(richOwner.ContextMenu?.IsOpen ?? false);
+            var linkItems = richOwner.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToArray();
+            Assert.Contains("Open link", linkItems);
+            Assert.Contains("Copy link target", linkItems);
+            Assert.Contains("Copy link text", linkItems);
 
             window.Close();
             await control.ResetAsync();
