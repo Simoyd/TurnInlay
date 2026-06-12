@@ -73,6 +73,28 @@ The strongest source-level cause is the skill loader's invalid-frontmatter path:
 
 This narrows the root cause to inconsistent handling of unquoted-colon skill frontmatter when the parser returns a nonconforming frontmatter shape instead of throwing. Duplicate/nested `Skill.defaultLayer` construction and instance lifecycle reloads are still relevant as exposure/race surfaces, but they are no longer the primary root-cause statement by themselves.
 
+## Corrected Root-Cause Boundary
+
+Important correction after user challenge: the upstream loader patch explains where the skills disappear, but does not yet fully explain why only the native Windows SampleHost sidecar consistently reaches that bad state while direct Windows package/TUI, direct Windows `serve` probes, WSL TUI, and WSL sidecar paths can expose all five skills.
+
+Do not overstate the fix as a complete Windows-SampleHost-specific root cause. The current evidence supports this narrower statement:
+
+- The observed SampleHost failure is a real raw skill-registry failure, not model self-reporting, permissions, or a restored-session-only artifact.
+- The shared skill loader had a real silent failure mode: parsed-but-invalid frontmatter was skipped without sanitized retry and without diagnostics.
+- The two missing skills are exactly the two unquoted-colon description skills, so this failure mode matches the observed missing set.
+- The patch in upstream commit `a8db3d107` should prevent this disappearance once the bad frontmatter shape occurs.
+- The deeper path-specific trigger is still unproven: something about native Windows packaged `serve` under SampleHost causes or exposes that parsed-invalid shape while the other launch paths usually do not.
+
+Treat these as still-open candidate triggers, not proven facts:
+
+- long-lived native Windows `serve` worker versus foreground CLI/TUI process;
+- server worker reload/dispose/recreate lifecycle;
+- native Windows packaged Bun/runtime parsing or bundling behavior;
+- isolated `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, neutral startup directory, or launch environment differences;
+- timing/race around instance reload, config loading, skill directory scanning, or config-state mutation.
+
+The next investigation should prove or falsify the path-specific trigger directly. A good proof would compare the same executable and same isolated skill tree across direct Windows `serve` and SampleHost-style launch, while exercising `/skill`, `SkillTool.execute(...)`, and instance dispose/recreate, and recording parser output/skill names before and after reload.
+
 Observed source-level risk areas:
 
 - `upstream/opencode/packages/opencode/src/skill/index.ts`
@@ -133,6 +155,7 @@ Recommended next steps:
 - [done] Patched upstream `ConfigMarkdown.parseSanitized(...)` and `skill/index.ts` sanitized-shape retry in submodule branch `ai/samplehost-skill-registry-fix`, commit `a8db3d107`.
 - [done] Added focused `SkillTool.execute(...)` regression for unquoted-colon descriptions in commit `a8db3d107`.
 - [done] Ran available non-Bun validation: upstream `git diff --check`, parent `git diff --check`, and conflict-marker scans for touched upstream source/tests and `plans/`.
+- [done] Corrected the handoff to state that commit `a8db3d107` fixes the observed silent-drop mechanism but does not yet prove why only native Windows SampleHost sidecar reaches that mechanism.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -142,6 +165,7 @@ Recommended next steps:
 - A Windows package lifecycle probe under `/tmp/opencode` using a WSL UNC isolated root failed before readiness with SQLite `database is locked`; an equivalent Windows-local temp root would require an explicit out-of-repo write exception.
 - Upstream Bun tests are currently blocked in WSL because `bun` is not installed in this agent environment.
 - The code fix is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; it is not validated against a rebuilt Windows sidecar artifact yet.
+- Full root-cause proof remains blocked/incomplete until the native Windows SampleHost-sidecar-specific trigger is identified. Do not present the sanitized-shape retry patch as the whole platform-specific cause.
 
 ## Validation Status For This Handoff
 
