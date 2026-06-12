@@ -295,6 +295,59 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectableRichProseTextShiftsNativeSelectionBackgroundsAcrossVisualGaps()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var sourceBlocks = OpenCodeMarkdownRenderer.Render("Intro paragraph\n## Section heading\nBody paragraph")
+                .Bind("msg-selection-background-gap");
+            Assert.DoesNotContain(sourceBlocks, static block => block.SourceBlankLineBefore);
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(sourceBlocks));
+            var block = new SelectableRichProseText
+            {
+                Width = 360,
+                Background = Brushes.Transparent,
+                Blocks = island.RichProseBlocks,
+                FontSize = OpenCodeMarkdownVisualSpacing.BodyFontSize,
+                LineHeight = island.RichProseLineHeight,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var window = CreateSelectableTextWindow(block);
+
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
+
+            var visualGaps = block.GetVisualGapHeightsForTesting();
+            Assert.NotEmpty(visualGaps);
+            Assert.Empty(block.GetSourceGapVisualHeightsForTesting());
+            var selectedText = NormalizeNewlines(ReadSelectableText(block))!;
+            var sectionStart = selectedText.IndexOf("Section heading", StringComparison.Ordinal);
+            Assert.True(sectionStart > 0, $"Expected section text in selectable rich prose. Text={selectedText}");
+            var nativeSectionRect = Assert.Single(block.TextLayout.HitTestTextRange(sectionStart, "Section heading".Length).Where(static rect => rect.Width > 0 && rect.Height > 0));
+
+            block.SelectionStart = sectionStart;
+            block.SelectionEnd = sectionStart + "Section heading".Length;
+            block.Focus();
+            await WaitForLayoutAsync(1);
+
+            var selectionRects = block.GetSelectedNativeTextBackgroundRectsForTesting();
+            var selectionRect = Assert.Single(selectionRects);
+            var expectedShift = block.GetVisualGapShiftBeforeNativeOffsetForTesting(sectionStart);
+            Assert.True(expectedShift > 0, $"Expected heading selection to live after a visual gap. Gaps={string.Join(',', visualGaps)}");
+            Assert.Equal(nativeSectionRect.X, selectionRect.X, precision: 3);
+            Assert.Equal(nativeSectionRect.Width, selectionRect.Width, precision: 3);
+            Assert.Equal(nativeSectionRect.Y + expectedShift, selectionRect.Y, precision: 3);
+            Assert.Equal(nativeSectionRect.Height, selectionRect.Height, precision: 3);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task SelectableRichProseTextUsesHeadingSafeLineHeightForWrappedHeadingIslandOnly()
     {
         await _session.Dispatch(async () =>

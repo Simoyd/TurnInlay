@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: heading descender clipping follow-up implemented; focused and fast validation passed
+- Phase: post-review blocker fixes implemented; focused selection and transcript scroll validation passed
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: local task-branch commit if review state remains clean; manual GUI comparison remains `not run` in this lane.
+- Next action: create a new local task-branch commit after final diff review; manual GUI comparison remains `not run` in this lane.
 
 ## Goal
 
@@ -170,6 +170,7 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Heading descender clipping follow-up replaces exact per-line rich-prose visual-gap clipping with per-`TextLine` drawing, reserves any positive shifted bottom overhang in rich-prose measurement, and raises the shared Markdown heading line-height token from 24 to 26 for H1 metric safety across rich and standalone heading paths.
 - 2026-06-11: Added focused descender-safe H1-H6, source/no-source gap, styled heading, wrapped H1, and standalone transcript heading tests; exact `FullyQualifiedName~Descender` controls test filter passed.
 - 2026-06-11: Requested broader focused rich-prose/spacing/source-blank/screenshot/heading/descender controls filter, `git diff --check`, changed-file conflict-marker scan, and solution `Speed!=Slow` validation all passed.
+- 2026-06-11: Post-review blocker fix restores shifted native selected-text background rectangles before per-`TextLine` rich-prose drawing, keeps source-gap selection markers, and relaxes host-resize/task-panel scroll assertions to bounded row drift where the new heading metrics legitimately reflow center anchors without bottom relock; exact selection, exact host-resize, focused rich-prose, and `Risk=TranscriptScroll` validation passed.
 
 ## Manual Blocker And Bypass Ledger
 

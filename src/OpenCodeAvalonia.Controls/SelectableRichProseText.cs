@@ -92,6 +92,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             return;
         }
 
+        RenderNativeSelectionBackgrounds(context, origin);
         RenderSourceGapSelectionRows(context, origin);
 
         var lineTops = GetTextLineTops();
@@ -457,9 +458,28 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
     }
 
+    private void RenderNativeSelectionBackgrounds(DrawingContext context, Point origin)
+    {
+        var selectionBrush = SelectionBrush;
+        if (selectionBrush is null)
+        {
+            return;
+        }
+
+        foreach (var rect in GetSelectedNativeTextBackgroundRects())
+        {
+            context.FillRectangle(selectionBrush, new Rect(origin.X + rect.X, origin.Y + rect.Y, rect.Width, rect.Height));
+        }
+    }
+
     internal IReadOnlyList<Rect> GetSelectedSourceGapMarkerRectsForTesting()
     {
         return GetSelectedSourceGapMarkerRects();
+    }
+
+    internal IReadOnlyList<Rect> GetSelectedNativeTextBackgroundRectsForTesting()
+    {
+        return GetSelectedNativeTextBackgroundRects();
     }
 
     internal IReadOnlyList<double> GetSourceGapVisualHeightsForTesting()
@@ -506,6 +526,50 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
 
         return rects;
+    }
+
+    private IReadOnlyList<Rect> GetSelectedNativeTextBackgroundRects()
+    {
+        if (TextLayout is null)
+        {
+            return Array.Empty<Rect>();
+        }
+
+        var start = Math.Clamp(Math.Min(SelectionStart, SelectionEnd), 0, _nativeTextLength);
+        var end = Math.Clamp(Math.Max(SelectionStart, SelectionEnd), 0, _nativeTextLength);
+        if (start == end)
+        {
+            return Array.Empty<Rect>();
+        }
+
+        var rects = new List<Rect>();
+        foreach (var rect in TextLayout.HitTestTextRange(start, end - start).Where(static rect => rect.Width > 0 && rect.Height > 0))
+        {
+            rects.Add(ShiftNativeSelectionRect(rect));
+        }
+
+        return rects;
+    }
+
+    private Rect ShiftNativeSelectionRect(Rect rect)
+    {
+        if (TextLayout is null || _visualGapBoundaries.Count == 0)
+        {
+            return rect;
+        }
+
+        var lineTops = GetTextLineTops();
+        for (var lineIndex = 0; lineIndex < TextLayout.TextLines.Count; lineIndex++)
+        {
+            var lineTop = lineTops[lineIndex];
+            var line = TextLayout.TextLines[lineIndex];
+            if (rect.Y < lineTop + line.Height || lineIndex == TextLayout.TextLines.Count - 1)
+            {
+                return rect.WithY(rect.Y + SumVisualGapHeightsBeforeLine(line));
+            }
+        }
+
+        return rect;
     }
 
     private bool TryGetSelectedLogicalRange(out int first, out int last)

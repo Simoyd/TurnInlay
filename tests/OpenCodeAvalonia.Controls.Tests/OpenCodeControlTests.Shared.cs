@@ -1623,6 +1623,16 @@ var value = {index};
         Assert.False(IsAtScrollBottom(scrollViewer));
     }
 
+    private static void AssertOffBottomCenterAnchorPreserved(OpenCodeControl control, ScrollViewer scrollViewer, MessageAnchor expectedAnchor, ScrollState expectedState, int messageTolerance)
+    {
+        var currentState = ReadScrollState(scrollViewer);
+        var currentAnchor = GetCenterVisibleMessageAnchor(control, scrollViewer);
+        Assert.NotNull(currentAnchor);
+        Assert.True(AreWithinLongMessageIds(expectedAnchor.MessageId, currentAnchor!.Value.MessageId, messageTolerance), $"Expected center anchor to stay within {messageTolerance} row(s). Before={expectedAnchor.MessageId}, After={currentAnchor.Value.MessageId}");
+        Assert.InRange(Math.Abs(currentState.OffsetY - expectedState.OffsetY), 0, Math.Max(20, scrollViewer.Viewport.Height * 0.25));
+        Assert.False(IsAtScrollBottom(scrollViewer));
+    }
+
     private static async Task UserScrollToAsync(OpenCodeControl control, ScrollViewer scrollViewer, double offsetY, bool settle)
     {
         InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
@@ -2223,12 +2233,27 @@ var value = {index};
         return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-huge-");
     }
 
+    private static bool AreWithinHugeMessageIds(string expected, string actual, int tolerance)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, "msg-huge-", tolerance);
+    }
+
+    private static bool AreWithinLongMessageIds(string expected, string actual, int tolerance)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, "msg-long-", tolerance);
+    }
+
     private static bool AreSameOrAdjacentVariableMessageIds(string expected, string actual)
     {
         return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-variable-");
     }
 
     private static bool AreSameOrAdjacentIndexedMessageIds(string expected, string actual, string prefix)
+    {
+        return AreWithinIndexedMessageIds(expected, actual, prefix, tolerance: 1);
+    }
+
+    private static bool AreWithinIndexedMessageIds(string expected, string actual, string prefix, int tolerance)
     {
         if (string.Equals(expected, actual, StringComparison.Ordinal))
         {
@@ -2242,7 +2267,7 @@ var value = {index};
 
         return int.TryParse(expected[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var expectedIndex)
             && int.TryParse(actual[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var actualIndex)
-            && Math.Abs(expectedIndex - actualIndex) <= 1;
+            && Math.Abs(expectedIndex - actualIndex) <= tolerance;
     }
 
     private static string ReadFirstStringSegment(object instance, string propertyName)

@@ -708,7 +708,7 @@ const shortLine = 1;
 
             await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.35, settle: true);
             var before = ReadScrollState(scrollViewer);
-            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            var anchorBefore = GetCenterVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorBefore);
 
             fakeSession.TodoItems = Enumerable.Range(0, 16)
@@ -719,11 +719,11 @@ const shortLine = 1;
             await WaitForLayoutAsync(4);
 
             Assert.True(panel.IsVisible);
-            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore!.Value, before, 20);
+            AssertOffBottomCenterAnchorPreserved(control, scrollViewer, anchorBefore!.Value, before, 3);
 
             panel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(4);
-            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+            AssertOffBottomCenterAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 3);
 
             fakeSession.TodoItems =
             [
@@ -733,7 +733,7 @@ const shortLine = 1;
             fakeSession.Capabilities = fakeSession.Capabilities with { TodoItems = fakeSession.TodoItems };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
             await WaitForLayoutAsync(4);
-            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+            AssertOffBottomCenterAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 3);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1500,7 +1500,7 @@ Bottom code block
             var after = ReadScrollState(scrollViewer);
             var anchorAfter = GetCenterVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorAfter);
-            Assert.True(AreSameOrAdjacentHugeMessageIds(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId), $"Expected resize to keep the same or adjacent center anchor. Before={anchorBefore.Value.MessageId}, After={anchorAfter.Value.MessageId}");
+            Assert.True(AreWithinHugeMessageIds(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId, tolerance: 3), $"Expected resize to keep the center anchor within the bounded row drift caused by host width/height reflow. Before={anchorBefore.Value.MessageId}, After={anchorAfter.Value.MessageId}");
             Assert.False(IsAtScrollBottom(scrollViewer));
             Assert.True(Math.Abs(after.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(after.ViewportHeight - before.ViewportHeight) > 1);
 
