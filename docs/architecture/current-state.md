@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-06-11
+Last updated: 2026-06-12
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -22,6 +22,7 @@ When docs disagree, use this order:
 - The supported product boundary is a control-first ADE framework foundation anchored by the reusable Avalonia `OpenCodeControl`.
 - Product code lives under `src/`: normalized contracts in `OpenCodeAvalonia.Core`, the reusable Avalonia control in `OpenCodeAvalonia.Controls`, and the OpenCode-backed adapter/runtime in `OpenCodeAvalonia.Runtime`.
 - Product, sample, and test projects target `.NET 10` only, with no active multi-targeting or earlier baseline retained.
+- Repo-owned public control/runtime/contracts APIs remain pre-first-RC preview surfaces and are not compatibility-locked by shape unless a current repo decision, active plan, or explicit human instruction says so; `AGENTS.md` owns agent triage and `docs/reference/compatibility-versioning.md` owns consumer-facing posture.
 - The repo does not ship one finished canonical ADE shell, editor, browser, file viewer, or workflow doctrine.
 - Host apps own shell composition, workspace identity, storage policy, auth/secrets, approval policy, surrounding tools, and cross-session navigation.
 - The sample path is secondary. The landed one-control debug/proof implementation lives at `samples/OpenCodeAvalonia.DebugHost`; the early richer public Zellij shell proof now lives at `samples/OpenCodeAvalonia.ZellijSampleHost` while remaining sample-owned and non-authoritative.
