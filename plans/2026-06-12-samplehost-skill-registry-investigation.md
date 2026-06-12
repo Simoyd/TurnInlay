@@ -194,6 +194,10 @@ Recommended next steps:
 4. Keep the parser/sanitizer behavior centralized in upstream OpenCode. Do not add SampleHost or OpenCodeAvalonia runtime/control workarounds.
 5. Rebuild the Windows sidecar/package and run live SampleHost validation after the central parser-cache fix is available.
 
+## Implementation Update - Central Parser Fix Lane
+
+Current uncommitted upstream submodule changes implement the user-approved central parser strategy: `ConfigMarkdownCore.parse(...)` still tries raw `matter(content)` first; on throw it deletes the normalized original-content `gray-matter` cache key, parses sanitized content with an options object so the poisoned raw cache cannot be returned, and only after sanitized parse succeeds stores that successful result under the normalized original-content key for later same-process callers. The prior skill-loader workaround from `a8db3d107` was removed (`parseSanitized(...)` and the invalid-shape sanitized retry), so skill loading now depends on the central parser fix rather than a skill-specific rescue path.
+
 ## Flat Done Ledger
 
 - [done] Verified current packaged SampleHost process restart by changed PID (`5408`) and child sidecar PID (`788`).
@@ -223,6 +227,9 @@ Recommended next steps:
 - [done] Searched public upstream issues/PRs for related skill/frontmatter/Desktop reports and found related but not exact reports, with rate limits preventing exhaustive search.
 - [done] Recorded final ownership conclusion: upstream/custom-fork parser/skill bug exposed by OpenCodeAvalonia's supported and Desktop-like usage, not OpenCodeAvalonia sidecar misuse.
 - [done] Recorded fix strategy tradeoffs: disable `gray-matter` cache, delete poisoned raw cache entries, avoid blindly storing sanitized parse output under raw keys until `orig`/`matter`/`content`/mutability consumers are audited, or introduce an OpenCode-owned safe cache if caching is required.
+- [done] Implemented the central parser-layer cache repair in upstream `packages/core/src/config/markdown.ts` using the user-approved sanitized-result-under-original-key strategy.
+- [done] Removed the prior skill-loader-layer workaround (`parseSanitized(...)` and invalid-shape sanitized retry) so the central parser fix is the primary fix.
+- [done] Added a core same-process double-parse regression for unquoted-colon frontmatter and updated the skill-tool regression to warm the parser before skill registry load.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -231,16 +238,16 @@ Recommended next steps:
 - Some newest DB state may exist only in the WAL during a live SampleHost run; use WAL-aware inspection or immutable DB reads carefully and do not assume checkpointed DB rows are complete.
 - A Windows package lifecycle probe under `/tmp/opencode` using a WSL UNC isolated root failed before readiness with SQLite `database is locked`; an equivalent Windows-local temp root would require an explicit out-of-repo write exception.
 - Upstream Bun tests are currently blocked in WSL because `bun` is not installed in this agent environment.
-- The code fix is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; it is not validated against a rebuilt Windows sidecar artifact yet.
+- The previous skill-loader workaround is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; current central parser fix changes are intentionally uncommitted for review/validation lanes.
 - Live rebuilt Windows sidecar/SampleHost validation is still not run; source-level root cause is verified, but artifact/runtime proof remains a manual/operator or later-lane blocker.
-- The next product fix should address parser cache poisoning centrally by disabling `gray-matter` cache or clearing the bad original cache entry around sanitized retry, and should add a same-process double-parse regression. Do not present the `a8db3d107` loader guard alone as the complete fix.
-- Before changing the cache strategy, audit all `gray-matter` / `ConfigMarkdown` parse-result consumers for reliance on raw `orig`, raw `matter`, returned `content`, object mutation, or object identity. This is the explicitly queued next analysis prompt from the user.
+- The current product fix addresses parser cache poisoning centrally and adds same-process regressions; do not present the older `a8db3d107` loader guard alone as the complete fix.
+- Future caveat: current audited callers use parsed `data`/`content`; if future consumers require raw `orig`/`matter` provenance or unique parse-object identity, revisit the sanitized-result-under-original-key strategy.
 - No direct instrumentation was captured from the latest live PID's `gray-matter` cache; the accepted root-cause conclusion rests on source behavior, historical cross-platform logs, exact missing-skill correlation, latest WAL evidence, and falsified alternatives.
 - Parent runtime constants/docs still need alignment from packaged upstream `1db1083e6...` to the eventual fixed custom OpenCode commit/package; this handoff only records ownership findings.
 - Public issue search was rate-limited, so absence of an exact public report is not exhaustive proof.
 
 ## Validation Status For This Handoff
 
-- Source/product validation: partially passed for source-level static checks; Bun test execution is blocked because `bun` is not installed in WSL; rebuilt Windows sidecar/SampleHost validation is not run.
+- Source/product validation: partially passed for source-level static checks; current upstream and parent `git diff --check` passed, conflict-marker scan found no matches, Bun test execution is blocked because `bun` is not installed in WSL, and rebuilt Windows sidecar/SampleHost validation is not run.
 - Investigation evidence: passed for the process/session/WAL facts and source-level `gray-matter@4.0.3` cache-poisoning mechanism listed above.
 - Previous docs-only handoff validation passed with `git diff --check` and a conflict-marker scan under `plans/`.
