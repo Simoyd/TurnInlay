@@ -64,36 +64,40 @@ Preserve the current investigation state for the Windows packaged Zellij SampleH
 
 The bad tool error is caused by the raw `Skill.Service` registry containing only three skills at the time `SkillTool.execute(...)` calls `Skill.require(...)`. This is not a permission/filtering-only problem: `Skill.require(...)` reports `Object.keys(s.skills)` directly.
 
-The strongest source-level cause is the skill loader's invalid-frontmatter path:
+The source-level failure crosses the parser dependency cache and the old skill loader's invalid-frontmatter path:
 
 - `ConfigMarkdownCore.parse(...)` retries sanitized YAML only when the YAML parser throws.
+- `gray-matter@4.0.3` caches the original invalid content before parsing, so a first thrown parse can poison later same-process parses with invalid/empty data that no longer throws.
 - `skill/index.ts` previously skipped parsed frontmatter that did not satisfy `{ name: string, description?: string }` without a sanitized retry and without diagnostics.
 - The two missing skills are exactly the two config skills whose `description:` frontmatter contains an unquoted `:` scalar value.
 - Persisted logs show `service=skill count=3 init` without corresponding `failed to load skill` messages, which matches silent shape rejection rather than thrown parse failure.
 
-This narrows the root cause to inconsistent handling of unquoted-colon skill frontmatter when the parser returns a nonconforming frontmatter shape instead of throwing. Duplicate/nested `Skill.defaultLayer` construction and instance lifecycle reloads are still relevant as exposure/race surfaces, but they are no longer the primary root-cause statement by themselves.
+This narrows the root cause to `gray-matter` cache poisoning causing same-process unquoted-colon skill frontmatter reparses to return a nonconforming shape instead of throwing. Duplicate/nested `Skill.defaultLayer` construction and instance lifecycle reloads are exposure surfaces because they cause same-process reparsing, but they are not a separate OpenCode skill-loader path.
 
 ## Corrected Root-Cause Boundary
 
-Important correction after user challenge: the upstream loader patch explains where the skills disappear, but does not yet fully explain why only the native Windows SampleHost sidecar consistently reaches that bad state while direct Windows package/TUI, direct Windows `serve` probes, WSL TUI, and WSL sidecar paths can expose all five skills.
+Important correction after user challenge and follow-up source verification: upstream commit `a8db3d107` fixed a real silent-drop mechanism, and the actual SampleHost trigger is now identified at source level. The issue is not a different OpenCode skill-loader code path. It is same-process parser dependency state caused by `gray-matter@4.0.3`'s global content cache after the first thrown parse of invalid frontmatter.
 
-Do not overstate the fix as a complete Windows-SampleHost-specific root cause. The current evidence supports this narrower statement:
+## Verified Actual Root Cause
 
-- The observed SampleHost failure is a real raw skill-registry failure, not model self-reporting, permissions, or a restored-session-only artifact.
-- The shared skill loader had a real silent failure mode: parsed-but-invalid frontmatter was skipped without sanitized retry and without diagnostics.
-- The two missing skills are exactly the two unquoted-colon description skills, so this failure mode matches the observed missing set.
-- The patch in upstream commit `a8db3d107` should prevent this disappearance once the bad frontmatter shape occurs.
-- The deeper path-specific trigger is still unproven: something about native Windows packaged `serve` under SampleHost causes or exposes that parsed-invalid shape while the other launch paths usually do not.
+The verified mechanism is `gray-matter@4.0.3` cache poisoning after an initial thrown parse of invalid/unquoted-colon YAML frontmatter:
 
-Treat these as still-open candidate triggers, not proven facts:
+- `gray-matter@4.0.3` caches by original content before parsing (`matter.cache[file.content] = file` before `parseMatter`), initializes `file.data = {}` before parse, and returns cache hits without reparsing.
+- On the first parse of an unquoted-colon skill `SKILL.md`, `ConfigMarkdownCore.parse(...)` sees the thrown parser error, OpenCode catches it, and the sanitized retry succeeds, so all five skills can load.
+- That first thrown parse has already cached the original bad content with invalid/empty `data`.
+- A later same-process parse of the same original content returns the cached invalid `data: {}` without throwing, so the pre-`a8db3d107` loader's `if (!isSkillFrontmatter(md.data)) return` silently skips the skill instead of invoking sanitized retry or logging a parse failure.
+- Same-process instance dispose/recreate, or a separate `Skill.Service` layer construction in a long-lived `serve` worker, triggers the second parse. This matches the observed `count=5 -> dispose/recreate -> count=3` lifecycle.
+- The skipped skills are exactly `avalonia` and `ui-precedent`, the two skills whose descriptions contain unquoted colon scalars.
 
-- long-lived native Windows `serve` worker versus foreground CLI/TUI process;
-- server worker reload/dispose/recreate lifecycle;
-- native Windows packaged Bun/runtime parsing or bundling behavior;
-- isolated `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, neutral startup directory, or launch environment differences;
-- timing/race around instance reload, config loading, skill directory scanning, or config-state mutation.
+This explains why direct fresh probes can show all five skills while the native Windows SampleHost shows three after a rebuild. SampleHost and the direct wrapper use the same executable/config when configured for `v0.1`, but SampleHost runs a long-lived runtime-owned authenticated `serve` process with neutral cwd, `OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING=1`, `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, per-request `x-opencode-directory`, and instance leasing. Fresh direct probes may only exercise the first parse in a new process, where the thrown parse is rescued by sanitized retry. SampleHost's long-lived same-process instance lifecycle exercises the later cached parse and exposes the silent skip.
 
-The next investigation should prove or falsify the path-specific trigger directly. A good proof would compare the same executable and same isolated skill tree across direct Windows `serve` and SampleHost-style launch, while exercising `/skill`, `SkillTool.execute(...)`, and instance dispose/recreate, and recording parser output/skill names before and after reload.
+Evidence supporting this root cause:
+
+- Persisted log `/mnt/c/Users/operator/AppData/Local/OpenCodeAvalonia/v0.1/sidecar-state/data/log/2026-06-10T125807.log` shows `service=skill count=5 init` at line 40, `disposing instance` / `creating instance` at lines 57-58, and `service=skill count=3 init` at line 84, with no parse failure log.
+- The same config root was used; no missing file or root switch evidence was found.
+- Bad SampleHost sessions and the good manual session used the same Unity/Burn Window directory.
+- Source-level verification found the `gray-matter@4.0.3` cache behavior described above and confirmed the package sidecar stamp points to prepatch upstream `1db1083e6...`.
+- In-memory reproduction showed the first `ConfigMarkdownCore.parse` returns `name`/`description` data after sanitized retry, while a second same-content parse returns `data: {}` without throwing.
 
 Observed source-level risk areas:
 
@@ -134,11 +138,11 @@ Avoid a config-only workaround unless a temporary operator unblock is explicitly
 
 Recommended next steps:
 
-1. Patch upstream OpenCode skill loading so a parsed-but-invalid skill frontmatter shape gets one sanitized parse retry before the skill is skipped.
-2. Add loud diagnostics for skipped invalid skill frontmatter, reporting shape only rather than dumping file content.
-3. Add a focused regression test that exercises the prompt/tool `SkillTool.execute(...)` path with a skill whose frontmatter description contains an unquoted colon.
+1. Patch upstream OpenCode centrally in the parser/sanitizer path so `gray-matter` cache poisoning cannot survive the sanitized retry. The preferred fix should disable `gray-matter`'s cache for these parses or clear the bad original-content cache entry before/after sanitized retry.
+2. Keep the skill-loader `a8db3d107` sanitized-shape retry/diagnostic guard as defense in depth, but do not treat it as the whole root cause by itself.
+3. Add a same-process double-parse regression for unquoted-colon frontmatter that proves first parse succeeds after sanitized retry and second same-content parse also returns valid frontmatter instead of cached `data: {}`.
 4. Keep the parser/sanitizer behavior centralized in upstream OpenCode. Do not add SampleHost or OpenCodeAvalonia runtime/control workarounds.
-5. Leave duplicate `Skill.defaultLayer` cleanup as a follow-up only if the sanitized-shape retry does not fix the packaged SampleHost symptom.
+5. Rebuild the Windows sidecar/package and run live SampleHost validation after the central parser-cache fix is available.
 
 ## Flat Done Ledger
 
@@ -156,6 +160,8 @@ Recommended next steps:
 - [done] Added focused `SkillTool.execute(...)` regression for unquoted-colon descriptions in commit `a8db3d107`.
 - [done] Ran available non-Bun validation: upstream `git diff --check`, parent `git diff --check`, and conflict-marker scans for touched upstream source/tests and `plans/`.
 - [done] Corrected the handoff to state that commit `a8db3d107` fixes the observed silent-drop mechanism but does not yet prove why only native Windows SampleHost sidecar reaches that mechanism.
+- [done] Verified the actual source-level root cause: `gray-matter@4.0.3` caches the original invalid content before the thrown parse, then returns cached invalid/empty data without reparsing on later same-process registry rebuilds.
+- [done] Connected direct fresh probe versus SampleHost behavior to process lifetime: fresh probes can observe only the rescued first parse, while long-lived SampleHost `serve` instance rebuilds exercise the poisoned cache on the later parse.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -165,10 +171,11 @@ Recommended next steps:
 - A Windows package lifecycle probe under `/tmp/opencode` using a WSL UNC isolated root failed before readiness with SQLite `database is locked`; an equivalent Windows-local temp root would require an explicit out-of-repo write exception.
 - Upstream Bun tests are currently blocked in WSL because `bun` is not installed in this agent environment.
 - The code fix is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; it is not validated against a rebuilt Windows sidecar artifact yet.
-- Full root-cause proof remains blocked/incomplete until the native Windows SampleHost-sidecar-specific trigger is identified. Do not present the sanitized-shape retry patch as the whole platform-specific cause.
+- Live rebuilt Windows sidecar/SampleHost validation is still not run; source-level root cause is verified, but artifact/runtime proof remains a manual/operator or later-lane blocker.
+- The next product fix should address parser cache poisoning centrally by disabling `gray-matter` cache or clearing the bad original cache entry around sanitized retry, and should add a same-process double-parse regression. Do not present the `a8db3d107` loader guard alone as the complete fix.
 
 ## Validation Status For This Handoff
 
 - Source/product validation: partially passed for source-level static checks; Bun test execution is blocked because `bun` is not installed in WSL; rebuilt Windows sidecar/SampleHost validation is not run.
-- Investigation evidence: passed for the process/session/WAL facts listed above.
+- Investigation evidence: passed for the process/session/WAL facts and source-level `gray-matter@4.0.3` cache-poisoning mechanism listed above.
 - Previous docs-only handoff validation passed with `git diff --check` and a conflict-marker scan under `plans/`.
