@@ -198,11 +198,11 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             source.Tool.Summary,
             source.Tool.ErrorText,
             lifecycle.Timestamp,
-            lifecycle.IsActive
-                && activitySummariesByChildSessionId.TryGetValue(child.SessionId, out var activitySummary)
-                && activitySummary.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running
-                ? activitySummary
-                : null);
+            OpenCodeTaskActivitySummaryProjection.SelectForTask(
+                lifecycle,
+                child.SessionId,
+                source.Tool,
+                activitySummariesByChildSessionId));
         return true;
     }
 
@@ -259,14 +259,27 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             AppendFingerprintValue(builder, pair.Value.ChildSession.DisplayTitle);
             AppendFingerprintValue(builder, pair.Value.Input);
             AppendFingerprintValue(builder, ((int)pair.Value.Status).ToString(CultureInfo.InvariantCulture));
-            AppendFingerprintValue(builder, pair.Value.ActivitySummary?.ToolName);
-            AppendFingerprintValue(builder, pair.Value.ActivitySummary?.Title);
-            AppendFingerprintValue(builder, pair.Value.ActivitySummary is null
-                ? null
-                : ((int)pair.Value.ActivitySummary.Status).ToString(CultureInfo.InvariantCulture));
+            AppendActivitySummaryFingerprint(builder, pair.Value.ActivitySummary);
         }
 
         return builder.ToString();
+    }
+
+    private static void AppendActivitySummaryFingerprint(StringBuilder builder, OpenCodeTaskActivitySummary? summary)
+    {
+        if (summary is null)
+        {
+            AppendFingerprintValue(builder, null);
+            return;
+        }
+
+        AppendFingerprintValue(builder, ((int)summary.Kind).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.ToolName);
+        AppendFingerprintValue(builder, summary.Title);
+        AppendFingerprintValue(builder, ((int)summary.Status).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.ToolCallCount?.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.RetryAttempt?.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.Duration?.Ticks.ToString(CultureInfo.InvariantCulture));
     }
 
     private static void AppendFingerprintValue(StringBuilder builder, string? value)

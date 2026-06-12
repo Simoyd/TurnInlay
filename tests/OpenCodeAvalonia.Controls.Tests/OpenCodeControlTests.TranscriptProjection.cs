@@ -927,9 +927,123 @@ public sealed partial class OpenCodeControlTests
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
-            Assert.False(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal(string.Empty, ReadProperty<string>(taskTool, "ActivitySummaryText"));
-            Assert.DoesNotContain("Finished should hide", VisibleText(window));
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ Bash: Finished should hide", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(3))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
+                    ToolCallCount = 3,
+                },
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ 3 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(4))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
+                    ToolCallCount = 4,
+                },
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ 4 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(5))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.Retry,
+                    RetryAttempt = 2,
+                },
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ Retrying (attempt 2) · warming provider", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(6))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.Retry,
+                    RetryAttempt = 3,
+                },
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ Retrying (attempt 3) · warming provider", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0],
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant,
+                [
+                    new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Completed, "Review implementation", "review src", null)
+                    {
+                        Details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["metadata"] = "{\"sessionID\":\"child-session\",\"toolCallCount\":3}",
+                            ["time"] = "{\"durationMs\":1500}",
+                        },
+                    },
+                ]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                fakeSession.ChildTaskLifecycles[0] with { Status = OpenCodeToolStatus.Completed },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ 3 toolcalls · 1.5s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.DoesNotContain("warming provider", VisibleText(window));
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0],
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant,
+                [
+                    new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Completed, "Review implementation", "review src", null)
+                    {
+                        Details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["metadata"] = "{\"sessionID\":\"child-session\",\"toolCallCount\":3}",
+                            ["time"] = "{\"durationMs\":2400}",
+                        },
+                    },
+                ]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal("↳ 3 toolcalls · 2.4s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
             window.Close();
             await fakeSession.DisposeAsync();

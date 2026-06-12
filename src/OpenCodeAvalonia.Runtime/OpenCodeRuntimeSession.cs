@@ -154,6 +154,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private IReadOnlyList<OpenCodeApprovalRequest> _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
     private IReadOnlyList<OpenCodeQuestionRequest> _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
     private IReadOnlyList<RuntimeRoutedPendingInteraction> _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
+    private readonly Dictionary<string, OpenCodeTaskActivitySummary> _retainedChildTaskActivitySummaries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenCodeTaskActivitySummary> _retryChildTaskActivitySummaries = new(StringComparer.Ordinal);
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
     private IReadOnlyList<OpenCodeApprovalHistoryRecord> _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
@@ -4126,6 +4128,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var normalizedChildSessionId = childSessionId.Trim();
         OpenCodeTaskActivitySummary? summary = null;
+        UpstreamSessionStatus? childStatus = null;
         var hasActivityFact = type switch
         {
             "message.part.updated" => properties.TryGetProperty("part", out var part)
@@ -4133,13 +4136,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             "message.updated" => TryReadChildTaskActivitySummaryFromMessageEvent(properties, out summary),
             _ => false,
         };
-        var shouldClear = false;
         if (type == "session.status" && TryParseUpstreamStatusFromProperties(properties, out var status))
         {
-            shouldClear = string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase);
+            childStatus = status;
+            summary = TryCreateChildRetryActivitySummary(status);
         }
 
-        if (!hasActivityFact && !shouldClear)
+        if (!hasActivityFact && childStatus is null)
         {
             return false;
         }
@@ -4152,15 +4155,31 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 .ToArray();
             if (safeMatches.Length != 1)
             {
-                return SetChildTaskActivitySummary(normalizedChildSessionId, null);
+                return ClearChildTaskActivityState(normalizedChildSessionId);
             }
 
-            return SetChildTaskActivitySummary(normalizedChildSessionId, shouldClear ? null : summary);
+            if (hasActivityFact)
+            {
+                return SetRetainedChildTaskActivitySummary(normalizedChildSessionId, summary);
+            }
+
+            return SetRetryChildTaskActivitySummary(normalizedChildSessionId, summary);
         }
         finally
         {
             _stateLock.Release();
         }
+    }
+
+    private static OpenCodeTaskActivitySummary? TryCreateChildRetryActivitySummary(UpstreamSessionStatus status)
+    {
+        return string.Equals(status.Type, "retry", StringComparison.OrdinalIgnoreCase) && status.RetryAttempt is > 0
+            ? new OpenCodeTaskActivitySummary("retry", OpenCodeToolStatus.Running, status.RetryMessage, DateTimeOffset.UtcNow)
+            {
+                Kind = OpenCodeTaskActivitySummaryKind.Retry,
+                RetryAttempt = status.RetryAttempt,
+            }
+            : null;
     }
 
     private static bool TryReadChildTaskActivitySummaryFromMessageEvent(JsonElement properties, out OpenCodeTaskActivitySummary? summary)
@@ -4185,65 +4204,105 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static bool TryReadChildTaskActivitySummaryFromParts(JsonElement parts, out OpenCodeTaskActivitySummary? summary)
     {
         summary = null;
-        var hasActivityFact = false;
+        var toolCallCount = 0;
         foreach (var part in parts.EnumerateArray())
         {
-            if (TryReadChildTaskActivitySummaryFromPart(part, out var candidate))
+            if (!IsToolPart(part))
             {
-                hasActivityFact = true;
+                continue;
+            }
+
+            toolCallCount++;
+            if (TryReadTitledChildTaskActivitySummaryFromToolPart(part, out var candidate))
+            {
                 summary = candidate;
             }
         }
 
-        return hasActivityFact;
+        if (summary is not null)
+        {
+            return true;
+        }
+
+        if (toolCallCount > 0)
+        {
+            summary = CreateToolCallCountSummary(toolCallCount, OpenCodeToolStatus.Running);
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryReadChildTaskActivitySummaryFromPart(JsonElement part, out OpenCodeTaskActivitySummary? summary)
     {
         summary = null;
-        if (!string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.Ordinal))
+        if (!IsToolPart(part))
         {
             return false;
         }
 
+        if (TryReadTitledChildTaskActivitySummaryFromToolPart(part, out summary))
+        {
+            return true;
+        }
+
+        summary = CreateToolCallCountSummary(1, OpenCodeToolStatus.Running);
+        return true;
+    }
+
+    private static bool IsToolPart(JsonElement part)
+    {
+        return string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.Ordinal);
+    }
+
+    private static bool TryReadTitledChildTaskActivitySummaryFromToolPart(JsonElement part, out OpenCodeTaskActivitySummary? summary)
+    {
+        summary = null;
         if (!part.TryGetProperty("state", out var state)
             || state.ValueKind != JsonValueKind.Object)
         {
-            return true;
+            return false;
         }
 
         var toolName = GetOptionalString(part, "tool");
-        if (string.IsNullOrWhiteSpace(toolName))
+        var title = GetOptionalString(state, "title");
+        if (string.IsNullOrWhiteSpace(toolName)
+            || string.IsNullOrWhiteSpace(title))
         {
-            return true;
+            return false;
         }
 
-        if (!TryParseActiveToolActivityStatus(GetOptionalString(state, "status"), out var status))
+        if (!TryParseCurrentOrCompletedToolActivityStatus(GetOptionalString(state, "status"), out var status))
         {
-            return true;
+            return false;
         }
 
         summary = new OpenCodeTaskActivitySummary(
             toolName,
             status,
-            FirstNonBlankOrNull(
-                GetOptionalString(state, "title"),
-                TryReadToolInputDescription(part, state),
-                GetOptionalString(state, "description"),
-                GetOptionalString(part, "description")),
+            title,
             DateTimeOffset.UtcNow);
         return true;
     }
 
-    private static bool TryParseActiveToolActivityStatus(string? status, out OpenCodeToolStatus parsed)
+    private static OpenCodeTaskActivitySummary CreateToolCallCountSummary(int toolCallCount, OpenCodeToolStatus status)
+    {
+        return new OpenCodeTaskActivitySummary("toolcalls", status, null, DateTimeOffset.UtcNow)
+        {
+            Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
+            ToolCallCount = toolCallCount,
+        };
+    }
+
+    private static bool TryParseCurrentOrCompletedToolActivityStatus(string? status, out OpenCodeToolStatus parsed)
     {
         switch (status)
         {
-            case "pending":
-                parsed = OpenCodeToolStatus.Pending;
-                return true;
             case "running":
                 parsed = OpenCodeToolStatus.Running;
+                return true;
+            case "completed":
+                parsed = OpenCodeToolStatus.Completed;
                 return true;
             default:
                 parsed = OpenCodeToolStatus.Pending;
@@ -4315,12 +4374,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return null;
     }
 
-    private bool SetChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
+    private bool SetRetainedChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
     {
-        var next = new Dictionary<string, OpenCodeTaskActivitySummary>(ChildTaskActivitySummaries, StringComparer.Ordinal);
+        if (summary is { Kind: OpenCodeTaskActivitySummaryKind.ToolCallCount }
+            && _retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var retained)
+            && IsTitledToolActivitySummary(retained))
+        {
+            return false;
+        }
+
         var changed = summary is null
-            ? next.Remove(childSessionId)
-            : !next.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
+            ? _retainedChildTaskActivitySummaries.Remove(childSessionId)
+            : !_retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
         if (!changed)
         {
             return false;
@@ -4328,11 +4393,101 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (summary is not null)
         {
-            next[childSessionId] = summary;
+            _retainedChildTaskActivitySummaries[childSessionId] = summary;
+        }
+
+        return RebuildChildTaskActivitySummaries();
+    }
+
+    private static bool IsTitledToolActivitySummary(OpenCodeTaskActivitySummary summary)
+    {
+        return summary.Kind == OpenCodeTaskActivitySummaryKind.Tool
+               && summary.Status is OpenCodeToolStatus.Running or OpenCodeToolStatus.Completed
+               && !string.IsNullOrWhiteSpace(summary.ToolName)
+               && !string.IsNullOrWhiteSpace(summary.Title);
+    }
+
+    private bool SetRetryChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
+    {
+        var changed = summary is null
+            ? _retryChildTaskActivitySummaries.Remove(childSessionId)
+            : !_retryChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
+        if (!changed)
+        {
+            return false;
+        }
+
+        if (summary is not null)
+        {
+            _retryChildTaskActivitySummaries[childSessionId] = summary;
+        }
+
+        return RebuildChildTaskActivitySummaries();
+    }
+
+    private bool ClearChildTaskActivityState(string childSessionId)
+    {
+        var changed = _retainedChildTaskActivitySummaries.Remove(childSessionId);
+        changed |= _retryChildTaskActivitySummaries.Remove(childSessionId);
+        return changed && RebuildChildTaskActivitySummaries();
+    }
+
+    private OpenCodeSessionChangeKind PruneChildTaskActivitySummariesToSafeActiveTasks()
+    {
+        if (_retainedChildTaskActivitySummaries.Count == 0 && _retryChildTaskActivitySummaries.Count == 0 && ChildTaskActivitySummaries.Count == 0)
+        {
+            return OpenCodeSessionChangeKind.None;
+        }
+
+        var safeActiveChildSessionIds = GetSafeActiveChildTasksInOrder()
+            .Select(static task => task.ChildSession.SessionId)
+            .ToHashSet(StringComparer.Ordinal);
+        var changed = RemoveInactiveChildActivitySummaries(_retainedChildTaskActivitySummaries, safeActiveChildSessionIds);
+        changed |= RemoveInactiveChildActivitySummaries(_retryChildTaskActivitySummaries, safeActiveChildSessionIds);
+        return changed && RebuildChildTaskActivitySummaries()
+            ? OpenCodeSessionChangeKind.ToolActivity
+            : OpenCodeSessionChangeKind.None;
+    }
+
+    private static bool RemoveInactiveChildActivitySummaries(
+        Dictionary<string, OpenCodeTaskActivitySummary> summaries,
+        HashSet<string> safeActiveChildSessionIds)
+    {
+        var changed = false;
+        foreach (var childSessionId in summaries.Keys.ToArray())
+        {
+            if (!safeActiveChildSessionIds.Contains(childSessionId))
+            {
+                changed |= summaries.Remove(childSessionId);
+            }
+        }
+
+        return changed;
+    }
+
+    private bool RebuildChildTaskActivitySummaries()
+    {
+        var next = new Dictionary<string, OpenCodeTaskActivitySummary>(_retainedChildTaskActivitySummaries, StringComparer.Ordinal);
+        foreach (var pair in _retryChildTaskActivitySummaries)
+        {
+            next[pair.Key] = pair.Value;
+        }
+
+        if (ChildTaskActivitySummaryDictionariesEqual(ChildTaskActivitySummaries, next))
+        {
+            return false;
         }
 
         ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(next);
         return true;
+    }
+
+    private static bool ChildTaskActivitySummaryDictionariesEqual(
+        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> left,
+        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> right)
+    {
+        return left.Count == right.Count
+               && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && Equals(pair.Value, candidate));
     }
 
     private async Task<bool> TryApplyMessageUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
@@ -4958,7 +5113,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RefreshStreamingCompactionBoundaries();
         _pendingStreamingDeltaCharacters = 0;
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
-        return RefilterRoutedChildPendingState();
+        return RefilterRoutedChildPendingState() | PruneChildTaskActivitySummariesToSafeActiveTasks();
     }
 
     private void MarkPendingLiveMessage(string messageId)
@@ -6856,6 +7011,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             startCatalogSubscription |= childApplyResult.StartCatalogSubscription;
                             changedKind |= childApplyResult.ChangedKind;
                         }
+
+                        changedKind |= PruneChildTaskActivitySummariesToSafeActiveTasks();
 
                         var canApplyOperatorResults = _operatorStateRevision == refreshStartedOperatorStateRevision;
                         var appliedOperatorResult = false;
@@ -11306,6 +11463,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ClearChildTaskActivitySummaries()
     {
+        _retainedChildTaskActivitySummaries.Clear();
+        _retryChildTaskActivitySummaries.Clear();
         if (ChildTaskActivitySummaries.Count == 0)
         {
             return;

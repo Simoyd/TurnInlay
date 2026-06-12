@@ -798,11 +798,11 @@ public partial class OpenCodeControl
             source.ToolPart.Summary,
             source.ToolPart.ErrorText,
             lifecycle.Timestamp,
-            lifecycle.IsActive
-                && activitySummariesByChildSessionId.TryGetValue(childSession.SessionId, out var activitySummary)
-                && activitySummary.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running
-                    ? activitySummary
-                    : null);
+            OpenCodeTaskActivitySummaryProjection.SelectForTask(
+                lifecycle,
+                childSession.SessionId,
+                source.ToolPart,
+                activitySummariesByChildSessionId));
         return true;
     }
 

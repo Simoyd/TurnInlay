@@ -296,6 +296,14 @@ public sealed record OpenCodeChildTaskLifecycle(
     public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
 }
 
+public enum OpenCodeTaskActivitySummaryKind
+{
+    Tool,
+    Retry,
+    ToolCallCount,
+    FinalSummary,
+}
+
 public sealed record OpenCodeTaskActivitySummary(
     string ToolName,
     OpenCodeToolStatus Status,
@@ -319,6 +327,14 @@ public sealed record OpenCodeTaskActivitySummary(
         get => _title;
         init => _title = NormalizeSingleLineText(value);
     }
+
+    public OpenCodeTaskActivitySummaryKind Kind { get; init; } = OpenCodeTaskActivitySummaryKind.Tool;
+
+    public int? ToolCallCount { get; init; }
+
+    public TimeSpan? Duration { get; init; }
+
+    public int? RetryAttempt { get; init; }
 
     private static string? NormalizeSingleLineText(string? value)
     {

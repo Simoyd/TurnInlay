@@ -602,13 +602,9 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool HasTodoDetails => TodoDetails is not null && TodoDetails.Items.Count > 0;
 
-    public bool HasActivitySummary => IsActiveActivitySummary(ActivitySummary);
+    public bool HasActivitySummary => OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(ActivitySummary);
 
-    public string ActivitySummaryText => !HasActivitySummary || ActivitySummary is null
-        ? string.Empty
-        : string.IsNullOrWhiteSpace(ActivitySummary.Title)
-            ? $"↳ {FormatActivityToolName(ActivitySummary.ToolName)}"
-            : $"↳ {FormatActivityToolName(ActivitySummary.ToolName)}: {ActivitySummary.Title}";
+    public string ActivitySummaryText => OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(ActivitySummary);
 
     public bool HasDetails => Details.Count > 0;
 
@@ -967,29 +963,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         }
 
         return "tool";
-    }
-
-    private static string FormatActivityToolName(string? toolName)
-    {
-        if (string.IsNullOrWhiteSpace(toolName))
-        {
-            return "Tool";
-        }
-
-        var trimmed = toolName.Trim();
-        return trimmed.Length == 1
-            ? trimmed.ToUpperInvariant()
-            : string.Create(trimmed.Length, trimmed, static (span, value) =>
-            {
-                span[0] = char.ToUpperInvariant(value[0]);
-                value.AsSpan(1).CopyTo(span[1..]);
-            });
-    }
-
-    private static bool IsActiveActivitySummary(OpenCodeTaskActivitySummary? summary)
-    {
-        return summary is { Status: OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running }
-            && !string.IsNullOrWhiteSpace(summary.ToolName);
     }
 
     private static string? FirstNonBlankOrNull(params string?[] values)

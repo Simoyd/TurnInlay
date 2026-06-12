@@ -337,19 +337,59 @@ public sealed class OpenCodeRuntimeSessionTests
                 state = new
                 {
                     status = "running",
-                    input = new
-                    {
-                        description = "Shows current working directory",
-                    },
                 },
             },
         });
 
         await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey("child-live"), TimeSpan.FromSeconds(3));
         var summary = session.ChildTaskActivitySummaries["child-live"];
-        Assert.Equal("bash", summary.ToolName);
+        Assert.Equal(OpenCodeTaskActivitySummaryKind.ToolCallCount, summary.Kind);
+        Assert.Equal(1, summary.ToolCallCount);
         Assert.Equal(OpenCodeToolStatus.Running, summary.Status);
-        Assert.Equal("Shows current working directory", summary.Title);
+        Assert.Null(summary.Title);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-live",
+            info = new
+            {
+                id = "child-msg-aggregate-count",
+                sessionID = "child-live",
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-aggregate-count-1",
+                        messageID = "child-msg-aggregate-count",
+                        type = "tool",
+                        callID = "call-aggregate-count-1",
+                        tool = "bash",
+                        state = new
+                        {
+                            status = "running",
+                        },
+                    },
+                    new
+                    {
+                        id = "part-aggregate-count-2",
+                        messageID = "child-msg-aggregate-count",
+                        type = "tool",
+                        callID = "call-aggregate-count-2",
+                        tool = "read",
+                        state = new
+                        {
+                            status = "queued-somewhere",
+                            title = "Untitled aggregate fallback candidate",
+                        },
+                    },
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var aggregateCount)
+                && aggregateCount.Kind == OpenCodeTaskActivitySummaryKind.ToolCallCount
+                && aggregateCount.ToolCallCount == 2,
+            TimeSpan.FromSeconds(3));
 
         var longCommand = "first line\n" + new string('x', 220) + "\tlast\u0001";
         server.PushEvent("message.part.updated", new
@@ -365,10 +405,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 state = new
                 {
                     status = "running",
-                    input = new
-                    {
-                        command = longCommand,
-                    },
+                    title = longCommand,
                 },
             },
         });
@@ -396,11 +433,59 @@ public sealed class OpenCodeRuntimeSessionTests
                 state = new
                 {
                     status = "completed",
-                    title = "Finished should hide",
+                    title = "Finished should persist",
                 },
             },
         });
-        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.Count == 0, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var completed)
+                && completed.Status == OpenCodeToolStatus.Completed
+                && completed.Title == "Finished should persist",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("session.status", new
+        {
+            sessionID = "child-live",
+            status = new
+            {
+                type = "idle",
+            },
+        });
+        await Task.Delay(100);
+        Assert.True(session.ChildTaskActivitySummaries.TryGetValue("child-live", out summary));
+        Assert.Equal(OpenCodeToolStatus.Completed, summary.Status);
+        Assert.Equal("Finished should persist", summary.Title);
+
+        server.PushEvent("session.status", new
+        {
+            sessionID = "child-live",
+            status = new
+            {
+                type = "retry",
+                attempt = 2,
+                message = "warming provider",
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var retry)
+                && retry.Kind == OpenCodeTaskActivitySummaryKind.Retry
+                && retry.RetryAttempt == 2
+                && retry.Title == "warming provider",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("session.status", new
+        {
+            sessionID = "child-live",
+            status = new
+            {
+                type = "idle",
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var retained)
+                && retained.Status == OpenCodeToolStatus.Completed
+                && retained.Title == "Finished should persist",
+            TimeSpan.FromSeconds(3));
 
         server.PushEvent("message.part.updated", new
         {
@@ -419,7 +504,83 @@ public sealed class OpenCodeRuntimeSessionTests
                 },
             },
         });
-        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey("child-live"), TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var active)
+                && active.Kind == OpenCodeTaskActivitySummaryKind.Tool
+                && active.Status == OpenCodeToolStatus.Running
+                && active.Title == "Back to active",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-live",
+            info = new
+            {
+                id = "child-msg-aggregate-titled",
+                sessionID = "child-live",
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-aggregate-earlier",
+                        messageID = "child-msg-aggregate-titled",
+                        type = "tool",
+                        callID = "call-aggregate-earlier",
+                        tool = "bash",
+                        state = new
+                        {
+                            status = "running",
+                            title = "Aggregate earlier",
+                        },
+                    },
+                    new
+                    {
+                        id = "part-aggregate-titleless",
+                        messageID = "child-msg-aggregate-titled",
+                        type = "tool",
+                        callID = "call-aggregate-titleless",
+                        tool = "read",
+                        state = new
+                        {
+                            status = "running",
+                        },
+                    },
+                    new
+                    {
+                        id = "part-aggregate-latest",
+                        messageID = "child-msg-aggregate-titled",
+                        type = "tool",
+                        callID = "call-aggregate-latest",
+                        tool = "edit",
+                        state = new
+                        {
+                            status = "completed",
+                            title = "Aggregate latest titled",
+                        },
+                    },
+                    new
+                    {
+                        id = "part-aggregate-unknown",
+                        messageID = "child-msg-aggregate-titled",
+                        type = "tool",
+                        callID = "call-aggregate-unknown",
+                        tool = "bash",
+                        state = new
+                        {
+                            status = "queued-somewhere",
+                            title = "Unknown aggregate should not win",
+                        },
+                    },
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var aggregateTitled)
+                && aggregateTitled.Kind == OpenCodeTaskActivitySummaryKind.Tool
+                && aggregateTitled.Status == OpenCodeToolStatus.Completed
+                && aggregateTitled.ToolName == "edit"
+                && aggregateTitled.Title == "Aggregate latest titled",
+            TimeSpan.FromSeconds(3));
 
         server.PushEvent("message.part.updated", new
         {
@@ -435,6 +596,34 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     status = "queued-somewhere",
                     title = "Unknown should hide",
+                },
+            },
+        });
+        await Task.Delay(150);
+        Assert.True(session.ChildTaskActivitySummaries.TryGetValue("child-live", out summary));
+        Assert.Equal(OpenCodeTaskActivitySummaryKind.Tool, summary.Kind);
+        Assert.Equal(OpenCodeToolStatus.Completed, summary.Status);
+        Assert.Equal("edit", summary.ToolName);
+        Assert.Equal("Aggregate latest titled", summary.Title);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task-live",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task-live",
+                tool = "task",
+                state = new
+                {
+                    status = "completed",
+                    title = "Task done",
+                    metadata = new
+                    {
+                        sessionID = "child-live",
+                    },
                 },
             },
         });
