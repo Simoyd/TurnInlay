@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: post-review blocker fixes implemented; focused selection and transcript scroll validation passed
+- Phase: final clipping/selection/scroll fixes committed in `23d5f55f287d2b4ca2583bc9d4e8d4f6169ba790`; focused and fast validation passed
 - Branch: `ai/markdown-source-boundaries`
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-markdown-gap-selection`
-- Next action: create a new local task-branch commit after final diff review; manual GUI comparison remains `not run` in this lane.
+- Next action: wait for authorized integration/merge closeout; do not push, merge, or clean up without explicit authorization. Manual GUI comparison remains `not run` in this lane.
 
 ## Goal
 
@@ -170,7 +170,8 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 - 2026-06-11: Heading descender clipping follow-up replaces exact per-line rich-prose visual-gap clipping with per-`TextLine` drawing, reserves any positive shifted bottom overhang in rich-prose measurement, and raises the shared Markdown heading line-height token from 24 to 26 for H1 metric safety across rich and standalone heading paths.
 - 2026-06-11: Added focused descender-safe H1-H6, source/no-source gap, styled heading, wrapped H1, and standalone transcript heading tests; exact `FullyQualifiedName~Descender` controls test filter passed.
 - 2026-06-11: Requested broader focused rich-prose/spacing/source-blank/screenshot/heading/descender controls filter, `git diff --check`, changed-file conflict-marker scan, and solution `Speed!=Slow` validation all passed.
-- 2026-06-11: Post-review blocker fix restores shifted native selected-text background rectangles before per-`TextLine` rich-prose drawing, keeps source-gap selection markers, and relaxes host-resize/task-panel scroll assertions to bounded row drift where the new heading metrics legitimately reflow center anchors without bottom relock; exact selection, exact host-resize, focused rich-prose, and `Risk=TranscriptScroll` validation passed.
+- 2026-06-11: Post-review blocker fix restores shifted native selected-text background rectangles before per-`TextLine` rich-prose drawing, keeps source-gap selection markers, and relaxes host-resize/task-panel scroll assertions to bounded row drift where heading metric and row-height updates can reflow center anchors without bottom relock; exact selection, exact host-resize, focused rich-prose, and `Risk=TranscriptScroll` validation passed.
+- 2026-06-11: Final clipping/selection/scroll fixes were committed locally as `23d5f55f287d2b4ca2583bc9d4e8d4f6169ba790`; integration/merge/push/cleanup remain unauthorized and not done.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -179,4 +180,5 @@ Important rule: explicit source blank lines affect logical selected/copied text,
 | Manual visual comparison | Not run | Needed before claiming screenshot parity; this implementation lane did not launch GUI/manual review. |
 | Exact numeric spacing approval | Defaulted for implementation start | Use matrix ranges as initial targets; tune with tests/manual review. |
 | Formal accessibility validation | Not run / out of scope | Preserve existing keyboard/context paths; formal pass remains later. |
-| Implementation | Performed in this lane | Broader validation and manual visual comparison remain outside this lane. |
+| Implementation | Committed locally | Final clipping/selection/scroll fixes are in `23d5f55f287d2b4ca2583bc9d4e8d4f6169ba790`; manual visual comparison remains outside this lane. |
+| Integration/merge closeout | Not authorized / not done | Do not push, merge, rebase, or clean up this task worktree without explicit authorization. |
