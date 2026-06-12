@@ -167,10 +167,29 @@ Additional ownership investigation narrows responsibility to an upstream/custom-
 
 Avoid a config-only workaround unless a temporary operator unblock is explicitly requested. The durable fix should make the same config work in all routes/environments.
 
+The earlier `a8db3d107` change is related but should be treated as a defense-in-depth or partial fix, not the final root-layer fix. It retries sanitized parsing from the skill loader when frontmatter parses into a nonconforming shape, so it likely prevents the visible `avalonia` / `ui-precedent` disappearance. However, the accepted root cause is lower-level: the shared markdown parser lets `gray-matter` cache an invalid intermediate result after a thrown raw parse. A proper fix should prevent or neutralize that cache poisoning centrally so every frontmatter consumer behaves consistently, not only skill discovery.
+
+Potential central fix strategies discussed so far:
+
+1. Disable `gray-matter`'s internal cache for OpenCode config/markdown parsing by passing an options object, for example `matter(content, {})` and `matter(sanitize(content), {})`.
+   - Pros: simplest and most deterministic; avoids relying on `gray-matter.cache` internals; fixes all consumers of the wrapper; OpenCode already has higher-level config/instance caches.
+   - Cons: parses again for repeated same-content calls instead of reusing `gray-matter`'s content cache; probably acceptable because these markdown/config/skill files are small.
+2. Delete the poisoned raw-content cache entry when the raw parse throws, before returning the sanitized parse.
+   - Pros: preserves `gray-matter` cache behavior for successful raw parses; avoids returning the bad `{}` cache entry on later parses.
+   - Cons: relies on `gray-matter.cache` implementation details; future raw parses of the same invalid content will throw and sanitize again unless OpenCode adds its own safe cache.
+3. Store the sanitized parse result under the original raw-content cache key.
+   - Pros: future parses of the original raw content could reuse the sanitized result.
+   - Cons: more fragile. The cached object's `orig`, `matter`, `content`, and object identity may correspond to sanitized input rather than the actual raw file. This could be wrong if any consumer expects raw fields to match the original file, or if mutable cached parse objects are shared between callers.
+4. Add an OpenCode-owned cache above `gray-matter` that caches only final successful raw-or-sanitized parse results keyed by original content.
+   - Pros: semantically correct if parse-result caching is needed.
+   - Cons: more code and complexity; requires decisions about cloning/mutability and cache lifetime.
+
+Current recommendation before implementation: audit consumers of the markdown parse result (`data`, `content`, `orig`, `matter`, and object identity/mutability assumptions) before choosing between cache disable, poisoned-entry deletion, or an OpenCode-owned safe cache. Do not store sanitized parse objects under raw `gray-matter.cache` keys unless that audit proves no consumer relies on raw `orig` / `matter` fidelity or unique object identity.
+
 Recommended next steps:
 
-1. Patch upstream OpenCode centrally in the parser/sanitizer path so `gray-matter` cache poisoning cannot survive the sanitized retry. The preferred fix should disable `gray-matter`'s cache for these parses or clear the bad original-content cache entry before/after sanitized retry.
-2. Keep the skill-loader `a8db3d107` sanitized-shape retry/diagnostic guard as defense in depth, but do not treat it as the whole root cause by itself.
+1. Audit all consumers of `ConfigMarkdownCore.parse(...)` / `ConfigMarkdown.parse(...)` return objects for use of `orig`, `matter`, `content`, object mutation, or object identity.
+2. Replace or supersede the skill-loader-specific `a8db3d107` defense with a central parser/sanitizer fix once the consumer audit selects the safest cache strategy. If keeping the skill-loader guard, document it as defense in depth only.
 3. Add a same-process double-parse regression for unquoted-colon frontmatter that proves first parse succeeds after sanitized retry and second same-content parse also returns valid frontmatter instead of cached `data: {}`.
 4. Keep the parser/sanitizer behavior centralized in upstream OpenCode. Do not add SampleHost or OpenCodeAvalonia runtime/control workarounds.
 5. Rebuild the Windows sidecar/package and run live SampleHost validation after the central parser-cache fix is available.
@@ -203,6 +222,7 @@ Recommended next steps:
 - [done] Compared OpenCode Desktop architecture and recorded that its one-process-plus-`x-opencode-directory` model is expected to be susceptible under comparable inputs.
 - [done] Searched public upstream issues/PRs for related skill/frontmatter/Desktop reports and found related but not exact reports, with rate limits preventing exhaustive search.
 - [done] Recorded final ownership conclusion: upstream/custom-fork parser/skill bug exposed by OpenCodeAvalonia's supported and Desktop-like usage, not OpenCodeAvalonia sidecar misuse.
+- [done] Recorded fix strategy tradeoffs: disable `gray-matter` cache, delete poisoned raw cache entries, avoid blindly storing sanitized parse output under raw keys until `orig`/`matter`/`content`/mutability consumers are audited, or introduce an OpenCode-owned safe cache if caching is required.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -214,6 +234,7 @@ Recommended next steps:
 - The code fix is committed locally in `upstream/opencode` on branch `ai/samplehost-skill-registry-fix` at `a8db3d107`; it is not validated against a rebuilt Windows sidecar artifact yet.
 - Live rebuilt Windows sidecar/SampleHost validation is still not run; source-level root cause is verified, but artifact/runtime proof remains a manual/operator or later-lane blocker.
 - The next product fix should address parser cache poisoning centrally by disabling `gray-matter` cache or clearing the bad original cache entry around sanitized retry, and should add a same-process double-parse regression. Do not present the `a8db3d107` loader guard alone as the complete fix.
+- Before changing the cache strategy, audit all `gray-matter` / `ConfigMarkdown` parse-result consumers for reliance on raw `orig`, raw `matter`, returned `content`, object mutation, or object identity. This is the explicitly queued next analysis prompt from the user.
 - No direct instrumentation was captured from the latest live PID's `gray-matter` cache; the accepted root-cause conclusion rests on source behavior, historical cross-platform logs, exact missing-skill correlation, latest WAL evidence, and falsified alternatives.
 - Parent runtime constants/docs still need alignment from packaged upstream `1db1083e6...` to the eventual fixed custom OpenCode commit/package; this handoff only records ownership findings.
 - Public issue search was rate-limited, so absence of an exact public report is not exhaustive proof.
