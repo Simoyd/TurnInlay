@@ -152,6 +152,17 @@ Additional evidence gathered after the first handoff:
   - No adjacent `failed to load skill` log appears for the count-three load, matching silent frontmatter-shape skip at `skill/index.ts:124` in the original source.
 - A contained Windows package `serve` probe using a WSL UNC temp isolated root was blocked before serving by SQLite `database is locked`; do not treat that probe as product evidence.
 
+## Upstream/Desktop Ownership Findings
+
+Additional ownership investigation narrows responsibility to an upstream/custom-fork OpenCode parser/skill lifecycle bug exposed by OpenCodeAvalonia's supported sidecar usage, not to OpenCodeAvalonia sidecar misuse:
+
+- Pinned/custom OpenCode intentionally supports one long-lived `serve` process serving multiple directories or instances. Evidence from pinned source shows `serve` loads instances per request, workspace routing reads `x-opencode-directory`, `InstanceStore` caches by directory, and the spec says a single OpenCode instance can run sessions for multiple projects/worktrees. OpenCodeAvalonia's shared sidecar lease plus `x-opencode-directory` usage matches that model.
+- The packaged/runtime constants still point at upstream commit `1db1083e6...`. The local submodule/head contains the `a8db3d107...` defensive loader change, but the installed package does not. Parent runtime constants/docs alignment remains a follow-up.
+- Latest public upstream `anomalyco/opencode` `dev` at `a9c810cbbc8b3f27b37f9bf0b8963d29edd976e3` still uses `gray-matter@4.0.3`, still calls `matter(content)` / sanitized fallback without disabling the cache, and skill loaders still silently skip invalid or nonconforming frontmatter. Latest public upstream therefore does not appear to fix the cache-poisoning/lifecycle bug.
+- OpenCode Desktop architecture appears Desktop-like to OpenCodeAvalonia's intended route: one local server/sidecar per Desktop app process, not per workspace; the SDK sets `x-opencode-directory`; and Desktop can manage multiple projects/workspaces through the same process. Desktop is therefore expected to be susceptible under comparable inputs. If not observed, likely causes are different skill files, config roots, version, or usage rather than Desktop isolating per workspace.
+- Public issue/PR search found related reports and attempted fixes: `anomalyco/opencode#25315` for unquoted colon / `gray-matter`, `#25316` as a fix attempt closed unmerged, `#28085` for test-only colon behavior, `#30674` / `#30692` for multiline skill descriptions, `#30417` for built-in skill not loadable, `#17506` for Desktop skill not found, `#19050` for stale skill cache until restart, `#24082` for Windows serve/web skill discovery, and `#28647` for plugin skills discovery order. No exact public report was found for "second workspace in same sidecar drops exactly two skills"; rate limits limited exhaustive search.
+- Ownership conclusion: this is an upstream/custom-fork parser/skill bug exposed by OpenCodeAvalonia's supported usage. OpenCodeAvalonia may make the bug more visible by injecting unquoted-colon skills and sharing one sidecar across panes, but that sharing model is upstream-supported and Desktop-like.
+
 ## Preferred Proper Fix Direction
 
 Avoid a config-only workaround unless a temporary operator unblock is explicitly requested. The durable fix should make the same config work in all routes/environments.
@@ -186,6 +197,12 @@ Recommended next steps:
 - [done] Explained why the matching latest data-log file is absent: SampleHost native serve uses `--print-logs`, upstream print mode writes logs to stderr, and OpenCodeAvalonia's successful-launch startup buffer is non-durable.
 - [done] Rejected config-root-loss as the primary root cause using process/static `Global.Path.config`, post-recycle sidecar-state config/MCP references, and absence of a smaller exactly matching skill set.
 - [done] Qualified Windows-only explanations by recording historical cross-platform recycle failures and current WSL no-recycle success.
+- [done] Verified pinned/custom OpenCode's one-long-lived-`serve` multi-directory model and recorded that OpenCodeAvalonia's shared sidecar lease plus `x-opencode-directory` matches upstream-supported usage.
+- [done] Recorded that packaged/runtime constants still point at upstream `1db1083e6...` while the local submodule/head defense is `a8db3d107...`; package/runtime constants alignment remains separate follow-up.
+- [done] Checked latest public upstream `anomalyco/opencode` `dev` at `a9c810cbbc8b3f27b37f9bf0b8963d29edd976e3` and found no apparent fix for `gray-matter@4.0.3` cache poisoning or silent invalid-skill skips.
+- [done] Compared OpenCode Desktop architecture and recorded that its one-process-plus-`x-opencode-directory` model is expected to be susceptible under comparable inputs.
+- [done] Searched public upstream issues/PRs for related skill/frontmatter/Desktop reports and found related but not exact reports, with rate limits preventing exhaustive search.
+- [done] Recorded final ownership conclusion: upstream/custom-fork parser/skill bug exposed by OpenCodeAvalonia's supported and Desktop-like usage, not OpenCodeAvalonia sidecar misuse.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -198,6 +215,8 @@ Recommended next steps:
 - Live rebuilt Windows sidecar/SampleHost validation is still not run; source-level root cause is verified, but artifact/runtime proof remains a manual/operator or later-lane blocker.
 - The next product fix should address parser cache poisoning centrally by disabling `gray-matter` cache or clearing the bad original cache entry around sanitized retry, and should add a same-process double-parse regression. Do not present the `a8db3d107` loader guard alone as the complete fix.
 - No direct instrumentation was captured from the latest live PID's `gray-matter` cache; the accepted root-cause conclusion rests on source behavior, historical cross-platform logs, exact missing-skill correlation, latest WAL evidence, and falsified alternatives.
+- Parent runtime constants/docs still need alignment from packaged upstream `1db1083e6...` to the eventual fixed custom OpenCode commit/package; this handoff only records ownership findings.
+- Public issue search was rate-limited, so absence of an exact public report is not exhaustive proof.
 
 ## Validation Status For This Handoff
 
