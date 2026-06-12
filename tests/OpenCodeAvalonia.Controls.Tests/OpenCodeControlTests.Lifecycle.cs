@@ -140,6 +140,52 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task PendingInteractionStateChangedTracksBuiltInMonitorSessionWithoutActionableApproval()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var runtimeSession = FakeSession.CreateReady("ses-internal");
+            var pendingStates = new List<(bool Approval, bool Question)>();
+            var actionableApprovalRequests = 0;
+            var control = new OpenCodeControl
+            {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace.Path,
+                },
+            };
+            control.PendingInteractionStateChanged += (_, args) =>
+                pendingStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            control.ApprovalRequested += (_, _) => actionableApprovalRequests++;
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => Task.FromResult<IOpenCodeSession>(runtimeSession)));
+
+            await control.StartAsync();
+
+            Assert.Null(control.Session);
+            Assert.Same(runtimeSession, ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession"));
+
+            runtimeSession.ReplacePendingApproval("approval-internal");
+            await WaitUntilAsync(() => pendingStates.Any(state => state.Approval && !state.Question), TimeSpan.FromSeconds(2));
+
+            Assert.Equal(0, actionableApprovalRequests);
+
+            await runtimeSession.RespondToApprovalAsync(new OpenCodeApprovalDecision("approval-internal", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => pendingStates.Count > 0 && !pendingStates[^1].Approval && !pendingStates[^1].Question, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(0, actionableApprovalRequests);
+
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AutomaticStartupFailureShowsActionableWorkspaceSelectorErrorAndRaisesError()
     {
         await _session.Dispatch(async () =>
@@ -1763,6 +1809,271 @@ public sealed partial class OpenCodeControlTests
             window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParentRoutedChildApprovalUsesParentHostBridgeAndRoutedReply()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var fakeSession = FakeSession.CreateWithRoutedChildApproval("session-parent", "session-child", "approval-routed");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            var window = new Window { Content = control };
+            OpenCodeControl.OpenCodeApprovalRequestedEventArgs? raised = null;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    raised = args;
+                }
+            };
+
+            control.Session = fakeSession;
+            window.Show();
+
+            var request = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-routed", request.RequestId);
+            Assert.Equal("session-child", request.SessionId);
+            Assert.NotNull(raised);
+            Assert.True(raised!.HandledByHostBridge);
+
+            hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-routed", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => fakeSession.LastRoutedApprovalDecision is not null, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("approval-routed", fakeSession.LastRoutedApprovalDecision!.RequestId);
+            Assert.Null(fakeSession.LastApprovalDecision);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveParentPendingInteractionSuppressesRoutedChildPendingAcrossKinds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var questionSession = FakeSession.CreateWithQuestionAndRoutedChildApproval(
+                "session-parent-question-precedence",
+                "session-child-approval-suppressed",
+                "question-parent-precedence",
+                "approval-child-suppressed");
+            var questionBridge = new CountingPendingHostBridge();
+            var questionStates = new List<(bool Approval, bool Question)>();
+            var questionControl = new OpenCodeControl
+            {
+                HostBridge = questionBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            questionControl.PendingInteractionStateChanged += (_, args) =>
+                questionStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
+
+            questionControl.Session = questionSession;
+            questionWindow.Show();
+            await WaitUntilAsync(() => questionStates.Contains((false, true)), TimeSpan.FromSeconds(2));
+
+            Assert.False(IsEffectivelyVisible(questionControl.FindControl<Border>("ApprovalCard")!));
+            Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
+            Assert.DoesNotContain(questionStates, state => state.Approval && state.Question);
+            Assert.Equal(0, questionBridge.ApprovalRequestCount);
+            Assert.Equal(1, questionBridge.QuestionRequestCount);
+            Assert.Null(questionSession.LastRoutedApprovalDecision);
+            questionWindow.Close();
+            await questionControl.ResetAsync();
+            await questionSession.DisposeAsync();
+
+            var approvalSession = FakeSession.CreateWithApprovalAndRoutedChildQuestion(
+                "session-parent-approval-precedence",
+                "session-child-question-suppressed",
+                "approval-parent-precedence",
+                "question-child-suppressed");
+            var approvalBridge = new CountingPendingHostBridge();
+            var approvalStates = new List<(bool Approval, bool Question)>();
+            var approvalControl = new OpenCodeControl
+            {
+                HostBridge = approvalBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            approvalControl.PendingInteractionStateChanged += (_, args) =>
+                approvalStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
+
+            approvalControl.Session = approvalSession;
+            approvalWindow.Show();
+            await WaitUntilAsync(() => approvalStates.Contains((true, false)), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(approvalControl.FindControl<Border>("QuestionCard")!));
+            Assert.DoesNotContain(approvalStates, state => state.Approval && state.Question);
+            Assert.Equal(1, approvalBridge.ApprovalRequestCount);
+            Assert.Equal(0, approvalBridge.QuestionRequestCount);
+            Assert.Null(approvalSession.LastRoutedQuestionResponse);
+            approvalWindow.Close();
+            await approvalControl.ResetAsync();
+            await approvalSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParentApprovalClearsRoutedChildQuestionAndBlocksStaleQuestionActions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildQuestion(
+                "session-parent-question-transition",
+                "session-child-question-transition",
+                "question-child-transition");
+            var hostBridge = new FakeHostBridge();
+            var states = new List<(bool Approval, bool Question)>();
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            control.PendingInteractionStateChanged += (_, args) =>
+                states.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+
+            control.Session = session;
+            window.Show();
+            var childQuestion = await hostBridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-child-transition", childQuestion.RequestId);
+            await WaitUntilAsync(() => states.Contains((false, true)), TimeSpan.FromSeconds(2));
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+
+            session.ReplacePendingApproval("approval-parent-transition");
+            var parentApproval = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-parent-transition", parentApproval.RequestId);
+            await WaitUntilAsync(() => states.Count > 0 && states[^1] == (true, false), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+
+            var questionButton = control.FindControl<Button>("QuestionSubmitButton");
+            Assert.NotNull(questionButton);
+            questionButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            hostBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-child-transition", [["continue"]]));
+            await Task.Delay(100);
+
+            Assert.Null(session.LastQuestionResponse);
+            Assert.Null(session.LastRoutedQuestionResponse);
+            Assert.Null(session.LastApprovalDecision);
+            Assert.Null(session.LastRoutedApprovalDecision);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParentQuestionClearsRoutedChildApprovalAndBlocksStaleApprovalActions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildApproval(
+                "session-parent-approval-transition",
+                "session-child-approval-transition",
+                "approval-child-transition");
+            var hostBridge = new FakeHostBridge();
+            var states = new List<(bool Approval, bool Question)>();
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            control.PendingInteractionStateChanged += (_, args) =>
+                states.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+
+            control.Session = session;
+            window.Show();
+            var childApproval = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-child-transition", childApproval.RequestId);
+            await WaitUntilAsync(() => states.Contains((true, false)), TimeSpan.FromSeconds(2));
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+
+            session.ReplacePendingQuestion("question-parent-transition");
+            var parentQuestion = await hostBridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-parent-transition", parentQuestion.RequestId);
+            await WaitUntilAsync(() => states.Count > 0 && states[^1] == (false, true), TimeSpan.FromSeconds(2));
+
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+
+            var approvalButton = control.FindControl<Button>("ApprovalOnceButton");
+            Assert.NotNull(approvalButton);
+            approvalButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-child-transition", OpenCodeApprovalReply.Once));
+            await Task.Delay(100);
+
+            Assert.Null(session.LastApprovalDecision);
+            Assert.Null(session.LastRoutedApprovalDecision);
+            Assert.Null(session.LastQuestionResponse);
+            Assert.Null(session.LastRoutedQuestionResponse);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PendingInteractionStateChangedIncludesParentRoutedChildPendingState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalSession = FakeSession.CreateWithRoutedChildApproval("session-parent-routed-state", "session-child-routed-state", "approval-routed-state");
+            var approvalStates = new List<(bool Approval, bool Question)>();
+            var approvalControl = new OpenCodeControl();
+            approvalControl.PendingInteractionStateChanged += (_, args) =>
+                approvalStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
+
+            approvalControl.Session = approvalSession;
+            approvalWindow.Show();
+            await WaitUntilAsync(() => approvalStates.Contains((true, false)), TimeSpan.FromSeconds(2));
+
+            await approvalSession.RespondToRoutedApprovalAsync(
+                approvalSession.RoutedPendingApproval!,
+                new OpenCodeApprovalDecision("approval-routed-state", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => approvalStates.Count > 0 && approvalStates[^1] == (false, false), TimeSpan.FromSeconds(2));
+            approvalWindow.Close();
+            await approvalControl.ResetAsync();
+            await approvalSession.DisposeAsync();
+
+            var questionSession = FakeSession.CreateWithRoutedChildQuestion("session-parent-routed-question-state", "session-child-routed-question-state", "question-routed-state");
+            var questionStates = new List<(bool Approval, bool Question)>();
+            var questionControl = new OpenCodeControl();
+            questionControl.PendingInteractionStateChanged += (_, args) =>
+                questionStates.Add((args.HasPendingApprovalRequest, args.HasPendingQuestionRequest));
+            var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
+
+            questionControl.Session = questionSession;
+            questionWindow.Show();
+            await WaitUntilAsync(() => questionStates.Contains((false, true)), TimeSpan.FromSeconds(2));
+
+            await questionSession.RespondToRoutedQuestionAsync(
+                questionSession.RoutedPendingQuestion!,
+                new OpenCodeQuestionResponse("question-routed-state", [["continue"]]));
+            await WaitUntilAsync(() => questionStates.Count > 0 && questionStates[^1] == (false, false), TimeSpan.FromSeconds(2));
+            questionWindow.Close();
+            await questionControl.ResetAsync();
+            await questionSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

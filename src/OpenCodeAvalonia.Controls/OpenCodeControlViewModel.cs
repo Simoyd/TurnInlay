@@ -33,10 +33,67 @@ internal static class OpenCodeControlSubmissionRules
     {
         return session is IOpenCodeActiveRunPromptSession
                && session.Capabilities.SupportsActiveRunPromptFollowUp
-               && session.PendingApproval is null
-               && session.PendingQuestion is null
+               && ResolvePendingApproval(session) is null
+               && ResolvePendingQuestion(session) is null
                && session.CanCancel
                && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+    }
+
+    public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)
+    {
+        if (session.PendingApproval is not null)
+        {
+            return session.PendingApproval;
+        }
+
+        return session.PendingQuestion is null
+            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingApproval
+            : null;
+    }
+
+    public static OpenCodeQuestionRequest? ResolvePendingQuestion(IOpenCodeSession session)
+    {
+        if (session.PendingQuestion is not null)
+        {
+            return session.PendingQuestion;
+        }
+
+        return session.PendingApproval is null
+            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingQuestion
+            : null;
+    }
+
+    public static bool IsRoutedPendingApproval(IOpenCodeSession session, OpenCodeApprovalRequest request)
+    {
+        return !HasActiveParentPendingInteraction(session)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingApproval(routedSession.RoutedPendingApproval, request);
+    }
+
+    public static bool IsRoutedPendingQuestion(IOpenCodeSession session, OpenCodeQuestionRequest request)
+    {
+        return !HasActiveParentPendingInteraction(session)
+            && session is IOpenCodeRoutedPendingInteractionSession routedSession
+            && SamePendingQuestion(routedSession.RoutedPendingQuestion, request);
+    }
+
+    private static bool HasActiveParentPendingInteraction(IOpenCodeSession session)
+    {
+        return session.PendingApproval is not null || session.PendingQuestion is not null;
+    }
+
+    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
+    {
+        return left is not null
+            && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
     }
 }
 
@@ -623,14 +680,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ErrorText = session.LastError;
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Approval) || scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingApproval = allowMutationAffordances ? session.PendingApproval : null;
-        }
-
-        if (scope.HasFlag(OpenCodeControlSyncScope.Question))
-        {
-            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(session.PendingQuestion, PendingQuestion) : null;
+            PendingApproval = allowMutationAffordances ? OpenCodeControlSubmissionRules.ResolvePendingApproval(session) : null;
+            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))

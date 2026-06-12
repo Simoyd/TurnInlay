@@ -47,6 +47,19 @@ public partial class OpenCodeControl
         public bool HandledByHostBridge { get; }
     }
 
+    public sealed class OpenCodePendingInteractionStateChangedEventArgs : EventArgs
+    {
+        public OpenCodePendingInteractionStateChangedEventArgs(bool hasPendingApprovalRequest, bool hasPendingQuestionRequest)
+        {
+            HasPendingApprovalRequest = hasPendingApprovalRequest;
+            HasPendingQuestionRequest = hasPendingQuestionRequest;
+        }
+
+        public bool HasPendingApprovalRequest { get; }
+
+        public bool HasPendingQuestionRequest { get; }
+    }
+
     public sealed class OpenCodeExternalOpenRequestedEventArgs : EventArgs
     {
         public OpenCodeExternalOpenRequestedEventArgs(OpenCodeExternalOpenRequest request, bool handledByHostBridge = false)

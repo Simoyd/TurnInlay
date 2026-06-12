@@ -1361,8 +1361,9 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        var record = CreateApprovalHistoryRecord(request, decision);
-        var existingRecords = await LoadApprovalHistoryRecordsAsync(cancellationToken).ConfigureAwait(false);
+        var targetSessionId = string.IsNullOrWhiteSpace(request.SessionId) ? SessionId : request.SessionId.Trim();
+        var record = CreateApprovalHistoryRecord(request with { SessionId = targetSessionId }, decision);
+        var existingRecords = await LoadApprovalHistoryRecordsAsync(targetSessionId, cancellationToken).ConfigureAwait(false);
         var records = existingRecords
             .Where(existing => !string.Equals(existing.RequestId, record.RequestId, StringComparison.Ordinal))
             .Append(record)
@@ -1370,12 +1371,15 @@ public sealed partial class OpenCodeRuntimeSession
             .ThenBy(existing => existing.RequestId, StringComparer.Ordinal)
             .ToReadOnly();
 
-        lock (_approvalHistorySync)
+        if (string.Equals(targetSessionId, SessionId, StringComparison.Ordinal))
         {
-            _approvalHistory = records;
+            lock (_approvalHistorySync)
+            {
+                _approvalHistory = records;
+            }
         }
 
-        var filePath = GetSessionApprovalHistoryFilePath();
+        var filePath = GetSessionApprovalHistoryFilePath(targetSessionId);
         if (filePath is null || !CanPersistApprovalHistory())
         {
             return;
@@ -1393,7 +1397,7 @@ public sealed partial class OpenCodeRuntimeSession
             var document = new ApprovalHistoryDocument(
                 ApprovalHistorySchemaVersion,
                 GetWorkspaceStorageIdentity(),
-                SessionId,
+                targetSessionId,
                 records);
             var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
             await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
@@ -1460,12 +1464,19 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryRecordsAsync(CancellationToken cancellationToken)
     {
+        return await LoadApprovalHistoryRecordsAsync(SessionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryRecordsAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
         if (!CanPersistApprovalHistory())
         {
             return Array.Empty<OpenCodeApprovalHistoryRecord>();
         }
 
-        var filePath = GetSessionApprovalHistoryFilePath();
+        var filePath = GetSessionApprovalHistoryFilePath(sessionId);
         if (filePath is null || !File.Exists(filePath))
         {
             return Array.Empty<OpenCodeApprovalHistoryRecord>();
@@ -1477,7 +1488,7 @@ public sealed partial class OpenCodeRuntimeSession
             var document = await JsonSerializer.DeserializeAsync<ApprovalHistoryDocument>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
             if (document is null
                 || document.SchemaVersion != ApprovalHistorySchemaVersion
-                || !string.Equals(document.SessionId, SessionId, StringComparison.Ordinal)
+                || !string.Equals(document.SessionId, sessionId, StringComparison.Ordinal)
                 || !string.Equals(document.WorkspacePath, GetWorkspaceStorageIdentity(), StringComparison.Ordinal)
                 || document.Records is null)
             {
@@ -1511,7 +1522,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         return new OpenCodeApprovalHistoryRecord(
             TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.RequestId) ?? string.Empty) ?? string.Empty,
-            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(SessionId) ?? string.Empty) ?? string.Empty,
+            TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.SessionId) ?? string.Empty) ?? string.Empty,
             TruncateApprovalHistoryText(SanitizeSnapshotOwnedText(request.Permission) ?? string.Empty) ?? string.Empty,
             request.Patterns
                 .Where(static pattern => !string.IsNullOrWhiteSpace(pattern))
@@ -1772,7 +1783,12 @@ public sealed partial class OpenCodeRuntimeSession
 
     private string? GetSessionApprovalHistoryFilePath()
     {
-        if (string.IsNullOrWhiteSpace(_storageRoot) || string.IsNullOrWhiteSpace(SessionId))
+        return GetSessionApprovalHistoryFilePath(SessionId);
+    }
+
+    private string? GetSessionApprovalHistoryFilePath(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(_storageRoot) || string.IsNullOrWhiteSpace(sessionId))
         {
             return null;
         }
@@ -1783,7 +1799,7 @@ public sealed partial class OpenCodeRuntimeSession
             OpenCodeRuntimeFilesystemNames.AppDataDirectoryName,
             "approval-history",
             workspaceHash,
-            SessionId,
+            sessionId.Trim(),
             "approval-history.json");
     }
 

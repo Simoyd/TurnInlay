@@ -226,6 +226,9 @@ None.
 - [x] 2026-06-11: Final independent review verdict accepted the follow-up implementation.
 - [x] 2026-06-11: Final validation passed, including focused unread/operator-input tests, API/layout guard tests, Zellij workspace unread/badge tests, full fast suite, and `Risk=ControlRichSurface`.
 - [x] 2026-06-11: Handoff request authorized local task-branch commit only; push, merge, rebase, cleanup, protected-root mutation, GUI launch, and feature changes remain out of scope.
+- [x] 2026-06-11: Bare `PUSH` authorized closeout to `origin/dev`; first push was rejected as non-fast-forward because `origin/dev` had advanced.
+- [x] 2026-06-11: Merged updated `origin/dev` into the task branch; conflicts in `docs/architecture/current-state.md` and `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` were reviewed by two read-only investigate lanes and resolved by preserving both parent-routed pending-interaction support and unread operator-input behavior.
+- [x] 2026-06-11: Post-merge integration validation passed before the merge-resolution commit.
 
 ## Implementation Validation Ledger
 
@@ -255,3 +258,11 @@ None.
 | Final fast test suite | passed | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed, 1367 tests. |
 | Final ControlRichSurface risk group | passed | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` passed, 16 Controls tests; other projects had no matching tests. |
 | Final independent review | accepted | Review verdict accepted the follow-up implementation for handoff. |
+| Post-merge conflict reviews | passed | Two read-only investigate lanes reviewed `origin/dev` and task-branch intent for the `current-state.md` and `MainWindow.cs` conflicts; both recommended combining remote parent-routed pending-interaction wiring/docs with task unread operator-input wiring/docs. |
+| Post-merge diff whitespace | passed | `git diff --check` and `git diff --cached --check` passed after conflict resolution. |
+| Post-merge conflict marker scan | passed | Staged changed-file scan `git diff --cached --name-only --diff-filter=ACM -z \| xargs -0 -r rg -n '^(<<<<<<< .+\|=======$\|>>>>>>> .+)$'` produced no output. |
+| Post-merge focused Controls unread/operator-input tests | passed | `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~UnreadOperatorInput\|FullyQualifiedName~CompletedTurn\|FullyQualifiedName~CompletedAssistantTurn\|FullyQualifiedName~CompletedAuthoritativeWorkBoundary\|FullyQualifiedName~ComposerFocusDwell" -m:1` passed 18 tests. |
+| Post-merge focused API/layout guard tests | passed | Focused API/layout guard filter passed 2 tests at the merged integration point. |
+| Post-merge focused Zellij workspace unread/badge tests | passed | `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~WorkspaceHeaderUnreadDot\|FullyQualifiedName~PlaceholderPaneActivityUpdatesBadgesWhileHydrationIsGated" -m:1` passed 3 tests. |
+| Post-merge fast test suite | passed | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed Core 16, Runtime 586, Controls 394, DebugHost 82, ZellijSampleHost 305, and LspBroker 13 tests. |
+| Post-merge ControlRichSurface risk group | passed | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` passed 16 Controls tests; other projects had no matching tests. |
