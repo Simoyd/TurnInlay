@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace OpenCodeAvalonia.Core;
@@ -295,6 +296,71 @@ public sealed record OpenCodeChildTaskLifecycle(
     public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
 }
 
+public sealed record OpenCodeTaskActivitySummary(
+    string ToolName,
+    OpenCodeToolStatus Status,
+    string? Title,
+    DateTimeOffset Timestamp)
+{
+    private const int MaxSingleLineTextLength = 160;
+
+    private readonly string _toolName = NormalizeSingleLineText(ToolName) ?? string.Empty;
+
+    private readonly string? _title = NormalizeSingleLineText(Title);
+
+    public string ToolName
+    {
+        get => _toolName;
+        init => _toolName = NormalizeSingleLineText(value) ?? string.Empty;
+    }
+
+    public string? Title
+    {
+        get => _title;
+        init => _title = NormalizeSingleLineText(value);
+    }
+
+    private static string? NormalizeSingleLineText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var builder = new StringBuilder(value.Length);
+        var pendingSpace = false;
+        foreach (var character in value)
+        {
+            if (char.IsControl(character) || char.IsWhiteSpace(character))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(character);
+        }
+
+        var normalized = builder.ToString().Trim();
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+
+        if (normalized.Length <= MaxSingleLineTextLength)
+        {
+            return normalized;
+        }
+
+        return normalized[..(MaxSingleLineTextLength - 1)].TrimEnd() + "…";
+    }
+}
+
 public sealed record OpenCodeSessionBoundTaskKey(
     string ParentSessionId,
     string SourceMessageId,
@@ -311,7 +377,8 @@ public sealed record OpenCodeSessionBoundTask(
     string? Input,
     string? Output,
     string? ErrorText,
-    DateTimeOffset Timestamp)
+    DateTimeOffset Timestamp,
+    OpenCodeTaskActivitySummary? ActivitySummary = null)
 {
     public string ParentSessionId => TaskKey.ParentSessionId;
 
@@ -1087,6 +1154,12 @@ public interface IOpenCodeSessionCatalogSession
 public interface IOpenCodeChildTaskLifecycleSession
 {
     IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; }
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeChildTaskActivitySession
+{
+    IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; }
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

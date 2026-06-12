@@ -99,6 +99,9 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             return EmptyTaskMap;
         }
 
+        var activitySummariesByChildSessionId = session is IOpenCodeChildTaskActivitySession activitySession
+            ? activitySession.ChildTaskActivitySummaries
+            : new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
         var taskTools = EnumerateMessagesDepthFirst(projectedMessages)
             .SelectMany(message => message.Parts
                 .OfType<OpenCodeToolMessagePart>()
@@ -111,7 +114,7 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         var candidates = new List<OpenCodeSessionBoundTask>();
         foreach (var lifecycle in lifecycleSession.ChildTaskLifecycles)
         {
-            if (TryCreateSessionBoundTask(session.SessionId, lifecycle, taskTools, out var task))
+            if (TryCreateSessionBoundTask(session.SessionId, lifecycle, taskTools, activitySummariesByChildSessionId, out var task))
             {
                 candidates.Add(task);
             }
@@ -153,6 +156,7 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         string activeSessionId,
         OpenCodeChildTaskLifecycle lifecycle,
         IReadOnlyDictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart Tool)> taskTools,
+        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> activitySummariesByChildSessionId,
         out OpenCodeSessionBoundTask task)
     {
         task = null!;
@@ -185,7 +189,20 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             SourceMessageId = key.SourceMessageId,
             SourceToolCallId = key.ToolCallId,
         };
-        task = new OpenCodeSessionBoundTask(key, child, source.Tool.Status, source.Tool.Title, source.Tool.Input, source.Tool.Summary, source.Tool.ErrorText, lifecycle.Timestamp);
+        task = new OpenCodeSessionBoundTask(
+            key,
+            child,
+            source.Tool.Status,
+            source.Tool.Title,
+            source.Tool.Input,
+            source.Tool.Summary,
+            source.Tool.ErrorText,
+            lifecycle.Timestamp,
+            lifecycle.IsActive
+                && activitySummariesByChildSessionId.TryGetValue(child.SessionId, out var activitySummary)
+                && activitySummary.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running
+                ? activitySummary
+                : null);
         return true;
     }
 
@@ -242,6 +259,11 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             AppendFingerprintValue(builder, pair.Value.ChildSession.DisplayTitle);
             AppendFingerprintValue(builder, pair.Value.Input);
             AppendFingerprintValue(builder, ((int)pair.Value.Status).ToString(CultureInfo.InvariantCulture));
+            AppendFingerprintValue(builder, pair.Value.ActivitySummary?.ToolName);
+            AppendFingerprintValue(builder, pair.Value.ActivitySummary?.Title);
+            AppendFingerprintValue(builder, pair.Value.ActivitySummary is null
+                ? null
+                : ((int)pair.Value.ActivitySummary.Status).ToString(CultureInfo.InvariantCulture));
         }
 
         return builder.ToString();

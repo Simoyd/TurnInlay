@@ -29,6 +29,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeConversationLifecycleSession,
     IOpenCodeSessionCatalogSession,
     IOpenCodeChildTaskLifecycleSession,
+    IOpenCodeChildTaskActivitySession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
@@ -334,6 +335,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(
+            new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal));
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
         Capabilities = OpenCodeSessionCapabilities.Empty;
@@ -525,6 +528,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
 
     public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => ExtractChildTaskLifecycles(Messages, SessionId, Capabilities.ChildSessions);
+
+    public IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private set; }
 
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
@@ -3537,7 +3542,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var parentChildOperatorEventMatched = hasProperties
             && !sessionMatched
             && IsCurrentSessionSafeChildOperatorEvent(type, properties, managedGlobalDirectoryMatched);
-        var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched || parentChildSessionEventMatched || parentChildOperatorEventMatched);
+        var parentChildActivityEventMatched = hasProperties
+            && !sessionMatched
+            && IsCurrentSessionSafeChildActivityEvent(type, properties, managedGlobalDirectoryMatched);
+        var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched || parentChildSessionEventMatched || parentChildOperatorEventMatched || parentChildActivityEventMatched);
         var receiveState = receiveAction switch
         {
             "received" => "parsed",
@@ -3601,6 +3609,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     QueueRefresh(OpenCodeSessionChangeKind.Question, "sse-child-operator-event", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
                 }
+            }
+
+            if (parentChildActivityEventMatched
+                && await TryApplySafeChildTaskActivityAsync(type, properties, cancellationToken).ConfigureAwait(false))
+            {
+                NotifyChanged(OpenCodeSessionChangeKind.ToolActivity);
             }
 
             return;
@@ -3911,9 +3925,34 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .Any(task => string.Equals(task.ChildSession.SessionId, childSessionId.Trim(), StringComparison.Ordinal));
     }
 
+    private bool IsCurrentSessionSafeChildActivityEvent(string type, JsonElement properties, bool? managedGlobalDirectoryMatched)
+    {
+        if (!IsChildActivitySseEventType(type)
+            || !HasActiveSession
+            || managedGlobalDirectoryMatched == false)
+        {
+            return false;
+        }
+
+        var childSessionId = GetPreferredEventSessionId(properties);
+        if (string.IsNullOrWhiteSpace(childSessionId)
+            || string.Equals(childSessionId.Trim(), SessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return GetSafeActiveChildTasksInOrder()
+            .Any(task => string.Equals(task.ChildSession.SessionId, childSessionId.Trim(), StringComparison.Ordinal));
+    }
+
     private static bool IsChildOperatorSseEventType(string type)
     {
         return IsPermissionSseEventType(type) || IsQuestionSseEventType(type);
+    }
+
+    private static bool IsChildActivitySseEventType(string type)
+    {
+        return type is "message.updated" or "message.part.updated" or "message.part.delta" or "session.status";
     }
 
     private static bool IsPermissionSseEventType(string type)
@@ -4075,6 +4114,225 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _stateLock.Release();
         }
+    }
+
+    private async Task<bool> TryApplySafeChildTaskActivityAsync(string type, JsonElement properties, CancellationToken cancellationToken)
+    {
+        var childSessionId = GetPreferredEventSessionId(properties);
+        if (string.IsNullOrWhiteSpace(childSessionId))
+        {
+            return false;
+        }
+
+        var normalizedChildSessionId = childSessionId.Trim();
+        OpenCodeTaskActivitySummary? summary = null;
+        var hasActivityFact = type switch
+        {
+            "message.part.updated" => properties.TryGetProperty("part", out var part)
+                                      && TryReadChildTaskActivitySummaryFromPart(part, out summary),
+            "message.updated" => TryReadChildTaskActivitySummaryFromMessageEvent(properties, out summary),
+            _ => false,
+        };
+        var shouldClear = false;
+        if (type == "session.status" && TryParseUpstreamStatusFromProperties(properties, out var status))
+        {
+            shouldClear = string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!hasActivityFact && !shouldClear)
+        {
+            return false;
+        }
+
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var safeMatches = GetSafeActiveChildTasksInOrder()
+                .Where(task => string.Equals(task.ChildSession.SessionId, normalizedChildSessionId, StringComparison.Ordinal))
+                .ToArray();
+            if (safeMatches.Length != 1)
+            {
+                return SetChildTaskActivitySummary(normalizedChildSessionId, null);
+            }
+
+            return SetChildTaskActivitySummary(normalizedChildSessionId, shouldClear ? null : summary);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    private static bool TryReadChildTaskActivitySummaryFromMessageEvent(JsonElement properties, out OpenCodeTaskActivitySummary? summary)
+    {
+        summary = null;
+        if (properties.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
+        {
+            return TryReadChildTaskActivitySummaryFromParts(parts, out summary);
+        }
+
+        if (properties.TryGetProperty("info", out var info)
+            && info.ValueKind == JsonValueKind.Object
+            && info.TryGetProperty("parts", out var infoParts)
+            && infoParts.ValueKind == JsonValueKind.Array)
+        {
+            return TryReadChildTaskActivitySummaryFromParts(infoParts, out summary);
+        }
+
+        return false;
+    }
+
+    private static bool TryReadChildTaskActivitySummaryFromParts(JsonElement parts, out OpenCodeTaskActivitySummary? summary)
+    {
+        summary = null;
+        var hasActivityFact = false;
+        foreach (var part in parts.EnumerateArray())
+        {
+            if (TryReadChildTaskActivitySummaryFromPart(part, out var candidate))
+            {
+                hasActivityFact = true;
+                summary = candidate;
+            }
+        }
+
+        return hasActivityFact;
+    }
+
+    private static bool TryReadChildTaskActivitySummaryFromPart(JsonElement part, out OpenCodeTaskActivitySummary? summary)
+    {
+        summary = null;
+        if (!string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!part.TryGetProperty("state", out var state)
+            || state.ValueKind != JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        var toolName = GetOptionalString(part, "tool");
+        if (string.IsNullOrWhiteSpace(toolName))
+        {
+            return true;
+        }
+
+        if (!TryParseActiveToolActivityStatus(GetOptionalString(state, "status"), out var status))
+        {
+            return true;
+        }
+
+        summary = new OpenCodeTaskActivitySummary(
+            toolName,
+            status,
+            FirstNonBlankOrNull(
+                GetOptionalString(state, "title"),
+                TryReadToolInputDescription(part, state),
+                GetOptionalString(state, "description"),
+                GetOptionalString(part, "description")),
+            DateTimeOffset.UtcNow);
+        return true;
+    }
+
+    private static bool TryParseActiveToolActivityStatus(string? status, out OpenCodeToolStatus parsed)
+    {
+        switch (status)
+        {
+            case "pending":
+                parsed = OpenCodeToolStatus.Pending;
+                return true;
+            case "running":
+                parsed = OpenCodeToolStatus.Running;
+                return true;
+            default:
+                parsed = OpenCodeToolStatus.Pending;
+                return false;
+        }
+    }
+
+    private static string? TryReadToolInputDescription(JsonElement part, JsonElement state)
+    {
+        foreach (var container in new[] { state, part })
+        {
+            foreach (var propertyName in new[] { "input", "arguments", "args", "params", "parameters" })
+            {
+                if (container.TryGetProperty(propertyName, out var value)
+                    && TryReadDescriptionValue(value) is { } description)
+                {
+                    return description;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FirstNonBlankOrNull(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? TryReadDescriptionValue(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            return FirstNonBlankOrNull(
+                GetOptionalString(value, "description"),
+                GetOptionalString(value, "title"),
+                GetOptionalString(value, "command"));
+        }
+
+        if (value.ValueKind == JsonValueKind.String)
+        {
+            var text = value.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                    ? TryReadDescriptionValue(document.RootElement)
+                    : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private bool SetChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
+    {
+        var next = new Dictionary<string, OpenCodeTaskActivitySummary>(ChildTaskActivitySummaries, StringComparer.Ordinal);
+        var changed = summary is null
+            ? next.Remove(childSessionId)
+            : !next.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
+        if (!changed)
+        {
+            return false;
+        }
+
+        if (summary is not null)
+        {
+            next[childSessionId] = summary;
+        }
+
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(next);
+        return true;
     }
 
     private async Task<bool> TryApplyMessageUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
@@ -10990,6 +11248,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _livePendingApproval = null;
         _livePendingQuestion = null;
         ClearRoutedChildPendingState();
+        ClearChildTaskActivitySummaries();
         _restoredPendingApproval = null;
         _restoredPendingQuestion = null;
         _restoredMessagePrefix.Clear();
@@ -11043,6 +11302,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
         _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
         _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
+    }
+
+    private void ClearChildTaskActivitySummaries()
+    {
+        if (ChildTaskActivitySummaries.Count == 0)
+        {
+            return;
+        }
+
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(
+            new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal));
     }
 
     private static IReadOnlyList<OpenCodeToolActivity> ExtractToolActivities(IEnumerable<OpenCodeMessage> messages)

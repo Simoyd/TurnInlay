@@ -694,6 +694,9 @@ public partial class OpenCodeControl
             return Array.Empty<OpenCodeSessionBoundTask>();
         }
 
+        var activitySummariesByChildSessionId = session is IOpenCodeChildTaskActivitySession activitySession
+            ? activitySession.ChildTaskActivitySummaries
+            : new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
         var toolPartsByKey = new Dictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)>(StringComparer.Ordinal);
         var toolPartOrderByKey = new Dictionary<string, int>(StringComparer.Ordinal);
         var toolPartOrder = 0;
@@ -721,7 +724,7 @@ public partial class OpenCodeControl
         var projected = new List<OpenCodeSessionBoundTask>();
         foreach (var lifecycle in childTaskLifecycles)
         {
-            if (!TryCreateSessionBoundTask(session.SessionId, lifecycle, toolPartsByKey, out var task))
+            if (!TryCreateSessionBoundTask(session.SessionId, lifecycle, toolPartsByKey, activitySummariesByChildSessionId, out var task))
             {
                 continue;
             }
@@ -745,6 +748,7 @@ public partial class OpenCodeControl
         string activeSessionId,
         OpenCodeChildTaskLifecycle lifecycle,
         IReadOnlyDictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)> toolPartsByKey,
+        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> activitySummariesByChildSessionId,
         out OpenCodeSessionBoundTask task)
     {
         task = null!;
@@ -793,7 +797,12 @@ public partial class OpenCodeControl
             source.ToolPart.Input,
             source.ToolPart.Summary,
             source.ToolPart.ErrorText,
-            lifecycle.Timestamp);
+            lifecycle.Timestamp,
+            lifecycle.IsActive
+                && activitySummariesByChildSessionId.TryGetValue(childSession.SessionId, out var activitySummary)
+                && activitySummary.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running
+                    ? activitySummary
+                    : null);
         return true;
     }
 

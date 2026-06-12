@@ -494,11 +494,13 @@
                                   Click="OnToolDetailToggleClick"
                                   PointerPressed="OnToolDetailTogglePointerPressed"
                                   KeyDown="OnToolDetailToggleKeyDown"
+                                  ToolTip.Tip="{Binding Tool.ToolTipText}"
                                   automation:AutomationProperties.Name="{Binding Tool.AutomationName}"
                                   automation:AutomationProperties.HelpText="{Binding Tool.AutomationHelpText}">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
                               <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ToggleGlyph}" />
                               <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Header}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="1" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                             </Grid>
                           </Button>
                           <Border x:Name="ToolTodoDetails"

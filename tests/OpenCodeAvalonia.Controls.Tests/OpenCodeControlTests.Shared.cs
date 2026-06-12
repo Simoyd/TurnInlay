@@ -92,7 +92,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeRoutedPendingInteractionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -149,6 +149,8 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; set; } = Array.Empty<OpenCodeChildTaskLifecycle>();
+
+        public IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; set; } = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
 
         public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
 

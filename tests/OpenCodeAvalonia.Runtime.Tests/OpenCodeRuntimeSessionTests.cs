@@ -293,6 +293,155 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SafeChildToolEventPublishesSummaryOnlyTaskActivity()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.RejectFilteredEventStreams();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Any(path => path == "/event"), TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task", "call-task-live", "child-live", session.SessionId)]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "unknown-child",
+            part = new
+            {
+                id = "part-bash-unknown",
+                messageID = "child-msg-unknown",
+                type = "tool",
+                callID = "call-bash-unknown",
+                tool = "bash",
+                state = new
+                {
+                    status = "running",
+                    title = "Should fail closed",
+                },
+            },
+        });
+        await Task.Delay(100);
+        Assert.Empty(session.ChildTaskActivitySummaries);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-bash-child",
+                messageID = "child-msg-1",
+                type = "tool",
+                callID = "call-bash-child",
+                tool = "bash",
+                state = new
+                {
+                    status = "running",
+                    input = new
+                    {
+                        description = "Shows current working directory",
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey("child-live"), TimeSpan.FromSeconds(3));
+        var summary = session.ChildTaskActivitySummaries["child-live"];
+        Assert.Equal("bash", summary.ToolName);
+        Assert.Equal(OpenCodeToolStatus.Running, summary.Status);
+        Assert.Equal("Shows current working directory", summary.Title);
+
+        var longCommand = "first line\n" + new string('x', 220) + "\tlast\u0001";
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-bash-child-multiline",
+                messageID = "child-msg-2",
+                type = "tool",
+                callID = "call-bash-child",
+                tool = "bash\nhelper\u0001",
+                state = new
+                {
+                    status = "running",
+                    input = new
+                    {
+                        command = longCommand,
+                    },
+                },
+            },
+        });
+
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries["child-live"].ToolName == "bash helper", TimeSpan.FromSeconds(3));
+        summary = session.ChildTaskActivitySummaries["child-live"];
+        Assert.Equal("bash helper", summary.ToolName);
+        Assert.NotNull(summary.Title);
+        Assert.DoesNotContain('\n', summary.Title!);
+        Assert.DoesNotContain('\t', summary.Title!);
+        Assert.DoesNotContain(summary.Title!, static character => char.IsControl(character));
+        Assert.True(summary.Title.Length <= 160);
+        Assert.EndsWith("…", summary.Title);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-bash-child-completed",
+                messageID = "child-msg-2",
+                type = "tool",
+                callID = "call-bash-child",
+                tool = "bash",
+                state = new
+                {
+                    status = "completed",
+                    title = "Finished should hide",
+                },
+            },
+        });
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.Count == 0, TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-bash-child-again",
+                messageID = "child-msg-3",
+                type = "tool",
+                callID = "call-bash-child",
+                tool = "bash",
+                state = new
+                {
+                    status = "running",
+                    title = "Back to active",
+                },
+            },
+        });
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey("child-live"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-bash-child-unknown",
+                messageID = "child-msg-3",
+                type = "tool",
+                callID = "call-bash-child",
+                tool = "bash",
+                state = new
+                {
+                    status = "queued-somewhere",
+                    title = "Unknown should hide",
+                },
+            },
+        });
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.Count == 0, TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task RunningTaskToolStateMetadataPublishesThreeActiveLifecycleFactsBeforeChildrenRefresh()
     {
         using var server = new FakeOpenCodeServer();

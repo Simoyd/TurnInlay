@@ -846,6 +846,98 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTaskReplacementShowsLiveChildActivitySummaryWithoutStandaloneRows()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using task");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Delegate work")]),
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["other-child"] = new("bash", OpenCodeToolStatus.Running, "Should not show", now),
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.False(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.DoesNotContain("Should not show", VisibleText(window));
+
+            var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(taskTool, "IsExpanded"));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, "Shows\ncurrent\tworking\u0001directory " + new string('x', 220), now.AddMilliseconds(1)),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            var activitySummaryText = ReadProperty<string>(taskTool, "ActivitySummaryText");
+            Assert.StartsWith("↳ Bash helper: Shows current working directory ", activitySummaryText, StringComparison.Ordinal);
+            Assert.DoesNotContain('\n', activitySummaryText);
+            Assert.DoesNotContain('\t', activitySummaryText);
+            Assert.DoesNotContain(activitySummaryText, static character => char.IsControl(character));
+            Assert.True(activitySummaryText.Length <= "↳ Bash helper: ".Length + 160);
+            Assert.EndsWith("…", activitySummaryText);
+            Assert.True(ReadProperty<bool>(taskTool, "IsExpanded"));
+            Assert.Contains(activitySummaryText, VisibleText(window));
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
+
+            toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            Assert.Equal("Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
+            Assert.Contains($"Current child activity: {activitySummaryText}.", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
+            Assert.Equal($"Task — Review implementation — Running\n{activitySummaryText}", ToolTip.GetTip(toolToggle));
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash", OpenCodeToolStatus.Completed, "Finished should hide", now.AddMilliseconds(2)),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(100);
+
+            taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
+            taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
+            Assert.False(ReadProperty<bool>(taskTool, "HasActivitySummary"));
+            Assert.Equal(string.Empty, ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.DoesNotContain("Finished should hide", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PublicCompactionRecallReturnsReadOnlyRangeWithoutAppending()
     {
         await _session.Dispatch(async () =>

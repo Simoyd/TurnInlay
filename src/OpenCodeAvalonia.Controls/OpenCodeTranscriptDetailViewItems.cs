@@ -490,6 +490,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         string? errorText,
         OpenCodePatchProgressViewItem? patchProgress,
         OpenCodeTranscriptToolReplacementKind replacementKind,
+        OpenCodeTaskActivitySummary? activitySummary,
         OpenCodeTranscriptTodoBlockViewItem? todoDetails,
         IReadOnlyList<OpenCodeDiagnosticViewItem> details,
         IReadOnlyList<OpenCodeExternalTargetViewItem> externalTargets,
@@ -507,6 +508,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         ErrorText = errorText;
         PatchProgress = patchProgress;
         ReplacementKind = replacementKind;
+        ActivitySummary = activitySummary;
         TodoDetails = todoDetails;
         Details = details;
         ExternalTargets = externalTargets;
@@ -544,6 +546,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public OpenCodePatchProgressViewItem? PatchProgress { get; }
 
     public OpenCodeTranscriptToolReplacementKind ReplacementKind { get; }
+
+    public OpenCodeTaskActivitySummary? ActivitySummary { get; }
 
     public OpenCodeTranscriptTodoBlockViewItem? TodoDetails { get; }
 
@@ -598,15 +602,34 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool HasTodoDetails => TodoDetails is not null && TodoDetails.Items.Count > 0;
 
+    public bool HasActivitySummary => IsActiveActivitySummary(ActivitySummary);
+
+    public string ActivitySummaryText => !HasActivitySummary || ActivitySummary is null
+        ? string.Empty
+        : string.IsNullOrWhiteSpace(ActivitySummary.Title)
+            ? $"↳ {FormatActivityToolName(ActivitySummary.ToolName)}"
+            : $"↳ {FormatActivityToolName(ActivitySummary.ToolName)}: {ActivitySummary.Title}";
+
     public bool HasDetails => Details.Count > 0;
 
     public bool HasExternalTargets => ExternalTargets.Count > 0;
 
     public string AutomationName => $"{Header}; {(IsExpanded ? "expanded" : "collapsed")}";
 
-    public string AutomationHelpText => HasTodoDetails
-        ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
-        : "Press Enter or Space to show or hide original tool details.";
+    public string AutomationHelpText
+    {
+        get
+        {
+            var baseText = HasTodoDetails
+                ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
+                : "Press Enter or Space to show or hide original tool details.";
+            return HasActivitySummary
+                ? $"{baseText} Current child activity: {ActivitySummaryText}."
+                : baseText;
+        }
+    }
+
+    public string ToolTipText => HasActivitySummary ? $"{Header}{Environment.NewLine}{ActivitySummaryText}" : Header;
 
     public OpenCodeSessionReference? ChildSessionNavigationTarget => _childSessionNavigationTarget;
 
@@ -661,6 +684,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             part.ErrorText,
             patchProgress,
             replacement.Kind,
+            replacement.ActivitySummary,
             replacement.TodoDetails,
             details.Select(detail => CreateDetailViewItem(detail, detailsAreDisplayDescriptors)).ToArray(),
             CreateToolExternalTargets(part, messageId, details, title),
@@ -686,20 +710,24 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             var header = todoDetails is null
                 ? $"Todos — {statusText}"
                 : $"Todos — {FormatTodoSummary(todoDetails.Items)} — {statusText}";
-            return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Todos, header, todoDetails);
+            return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Todos, header, null, todoDetails);
         }
 
         if (IsTaskToolName(toolName) && replacementContext.TryGetTask(messageId, part.CallId, out var task))
         {
             var taskTitle = FirstNonBlank(title, task.Title, task.ChildSession.DisplayTitle, task.Input, "task");
-            return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Task, $"Task — {taskTitle} — {FormatToolStatus(task.Status)}", null);
+            return new OpenCodeToolReplacement(
+                OpenCodeTranscriptToolReplacementKind.Task,
+                $"Task — {taskTitle} — {FormatToolStatus(task.Status)}",
+                task.ActivitySummary,
+                null);
         }
 
         var displayTitle = !string.IsNullOrWhiteSpace(title) ? title.Trim() : patchProgress?.Header;
         var display = string.IsNullOrWhiteSpace(displayTitle) || string.Equals(displayTitle, toolName, StringComparison.OrdinalIgnoreCase)
             ? FirstNonBlank(toolName, "tool")
             : $"{toolName}: {displayTitle}";
-        return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Tool, $"Tool — {display} — {statusText}", null);
+        return new OpenCodeToolReplacement(OpenCodeTranscriptToolReplacementKind.Tool, $"Tool — {display} — {statusText}", null, null);
     }
 
     private static bool TryCreateTodoDetailsFromToolPayload(OpenCodeToolMessagePart part, out IReadOnlyList<OpenCodeTodoItem> items)
@@ -941,6 +969,29 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         return "tool";
     }
 
+    private static string FormatActivityToolName(string? toolName)
+    {
+        if (string.IsNullOrWhiteSpace(toolName))
+        {
+            return "Tool";
+        }
+
+        var trimmed = toolName.Trim();
+        return trimmed.Length == 1
+            ? trimmed.ToUpperInvariant()
+            : string.Create(trimmed.Length, trimmed, static (span, value) =>
+            {
+                span[0] = char.ToUpperInvariant(value[0]);
+                value.AsSpan(1).CopyTo(span[1..]);
+            });
+    }
+
+    private static bool IsActiveActivitySummary(OpenCodeTaskActivitySummary? summary)
+    {
+        return summary is { Status: OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running }
+            && !string.IsNullOrWhiteSpace(summary.ToolName);
+    }
+
     private static string? FirstNonBlankOrNull(params string?[] values)
     {
         foreach (var value in values)
@@ -1117,6 +1168,7 @@ internal enum OpenCodeTranscriptToolReplacementKind
 internal sealed record OpenCodeToolReplacement(
     OpenCodeTranscriptToolReplacementKind Kind,
     string Header,
+    OpenCodeTaskActivitySummary? ActivitySummary,
     OpenCodeTranscriptTodoBlockViewItem? TodoDetails);
 
 internal sealed record OpenCodePatchProgressViewItem(
