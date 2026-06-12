@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the 2026-06-11 task-metadata diagnostics/fix branch selects release `1.16.2-avalonia.20260608.1`, stamped dev `1.16.2-avalonia.dev`, and upstream commit `1db1083e6f2e7a48bdd62697539ea5f1ce72a38f`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
+Accepted. Supersession note: the current sidecar lineage selects release `1.16.2-avalonia.20260608.1`, stamped dev `1.16.2-avalonia.dev`, and upstream commit `45d95016ce5b96c172b43a531d32415015ba94dd`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Decision
 
