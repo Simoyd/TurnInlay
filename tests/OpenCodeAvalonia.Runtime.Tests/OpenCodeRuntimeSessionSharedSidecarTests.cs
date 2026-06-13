@@ -1068,6 +1068,145 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(server.EventRequestPaths);
     }
 
+    [Theory]
+    [InlineData("permission.asked", true)]
+    [InlineData("question.asked", false)]
+    public async Task SharedGlobalChildOperatorFanoutRefreshesSafeParentTaskTruthBeforeSelectingRoutedPending(string eventType, bool permissionEvent)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-operator-refresh");
+        const string parentSessionId = "ses-parent-refresh-child-operator";
+        const string childSessionId = "child-operator-refresh";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+        await using var child = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = childSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await child.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskLifecycles);
+
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage("msg-task-refresh-operator", "call-task-refresh-operator", childSessionId, parentSessionId)]);
+        var parentRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(parent);
+        if (permissionEvent)
+        {
+            server.SetPermissions(childSessionId, [server.CreateApproval(childSessionId, "perm-child-refresh-global", "edit")]);
+        }
+        else
+        {
+            server.SetQuestions(childSessionId, [server.CreateQuestion(childSessionId, "question-child-refresh-global")]);
+        }
+
+        server.PushGlobalEvent(workspace, eventType, new { sessionID = childSessionId });
+
+        if (permissionEvent)
+        {
+            await WaitUntilAsync(
+                () => parent.ChildTaskLifecycles.Count == 1
+                    && parentRouted.RoutedPendingApproval?.RequestId == "perm-child-refresh-global"
+                    && child.PendingApproval?.RequestId == "perm-child-refresh-global",
+                TimeSpan.FromSeconds(3));
+            Assert.Null(parent.PendingApproval);
+        }
+        else
+        {
+            await WaitUntilAsync(
+                () => parent.ChildTaskLifecycles.Count == 1
+                    && parentRouted.RoutedPendingQuestion?.RequestId == "question-child-refresh-global"
+                    && child.PendingQuestion?.RequestId == "question-child-refresh-global",
+                TimeSpan.FromSeconds(3));
+            Assert.Null(parent.PendingQuestion);
+        }
+
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task SharedGlobalChildPermissionRepairDoesNotAutoReuseAlwaysGrantAgainstStaleSafeParentTruth()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        var workspace = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new MultiSessionOpenCodeServer();
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+            const string parentSessionId = "ses-parent-stale-child-approval-reuse";
+            const string childSessionId = "child-stale-approval-reuse";
+            server.SetSessionInfo(parentSessionId, workspace);
+            server.SetSessionInfo(childSessionId, workspace);
+            server.SetMessages(parentSessionId, [server.CreateTaskMessage("msg-task-stale-approval-safe", "call-task-stale-approval-safe", childSessionId, parentSessionId)]);
+            server.SetPermissions(childSessionId, [server.CreateApproval(childSessionId, "perm-child-stale-seed", "edit")]);
+
+            await using var parent = CreateSession(
+                server,
+                leaseProvider,
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    ExistingSessionId = parentSessionId,
+                    CreateSessionOnStart = false,
+                },
+                storageRoot,
+                new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false });
+
+            await parent.InitializeAsync();
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+            var parentRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(parent);
+            await WaitUntilAsync(
+                () => parentRouted.RoutedPendingApproval?.RequestId == "perm-child-stale-seed",
+                TimeSpan.FromSeconds(3));
+
+            var permissionRequestsBeforeSeedReply = server.PermissionRequestCount;
+            server.SetPermissions(childSessionId, []);
+            await parentRouted.RespondToRoutedApprovalAsync(
+                parentRouted.RoutedPendingApproval!,
+                new OpenCodeApprovalDecision("perm-child-stale-seed", OpenCodeApprovalReply.Always));
+            await WaitUntilAsync(
+                () => server.PermissionRequestCount > permissionRequestsBeforeSeedReply
+                    && parentRouted.RoutedPendingApproval is null,
+                TimeSpan.FromSeconds(3));
+
+            var replyIdsAfterSeed = server.PermissionReplyIds.ToArray();
+            Assert.Contains("perm-child-stale-seed", replyIdsAfterSeed);
+
+            server.SetMessages(parentSessionId, [server.CreateTaskMessage("msg-task-stale-approval-safe", "call-task-stale-approval-safe", childSessionId, parentSessionId, status: "completed")]);
+            server.SetPermissions(childSessionId, [server.CreateApproval(childSessionId, "perm-child-stale-reuse", "edit")]);
+            var permissionRequestsBeforeEvent = server.PermissionRequestCount;
+
+            server.PushGlobalEvent(workspace, "permission.asked", new { sessionID = childSessionId });
+
+            await WaitUntilAsync(
+                () => server.PermissionRequestCount > permissionRequestsBeforeEvent
+                    && parent.ChildTaskLifecycles.Count == 1
+                    && parent.ChildTaskLifecycles.All(static lifecycle => !lifecycle.IsActive),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Null(parent.PendingApproval);
+            Assert.Null(parentRouted.RoutedPendingApproval);
+            Assert.Equal(replyIdsAfterSeed, server.PermissionReplyIds);
+            Assert.DoesNotContain("perm-child-stale-reuse", server.PermissionReplyIds);
+            Assert.Empty(server.EventRequestPaths);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+            Directory.Delete(workspace, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
     {

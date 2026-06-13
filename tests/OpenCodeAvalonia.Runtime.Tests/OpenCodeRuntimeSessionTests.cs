@@ -2248,8 +2248,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.True(server.CountRequests("/permission") > permissionRequests);
         Assert.True(server.CountRequests("/question") > questionRequests);
-        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
-        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/message") > messageRequests);
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/children") > childrenRequests);
     }
 
     [Fact]

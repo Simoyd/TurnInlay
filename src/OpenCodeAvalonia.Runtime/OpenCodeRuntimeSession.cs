@@ -210,6 +210,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         FastTranscriptRepair,
         TargetedStatus,
         TargetedApprovalQuestion,
+        ChildOperatorRepair,
         TaskProgress,
         SlowReconcile,
         RuntimeAction,
@@ -249,7 +250,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         AlreadyExists,
     }
 
-    private readonly record struct RuntimeRefreshPlan(RuntimeRefreshPlanKind Kind, RuntimeRefreshRoute Routes)
+    private readonly record struct RuntimeRefreshPlan(
+        RuntimeRefreshPlanKind Kind,
+        RuntimeRefreshRoute Routes,
+        bool SuppressRoutedChildApprovalReuse = false)
     {
         public static RuntimeRefreshPlan None => new(RuntimeRefreshPlanKind.None, RuntimeRefreshRoute.None);
 
@@ -267,7 +271,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             var routes = Routes | other.Routes;
             var kind = Kind == other.Kind ? Kind : RuntimeRefreshPlanKind.Coalesced;
-            return new RuntimeRefreshPlan(kind, routes);
+            return new RuntimeRefreshPlan(kind, routes, SuppressRoutedChildApprovalReuse || other.SuppressRoutedChildApprovalReuse);
         }
     }
 
@@ -3544,10 +3548,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var parentChildOperatorEventMatched = hasProperties
             && !sessionMatched
             && IsCurrentSessionSafeChildOperatorEvent(type, properties, managedGlobalDirectoryMatched);
+        var parentChildOperatorEventCandidate = hasProperties
+            && !sessionMatched
+            && !parentChildOperatorEventMatched
+            && IsSameDirectoryChildOperatorEventCandidate(type, properties, managedGlobalDirectoryMatched);
         var parentChildActivityEventMatched = hasProperties
             && !sessionMatched
             && IsCurrentSessionSafeChildActivityEvent(type, properties, managedGlobalDirectoryMatched);
-        var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched || parentChildSessionEventMatched || parentChildOperatorEventMatched || parentChildActivityEventMatched);
+        var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched || parentChildSessionEventMatched || parentChildOperatorEventMatched || parentChildOperatorEventCandidate || parentChildActivityEventMatched);
         var receiveState = receiveAction switch
         {
             "received" => "parsed",
@@ -3600,16 +3608,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-parent-child-event", CreateChildLifecycleReconcilePlan());
             }
 
-            if (parentChildOperatorEventMatched)
+            if (parentChildOperatorEventMatched || parentChildOperatorEventCandidate)
             {
-                await TryApplyOperatorSafetyRoutesImmediatelyAsync(cancellationToken).ConfigureAwait(false);
+                // Parent-routed child operator events must refresh parent transcript/child truth
+                // before selecting an actionable routed pending request.  Even a currently
+                // safe local child match can be stale by the time the child event arrives.
+                var repairPlan = CreateRefreshPlan(RuntimeRefreshPlanKind.ChildOperatorRepair);
                 if (IsPermissionSseEventType(type))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Approval, "sse-child-operator-event", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
+                    QueueRefresh(OpenCodeSessionChangeKind.Approval, "sse-child-operator-event", repairPlan);
                 }
                 else if (IsQuestionSseEventType(type))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Question, "sse-child-operator-event", CreateRefreshPlan(RuntimeRefreshPlanKind.TargetedApprovalQuestion));
+                    QueueRefresh(OpenCodeSessionChangeKind.Question, "sse-child-operator-event", repairPlan);
                 }
             }
 
@@ -3925,6 +3936,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         return GetSafeActiveChildTasksInOrder()
             .Any(task => string.Equals(task.ChildSession.SessionId, childSessionId.Trim(), StringComparison.Ordinal));
+    }
+
+    private bool IsSameDirectoryChildOperatorEventCandidate(string type, JsonElement properties, bool? managedGlobalDirectoryMatched)
+    {
+        if (!IsChildOperatorSseEventType(type)
+            || !HasActiveSession
+            || managedGlobalDirectoryMatched != true)
+        {
+            return false;
+        }
+
+        var childSessionId = GetPreferredEventSessionId(properties);
+        return !string.IsNullOrWhiteSpace(childSessionId)
+            && !string.Equals(childSessionId.Trim(), SessionId, StringComparison.Ordinal);
     }
 
     private bool IsCurrentSessionSafeChildActivityEvent(string type, JsonElement properties, bool? managedGlobalDirectoryMatched)
@@ -6569,6 +6594,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             RuntimeRefreshPlanKind.FastTranscriptRepair => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status),
             RuntimeRefreshPlanKind.TargetedStatus => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Status),
             RuntimeRefreshPlanKind.TargetedApprovalQuestion => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question),
+            RuntimeRefreshPlanKind.ChildOperatorRepair => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question | RuntimeRefreshRoute.Children, SuppressRoutedChildApprovalReuse: true),
             RuntimeRefreshPlanKind.TaskProgress => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Todo),
             RuntimeRefreshPlanKind.SlowReconcile => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.SessionInfo | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Todo | RuntimeRefreshRoute.Children),
             RuntimeRefreshPlanKind.RuntimeAction => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.SessionInfo | RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Children | RuntimeRefreshRoute.WorkBoundary),
@@ -6875,7 +6901,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Approval))
                 {
-                    approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken, refreshStartedOperatorStateRevision), routeSummaries, static result => result.Active is null ? 0 : 1);
+                    approvalTask = MeasureDiagnosticRouteAsync(
+                        "permission",
+                        () => LoadPendingApprovalAsync(
+                            cancellationToken,
+                            refreshStartedOperatorStateRevision,
+                            plan.SuppressRoutedChildApprovalReuse),
+                        routeSummaries,
+                        static result => result.Active is null ? 0 : 1);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Question))
@@ -9818,7 +9851,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<PendingApprovalLoadResult> LoadPendingApprovalAsync(
         CancellationToken cancellationToken,
-        long? expectedOperatorStateRevision = null)
+        long? expectedOperatorStateRevision = null,
+        bool suppressRoutedChildApprovalReuse = false)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/permission", null, cancellationToken).ConfigureAwait(false);
         var requests = new List<OpenCodeApprovalRequest>();
@@ -9861,7 +9895,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             requestsToReuse.Add(activeRequest);
         }
 
-        foreach (var routedRequest in SelectSafeRoutedChildApprovals(requests))
+        foreach (var routedRequest in suppressRoutedChildApprovalReuse
+                     ? Array.Empty<OpenCodeApprovalRequest>()
+                     : SelectSafeRoutedChildApprovals(requests))
         {
             if (requestsToReuse.All(existing => !SameRoutedApprovalRequest(existing, routedRequest)))
             {
