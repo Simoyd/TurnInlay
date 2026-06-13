@@ -509,11 +509,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     directoryMismatchDrop = subscribers.Length == 0 && candidates.Length > 0 && delivery.Directory is not null;
                 }
 
-                subscribers = AddSameDirectoryChildActivitySubscribers(delivery, subscribers);
+                subscribers = AddSameDirectoryChildEventSubscribers(delivery, subscribers);
             }
             else
             {
-                subscribers = AddSameDirectoryChildActivitySubscribers(delivery, []);
+                subscribers = AddSameDirectoryChildEventSubscribers(delivery, []);
             }
         }
 
@@ -561,9 +561,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             delivery.SessionId);
     }
 
-    private Subscriber[] AddSameDirectoryChildActivitySubscribers(OpenCodeGlobalEventDelivery delivery, Subscriber[] subscribers)
+    private Subscriber[] AddSameDirectoryChildEventSubscribers(OpenCodeGlobalEventDelivery delivery, Subscriber[] subscribers)
     {
-        if (!IsChildActivityCandidateEvent(delivery.EventType)
+        if (!IsChildFanoutCandidateEvent(delivery.EventType)
             || string.IsNullOrWhiteSpace(delivery.SessionId)
             || delivery.Directory is null)
         {
@@ -656,9 +656,18 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                || string.Equals(type, "session.deleted", StringComparison.Ordinal);
     }
 
-    private static bool IsChildActivityCandidateEvent(string? type)
+    private static bool IsChildFanoutCandidateEvent(string? type)
     {
-        return type is "message.updated" or "message.part.updated" or "message.part.delta" or "session.status";
+        return type is "message.updated"
+            or "message.part.updated"
+            or "message.part.delta"
+            or "session.status"
+            or "permission.asked"
+            or "permission.updated"
+            or "permission.replied"
+            or "question.asked"
+            or "question.replied"
+            or "question.rejected";
     }
 
     private bool DirectoryHeaderPresent => !string.IsNullOrWhiteSpace(_requestDirectory);

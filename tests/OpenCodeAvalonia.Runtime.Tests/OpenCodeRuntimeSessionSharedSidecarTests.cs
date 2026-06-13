@@ -974,6 +974,100 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(server.EventRequestPaths);
     }
 
+    [Theory]
+    [InlineData("permission.asked", true)]
+    [InlineData("question.asked", false)]
+    public async Task SharedGlobalChildOperatorFanoutReachesSameDirectorySafeParentOnly(string eventType, bool permissionEvent)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-operator-a");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-operator-b");
+        const string childSessionId = "child-operator-live";
+        server.SetSessionInfo("ses-parent", workspace);
+        server.SetSessionInfo("ses-unbound", workspace);
+        server.SetSessionInfo("ses-cross", otherWorkspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages("ses-parent", [server.CreateTaskMessage("msg-task-parent-operator", "call-task-parent-operator", childSessionId, "ses-parent")]);
+        server.SetMessages("ses-unbound", [server.CreateAssistantMessage("msg-unbound-operator", "UNBOUND")]);
+        server.SetMessages("ses-cross", [server.CreateTaskMessage("msg-task-cross-operator", "call-task-cross-operator", childSessionId, "ses-cross")]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-parent",
+            CreateSessionOnStart = false,
+        });
+        await using var unbound = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-unbound",
+            CreateSessionOnStart = false,
+        });
+        await using var crossWorkspaceParent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = otherWorkspace,
+            ExistingSessionId = "ses-cross",
+            CreateSessionOnStart = false,
+        });
+        await using var child = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = childSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await unbound.InitializeAsync();
+        await crossWorkspaceParent.InitializeAsync();
+        await child.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Count == 1 && crossWorkspaceParent.ChildTaskLifecycles.Count == 1,
+            TimeSpan.FromSeconds(3));
+
+        var parentRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(parent);
+        var unboundRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(unbound);
+        var crossRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(crossWorkspaceParent);
+        if (permissionEvent)
+        {
+            server.SetPermissions(childSessionId, [server.CreateApproval(childSessionId, "perm-child-global", "edit")]);
+        }
+        else
+        {
+            server.SetQuestions(childSessionId, [server.CreateQuestion(childSessionId, "question-child-global")]);
+        }
+
+        server.PushGlobalEvent(workspace, eventType, new { sessionID = childSessionId });
+
+        if (permissionEvent)
+        {
+            await WaitUntilAsync(
+                () => parentRouted.RoutedPendingApproval?.RequestId == "perm-child-global"
+                    && child.PendingApproval?.RequestId == "perm-child-global",
+                TimeSpan.FromSeconds(3));
+            Assert.Null(parent.PendingApproval);
+        }
+        else
+        {
+            await WaitUntilAsync(
+                () => parentRouted.RoutedPendingQuestion?.RequestId == "question-child-global"
+                    && child.PendingQuestion?.RequestId == "question-child-global",
+                TimeSpan.FromSeconds(3));
+            Assert.Null(parent.PendingQuestion);
+        }
+
+        await Task.Delay(150);
+        Assert.Null(unbound.PendingApproval);
+        Assert.Null(unbound.PendingQuestion);
+        Assert.Null(unboundRouted.RoutedPendingApproval);
+        Assert.Null(unboundRouted.RoutedPendingQuestion);
+        Assert.Null(crossWorkspaceParent.PendingApproval);
+        Assert.Null(crossWorkspaceParent.PendingQuestion);
+        Assert.Null(crossRouted.RoutedPendingApproval);
+        Assert.Null(crossRouted.RoutedPendingQuestion);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
     [Fact]
     public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
     {
