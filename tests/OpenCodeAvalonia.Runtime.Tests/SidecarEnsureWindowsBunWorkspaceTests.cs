@@ -102,6 +102,46 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         Assert.DoesNotContain("after refreshing reused Windows-local Bun build workspace", error.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ClearWindowsBunInstallStateRemovesReadOnlyNestedNodeModulesTree()
+    {
+        var buildRoot = Path.Combine(root, "build");
+        var packageRoot = Path.Combine(buildRoot, "packages", "opencode");
+        var nodeModulesRoot = Path.Combine(packageRoot, "node_modules");
+        var lockedPackageRoot = Path.Combine(nodeModulesRoot, "@opencode", "core");
+        var packageFile = Path.Combine(lockedPackageRoot, "package.json");
+        Directory.CreateDirectory(lockedPackageRoot);
+        File.WriteAllText(packageFile, "{}", Encoding.UTF8);
+        File.SetAttributes(packageFile, File.GetAttributes(packageFile) | FileAttributes.ReadOnly);
+        File.SetAttributes(lockedPackageRoot, File.GetAttributes(lockedPackageRoot) | FileAttributes.ReadOnly);
+
+        Program.ClearWindowsBunInstallState(buildRoot);
+
+        Assert.False(Directory.Exists(nodeModulesRoot), nodeModulesRoot);
+        Assert.True(Directory.Exists(packageRoot), packageRoot);
+    }
+
+    [Fact]
+    public void ClearWindowsBunInstallStateDeletesDirectoryLinksWithoutFollowingTargets()
+    {
+        var buildRoot = Path.Combine(root, "linked-build");
+        var nodeModulesRoot = Path.Combine(buildRoot, "node_modules");
+        var targetRoot = Path.Combine(root, "external-core");
+        var targetMarker = Path.Combine(targetRoot, "package.json");
+        Directory.CreateDirectory(nodeModulesRoot);
+        Directory.CreateDirectory(targetRoot);
+        File.WriteAllText(targetMarker, "{}", Encoding.UTF8);
+        if (!TryCreateDirectorySymbolicLink(Path.Combine(nodeModulesRoot, "core"), targetRoot))
+        {
+            return;
+        }
+
+        Program.ClearWindowsBunInstallState(buildRoot);
+
+        Assert.False(Directory.Exists(nodeModulesRoot), nodeModulesRoot);
+        Assert.True(File.Exists(targetMarker), targetMarker);
+    }
+
     public void Dispose()
     {
         try
@@ -110,6 +150,19 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         }
         catch
         {
+        }
+    }
+
+    private static bool TryCreateDirectorySymbolicLink(string linkPath, string targetPath)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
         }
     }
 

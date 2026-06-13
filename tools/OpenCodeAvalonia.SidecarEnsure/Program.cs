@@ -23,7 +23,7 @@ internal static class Program
     private const int EnsureLockTimeoutSeconds = 300;
     private const int MaxManagedWslArchiveEntryCount = 32;
     private const long MaxManagedWslArchiveUncompressedBytes = 512L * 1024L * 1024L;
-    private const string WindowsBuildWorkspaceExcludedNamesVersion = "1";
+    private const string WindowsBuildWorkspaceExcludedNamesVersion = "2";
     private const int ToolProbeTimeoutSeconds = 30;
     private const int WslSourceExportTimeoutSeconds = 180;
     private const int WslBuildTimeoutSeconds = 1200;
@@ -1721,10 +1721,7 @@ internal static class Program
             File.Delete(workspaceStampPath);
         }
 
-        if (Directory.Exists(buildRoot))
-        {
-            Directory.Delete(buildRoot, recursive: true);
-        }
+        DeleteDirectoryTreeIfExists(buildRoot);
 
         Directory.CreateDirectory(buildRoot);
         if (git.WslDistroName is not null)
@@ -1851,7 +1848,73 @@ internal static class Program
 
         foreach (var nodeModulesPath in EnumerateNamedDirectoriesWithoutDescending(buildRoot, "node_modules"))
         {
-            Directory.Delete(nodeModulesPath, recursive: true);
+            try
+            {
+                DeleteDirectoryTreeIfExists(nodeModulesPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw new ToolFailureException(
+                    $"Unable to clear Windows-local Bun install state '{nodeModulesPath}'. The copied workspace may contain stale, locked, or permission-blocking dependency entries.",
+                    exception);
+            }
+        }
+    }
+
+    internal static void DeleteDirectoryTreeIfExists(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+
+        DeleteDirectoryTree(path);
+    }
+
+    private static void DeleteDirectoryTree(string path)
+    {
+        ClearDeleteBlockingAttributes(path);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+        {
+            DeleteFileSystemEntry(entry);
+        }
+
+        Directory.Delete(path, recursive: false);
+    }
+
+    private static void DeleteFileSystemEntry(string path)
+    {
+        var attributes = File.GetAttributes(path);
+        if (attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            ClearDeleteBlockingAttributes(path);
+            if (attributes.HasFlag(FileAttributes.Directory))
+            {
+                Directory.Delete(path, recursive: false);
+                return;
+            }
+
+            File.Delete(path);
+            return;
+        }
+
+        if (attributes.HasFlag(FileAttributes.Directory))
+        {
+            DeleteDirectoryTree(path);
+            return;
+        }
+
+        ClearDeleteBlockingAttributes(path);
+        File.Delete(path);
+    }
+
+    private static void ClearDeleteBlockingAttributes(string path)
+    {
+        var attributes = File.GetAttributes(path);
+        var cleared = attributes & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System);
+        if (cleared != attributes)
+        {
+            File.SetAttributes(path, cleared);
         }
     }
 
