@@ -170,6 +170,10 @@ console.log("markdown");
 
         public OpenCodeApprovalDecision? LastRoutedApprovalDecision { get; private set; }
 
+        public int ApprovalDecisionCount { get; private set; }
+
+        public int RoutedApprovalDecisionCount { get; private set; }
+
         public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
 
         public OpenCodeQuestionResponse? LastRoutedQuestionResponse { get; private set; }
@@ -1480,6 +1484,7 @@ var value = {index};
 
         public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
         {
+            ApprovalDecisionCount++;
             LastApprovalDecision = decision;
             PendingApproval = null;
             State = OpenCodeSessionState.Ready;
@@ -1490,6 +1495,7 @@ var value = {index};
 
         public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
         {
+            RoutedApprovalDecisionCount++;
             LastRoutedApprovalDecision = decision;
             RoutedChildApproval = null;
             State = OpenCodeSessionState.Ready;

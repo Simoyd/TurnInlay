@@ -83,9 +83,10 @@ internal static class OpenCodeControlSubmissionRules
         return session.PendingApproval is not null || session.PendingQuestion is not null;
     }
 
-    private static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest right)
+    public static bool SamePendingApproval(OpenCodeApprovalRequest? left, OpenCodeApprovalRequest? right)
     {
         return left is not null
+            && right is not null
             && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
             && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
     }
@@ -161,6 +162,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showShareConfirmation;
     private string? _shareNoticeText;
     private string? _shareNoticeUrl;
+    private bool _showPendingApprovalDebugCopy;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -351,6 +353,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool HasPendingApproval => PendingApproval is not null;
 
     public bool HasNoPendingApproval => PendingApproval is null;
+
+    public bool ShowPendingApprovalDebugCopy
+    {
+        get => _showPendingApprovalDebugCopy;
+        private set => SetField(ref _showPendingApprovalDebugCopy, value);
+    }
 
     public string ApprovalPatternsText => PendingApproval is null
         ? string.Empty
@@ -649,6 +657,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool diagnosticsEnabled,
         bool allowUserInput,
         bool allowMutationAffordances,
+        bool allowMonitorChildSessionApprovalActions,
         string? fixedHeaderTitle)
     {
         if (scope == OpenCodeControlSyncScope.None)
@@ -688,7 +697,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval) || scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingApproval = allowMutationAffordances ? OpenCodeControlSubmissionRules.ResolvePendingApproval(session) : null;
+            PendingApproval = ResolveVisiblePendingApproval(session, allowMutationAffordances, allowMonitorChildSessionApprovalActions);
+            ShowPendingApprovalDebugCopy = allowMonitorChildSessionApprovalActions && OpenCodeControlSubmissionRules.SamePendingApproval(session.PendingApproval, PendingApproval);
             PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
         }
 
@@ -735,6 +745,19 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             SyncInlineThinkingIndicator(scope.HasFlag(OpenCodeControlSyncScope.Transcript));
         }
+    }
+
+    private static OpenCodeApprovalRequest? ResolveVisiblePendingApproval(
+        IOpenCodeSession session,
+        bool allowMutationAffordances,
+        bool allowMonitorChildSessionApprovalActions)
+    {
+        if (allowMutationAffordances)
+        {
+            return OpenCodeControlSubmissionRules.ResolvePendingApproval(session);
+        }
+
+        return allowMonitorChildSessionApprovalActions ? session.PendingApproval : null;
     }
 
     private static string ResolveTitleText(string? sessionTitle, string? fixedHeaderTitle)

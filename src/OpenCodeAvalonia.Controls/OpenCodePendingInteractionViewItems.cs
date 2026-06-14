@@ -65,6 +65,7 @@ internal sealed class OpenCodeApprovalReviewItem
 {
     private OpenCodeApprovalReviewItem(
         string requestId,
+        string sessionId,
         string status,
         string permission,
         IReadOnlyList<string> patterns,
@@ -75,6 +76,7 @@ internal sealed class OpenCodeApprovalReviewItem
         bool isPending)
     {
         RequestId = requestId;
+        SessionId = sessionId;
         Status = status;
         Permission = permission;
         Patterns = patterns;
@@ -86,6 +88,8 @@ internal sealed class OpenCodeApprovalReviewItem
     }
 
     public string RequestId { get; }
+
+    public string SessionId { get; }
 
     public string Status { get; }
 
@@ -120,10 +124,23 @@ internal sealed class OpenCodeApprovalReviewItem
 
     public string AutomationName => $"{Status} approval {Permission}";
 
+    public OpenCodeApprovalRequest ToApprovalRequestIdentity()
+    {
+        return new OpenCodeApprovalRequest(
+            RequestId,
+            SessionId,
+            string.Empty,
+            Array.Empty<string>(),
+            null,
+            null,
+            new Dictionary<string, string>());
+    }
+
     public static OpenCodeApprovalReviewItem ForPending(OpenCodeApprovalRequest request)
     {
         return new OpenCodeApprovalReviewItem(
             request.RequestId,
+            request.SessionId,
             "Pending",
             request.Permission,
             request.Patterns,
@@ -138,6 +155,7 @@ internal sealed class OpenCodeApprovalReviewItem
     {
         return new OpenCodeApprovalReviewItem(
             record.RequestId,
+            record.SessionId,
             FormatStatus(record.Status),
             record.Permission,
             record.Patterns,

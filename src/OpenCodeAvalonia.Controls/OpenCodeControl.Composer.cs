@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Dispatcher = Avalonia.Threading.Dispatcher;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -270,29 +271,42 @@ public partial class OpenCodeControl
 
     private void OnApprovalOnceClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once));
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once, GetApprovalRequestParameter(sender)));
     }
 
     private void OnApprovalAlwaysClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always));
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always, GetApprovalRequestParameter(sender)));
     }
 
     private void OnApprovalRejectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject));
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject, GetApprovalRequestParameter(sender)));
     }
 
-    private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply)
+    private void OnApprovalCopyDebugInfoClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => CopyPendingApprovalDebugInfoAsync(GetApprovalRequestParameter(sender)));
+    }
+
+    private static OpenCodeApprovalRequest? GetApprovalRequestParameter(object? sender)
+    {
+        return sender is Button { CommandParameter: OpenCodeApprovalRequest request }
+            ? request
+            : null;
+    }
+
+    private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply, OpenCodeApprovalRequest? clickedRequest)
     {
         try
         {
-            EnsureInteractiveOperation("Approval response");
+            EnsureApprovalActionSurface("Approval response");
             EnsureSession();
             var activeSession = _activeSession!;
-            var request = OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession);
-            if (request is null)
+            var request = ResolveActionablePendingApproval(activeSession);
+            if (request is null || !OpenCodeControlSubmissionRules.SamePendingApproval(request, clickedRequest))
             {
+                QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State);
                 return;
             }
 
@@ -313,6 +327,83 @@ public partial class OpenCodeControl
         {
             RaiseError(ex);
         }
+    }
+
+    private async Task CopyPendingApprovalDebugInfoAsync(OpenCodeApprovalRequest? clickedRequest)
+    {
+        try
+        {
+            if (!AllowsMonitorChildSessionApprovalActions)
+            {
+                return;
+            }
+
+            EnsureSession();
+            var activeSession = _activeSession!;
+            var request = activeSession.PendingApproval;
+            if (request is null || !OpenCodeControlSubmissionRules.SamePendingApproval(request, clickedRequest))
+            {
+                QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State);
+                return;
+            }
+
+            var payload = BuildPendingApprovalDebugInfo(activeSession, request);
+            await CopyTextToClipboardAsync(payload, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private OpenCodeApprovalRequest? ResolveActionablePendingApproval(IOpenCodeSession session)
+    {
+        if (IsInteractive)
+        {
+            return OpenCodeControlSubmissionRules.ResolvePendingApproval(session);
+        }
+
+        return AllowsMonitorChildSessionApprovalActions ? session.PendingApproval : null;
+    }
+
+    private void EnsureApprovalActionSurface(string operationName)
+    {
+        if (!AllowsApprovalActionSurface)
+        {
+            throw new InvalidOperationException($"{operationName} is not allowed while the control is in monitor interaction mode.");
+        }
+    }
+
+    private string BuildPendingApprovalDebugInfo(IOpenCodeSession session, OpenCodeApprovalRequest request)
+    {
+        var payload = new
+        {
+            kind = "opencode-permission-debug",
+            capturedAtUtc = DateTimeOffset.UtcNow,
+            control = new
+            {
+                interactionMode = InteractionMode.ToString(),
+                allowUserInput = AllowUserInput,
+                source = "child-session-monitor-approval-card",
+            },
+            session = new
+            {
+                activeSessionId = string.IsNullOrWhiteSpace(session.SessionId) ? null : session.SessionId,
+                state = session.State.ToString(),
+            },
+            approval = new
+            {
+                requestId = request.RequestId,
+                sessionId = request.SessionId,
+                permission = request.Permission,
+                patternCount = request.Patterns.Count,
+                toolCallId = request.ToolCallId,
+                messageId = request.MessageId,
+                metadataKeys = request.Metadata.Keys.OrderBy(key => key, StringComparer.Ordinal).ToArray(),
+            },
+        };
+
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
     }
 
     private async void OnQuestionSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

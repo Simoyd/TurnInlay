@@ -6328,6 +6328,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var source = window.ActiveTab.Panes[0];
 
             Assert.True(await window.ConfigureFixedRecentSubagentPanelsForTestingAsync(source.Id, 3));
+            Assert.False(source.Control.AllowMonitorChildSessionApprovalActions);
             var slots = window.ActiveTab.Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
             Assert.Equal(3, slots.Length);
             Assert.All(slots, slot =>
@@ -6335,6 +6336,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 StubPaneLifecycle(slot);
                 Assert.Null(slot.SubagentSessionReference);
                 Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+                Assert.True(slot.Control.AllowMonitorChildSessionApprovalActions);
             });
             await WaitForRenderHydrationAsync(window);
             Assert.Contains(slots[0].Id, window.PlaceholderPaneIdsForTesting);
@@ -6353,6 +6355,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             {
                 Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
                 Assert.False(slot.Control.AllowUserInput);
+                Assert.True(slot.Control.AllowMonitorChildSessionApprovalActions);
                 Assert.False(slot.Control.FeatureToggles.ShowRuntimeActions);
                 Assert.False(slot.Control.FeatureToggles.ShowAgentPicker);
             });
@@ -7578,7 +7581,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndStaysNonActionable()
+    public async Task AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndShowsDirectApprovalActions()
     {
         using var workspace = TemporaryDirectory.Create();
         var graceDelays = new List<TaskCompletionSource>();
@@ -7628,6 +7631,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Null(slot.Control.Session);
             Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+            Assert.False(slot.Control.AllowUserInput);
+            Assert.True(slot.Control.AllowMonitorChildSessionApprovalActions);
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
             await WaitUntilAsync(() => graceDelays.Count == 1);
@@ -7638,14 +7643,22 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.True(slot.HasPendingApprovalRequest);
             Assert.Equal(0, actionableRequests);
+            Assert.True(IsEffectivelyVisible(slot.Control.FindControl<Border>("ApprovalCard")!));
+            Assert.True(IsEffectivelyVisible(slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
+            Assert.False(IsEffectivelyVisible(slot.Control.FindControl<TextBox>("ComposerTextBox")!));
             Assert.Contains(slot, window.ActiveTab.Panes);
             Assert.Equal(0, shutdowns);
             Assert.Single(graceDelays);
 
+            slot.Control.FindControl<Button>("ApprovalRejectButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => childSession.LastApprovalDecision is not null);
+            Assert.Equal("approval-1", childSession.LastApprovalDecision!.RequestId);
+            Assert.Equal(OpenCodeApprovalReply.Reject, childSession.LastApprovalDecision.Reply);
+
             childSession.SetState(OpenCodeSessionState.WaitingForTool, "Tool still running");
             childSession.SetState(OpenCodeSessionState.Ready, "Ready");
-            await WaitUntilAsync(() => graceDelays.Count == 2);
-            graceDelays[1].SetResult();
+            await WaitUntilAsync(() => graceDelays.Count >= 2);
+            graceDelays[^1].SetResult();
             await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
 
             Assert.Equal(1, shutdowns);
@@ -12406,6 +12419,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             || text?.StartsWith("Error", StringComparison.Ordinal) == true;
     }
 
+    private static bool IsEffectivelyVisible(Control control)
+    {
+        return control.IsVisible
+            && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
+    }
+
     private static ContentPresenter FindTemplatePresenter(Button button)
     {
         return Assert.Single(button.GetVisualDescendants()
@@ -12944,6 +12963,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
+        public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
+
         public void RaiseChanged(OpenCodeSessionChangeKind kind)
         {
             Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
@@ -13044,7 +13065,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
         public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            LastApprovalDecision = decision;
+            PendingApproval = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Approval));
+            return Task.CompletedTask;
+        }
 
         public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

@@ -85,6 +85,12 @@ public partial class OpenCodeControl : UserControl
             (control, value) => control.InteractionMode = value,
             OpenCodeControlInteractionMode.Interactive);
 
+    public static readonly DirectProperty<OpenCodeControl, bool> AllowMonitorChildSessionApprovalActionsProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(AllowMonitorChildSessionApprovalActions),
+            control => control.AllowMonitorChildSessionApprovalActions,
+            (control, value) => control.AllowMonitorChildSessionApprovalActions = value);
+
     public static readonly DirectProperty<OpenCodeControl, bool> HasRecordedUserMessageProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
             nameof(HasRecordedUserMessage),
@@ -214,6 +220,7 @@ public partial class OpenCodeControl : UserControl
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
     private OpenCodeControlInteractionMode _interactionMode = OpenCodeControlInteractionMode.Interactive;
+    private bool _allowMonitorChildSessionApprovalActions;
     private bool _hasRecordedUserMessage;
     private bool _hasUnreadOperatorInput;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
@@ -574,6 +581,16 @@ public partial class OpenCodeControl : UserControl
             }
 
             QueueSyncFromSession(OpenCodeControlSyncScope.State | OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.Capabilities);
+        }
+    }
+
+    public bool AllowMonitorChildSessionApprovalActions
+    {
+        get => _allowMonitorChildSessionApprovalActions;
+        set
+        {
+            SetAndRaise(AllowMonitorChildSessionApprovalActionsProperty, ref _allowMonitorChildSessionApprovalActions, value);
+            QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State);
         }
     }
 
@@ -1286,6 +1303,10 @@ public partial class OpenCodeControl : UserControl
     private bool IsInteractive => InteractionMode == OpenCodeControlInteractionMode.Interactive;
 
     private bool AllowsOperatorInput => IsInteractive && AllowUserInput;
+
+    private bool AllowsMonitorChildSessionApprovalActions => !IsInteractive && AllowMonitorChildSessionApprovalActions;
+
+    private bool AllowsApprovalActionSurface => IsInteractive || AllowsMonitorChildSessionApprovalActions;
 
     private void EnsureInteractiveOperation(string operationName)
     {

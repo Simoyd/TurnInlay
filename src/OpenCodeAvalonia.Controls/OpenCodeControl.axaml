@@ -779,7 +779,7 @@
 
           <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
-              <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
+              <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}" automation:AutomationProperties.Name="Pending approval prompt">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock Classes="ocaChrome" FontSize="14" FontWeight="SemiBold" Text="Approval needed to continue" />
@@ -787,9 +787,10 @@
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
                   </StackPanel>
                   <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="ApprovalOnceButton" Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
-                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
-                    <Button x:Name="ApprovalRejectButton" Classes="ocaChrome danger" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
+                    <Button x:Name="ApprovalOnceButton" Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
+                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
+                    <Button x:Name="ApprovalRejectButton" Classes="ocaChrome danger" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
+                    <Button x:Name="ApprovalCopyDebugInfoButton" Classes="ocaChrome ghost" CommandParameter="{Binding PendingApproval}" Click="OnApprovalCopyDebugInfoClick" Content="Copy debug info" IsVisible="{Binding ShowPendingApprovalDebugCopy}" ToolTip.Tip="Copy a redacted diagnostic snapshot for this exact permission request." automation:AutomationProperties.Name="Copy permission debug info" automation:AutomationProperties.HelpText="Copies redacted session and request identifiers for troubleshooting this permission prompt." />
                   </WrapPanel>
                 </Grid>
               </Border>

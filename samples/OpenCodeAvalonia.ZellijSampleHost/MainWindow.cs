@@ -2165,12 +2165,14 @@ public sealed class MainWindow : Window
         slot.StartupFailed = false;
         slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
         slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+        slot.Control.AllowMonitorChildSessionApprovalActions = true;
     }
 
     private static void ConfigureSubagentSlotControl(ZellijSamplePane slot)
     {
         slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
         slot.Control.AllowUserInput = false;
+        slot.Control.AllowMonitorChildSessionApprovalActions = true;
         slot.Control.FeatureToggles = slot.Control.FeatureToggles with
         {
             ShowAgentPicker = false,

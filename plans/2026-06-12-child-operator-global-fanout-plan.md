@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: routed child approval auto-reuse safety fix complete for coordinator review; uncommitted per lane instruction
+- Phase: child monitor approval action/copy implementation complete; locally committed for handoff
 - Last updated: 2026-06-13
-- Current confidence: high for the targeted child-operator repair/approval-reuse safety fix based on focused runtime validation; fast suite was not rerun in this lane
-- Next action: coordinator/review lane should inspect, optionally rerun broader fast validation, then commit locally if accepted; no push, merge-to-dev, cleanup, GUI launch, or local task-branch commit was performed in this lane
+- Current confidence: high for the targeted control/sample-host contract change based on focused validation, privacy sentinel coverage, diff hygiene checks, and full fast-suite triage that isolated the recurring aggregate failure to an existing/order-sensitive Runtime test caveat whose exact reruns passed
+- Next action: await separate coordinator/user authorization for any push, merge-to-dev, or cleanup; no GUI launch was run in this lane
 
 ## Goal
 
@@ -14,6 +14,8 @@ Parent sessions must receive same-directory child permission/question global eve
 Follow-up bug scope: when the child operator event arrives before the parent has refreshed the latest safe active child task truth, the parent must refresh transcript/child-task truth before selecting routed child pending state while controlled child panes remain monitor-only.
 
 Follow-up approval-reuse safety scope: `ChildOperatorRepair` must not auto-reply to routed child approvals using stale in-memory safe child truth before refreshed transcript/child references have been applied.
+
+Follow-up child monitor action scope: user-approved UI affordance plan allows controlled child/subagent monitor panes to show/action their direct pending approval and copy focused debug info while preserving monitor-only input restrictions.
 
 ## Scope
 
@@ -26,10 +28,10 @@ Follow-up approval-reuse safety scope: `ChildOperatorRepair` must not auto-reply
 ## Out Of Scope
 
 - Relaxing active safe child-task routing/fail-closed checks.
-- Making monitor/subagent panes actionable.
-- Zellij UI affordance or layout changes.
+- Broadly making monitor panes interactive outside the direct child/subagent approval exception.
+- Zellij UI affordance or layout changes outside the existing inline approval card action row.
 - GUI/app launch validation.
-- Push, merge-to-dev, worktree cleanup, or local task-branch commit in this lane.
+- Push, merge-to-dev, worktree cleanup, and GUI/app launch validation.
 
 ## Done Ledger
 
@@ -53,6 +55,14 @@ Follow-up approval-reuse safety scope: `ChildOperatorRepair` must not auto-reply
 - [x] Marked `ChildOperatorRepair` plans to suppress routed child approval auto-reuse, preserving direct active-session reuse and preserving the suppression through coalesced refresh plans.
 - [x] Added a shared-sidecar regression where stale safe parent truth becomes unsafe before a child permission event with a reusable `Always` grant; parent does not auto-reply after refreshed unsafe truth is applied.
 - [x] Re-ran focused runtime routed-pending, unsafe child approval reuse, direct same-session reuse, and child operator/global fanout tests; no local task-branch commit per lane instruction.
+- [x] Accepted the supplied UI Affordance Precedent Brief limiting the visible change to a `Copy debug info` text button inside the existing approval card action row.
+- [x] Added `OpenCodeControl.AllowMonitorChildSessionApprovalActions` as a narrow child/subagent monitor-pane opt-in.
+- [x] Kept generic monitor panes non-actionable while allowing opted-in child monitor panes to show/action only direct active-session `PendingApproval`.
+- [x] Added exact `(SessionId, RequestId)` stale-click checks for inline approval buttons, approval-manager rows, and child-monitor debug copy.
+- [x] Added child-monitor-only redacted approval debug JSON copy payload.
+- [x] Updated Zellij controlled subagent panes to set the opt-in while keeping `InteractionMode=Monitor` and `AllowUserInput=false`.
+- [x] Updated control contract docs for the new property, monitor exception, stale-click behavior, and debug copy constraints.
+- [x] Inspected commit safety and created the local task-branch handoff commit.
 
 ## Validation Ledger
 
@@ -69,6 +79,22 @@ Follow-up approval-reuse safety scope: `ChildOperatorRepair` must not auto-reply
 - `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~SharedGlobalChildPermissionRepairDoesNotAutoReuseAlwaysGrantAgainstStaleSafeParentTruth|FullyQualifiedName~ApprovalHistoryAlwaysGrantDoesNotAutoReplyUnsafeChildRows|FullyQualifiedName~ApprovalHistoryAlwaysGrantAutoRepliesMatchingPendingApprovalAfterRestart|FullyQualifiedName~ApprovalHistoryAlwaysGrantAutoRepliesSafeChildApprovalAfterRestart|FullyQualifiedName~SafeChildOperatorEventsRefreshRoutedPendingStateDespiteSessionMismatch|FullyQualifiedName~SharedGlobalChildOperatorFanout" -m:1` — passed, 12/12 tests after approval-reuse safety fix.
 - `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~ChildOperator|FullyQualifiedName~RoutedPending|FullyQualifiedName~GlobalEventFanout|FullyQualifiedName~ApprovalHistoryAlwaysGrantDoesNotAutoReplyUnsafeChildRows|FullyQualifiedName~SharedGlobalChildPermissionRepairDoesNotAutoReuseAlwaysGrantAgainstStaleSafeParentTruth|FullyQualifiedName~ApprovalHistoryAlwaysGrantAutoRepliesMatchingPendingApprovalAfterRestart" -m:1` — passed, 14/14 tests after approval-reuse safety fix.
 - `git diff --check` — passed after approval-reuse safety fix.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~OpenCodeControlTests.MonitorInteractionModeHidesPendingMutationAffordancesAndBlocksHostBridgeAutoResponse|FullyQualifiedName~OpenCodeControlTests.MonitorChildApprovalOptInShowsDirectApprovalOnlyAndKeepsOtherMutationAffordancesDisabled|FullyQualifiedName~OpenCodeControlTests.MonitorInteractionModeSuppressesRoutedChildPendingApprovalAndHostBridge|FullyQualifiedName~OpenCodeControlTests.ChildMonitorApprovalCopyDebugInfoCopiesFocusedRedactedRequestSnapshotOnly|FullyQualifiedName~OpenCodeControlTests.ApprovalActionsAndDebugCopyIgnoreStaleClickedRequestIdentity|FullyQualifiedName~OpenCodeControlTests.ApprovalManagerKeepsPendingInlineAndSessionMenuBounded|FullyQualifiedName~OpenCodeControlTests.OpenCodeControlPublicAvaloniaPropertiesRemainDirectProperties|FullyQualifiedName~OpenCodeControlTests.OpenCodeControlPublicDirectPropertiesPreserveClrDefaults" -m:1` — passed, 8/8 tests after child monitor approval changes.
+- `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~ZellijSampleHostTests.FixedRecentSubagentPanelsKeepStablePlaceholderSlotsAndAttachRecentChildrenAsMonitorOnly|FullyQualifiedName~ZellijSampleHostTests.AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndShowsDirectApprovalActions" -m:1` — initially failed after the new test expected exactly one grace delay after intentionally resolving approval; test was adjusted to assert the pre-resolution grace state and use the latest post-resolution grace delay.
+- `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~ZellijSampleHostTests.FixedRecentSubagentPanelsKeepStablePlaceholderSlotsAndAttachRecentChildrenAsMonitorOnly|FullyQualifiedName~ZellijSampleHostTests.AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndShowsDirectApprovalActions" -m:1` — passed, 2/2 tests after test adjustment.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` — failed, 1445 passed and 1 failed; failure was `ZellijSampleHostTests.QuickCloseAfterExactRestorePreservesSessionRunTargetBeforeControlTargetIsAvailable` with Avalonia headless dispatcher access during isolated app setup, not in touched child-approval tests.
+- `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~ZellijSampleHostTests.QuickCloseAfterExactRestorePreservesSessionRunTargetBeforeControlTargetIsAvailable" -m:1` — passed, 1/1 exact rerun.
+- `git diff --check` — passed after child monitor approval changes.
+- Changed-file conflict-marker scan `git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<< .+|=======$|>>>>>>> .+)$"` — passed with no output after child monitor approval changes.
+- `git diff --check && git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<< .+|=======$|>>>>>>> .+)$"` — passed with no output after current-state doc update.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~OpenCodeControlTests.ChildMonitorApprovalCopyDebugInfoCopiesFocusedRedactedRequestSnapshotOnly|FullyQualifiedName~OpenCodeControlTests.ApprovalActionsAndDebugCopyIgnoreStaleClickedRequestIdentity" -m:1 && git diff --check` — passed, 2/2 tests after final debug payload cleanup and no diff whitespace errors.
+- Focused Controls tests for monitor child approval actions, stale-click no-op, debug copy privacy, approval manager boundedness, and public direct-property defaults — passed, 8/8 tests.
+- Focused Zellij SampleHost tests for stable controlled subagent monitor slots and monitor pending approval action display — passed, 2/2 tests.
+- Focused privacy sentinel test for child monitor approval debug copy redaction — passed, 1/1 after an initial compile error was fixed.
+- `git diff --check` — passed during final handoff validation.
+- Changed-file conflict-marker scan `git diff --name-only --diff-filter=ACM -z | xargs -0 -r rg -n "^(<<<<<<< .+|=======$|>>>>>>> .+)$"` — passed with no output during final handoff validation.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` — failed in aggregate on multiple attempts: first on `ZellijSampleHostTests.PersistedSubagentSlotMetadataRestoresMonitorSlotAssignment` with exact rerun passed, then twice on `OpenCodeRuntimeSessionSharedSidecarTests.GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch` with exact reruns passed.
+- Full fast-suite caveat: failed: full fast suite failed in known order-sensitive Runtime test OpenCodeRuntimeSessionSharedSidecarTests.GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch at OpenCodeRuntimeSessionSharedSidecarTests.cs:1594 while looking for the tolerated directory-mismatch sse diagnostic. Exact reruns passed, and the current uncommitted Controls/Zellij/docs diff does not modify Runtime; treat this as an existing Runtime timing/isolation caveat unless a separate Runtime stabilization is authorized.
 
 ## Manual Blocker And Bypass Ledger
 

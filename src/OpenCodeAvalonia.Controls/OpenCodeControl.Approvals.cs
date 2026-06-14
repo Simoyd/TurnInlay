@@ -29,25 +29,25 @@ public partial class OpenCodeControl
 
     private void OnApprovalManagerOnceClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } })
+        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once));
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once, item.ToApprovalRequestIdentity()));
         }
     }
 
     private void OnApprovalManagerAlwaysClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } })
+        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always));
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always, item.ToApprovalRequestIdentity()));
         }
     }
 
     private void OnApprovalManagerRejectClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } })
+        if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject));
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject, item.ToApprovalRequestIdentity()));
         }
     }
 

@@ -162,6 +162,7 @@ public sealed partial class OpenCodeControlTests
 
         Assert.Equal(
             [
+                nameof(OpenCodeControl.AllowMonitorChildSessionApprovalActionsProperty),
                 nameof(OpenCodeControl.AllowUserInputProperty),
                 nameof(OpenCodeControl.DiagnosticsEnabledProperty),
                 nameof(OpenCodeControl.FeatureTogglesProperty),
@@ -208,6 +209,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(control.StorageRoot);
             Assert.Equal(OpenCodePersistenceOptions.Disabled, control.PersistenceOptions);
             Assert.True(control.AllowUserInput);
+            Assert.False(control.AllowMonitorChildSessionApprovalActions);
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, control.InteractionMode);
             Assert.False(control.HasRecordedUserMessage);
             Assert.False(control.HasUnreadOperatorInput);
@@ -278,6 +280,7 @@ public sealed partial class OpenCodeControlTests
         MemberInfo[] members =
         [
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowMonitorChildSessionApprovalActions))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.InteractionMode))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HasRecordedUserMessage))!,
@@ -1272,6 +1275,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<Button>("AttachButton")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<Button>("SubmitButton")!));
@@ -1292,6 +1296,54 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task MonitorChildApprovalOptInShowsDirectApprovalOnlyAndKeepsOtherMutationAffordancesDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithApproval("session-child-monitor", "approval-child-monitor");
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                AllowMonitorChildSessionApprovalActions = true,
+                Session = session,
+            };
+            var window = new Window { Content = control, Width = 900, Height = 700 };
+            var approvalEvents = 0;
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.True(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("AttachButton")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("SubmitButton")!));
+            Assert.False(control.FindControl<Button>("CancelButton")!.IsEnabled);
+            Assert.False(control.FindControl<Button>("CommandPaletteButton")!.IsVisible);
+            Assert.Equal(0, approvalEvents);
+
+            control.FindControl<Button>("ApprovalOnceButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => session.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-child-monitor", session.LastApprovalDecision!.RequestId);
+            Assert.Equal(OpenCodeApprovalReply.Once, session.LastApprovalDecision.Reply);
+
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MonitorInteractionModeSuppressesRoutedChildPendingApprovalAndHostBridge()
     {
         await _session.Dispatch(async () =>
@@ -1301,6 +1353,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl
             {
                 InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowMonitorChildSessionApprovalActions = true,
                 HostBridge = bridge,
                 RoutePendingRequestsToHostBridge = true,
                 Session = session,

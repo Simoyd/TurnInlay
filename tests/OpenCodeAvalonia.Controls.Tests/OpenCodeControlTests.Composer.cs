@@ -15,6 +15,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Testing;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
@@ -3004,6 +3005,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
 
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
+            Assert.False(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
             Assert.Null(control.FindControl<Button>("ApprovalsButton"));
             Assert.Equal("Manage approvals (1)", ReadStringProperty(control.DataContext!, "ApprovalManageMenuText"));
             Assert.Contains(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"), row => ReadStringProperty(row, "Status") == "Pending");
@@ -3043,6 +3045,118 @@ public sealed partial class OpenCodeControlTests
             rows = ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems").ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Pending" && ReadStringProperty(row, "RequestId") == "approval-b");
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "RequestId") == "approval-a");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChildMonitorApprovalCopyDebugInfoCopiesFocusedRedactedRequestSnapshotOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            const string sensitiveStatusSentinel = "SECRET_STATUS_SENTINEL_do_not_copy_7e29";
+            var fakeSession = FakeSession.CreateWithApproval("session-child-copy", "approval-copy");
+            fakeSession.ReplacePendingApproval("approval-copy");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForApproval, sensitiveStatusSentinel);
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                AllowMonitorChildSessionApprovalActions = true,
+                Session = fakeSession,
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied = text;
+                    return Task.CompletedTask;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var copyButton = control.FindControl<Button>("ApprovalCopyDebugInfoButton")!;
+            Assert.True(IsEffectivelyVisible(copyButton));
+            Assert.Equal("Copy permission debug info", AutomationProperties.GetName(copyButton));
+            Assert.Equal("Copy a redacted diagnostic snapshot for this exact permission request.", ToolTip.GetTip(copyButton));
+
+            copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied), TimeSpan.FromSeconds(2));
+
+            using var document = JsonDocument.Parse(copied);
+            var root = document.RootElement;
+            Assert.Equal("opencode-permission-debug", root.GetProperty("kind").GetString());
+            Assert.Equal("child-session-monitor-approval-card", root.GetProperty("control").GetProperty("source").GetString());
+            Assert.Equal("Monitor", root.GetProperty("control").GetProperty("interactionMode").GetString());
+            Assert.False(root.GetProperty("control").GetProperty("allowUserInput").GetBoolean());
+            var session = root.GetProperty("session");
+            Assert.Equal("session-child-copy", session.GetProperty("activeSessionId").GetString());
+            Assert.Equal("WaitingForApproval", session.GetProperty("state").GetString());
+            Assert.False(session.TryGetProperty("statusText", out _));
+            var approval = root.GetProperty("approval");
+            Assert.Equal("approval-copy", approval.GetProperty("requestId").GetString());
+            Assert.Equal("session-child-copy", approval.GetProperty("sessionId").GetString());
+            Assert.Equal("edit", approval.GetProperty("permission").GetString());
+            Assert.Equal(1, approval.GetProperty("patternCount").GetInt32());
+            Assert.Equal("call-edge", approval.GetProperty("toolCallId").GetString());
+            Assert.DoesNotContain(sensitiveStatusSentinel, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain("src/**", copied, StringComparison.Ordinal);
+            Assert.DoesNotContain("Patterns", copied, StringComparison.Ordinal);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApprovalActionsAndDebugCopyIgnoreStaleClickedRequestIdentity()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            var fakeSession = FakeSession.CreateWithApproval("session-stale", "approval-old");
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                AllowMonitorChildSessionApprovalActions = true,
+                Session = fakeSession,
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied = text;
+                    return Task.CompletedTask;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var staleRequest = Assert.IsType<OpenCodeApprovalRequest>(control.FindControl<Button>("ApprovalOnceButton")!.CommandParameter);
+
+            fakeSession.ReplacePendingApproval("approval-new");
+            await WaitUntilAsync(() => ReadStringProperty(control.FindControl<Button>("ApprovalOnceButton")!.CommandParameter!, "RequestId") == "approval-new", TimeSpan.FromSeconds(2));
+
+            InvokeNonPublicHandler(control, "OnApprovalOnceClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(control, "OnApprovalAlwaysClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(control, "OnApprovalRejectClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(control, "OnApprovalCopyDebugInfoClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.Null(fakeSession.LastApprovalDecision);
+            Assert.Equal(0, fakeSession.ApprovalDecisionCount);
+            Assert.Equal(string.Empty, copied);
+            Assert.Equal("approval-new", fakeSession.PendingApproval?.RequestId);
 
             window.Close();
             await fakeSession.DisposeAsync();
