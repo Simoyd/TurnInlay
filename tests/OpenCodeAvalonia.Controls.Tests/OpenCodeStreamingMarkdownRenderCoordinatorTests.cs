@@ -103,6 +103,36 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public void MessageViewItemApplyUpdatesWhenStreamingFallbackSwitchesToNonStreamingMarkdown()
+    {
+        var viewModel = new OpenCodeControlViewModel();
+        var message = new OpenCodeMessage(
+            "msg",
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeTextMessagePart("# Heading", OpenCodeTextFormat.Markdown)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+        var options = OpenCodeMessageRenderOptions.Create(
+            new OpenCodeSessionCapabilities { SupportsMarkdown = true },
+            OpenCodeFeatureToggles.Default,
+            diagnosticsEnabled: false,
+            completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
+        var item = new OpenCodeMessageViewItem(message.Id);
+
+        var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
+        var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
+
+        Assert.NotEqual(streaming.Fingerprint, nonStreaming.Fingerprint);
+        Assert.True(item.Apply(streaming));
+        Assert.Equal("# Heading", Assert.Single(item.TextBlocks).Text);
+        Assert.True(item.Apply(nonStreaming));
+        Assert.Equal("Heading", Assert.Single(item.TextBlocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task CompletedIntermediateRenderIsReturnedBeforeLatestPendingRenderFinishes()
     {
         var renderer = new ControlledMarkdownRenderer();

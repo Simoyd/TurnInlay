@@ -640,11 +640,12 @@ internal sealed class OpenCodeMessageRenderState
         return role.ToString();
     }
 
-    public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice)
+    public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
     {
         var hash = new HashCode();
         hash.Add(message.Id, StringComparer.Ordinal);
         hash.Add(suppressEmptyAssistantNotice);
+        hash.Add(useStreamingMarkdown);
         hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add(IsSyntheticCompactionSummaryMessage(message));
         hash.Add(IsSyntheticOriginalPromptMessage(message));

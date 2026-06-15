@@ -24,7 +24,7 @@ internal sealed partial class OpenCodeControlViewModel
 
     private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
     {
-        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
+        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown);
         if (_messageRenderCache.TryGetValue(message.Id, out var cached)
             && cached.Fingerprint == fingerprint
             && cached.UsesStreamingMarkdown == useStreamingMarkdown)
