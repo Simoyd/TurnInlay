@@ -20,12 +20,14 @@ Out of scope: transcript UX redesign, host-facing API churn unless required, run
 - [x] Run targeted and repo-required validation; record exact results.
 - [x] Review diff/status and commit because the repo workflow requires local task-branch commit as durable handoff.
 - [x] Address commit `5992449` review findings: queued follow-up assistant eligibility, latest-pending continuation, streaming/non-streaming render cache separation, Clear same-key stale discard, and bounded coordinator slot trimming.
+- [x] Address Windows `run-windows.cmd` managed WSL sidecar build failure caused by transient GitHub package fetch errors during the WSL Bun build by adding bounded retry coverage in SidecarEnsure.
 
 ## Manual Blocker And Bypass Ledger
 
 - Manual UI validation: not authorized for this implementation lane; no GUI app launches will be run. Automated controls tests are the planned proof.
 - Runtime sidecar/provider credentials: not required; scope is Controls Markdown rendering only.
 - Public API decision: no planned host-facing public API changes.
+- Manual Windows GUI launch: operator ran `run-windows.cmd` and hit a build-time GitHub 504 before app launch; agent will validate the SidecarEnsure build retry path without launching the GUI.
 
 ## Validation Plan
 
@@ -42,3 +44,7 @@ Out of scope: transcript UX redesign, host-facing API churn unless required, run
 - passed — `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` (89 matching Controls tests passed; other projects reported no matching tests).
 - failed, then exact rerun passed — first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after review fixes had one Runtime timeout in `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation`; exact rerun `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation" -m:1` passed (1 passed).
 - passed — rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (Core 16, Runtime 590, Controls 438, DebugHost 82, ZellijSampleHost 305, LspBroker 13).
+- passed — `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ManagedWslPackageOnlyRetriesTransientGithubBuildFailure|FullyQualifiedName~ManagedWslPackageOnlyFailsAfterTransientGithubBuildRetryBudget" -m:1` (2 passed; focused transient GitHub retry coverage).
+- passed — `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsureManagedWslPackageTests" -m:1` (49 passed; managed WSL sidecar packaging coverage).
+- failed/timed out, then exact rerun passed — first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after the SidecarEnsure retry fix failed one Runtime test (`OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionSharedSidecarTests.GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch`) and then the shell command timed out while continuing later projects; exact rerun of the failed test passed (1 passed).
+- passed — rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` with extended timeout (Core 16, Runtime 592, Controls 439, DebugHost 82, ZellijSampleHost 305, LspBroker 13).
