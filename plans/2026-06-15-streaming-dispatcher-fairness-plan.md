@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-local-validation-passed
 - Last updated: 2026-06-15
 - Current confidence: high for the narrow dispatcher fairness slice; residual risk remains for single-batch layout cost on huge transcripts.
-- Next action: implement only the dispatcher yield/repost boundary and low-priority transcript-only streaming sync under a separate implementation prompt.
+- Next action: review the local task-branch commit and run/manual-smoke the original Windows streaming responsiveness scenario if desired.
 
 ## Goal
 
@@ -107,6 +107,18 @@ None.
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
   - `git diff --check`
 
+## Implementation And Validation Notes
+
+- Implemented foreground/default and background transcript-only sync pump state separately so urgent scopes can escalate while transcript-only streaming remains on `DispatcherPriority.Background`.
+- Foreground/default scopes still flush immediately when already on the UI thread and no sync batch is active, preserving existing current-scope caller/test behavior; reentrant work raised during a batch is reposted instead of loop-drained.
+- Streaming Markdown render availability now posts on the background lane and schedules the continuation after the queued transcript display opportunity when the message is still present.
+- Transcript-only render-priority diagnostics now post at background priority so diagnostics do not recreate an above-input streaming loop.
+- Validation run on 2026-06-15:
+  - passed: focused dispatcher fairness tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptOnlySessionChangeFromUiThreadYieldsToInputPriorityBeforeApplying|FullyQualifiedName~UrgentScopeEscalatesAheadOfInputWhenBackgroundTranscriptPumpIsPending|FullyQualifiedName~ReentrantTranscriptChangeDuringStateSyncAppliesAfterYieldBoundary|FullyQualifiedName~NotificationContinuationCanBeDelayedUntilIntermediateRenderIsObserved" -m:1`
+  - passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1`
+  - passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1`
+  - passed after rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; earlier run failed one runtime diagnostic fanout test and one transcript rendering timing assertion, both passed after exact rerun/fix and the final full rerun passed.
+
 ## Implementation Handoff
 
 Implement in the existing task worktree unless a fresh branch is explicitly requested:
@@ -127,3 +139,10 @@ Implement in the existing task worktree unless a fresh branch is explicitly requ
 - [x] Ran four read-only investigate/xhigh review lanes: dispatcher scheduling, behavior safety, validation strategy, and scope alternatives.
 - [x] Synthesized defaults: transcript-only low-priority lane, urgent-scope foreground/default lane, priority escalation, and preserved Markdown continuation ordering.
 - [x] Created this plan artifact.
+- [x] Implemented dispatcher fairness slice in `OpenCodeControl.SessionLifecycle.cs`, `OpenCodeControlViewModel.Rendering.cs`, and diagnostics scheduling.
+- [x] Added focused controls/coordinator coverage for transcript-only background scheduling, urgent escalation, reentrant yield, and delayed streaming Markdown continuation.
+- [x] Ran focused, risk, and fast-suite validation; final reruns passed.
+
+## Manual Blocker And Bypass Ledger
+
+- Manual Windows perceived-responsiveness smoke for the reported streaming scenario was not run by agent policy; no bypass claimed.

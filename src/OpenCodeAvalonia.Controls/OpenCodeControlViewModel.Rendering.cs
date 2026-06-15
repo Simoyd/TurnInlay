@@ -116,14 +116,20 @@ internal sealed partial class OpenCodeControlViewModel
                 _messageRenderCacheLru.Remove(node);
             }
 
+            var handler = StreamingMarkdownRenderAvailable;
             if (_messagesById.TryGetValue(messageId, out var message))
             {
                 message.InvalidateRenderState();
+                if (handler is not null)
+                {
+                    handler(this, EventArgs.Empty);
+                    Dispatcher.UIThread.Post(continueRendering, DispatcherPriority.Background);
+                    return;
+                }
             }
 
-            StreamingMarkdownRenderAvailable?.Invoke(this, EventArgs.Empty);
             continueRendering();
-        });
+        }, DispatcherPriority.Background);
     }
 
     private void TouchRenderCache(string messageId)

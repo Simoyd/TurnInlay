@@ -155,6 +155,34 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task NotificationContinuationCanBeDelayedUntilIntermediateRenderIsObserved()
+    {
+        var renderer = new ControlledMarkdownRenderer();
+        Action? continueRendering = null;
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            (_, continuation) => continueRendering = continuation,
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# first");
+        var first = await renderer.WaitForStartAsync("# first");
+        coordinator.GetOrSchedule("msg", 0, "# final");
+
+        first.Complete();
+        await WaitUntilAsync(() => continueRendering is not null, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(1, renderer.StartCount);
+        var visibleIntermediate = coordinator.GetOrSchedule("msg", 0, "# final");
+        Assert.Equal("first", Assert.Single(visibleIntermediate.Blocks).Text);
+
+        continueRendering!();
+        var final = await renderer.WaitForStartAsync("# final");
+
+        Assert.Equal(2, renderer.StartCount);
+        final.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task ClearDiscardsStaleInFlightResult()
     {
         var renderer = new ControlledMarkdownRenderer();
@@ -240,6 +268,22 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         {
             return values.ToArray();
         }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.True(predicate(), "Timed out waiting for condition.");
     }
 
     private sealed class ControlledMarkdownRenderer

@@ -248,7 +248,9 @@ public partial class OpenCodeControl : UserControl
     private bool _workspaceMenuStatusIsError;
     private bool _isAttachedToVisualTree;
     private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
-    private bool _syncQueued;
+    private bool _backgroundSyncQueued;
+    private bool _foregroundSyncQueued;
+    private bool _syncFlushInProgress;
     private long _syncDiagnosticSequence;
     private long _presentationDiagnosticSequence;
     private long _transcriptScrollDiagnosticSequence;

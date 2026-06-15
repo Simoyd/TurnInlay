@@ -112,36 +112,54 @@ public partial class OpenCodeControl
             return;
         }
 
-        var shouldQueue = false;
+        var shouldQueueBackground = false;
+        var shouldQueueForeground = false;
+        var canFlushForegroundInline = false;
         lock (_syncGate)
         {
             _queuedSyncScope |= scope;
-            if (!_syncQueued)
+            if (RequiresForegroundSyncPump(scope))
             {
-                _syncQueued = true;
-                shouldQueue = true;
+                if (!_foregroundSyncQueued)
+                {
+                    _foregroundSyncQueued = true;
+                    shouldQueueForeground = true;
+                    canFlushForegroundInline = Dispatcher.UIThread.CheckAccess() && !_syncFlushInProgress;
+                }
+            }
+            else if (!_backgroundSyncQueued && !_foregroundSyncQueued)
+            {
+                _backgroundSyncQueued = true;
+                shouldQueueBackground = true;
             }
         }
 
+        var startedDispatcherQueue = shouldQueueForeground || shouldQueueBackground;
         RecordControlSyncDiagnosticEvent(
             "sync-queued",
             scope,
             changeKind: null,
-            startedDispatcherQueue: shouldQueue,
+            startedDispatcherQueue: startedDispatcherQueue,
             messageCount: _activeSession?.Messages.Count);
 
-        if (!shouldQueue)
+        if (shouldQueueForeground)
         {
+            if (canFlushForegroundInline)
+            {
+                FlushQueuedSyncFromSession(foreground: true);
+            }
+            else
+            {
+                PostSyncPump(foreground: true);
+            }
+
             return;
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        if (shouldQueueBackground)
         {
-            FlushQueuedSyncFromSession();
-            return;
+            PostSyncPump(foreground: false);
         }
-
-        Dispatcher.UIThread.Post(FlushQueuedSyncFromSession);
     }
 
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
@@ -204,22 +222,48 @@ public partial class OpenCodeControl
     }
 
 
-    private void FlushQueuedSyncFromSession()
+    private void PostSyncPump(bool foreground)
     {
-        while (true)
+        if (foreground)
         {
-            OpenCodeControlSyncScope scope;
-            lock (_syncGate)
+            Dispatcher.UIThread.Post(() => FlushQueuedSyncFromSession(foreground: true));
+            return;
+        }
+
+        Dispatcher.UIThread.Post(
+            () => FlushQueuedSyncFromSession(foreground: false),
+            DispatcherPriority.Background);
+    }
+
+    private void FlushQueuedSyncFromSession(bool foreground)
+    {
+        OpenCodeControlSyncScope scope;
+        lock (_syncGate)
+        {
+            if (foreground)
             {
-                scope = _queuedSyncScope;
-                _queuedSyncScope = OpenCodeControlSyncScope.None;
-                if (scope == OpenCodeControlSyncScope.None)
-                {
-                    _syncQueued = false;
-                    return;
-                }
+                _foregroundSyncQueued = false;
+            }
+            else
+            {
+                _backgroundSyncQueued = false;
             }
 
+            scope = _queuedSyncScope;
+            _queuedSyncScope = OpenCodeControlSyncScope.None;
+            if (scope != OpenCodeControlSyncScope.None)
+            {
+                _syncFlushInProgress = true;
+            }
+        }
+
+        if (scope == OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
+        try
+        {
             RecordControlSyncDiagnosticEvent(
                 "flush-start",
                 scope,
@@ -236,6 +280,61 @@ public partial class OpenCodeControl
             RecordControlPresentationDiagnosticEvent("sync-applied", scope);
             QueueRenderPriorityPresentationDiagnostic(scope);
         }
+        finally
+        {
+            lock (_syncGate)
+            {
+                _syncFlushInProgress = false;
+            }
+        }
+
+        RepostQueuedSyncIfNeeded();
+    }
+
+    private void RepostQueuedSyncIfNeeded()
+    {
+        var shouldQueueBackground = false;
+        var shouldQueueForeground = false;
+        lock (_syncGate)
+        {
+            if (_queuedSyncScope == OpenCodeControlSyncScope.None)
+            {
+                return;
+            }
+
+            if (RequiresForegroundSyncPump(_queuedSyncScope))
+            {
+                if (!_foregroundSyncQueued)
+                {
+                    _foregroundSyncQueued = true;
+                    shouldQueueForeground = true;
+                }
+            }
+            else if (!_backgroundSyncQueued && !_foregroundSyncQueued)
+            {
+                _backgroundSyncQueued = true;
+                shouldQueueBackground = true;
+            }
+        }
+
+        if (shouldQueueForeground)
+        {
+            PostSyncPump(foreground: true);
+        }
+        else if (shouldQueueBackground)
+        {
+            PostSyncPump(foreground: false);
+        }
+    }
+
+    private static bool RequiresForegroundSyncPump(OpenCodeControlSyncScope scope)
+    {
+        return (scope & ~OpenCodeControlSyncScope.Transcript) != OpenCodeControlSyncScope.None;
+    }
+
+    private static bool IsTranscriptOnlyStreamingSync(OpenCodeControlSyncScope scope)
+    {
+        return scope == OpenCodeControlSyncScope.Transcript;
     }
 
     private void RecordControlSyncDiagnosticEvent(
@@ -545,7 +644,9 @@ public partial class OpenCodeControl
         lock (_syncGate)
         {
             _queuedSyncScope = OpenCodeControlSyncScope.None;
-            _syncQueued = false;
+            _backgroundSyncQueued = false;
+            _foregroundSyncQueued = false;
+            _syncFlushInProgress = false;
         }
     }
 

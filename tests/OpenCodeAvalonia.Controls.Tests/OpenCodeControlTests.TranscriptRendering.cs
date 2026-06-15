@@ -216,7 +216,8 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
 
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"),
                 TimeSpan.FromSeconds(2));
             Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
             Assert.True(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"), "ShowInlineThinkingIndicator"));
@@ -253,7 +254,8 @@ public sealed partial class OpenCodeControlTests
 
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"),
                 TimeSpan.FromSeconds(2));
             await WaitForLayoutAsync(2);
 
@@ -292,7 +294,8 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
 
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-empty-assistant-tail"),
                 TimeSpan.FromSeconds(2));
             Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
             var messages = ReadViewModelMessages(control).ToArray();

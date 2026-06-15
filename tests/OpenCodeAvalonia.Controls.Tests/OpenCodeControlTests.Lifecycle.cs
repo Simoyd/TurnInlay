@@ -25,6 +25,105 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptOnlySessionChangeFromUiThreadYieldsToInputPriorityBeforeApplying()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
+
+            fakeSession.UpdateTailText("updated");
+            var inputCheckpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatcher.UIThread.Post(
+                () => inputCheckpoint.SetResult(ReadMessagePlainText(control, "msg-stream")),
+                DispatcherPriority.Input);
+
+            Assert.Equal("initial", await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "updated", TimeSpan.FromSeconds(2));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task UrgentScopeEscalatesAheadOfInputWhenBackgroundTranscriptPumpIsPending()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
+
+            fakeSession.UpdateTailText("updated");
+            fakeSession.ReplacePendingApproval("approval-urgent");
+            var inputCheckpoint = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatcher.UIThread.Post(
+                () => inputCheckpoint.SetResult(ReadBoolProperty(control.DataContext!, "HasPendingApproval")),
+                DispatcherPriority.Input);
+
+            Assert.True(await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ReentrantTranscriptChangeDuringStateSyncAppliesAfterYieldBoundary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
+
+            var inputCheckpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var raised = false;
+            control.SessionStateChanged += (_, _) =>
+            {
+                if (raised)
+                {
+                    return;
+                }
+
+                raised = true;
+                fakeSession.UpdateTailText("reentrant");
+                Dispatcher.UIThread.Post(
+                    () => inputCheckpoint.SetResult(ReadMessagePlainText(control, "msg-stream")),
+                    DispatcherPriority.Input);
+            };
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Running");
+
+            Assert.Equal("initial", await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "reentrant", TimeSpan.FromSeconds(2));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void StoragePickerStartPathUsesExistingCurrentTextBeforeHome()
     {
         using var workspace = TemporaryDirectory.Create();
