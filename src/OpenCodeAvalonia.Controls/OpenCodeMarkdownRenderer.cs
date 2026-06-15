@@ -251,6 +251,21 @@ internal static class OpenCodeMarkdownRenderer
         return new OpenCodeMarkdownParseResult(blocks);
     }
 
+    public static OpenCodeMarkdownParseResult CreatePlainStreamingFallback(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new OpenCodeMarkdownParseResult(Array.Empty<OpenCodeMarkdownBlockSpec>());
+        }
+
+        return new OpenCodeMarkdownParseResult([
+            OpenCodeMarkdownBlockSpec.CreateParagraph(
+                NormalizeNewlines(text).Trim(),
+                Array.Empty<OpenCodeExternalTargetSpec>(),
+                OpenCodeRenderedSurfaceFacts.OrdinaryText()),
+        ]);
+    }
+
     private static void AppendBlocks(List<OpenCodeMarkdownBlockSpec> destination, IEnumerable<OpenCodeMarkdownBlockSpec> blocks)
     {
         foreach (var block in blocks)

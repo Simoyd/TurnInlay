@@ -1372,6 +1372,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities)),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
+        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
         ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
         ClearTodoProjectionBlocks();
         var beforeTail = Messages.LastOrDefault();
@@ -1382,15 +1383,15 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (HasSameMessageOrder(projected))
         {
-            applyCounts = ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
         else if (IsAppendOnlyProjection(projected))
         {
-            applyCounts = AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
         else
         {
-            applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
 
         stopwatch.Stop();
@@ -1979,7 +1980,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private RenderApplyCounts ApplyProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId)
+        string? suppressEmptyAssistantNoticeMessageId,
+        string? streamingMarkdownMessageId)
     {
         var changed = 0;
         for (var index = 0; index < projected.Count; index++)
@@ -1988,7 +1990,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             if (Messages[index].Apply(GetOrCreateRenderState(
                 message,
                 renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId))))
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId))))
             {
                 changed++;
             }
@@ -2000,9 +2003,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private RenderApplyCounts AppendProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId)
+        string? suppressEmptyAssistantNoticeMessageId,
+        string? streamingMarkdownMessageId)
     {
-        var counts = ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId);
+        var counts = ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
 
         for (var index = Messages.Count; index < projected.Count; index++)
         {
@@ -2010,7 +2014,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             Messages.Add(GetOrCreateMessageViewItem(
                 message,
                 renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)));
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)));
             counts = counts with
             {
                 Applied = counts.Applied + 1,
@@ -2024,7 +2029,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private RenderApplyCounts RebuildProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId)
+        string? suppressEmptyAssistantNoticeMessageId,
+        string? streamingMarkdownMessageId)
     {
         var projectedIds = projected.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
         var changed = 0;
@@ -2036,6 +2042,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 message,
                 renderOptions,
                 ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId),
                 out var itemChanged);
             if (itemChanged)
             {
@@ -2060,15 +2067,17 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
         OpenCodeMessage message,
         OpenCodeMessageRenderOptions renderOptions,
-        bool suppressEmptyAssistantNotice)
+        bool suppressEmptyAssistantNotice,
+        bool useStreamingMarkdown)
     {
-        return GetOrCreateMessageViewItem(message, renderOptions, suppressEmptyAssistantNotice, out _);
+        return GetOrCreateMessageViewItem(message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown, out _);
     }
 
     private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
         OpenCodeMessage message,
         OpenCodeMessageRenderOptions renderOptions,
         bool suppressEmptyAssistantNotice,
+        bool useStreamingMarkdown,
         out bool changed)
     {
         if (!_messagesById.TryGetValue(message.Id, out var item))
@@ -2077,7 +2086,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             _messagesById[message.Id] = item;
         }
 
-        changed = item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice));
+        changed = item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown));
         return item;
     }
 
@@ -2116,6 +2125,40 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         return null;
+    }
+
+    private static string? ResolveStreamingMarkdownMessageId(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeSessionState sessionState,
+        OpenCodeMessageRenderOptions options)
+    {
+        if (!options.ShowMarkdown || !IsLiveAssistantTailState(sessionState) || projected.Count == 0)
+        {
+            return null;
+        }
+
+        for (var index = projected.Count - 1; index >= 0; index--)
+        {
+            var candidate = projected[index];
+            if (IsSyntheticTranscriptSupplement(candidate))
+            {
+                continue;
+            }
+
+            return candidate.Role == OpenCodeMessageRole.Assistant
+                   && !IsAssistantMessageComplete(candidate)
+                   && candidate.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
+                ? candidate.Id
+                : null;
+        }
+
+        return null;
+    }
+
+    private static bool ShouldUseStreamingMarkdown(OpenCodeMessage message, string? streamingMarkdownMessageId)
+    {
+        return streamingMarkdownMessageId is not null
+               && string.Equals(message.Id, streamingMarkdownMessageId, StringComparison.Ordinal);
     }
 
     private static bool IsSyntheticTranscriptSupplement(OpenCodeMessage message)

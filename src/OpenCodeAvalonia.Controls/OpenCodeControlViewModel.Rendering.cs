@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -12,8 +13,16 @@ internal sealed partial class OpenCodeControlViewModel
     private readonly Dictionary<string, OpenCodeMarkdownParseResult> _markdownRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
+    private readonly OpenCodeStreamingMarkdownRenderCoordinator _streamingMarkdownRenderCoordinator;
 
-    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice)
+    public event EventHandler? StreamingMarkdownRenderAvailable;
+
+    public OpenCodeControlViewModel()
+    {
+        _streamingMarkdownRenderCoordinator = new OpenCodeStreamingMarkdownRenderCoordinator(OnStreamingMarkdownRenderAvailable);
+    }
+
+    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
     {
         var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
         if (_messageRenderCache.TryGetValue(message.Id, out var cached) && cached.Fingerprint == fingerprint)
@@ -27,7 +36,7 @@ internal sealed partial class OpenCodeControlViewModel
             options,
             fingerprint,
             suppressEmptyAssistantNotice,
-            GetOrCreateMarkdownParseResult,
+            useStreamingMarkdown ? GetOrScheduleStreamingMarkdownParseResult : GetOrCreateMarkdownParseResult,
             RestoreToolExpansionOverride,
             RestoreTranscriptDetailExpansionOverride);
         _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, renderState);
@@ -70,10 +79,12 @@ internal sealed partial class OpenCodeControlViewModel
         _markdownRenderCache.Clear();
         _markdownRenderCacheNodes.Clear();
         _markdownRenderCacheLru.Clear();
+        _streamingMarkdownRenderCoordinator.Clear();
     }
 
-    private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(string markdown)
+    private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(OpenCodeMarkdownRenderRequest request)
     {
+        var markdown = request.Markdown;
         if (_markdownRenderCache.TryGetValue(markdown, out var cached))
         {
             TouchMarkdownRenderCache(markdown);
@@ -85,6 +96,32 @@ internal sealed partial class OpenCodeControlViewModel
         TouchMarkdownRenderCache(markdown);
         TrimMarkdownRenderCache();
         return rendered;
+    }
+
+    private OpenCodeMarkdownParseResult GetOrScheduleStreamingMarkdownParseResult(OpenCodeMarkdownRenderRequest request)
+    {
+        return _streamingMarkdownRenderCoordinator.GetOrSchedule(request.MessageId, request.BlockOrdinal, request.Markdown);
+    }
+
+    private void OnStreamingMarkdownRenderAvailable(string messageId, Action continueRendering)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            // UI thread required: invalidates render caches and raises a control sync request that mutates bound state.
+            _messageRenderCache.Remove(messageId);
+            if (_messageRenderCacheNodes.Remove(messageId, out var node))
+            {
+                _messageRenderCacheLru.Remove(node);
+            }
+
+            if (_messagesById.TryGetValue(messageId, out var message))
+            {
+                message.InvalidateRenderState();
+            }
+
+            StreamingMarkdownRenderAvailable?.Invoke(this, EventArgs.Empty);
+            continueRendering();
+        });
     }
 
     private void TouchRenderCache(string messageId)

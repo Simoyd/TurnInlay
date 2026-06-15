@@ -426,6 +426,7 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble);
         _composerTextBox.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble);
         _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
+        _viewModel.StreamingMarkdownRenderAvailable += OnStreamingMarkdownRenderAvailable;
         _transcriptScrollViewer.ScrollChanged += OnTranscriptScrollChanged;
         _transcriptScrollViewer.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptScrollViewer.SizeChanged += OnTranscriptSizeChanged;
@@ -445,6 +446,12 @@ public partial class OpenCodeControl : UserControl
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         UpdateUnreadOperatorInputAccessibility(false);
         ApplyPropertyState();
+    }
+
+    private void OnStreamingMarkdownRenderAvailable(object? sender, EventArgs e)
+    {
+        // UI thread required: the queued sync mutates bound transcript collections and view-model properties.
+        QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
     }
 
     public event EventHandler<string>? PromptSubmitted;

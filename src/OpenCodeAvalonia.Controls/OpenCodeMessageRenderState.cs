@@ -36,6 +36,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
 
 internal sealed record OpenCodeMessageRenderCacheEntry(int Fingerprint, OpenCodeMessageRenderState RenderState);
 
+internal readonly record struct OpenCodeMarkdownRenderRequest(string MessageId, int BlockOrdinal, string Markdown);
+
 internal sealed class OpenCodeMessageRenderState
 {
     private const string EmptyProtocolAssistantNoticeText = "Response opened. No visible Content.";
@@ -139,7 +141,7 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessageRenderOptions options,
         int fingerprint,
         bool suppressEmptyAssistantNotice,
-        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
     {
@@ -289,7 +291,7 @@ internal sealed class OpenCodeMessageRenderState
             }
 
             var rendered = formattedAsMarkdown
-                ? getMarkdownParseResult(text).Bind(message.Id)
+                ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(message.Id, textBlockOrdinal, text)).Bind(message.Id)
                 : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
             textBlocks.AddRange(rendered);
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text));
@@ -580,7 +582,7 @@ internal sealed class OpenCodeMessageRenderState
     private static OpenCodeMessageViewItem CreateNestedMessageViewItem(
         OpenCodeMessage message,
         OpenCodeMessageRenderOptions options,
-        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
         bool suppressEmptySummaryNotices = false,
@@ -604,7 +606,7 @@ internal sealed class OpenCodeMessageRenderState
     private static IReadOnlyList<OpenCodeMessageViewItem> CreateNestedMessageViewItems(
         IReadOnlyList<OpenCodeMessage> messages,
         OpenCodeMessageRenderOptions options,
-        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
         bool suppressEmptySummaryNotices = false)
