@@ -1723,7 +1723,7 @@ internal static class Program
 
         if (Directory.Exists(buildRoot))
         {
-            Directory.Delete(buildRoot, recursive: true);
+            DeleteDirectoryTree(buildRoot);
         }
 
         Directory.CreateDirectory(buildRoot);
@@ -1851,7 +1851,62 @@ internal static class Program
 
         foreach (var nodeModulesPath in EnumerateNamedDirectoriesWithoutDescending(buildRoot, "node_modules"))
         {
-            Directory.Delete(nodeModulesPath, recursive: true);
+            DeleteDirectoryTree(nodeModulesPath);
+        }
+    }
+
+    private static void DeleteDirectoryTree(string path)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+            return;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ClearRestrictiveAttributes(path);
+        }
+
+        Directory.Delete(path, recursive: true);
+    }
+
+    private static void ClearRestrictiveAttributes(string path)
+    {
+        var pending = new Stack<string>();
+        pending.Push(path);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(current);
+            }
+            catch (FileNotFoundException)
+            {
+                continue;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                continue;
+            }
+
+            var clearedAttributes = attributes & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System);
+            if (clearedAttributes != attributes)
+            {
+                File.SetAttributes(current, clearedAttributes);
+            }
+
+            if (!attributes.HasFlag(FileAttributes.Directory) || attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                continue;
+            }
+
+            foreach (var child in Directory.EnumerateFileSystemEntries(current))
+            {
+                pending.Push(child);
+            }
         }
     }
 

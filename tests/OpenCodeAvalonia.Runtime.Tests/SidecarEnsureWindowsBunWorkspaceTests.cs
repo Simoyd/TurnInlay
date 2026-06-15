@@ -102,6 +102,21 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         Assert.DoesNotContain("after refreshing reused Windows-local Bun build workspace", error.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void WindowsBunInstallStateCleanupDeletesReadOnlyNodeModulesEntries()
+    {
+        var buildRoot = Path.Combine(root, "windows-bun-readonly", "source");
+        var readOnlyShim = Path.Combine(buildRoot, "node_modules", ".bin", "check");
+        Directory.CreateDirectory(Path.GetDirectoryName(readOnlyShim)!);
+        File.WriteAllText(readOnlyShim, "shim", Encoding.UTF8);
+        File.SetAttributes(readOnlyShim, File.GetAttributes(readOnlyShim) | FileAttributes.ReadOnly);
+
+        Program.ClearWindowsBunInstallState(buildRoot);
+
+        Assert.False(Directory.Exists(Path.Combine(buildRoot, "node_modules")));
+        Assert.True(Directory.Exists(buildRoot));
+    }
+
     public void Dispose()
     {
         try
