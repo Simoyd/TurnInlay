@@ -1439,6 +1439,26 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void ResolveStreamingMarkdownMessageIdKeepsUnfinishedAssistantBehindQueuedUserAndSupplementRows()
+    {
+        var projected = new[]
+        {
+            CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
+            CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# Still answering", OpenCodeTextFormat.Markdown)]),
+            CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+            CreateTestMessage(OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("tool:call-bash"), OpenCodeMessageRole.Assistant, []),
+        };
+        var options = OpenCodeMessageRenderOptions.Create(
+            new OpenCodeSessionCapabilities { SupportsMarkdown = true },
+            OpenCodeFeatureToggles.Default,
+            diagnosticsEnabled: false,
+            completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
+
+        Assert.Equal("msg-assistant-streaming", InvokeResolveStreamingMarkdownMessageId(projected, OpenCodeSessionState.Running, options));
+    }
+
+    [Fact]
     public async Task TranscriptShowsQueuedAdornmentForFollowUpBehindUnfinishedAssistant()
     {
         await _session.Dispatch(async () =>
@@ -1475,6 +1495,16 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static string? InvokeResolveStreamingMarkdownMessageId(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeSessionState sessionState,
+        OpenCodeMessageRenderOptions options)
+    {
+        var method = typeof(OpenCodeControlViewModel).GetMethod("ResolveStreamingMarkdownMessageId", BindingFlags.Static | BindingFlags.NonPublic)
+                     ?? throw new MissingMethodException(nameof(OpenCodeControlViewModel), "ResolveStreamingMarkdownMessageId");
+        return (string?)method.Invoke(null, [projected, sessionState, options]);
     }
 
     [Fact]

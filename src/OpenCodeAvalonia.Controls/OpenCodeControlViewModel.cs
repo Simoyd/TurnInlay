@@ -2145,9 +2145,17 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 continue;
             }
 
-            return candidate.Role == OpenCodeMessageRole.Assistant
-                   && !IsAssistantMessageComplete(candidate)
-                   && candidate.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
+            if (candidate.Role != OpenCodeMessageRole.Assistant)
+            {
+                continue;
+            }
+
+            if (IsAssistantMessageComplete(candidate))
+            {
+                return null;
+            }
+
+            return candidate.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
                 ? candidate.Id
                 : null;
         }

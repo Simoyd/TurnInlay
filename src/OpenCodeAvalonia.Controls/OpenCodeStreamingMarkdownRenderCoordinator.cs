@@ -2,10 +2,13 @@ namespace OpenCodeAvalonia.Controls;
 
 internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 {
+    private const int MaxSlots = 256;
     private readonly object _gate = new();
     private readonly Dictionary<OpenCodeStreamingMarkdownRenderKey, RenderSlot> _slots = new();
     private readonly Action<string, Action> _renderAvailable;
     private readonly Func<string, OpenCodeMarkdownParseResult> _renderer;
+    private long _accessCounter;
+    private long _epoch;
 
     public OpenCodeStreamingMarkdownRenderCoordinator(
         Action<string, Action> renderAvailable,
@@ -29,9 +32,11 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             var key = new OpenCodeStreamingMarkdownRenderKey(messageId, blockOrdinal);
             if (!_slots.TryGetValue(key, out var slot))
             {
-                slot = new RenderSlot();
+                slot = new RenderSlot(_epoch);
                 _slots[key] = slot;
             }
+
+            slot.LastAccess = ++_accessCounter;
 
             if (!string.Equals(slot.LatestText, markdown, StringComparison.Ordinal))
             {
@@ -49,6 +54,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             {
                 slot.DisplayedGeneration = slot.CompletedGeneration;
             }
+
+            TrimSlotsLocked();
         }
 
         StartRenderIfNeeded(startRequest);
@@ -59,11 +66,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     {
         lock (_gate)
         {
-            foreach (var slot in _slots.Values)
-            {
-                slot.Epoch++;
-            }
-
+            _epoch++;
             _slots.Clear();
         }
     }
@@ -106,7 +109,6 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     private void CompleteRender(StartRequest request, OpenCodeMarkdownParseResult result)
     {
         var notify = false;
-        StartRequest? nextRequest = null;
         lock (_gate)
         {
             if (!_slots.TryGetValue(request.Key, out var slot)
@@ -129,28 +131,69 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.CompletedResult = result;
                 notify = request.Generation > slot.DisplayedGeneration;
             }
-
-            if (!string.Equals(slot.CompletedText, slot.LatestText, StringComparison.Ordinal))
-            {
-                nextRequest = CreateStartRequest(request.Key, slot);
-            }
         }
 
         if (notify)
         {
-            _renderAvailable(request.Key.MessageId, () => StartRenderIfNeeded(nextRequest));
+            _renderAvailable(request.Key.MessageId, () => StartNextRenderIfNeeded(request.Key));
             return;
+        }
+
+        StartNextRenderIfNeeded(request.Key);
+    }
+
+    private void StartNextRenderIfNeeded(OpenCodeStreamingMarkdownRenderKey key)
+    {
+        StartRequest? nextRequest = null;
+        lock (_gate)
+        {
+            if (_slots.TryGetValue(key, out var slot)
+                && !slot.IsInFlight
+                && !string.Equals(slot.CompletedText, slot.LatestText, StringComparison.Ordinal))
+            {
+                slot.LastAccess = ++_accessCounter;
+                nextRequest = CreateStartRequest(key, slot);
+            }
+
+            TrimSlotsLocked();
         }
 
         StartRenderIfNeeded(nextRequest);
     }
 
+    private void TrimSlotsLocked()
+    {
+        if (_slots.Count <= MaxSlots)
+        {
+            return;
+        }
+
+        foreach (var key in _slots
+                     .Where(static pair => !pair.Value.IsInFlight && string.Equals(pair.Value.CompletedText, pair.Value.LatestText, StringComparison.Ordinal))
+                     .OrderBy(static pair => pair.Value.LastAccess)
+                     .Select(static pair => pair.Key)
+                     .ToArray())
+        {
+            if (_slots.Count <= MaxSlots)
+            {
+                break;
+            }
+
+            _slots.Remove(key);
+        }
+    }
+
     private readonly record struct OpenCodeStreamingMarkdownRenderKey(string MessageId, int BlockOrdinal);
 
-    private readonly record struct StartRequest(OpenCodeStreamingMarkdownRenderKey Key, string Markdown, long Generation, int Epoch);
+    private readonly record struct StartRequest(OpenCodeStreamingMarkdownRenderKey Key, string Markdown, long Generation, long Epoch);
 
     private sealed class RenderSlot
     {
+        public RenderSlot(long epoch)
+        {
+            Epoch = epoch;
+        }
+
         public string? LatestText { get; set; }
 
         public long LatestGeneration { get; set; }
@@ -167,7 +210,9 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         public long DisplayedGeneration { get; set; }
 
-        public int Epoch { get; set; }
+        public long Epoch { get; }
+
+        public long LastAccess { get; set; }
 
         public OpenCodeMarkdownParseResult? CompletedResult { get; set; }
     }

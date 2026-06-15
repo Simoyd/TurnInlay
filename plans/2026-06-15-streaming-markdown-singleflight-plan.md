@@ -19,6 +19,7 @@ Out of scope: transcript UX redesign, host-facing API churn unless required, run
 - [x] Add/update focused tests for single-flight, coalescing/stale handling, and visible intermediate advancement where feasible.
 - [x] Run targeted and repo-required validation; record exact results.
 - [x] Review diff/status and commit because the repo workflow requires local task-branch commit as durable handoff.
+- [x] Address commit `5992449` review findings: queued follow-up assistant eligibility, latest-pending continuation, streaming/non-streaming render cache separation, Clear same-key stale discard, and bounded coordinator slot trimming.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -37,3 +38,7 @@ Out of scope: transcript UX redesign, host-facing API churn unless required, run
 - passed — `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~OpenCodeStreamingMarkdownRenderCoordinatorTests" -m:1` (3 passed).
 - passed — `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` (85 matching Controls tests passed; other projects reported no matching tests).
 - passed — `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (all fast tests passed: Core 16, Runtime 590, Controls 434, DebugHost 82, ZellijSampleHost 305, LspBroker 13).
+- passed — `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~OpenCodeStreamingMarkdownRenderCoordinatorTests|FullyQualifiedName~ResolveStreamingMarkdownMessageIdKeepsUnfinishedAssistantBehindQueuedUserAndSupplementRows" -m:1` (7 passed; focused review-fix coverage).
+- passed — `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` (89 matching Controls tests passed; other projects reported no matching tests).
+- failed, then exact rerun passed — first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` after review fixes had one Runtime timeout in `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation`; exact rerun `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation" -m:1` passed (1 passed).
+- passed — rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (Core 16, Runtime 590, Controls 438, DebugHost 82, ZellijSampleHost 305, LspBroker 13).

@@ -1,3 +1,6 @@
+using System.Reflection;
+using OpenCodeAvalonia.Core;
+
 namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
@@ -38,6 +41,64 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.DoesNotContain("# second", renderer.StartedMarkdown);
         Assert.Contains("msg", Snapshot(completedMessages));
         third.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task NotificationContinuationStartsLatestPendingTextObservedDuringCallback()
+    {
+        var renderer = new ControlledMarkdownRenderer();
+        OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
+        var updatedDuringNotification = false;
+        coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            (_, continueRendering) =>
+            {
+                if (!updatedDuringNotification)
+                {
+                    updatedDuringNotification = true;
+                    coordinator!.GetOrSchedule("msg", 0, "# third");
+                }
+
+                continueRendering();
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# first");
+        var first = await renderer.WaitForStartAsync("# first");
+        coordinator.GetOrSchedule("msg", 0, "# second");
+
+        first.Complete();
+        var third = await renderer.WaitForStartAsync("# third");
+
+        Assert.Equal(2, renderer.StartCount);
+        Assert.DoesNotContain("# second", renderer.StartedMarkdown);
+        third.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public void MessageRenderCacheSeparatesStreamingFallbackFromNonStreamingFullMarkdown()
+    {
+        var viewModel = new OpenCodeControlViewModel();
+        var message = new OpenCodeMessage(
+            "msg",
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeTextMessagePart("# Heading", OpenCodeTextFormat.Markdown)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+        var options = OpenCodeMessageRenderOptions.Create(
+            new OpenCodeSessionCapabilities { SupportsMarkdown = true },
+            OpenCodeFeatureToggles.Default,
+            diagnosticsEnabled: false,
+            completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
+
+        var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
+        var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
+
+        Assert.Equal("# Heading", Assert.Single(streaming.TextBlocks).Text);
+        Assert.Equal("Heading", Assert.Single(nonStreaming.TextBlocks).Text);
     }
 
     [Fact]
@@ -96,6 +157,51 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(2, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
         fresh.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ClearDiscardsStaleInFlightResultWhenSameKeyAndTextAreReused()
+    {
+        var renderer = new ControlledMarkdownRenderer();
+        var completedMessages = new List<string>();
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            (messageId, continueRendering) =>
+            {
+                lock (completedMessages)
+                {
+                    completedMessages.Add(messageId);
+                }
+
+                continueRendering();
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# same");
+        var stale = await renderer.WaitForStartAsync("# same", occurrence: 1);
+
+        coordinator.Clear();
+        coordinator.GetOrSchedule("msg", 0, "# same");
+        var fresh = await renderer.WaitForStartAsync("# same", occurrence: 2);
+
+        stale.Complete();
+        await Task.Delay(50);
+
+        Assert.Empty(Snapshot(completedMessages));
+        fresh.Complete();
+        await renderer.WaitForActiveRenderCountAsync(0);
+        Assert.Equal(["msg"], Snapshot(completedMessages));
+    }
+
+    private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(
+        OpenCodeControlViewModel viewModel,
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions options,
+        bool useStreamingMarkdown)
+    {
+        var method = typeof(OpenCodeControlViewModel).GetMethod("GetOrCreateRenderState", BindingFlags.Instance | BindingFlags.NonPublic)
+                     ?? throw new MissingMethodException(nameof(OpenCodeControlViewModel), "GetOrCreateRenderState");
+        return (OpenCodeMessageRenderState)method.Invoke(viewModel, [message, options, false, useStreamingMarkdown])!;
     }
 
     private static T[] Snapshot<T>(List<T> values)
@@ -162,7 +268,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             }
         }
 
-        public Task<RenderCall> WaitForStartAsync(string markdown)
+        public Task<RenderCall> WaitForStartAsync(string markdown, int occurrence = 1)
         {
             return Task.Run(() =>
             {
@@ -171,7 +277,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                 {
                     while (true)
                     {
-                        var call = _calls.FirstOrDefault(candidate => string.Equals(candidate.Markdown, markdown, StringComparison.Ordinal));
+                        var call = _calls.Where(candidate => string.Equals(candidate.Markdown, markdown, StringComparison.Ordinal)).Skip(occurrence - 1).FirstOrDefault();
                         if (call is not null)
                         {
                             return call;
@@ -181,6 +287,32 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                         if (remaining <= TimeSpan.Zero)
                         {
                             throw new TimeoutException($"Timed out waiting for render start: {markdown}");
+                        }
+
+                        Monitor.Wait(_gate, remaining);
+                    }
+                }
+            });
+        }
+
+        public Task WaitForActiveRenderCountAsync(int activeRenderCount)
+        {
+            return Task.Run(() =>
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                lock (_gate)
+                {
+                    while (true)
+                    {
+                        if (_activeRenders == activeRenderCount)
+                        {
+                            return;
+                        }
+
+                        var remaining = deadline - DateTime.UtcNow;
+                        if (remaining <= TimeSpan.Zero)
+                        {
+                            throw new TimeoutException($"Timed out waiting for active render count: {activeRenderCount}");
                         }
 
                         Monitor.Wait(_gate, remaining);

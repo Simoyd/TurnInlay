@@ -25,7 +25,9 @@ internal sealed partial class OpenCodeControlViewModel
     private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
     {
         var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
-        if (_messageRenderCache.TryGetValue(message.Id, out var cached) && cached.Fingerprint == fingerprint)
+        if (_messageRenderCache.TryGetValue(message.Id, out var cached)
+            && cached.Fingerprint == fingerprint
+            && cached.UsesStreamingMarkdown == useStreamingMarkdown)
         {
             TouchRenderCache(message.Id);
             return cached.RenderState;
@@ -39,7 +41,7 @@ internal sealed partial class OpenCodeControlViewModel
             useStreamingMarkdown ? GetOrScheduleStreamingMarkdownParseResult : GetOrCreateMarkdownParseResult,
             RestoreToolExpansionOverride,
             RestoreTranscriptDetailExpansionOverride);
-        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, renderState);
+        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, useStreamingMarkdown, renderState);
         TouchRenderCache(message.Id);
         TrimRenderCache();
         return renderState;
