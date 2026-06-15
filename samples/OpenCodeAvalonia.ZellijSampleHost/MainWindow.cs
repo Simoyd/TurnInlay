@@ -8214,6 +8214,7 @@ public sealed class MainWindow : Window
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
         pane.Control.SessionNavigationRequested += (_, args) => RouteSessionNavigationRequest(pane, args.Request);
+        pane.Control.PermissionDebugInfoRequested += (_, args) => PopulatePermissionDebugInfo(pane, args);
         pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         pane.Control.TaskStarted += (_, args) => ObserveSourcePaneTaskStarted(pane, args.Task);
         pane.Control.TaskFinished += (_, args) => ObserveSourcePaneTaskFinished(pane, args.Task);
@@ -8283,6 +8284,232 @@ public sealed class MainWindow : Window
 
         ObserveAllActiveSubagentSlotActivity(pane);
         RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
+    }
+
+    private void PopulatePermissionDebugInfo(ZellijSamplePane childPane, OpenCodePermissionDebugInfoRequestedEventArgs args)
+    {
+        var paneLink = CreatePermissionDebugPaneLink(childPane);
+        var limitations = new List<string>();
+        if (!paneLink.Available || string.IsNullOrWhiteSpace(paneLink.SourcePaneId))
+        {
+            limitations.Add("Child pane has no validated source-pane linkage in the sample host.");
+            args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+                PaneLink: paneLink,
+                ParentSource: new OpenCodePermissionDebugInfoParentSourceSnapshot(false, paneLink.UnavailableReason ?? "source-pane-link-missing"),
+                TaskBinding: new OpenCodePermissionDebugInfoTaskBindingSnapshot(false, RejectionReasons: [paneLink.UnavailableReason ?? "source-pane-link-missing"]),
+                EventRefreshStatus: new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "source-pane-link-missing"),
+                Classification: "no-source-pane-link",
+                Limitations: limitations));
+            return;
+        }
+
+        if (!TryFindPaneById(paneLink.SourcePaneId, out var sourcePane))
+        {
+            limitations.Add("Source pane id was recorded by the child pane, but the pane no longer exists.");
+            args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+                PaneLink: paneLink with { Available = false, UnavailableReason = "source-pane-not-found" },
+                ParentSource: new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "source-pane-not-found"),
+                TaskBinding: new OpenCodePermissionDebugInfoTaskBindingSnapshot(false, RejectionReasons: ["source-pane-not-found"]),
+                EventRefreshStatus: new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "source-pane-not-found"),
+                Classification: "no-source-pane-link",
+                Limitations: limitations));
+            return;
+        }
+
+        var taskBinding = CreatePermissionDebugTaskBinding(childPane, sourcePane, args.Request);
+        if (!taskBinding.Available)
+        {
+            limitations.AddRange(taskBinding.RejectionReasons ?? ["safe-task-binding-rejected"]);
+            args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+                paneLink,
+                new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "safe-task-binding-rejected"),
+                taskBinding,
+                new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "safe-task-binding-rejected"),
+                ClassifyPermissionDebugInfo(
+                    new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "safe-task-binding-rejected"),
+                    taskBinding,
+                    new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "safe-task-binding-rejected"),
+                    args.Request),
+                limitations));
+            return;
+        }
+
+        var parentSource = sourcePane.Control.CreatePermissionDebugInfoParentSourceSnapshot(sourcePane.Id);
+        var eventRefreshStatus = sourcePane.Control.CreatePermissionDebugInfoEventRefreshStatusSnapshot(args.Request);
+        if (!eventRefreshStatus.Available)
+        {
+            limitations.Add(eventRefreshStatus.UnavailableReason ?? "runtime-diagnostics-unavailable");
+        }
+
+        var classification = ClassifyPermissionDebugInfo(parentSource, taskBinding, eventRefreshStatus, args.Request);
+        args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+            paneLink,
+            parentSource,
+            taskBinding,
+            eventRefreshStatus,
+            classification,
+            limitations));
+    }
+
+    private OpenCodePermissionDebugInfoPaneLinkSnapshot CreatePermissionDebugPaneLink(ZellijSamplePane childPane)
+    {
+        if (childPane.IsControlledSubagentNavigationPane)
+        {
+            return string.IsNullOrWhiteSpace(childPane.ControlledSubagentSourcePaneId)
+                ? new OpenCodePermissionDebugInfoPaneLinkSnapshot(false, "controlled-navigation-source-pane-missing", childPane.Id, "controlled-subagent-navigation", LinkMode: "controlled-navigation")
+                : new OpenCodePermissionDebugInfoPaneLinkSnapshot(true, ChildPaneId: childPane.Id, ChildPaneKind: "controlled-subagent-navigation", SourcePaneId: childPane.ControlledSubagentSourcePaneId, LinkMode: "controlled-navigation");
+        }
+
+        if (childPane.IsSubagentSlot)
+        {
+            return new OpenCodePermissionDebugInfoPaneLinkSnapshot(
+                true,
+                ChildPaneId: childPane.Id,
+                ChildPaneKind: "subagent-slot",
+                SourcePaneId: childPane.SubagentSourcePaneId,
+                LinkMode: "subagent-slot",
+                SlotIndex: childPane.SubagentSlotIndex,
+                SlotOrdinal: childPane.SubagentActivationOrdinal);
+        }
+
+        return new OpenCodePermissionDebugInfoPaneLinkSnapshot(false, "pane-is-not-controlled-child-or-subagent", childPane.Id, "regular");
+    }
+
+    private OpenCodePermissionDebugInfoTaskBindingSnapshot CreatePermissionDebugTaskBinding(
+        ZellijSamplePane childPane,
+        ZellijSamplePane sourcePane,
+        OpenCodePermissionDebugInfoRequestContext request)
+    {
+        var rejectionReasons = new List<string>();
+        var childSessionId = string.IsNullOrWhiteSpace(request.SessionId) ? childPane.Control.ActiveSessionId : request.SessionId;
+        if (string.IsNullOrWhiteSpace(childSessionId))
+        {
+            rejectionReasons.Add("child-session-id-missing");
+        }
+
+        var expectedReference = childPane.SubagentSessionReference;
+        var matches = sourcePane.Control.SessionBoundTasks
+            .Where(task => string.Equals(task.ChildSession.SessionId, childSessionId, StringComparison.Ordinal))
+            .ToArray();
+        if (expectedReference is not null)
+        {
+            matches = matches
+                .Where(task => string.Equals(task.ParentSessionId, expectedReference.ParentSessionId, StringComparison.Ordinal)
+                    && string.Equals(task.SourceMessageId, expectedReference.SourceMessageId, StringComparison.Ordinal)
+                    && string.Equals(task.ToolCallId, expectedReference.SourceToolCallId, StringComparison.Ordinal))
+                .ToArray();
+        }
+
+        OpenCodeSessionReference? hostActivationMatch = null;
+        if (matches.Length == 0 && expectedReference is not null)
+        {
+            hostActivationMatch = sourcePane.SubagentActivationRegistry.Values
+                .Select(static activation => activation.Reference)
+                .FirstOrDefault(reference => string.Equals(reference.SessionId, childSessionId, StringComparison.Ordinal)
+                    && string.Equals(reference.ParentSessionId, expectedReference.ParentSessionId, StringComparison.Ordinal)
+                    && string.Equals(reference.SourceMessageId, expectedReference.SourceMessageId, StringComparison.Ordinal)
+                    && string.Equals(reference.SourceToolCallId, expectedReference.SourceToolCallId, StringComparison.Ordinal));
+        }
+
+        if (matches.Length == 0 && hostActivationMatch is null)
+        {
+            rejectionReasons.Add("source-session-bound-task-missing");
+        }
+        else if (matches.Length > 1)
+        {
+            rejectionReasons.Add("source-session-bound-task-ambiguous");
+        }
+
+        var selected = matches.Length == 1 ? matches[0] : null;
+        if (selected is not null && !selected.IsActive)
+        {
+            rejectionReasons.Add("source-session-bound-task-not-active");
+        }
+
+        var sourceForeground = CurrentArrangement?.VisiblePanes.Any(assignment => string.Equals(assignment.Pane.Id, sourcePane.Id, StringComparison.Ordinal)) == true;
+        var terminal = selected?.IsFinished;
+        var active = selected?.IsActive;
+        var bindingAvailable = rejectionReasons.Count == 0;
+        var matchCount = matches.Length == 0 && hostActivationMatch is not null ? 1 : matches.Length;
+        return new OpenCodePermissionDebugInfoTaskBindingSnapshot(
+            bindingAvailable,
+            ExpectedParentSessionId: bindingAvailable ? expectedReference?.ParentSessionId ?? selected?.ParentSessionId ?? hostActivationMatch?.ParentSessionId : null,
+            ExpectedSourceMessageId: bindingAvailable ? expectedReference?.SourceMessageId ?? selected?.SourceMessageId ?? hostActivationMatch?.SourceMessageId : null,
+            ExpectedToolCallId: bindingAvailable ? expectedReference?.SourceToolCallId ?? selected?.ToolCallId ?? hostActivationMatch?.SourceToolCallId : null,
+            ChildSessionId: childSessionId,
+            ChildToolCallId: request.ToolCallId,
+            ChildMessageId: request.MessageId,
+            MatchCount: bindingAvailable ? matchCount : 0,
+            SelectedTaskKey: bindingAvailable ? (selected?.TaskKey.StableId ?? CreatePermissionDebugTaskKey(hostActivationMatch)) : null,
+            SelectedTaskStatus: bindingAvailable ? (selected?.Status.ToString() ?? (hostActivationMatch is null ? null : "host-activation")) : null,
+            Active: bindingAvailable ? (active ?? (hostActivationMatch is null ? null : true)) : null,
+            Foreground: bindingAvailable ? sourceForeground : null,
+            Terminal: bindingAvailable ? (terminal ?? (hostActivationMatch is null ? null : false)) : null,
+            Background: bindingAvailable ? !sourceForeground : null,
+            RejectionReasons: rejectionReasons);
+    }
+
+    private static string? CreatePermissionDebugTaskKey(OpenCodeSessionReference? reference)
+    {
+        return reference is null
+            || string.IsNullOrWhiteSpace(reference.ParentSessionId)
+            || string.IsNullOrWhiteSpace(reference.SourceMessageId)
+            || string.IsNullOrWhiteSpace(reference.SourceToolCallId)
+            ? null
+            : new OpenCodeSessionBoundTaskKey(reference.ParentSessionId, reference.SourceMessageId, reference.SourceToolCallId).StableId;
+    }
+
+    private static string ClassifyPermissionDebugInfo(
+        OpenCodePermissionDebugInfoParentSourceSnapshot parentSource,
+        OpenCodePermissionDebugInfoTaskBindingSnapshot taskBinding,
+        OpenCodePermissionDebugInfoEventRefreshStatusSnapshot eventRefreshStatus,
+        OpenCodePermissionDebugInfoRequestContext request)
+    {
+        if (!taskBinding.Available)
+        {
+            return "safe-binding-missing";
+        }
+
+        if (!request.Current || request.Stale)
+        {
+            return "request-stale";
+        }
+
+        if (!eventRefreshStatus.Available || !eventRefreshStatus.ChildOperatorEventObserved)
+        {
+            return "child-operator-event-not-observed";
+        }
+
+        if (!eventRefreshStatus.PermissionRouteObserved
+            || eventRefreshStatus.PermissionRouteContainedTarget is null)
+        {
+            return "permission-route-missing-target";
+        }
+
+        if (eventRefreshStatus.PermissionRouteContainedTarget == false)
+        {
+            if (eventRefreshStatus.PermissionRouteTargetPresenceCount.GetValueOrDefault() > 0)
+            {
+                return "request-stale";
+            }
+
+            return "permission-route-missing-target";
+        }
+
+        var routedApprovalIds = parentSource.RoutedPendingApprovalIds ?? Array.Empty<string>();
+        if (eventRefreshStatus.PermissionRouteContainedTarget == true
+            && !routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal))
+        {
+            return "safe-route-rejected";
+        }
+
+        if (routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal)
+            && string.Equals(parentSource.VisiblePendingKind, "routed-approval", StringComparison.Ordinal))
+        {
+            return "routed-selected-visible";
+        }
+
+        return "routed-selected-but-ui-suppressed";
     }
 
     private void ConfigurePanePersistence(ZellijSamplePane pane)

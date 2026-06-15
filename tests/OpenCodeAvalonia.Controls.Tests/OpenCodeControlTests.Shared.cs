@@ -1157,6 +1157,28 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Approval);
         }
 
+        public void ReplacePendingApprovalWithSensitiveCanaries(
+            string requestId,
+            string patternValue,
+            string metadataKey,
+            string metadataValue)
+        {
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                [patternValue],
+                "call-edge",
+                Messages.LastOrDefault()?.Id,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [metadataKey] = metadataValue,
+                });
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
         public void SetApprovalHistoryForTest(IEnumerable<OpenCodeApprovalHistoryRecord> records)
         {
             ApprovalHistory = records.ToArray();

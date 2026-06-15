@@ -10,6 +10,44 @@ internal sealed record OpenCodeRuntimeDiagnosticSnapshot(
     IReadOnlyList<OpenCodeRuntimeDiagnosticEvent> Events,
     IReadOnlyList<OpenCodeRuntimeDiagnosticRefresh> Refreshes);
 
+internal sealed record OpenCodeRuntimePermissionDebugProjection(
+    int RecentRelevantEventCount,
+    string? LastRelevantEventType,
+    string? LastRelevantEventAction,
+    bool ChildOperatorEventObserved,
+    bool ChildOperatorRepairQueued,
+    bool SameDirectoryGlobalHubCandidateObserved,
+    bool PermissionRouteObserved,
+    bool? PermissionRouteContainedTarget,
+    int? PermissionRouteTargetPresenceCount,
+    int? PermissionRouteRequestCount,
+    int? RoutedSelectedRequestCount,
+    IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> RecentRefreshes);
+
+internal sealed record OpenCodeRuntimePermissionDebugRefreshProjection(
+    string Source,
+    string RoutePlan,
+    string SelectedRoutes,
+    string Status,
+    double? DurationMs,
+    int? PermissionRouteItemCount);
+
+internal sealed record OpenCodeRuntimePermissionRouteDiagnostic(
+    long RefreshSequence,
+    DateTimeOffset CapturedAtUtc,
+    string Source,
+    string RoutePlan,
+    string SelectedRoutes,
+    string ApplyStatus,
+    IReadOnlyList<string> RequestIds,
+    IReadOnlyList<string> RequestSessionIds,
+    IReadOnlyList<string> RoutedSelectedRequestIds,
+    IReadOnlyList<string> RoutedSelectedSessionIds,
+    IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> RequestTargets,
+    IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> RoutedSelectedTargets);
+
+internal sealed record OpenCodeRuntimePermissionRouteTarget(string RequestId, string SessionId);
+
 internal sealed record OpenCodeRuntimeDiagnosticTraceSnapshot(
     DateTimeOffset CapturedAtUtc,
     int RetentionLimit,

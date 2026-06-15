@@ -3059,8 +3059,14 @@ public sealed partial class OpenCodeControlTests
         {
             var copied = string.Empty;
             const string sensitiveStatusSentinel = "SECRET_STATUS_SENTINEL_do_not_copy_7e29";
+            const string sensitivePatternSentinel = "SECRET_PATTERN_SENTINEL_do_not_copy_82c1";
+            const string sensitiveMetadataValueSentinel = "SECRET_METADATA_VALUE_SENTINEL_do_not_copy_91f4";
             var fakeSession = FakeSession.CreateWithApproval("session-child-copy", "approval-copy");
-            fakeSession.ReplacePendingApproval("approval-copy");
+            fakeSession.ReplacePendingApprovalWithSensitiveCanaries(
+                "approval-copy",
+                sensitivePatternSentinel,
+                "safe-metadata-key",
+                sensitiveMetadataValueSentinel);
             fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForApproval, sensitiveStatusSentinel);
             var control = new OpenCodeControl
             {
@@ -3092,23 +3098,172 @@ public sealed partial class OpenCodeControlTests
 
             using var document = JsonDocument.Parse(copied);
             var root = document.RootElement;
-            Assert.Equal("opencode-permission-debug", root.GetProperty("kind").GetString());
-            Assert.Equal("child-session-monitor-approval-card", root.GetProperty("control").GetProperty("source").GetString());
-            Assert.Equal("Monitor", root.GetProperty("control").GetProperty("interactionMode").GetString());
-            Assert.False(root.GetProperty("control").GetProperty("allowUserInput").GetBoolean());
-            var session = root.GetProperty("session");
-            Assert.Equal("session-child-copy", session.GetProperty("activeSessionId").GetString());
-            Assert.Equal("WaitingForApproval", session.GetProperty("state").GetString());
-            Assert.False(session.TryGetProperty("statusText", out _));
-            var approval = root.GetProperty("approval");
-            Assert.Equal("approval-copy", approval.GetProperty("requestId").GetString());
-            Assert.Equal("session-child-copy", approval.GetProperty("sessionId").GetString());
-            Assert.Equal("edit", approval.GetProperty("permission").GetString());
-            Assert.Equal(1, approval.GetProperty("patternCount").GetInt32());
-            Assert.Equal("call-edge", approval.GetProperty("toolCallId").GetString());
+            Assert.Equal("opencode-permission-debug.v2", root.GetProperty("kind").GetString());
+            Assert.Equal("no-source-pane-link", root.GetProperty("classification").GetString());
+            Assert.False(root.GetProperty("parentSource").GetProperty("available").GetBoolean());
+            Assert.Equal("child-session-monitor-approval-card", root.GetProperty("childControl").GetProperty("source").GetString());
+            Assert.Equal("Monitor", root.GetProperty("childControl").GetProperty("interactionMode").GetString());
+            Assert.False(root.GetProperty("childControl").GetProperty("allowUserInput").GetBoolean());
+            Assert.True(root.GetProperty("childControl").GetProperty("childMonitorApprovalOptIn").GetBoolean());
+            Assert.Equal("session-child-copy", root.GetProperty("childControl").GetProperty("activeSessionId").GetString());
+            Assert.Equal("WaitingForApproval", root.GetProperty("childControl").GetProperty("state").GetString());
+            Assert.False(root.GetProperty("childControl").TryGetProperty("statusText", out _));
+            var childRequest = root.GetProperty("childRequest");
+            Assert.Equal("approval-copy", childRequest.GetProperty("requestId").GetString());
+            Assert.Equal("session-child-copy", childRequest.GetProperty("sessionId").GetString());
+            Assert.Equal("edit", childRequest.GetProperty("permission").GetString());
+            Assert.Equal(1, childRequest.GetProperty("patternCount").GetInt32());
+            Assert.Equal("call-edge", childRequest.GetProperty("toolCallId").GetString());
+            Assert.Contains(childRequest.GetProperty("metadataKeys").EnumerateArray(), key => key.GetString() == "safe-metadata-key");
+            Assert.True(childRequest.GetProperty("current").GetBoolean());
+            Assert.False(childRequest.GetProperty("stale").GetBoolean());
             Assert.DoesNotContain(sensitiveStatusSentinel, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain(sensitivePatternSentinel, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain(sensitiveMetadataValueSentinel, copied, StringComparison.Ordinal);
             Assert.DoesNotContain("src/**", copied, StringComparison.Ordinal);
             Assert.DoesNotContain("Patterns", copied, StringComparison.Ordinal);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChildMonitorApprovalCopyDebugInfoRedactsUnavailableTaskBindingExpectedIds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            const string sensitiveParentSessionId = "SECRET_PARENT_SESSION_do_not_copy";
+            const string sensitiveSourceMessageId = "SECRET_SOURCE_MESSAGE_do_not_copy";
+            const string sensitiveToolCallId = "SECRET_TOOL_CALL_do_not_copy";
+            const string sensitiveSelectedTaskStatus = "SECRET_SELECTED_TASK_STATUS_do_not_copy";
+            var sensitiveSelectedTaskKey = new OpenCodeSessionBoundTaskKey(
+                sensitiveParentSessionId,
+                sensitiveSourceMessageId,
+                sensitiveToolCallId).StableId;
+            var fakeSession = FakeSession.CreateWithApproval("session-child-copy", "approval-copy");
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                AllowMonitorChildSessionApprovalActions = true,
+                Session = fakeSession,
+            };
+            control.PermissionDebugInfoRequested += (_, args) =>
+            {
+                args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+                    new OpenCodePermissionDebugInfoPaneLinkSnapshot(true, ChildPaneId: "child-pane", ChildPaneKind: "subagent-slot", SourcePaneId: "parent-pane", LinkMode: "subagent-slot", SlotIndex: 0),
+                    new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "safe-task-binding-rejected"),
+                    new OpenCodePermissionDebugInfoTaskBindingSnapshot(
+                        false,
+                        ExpectedParentSessionId: sensitiveParentSessionId,
+                        ExpectedSourceMessageId: sensitiveSourceMessageId,
+                        ExpectedToolCallId: sensitiveToolCallId,
+                        ChildSessionId: "session-child-copy",
+                        ChildToolCallId: "call-1",
+                        ChildMessageId: "msg-assistant",
+                        MatchCount: 1,
+                        SelectedTaskKey: sensitiveSelectedTaskKey,
+                        SelectedTaskStatus: sensitiveSelectedTaskStatus,
+                        Active: true,
+                        Foreground: true,
+                        Terminal: false,
+                        Background: false,
+                        RejectionReasons: ["source-session-bound-task-missing"]),
+                    new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "safe-task-binding-rejected"),
+                    "safe-binding-missing"));
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied = text;
+                    return Task.CompletedTask;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied), TimeSpan.FromSeconds(2));
+
+            using var document = JsonDocument.Parse(copied);
+            var taskBinding = document.RootElement.GetProperty("taskBinding");
+            Assert.False(taskBinding.GetProperty("available").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedParentSessionId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedSourceMessageId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedToolCallId").ValueKind);
+            Assert.Equal(0, taskBinding.GetProperty("matchCount").GetInt32());
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("selectedTaskKey").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("selectedTaskStatus").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("active").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("foreground").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("terminal").ValueKind);
+            Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("background").ValueKind);
+            Assert.DoesNotContain(sensitiveParentSessionId, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain(sensitiveSourceMessageId, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain(sensitiveToolCallId, copied, StringComparison.Ordinal);
+            Assert.DoesNotContain(sensitiveSelectedTaskStatus, copied, StringComparison.Ordinal);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChildMonitorApprovalCopyDebugInfoIncludesHostProvidedRoutingContext()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            var fakeSession = FakeSession.CreateWithApproval("session-child-copy", "approval-copy");
+            var control = new OpenCodeControl
+            {
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                AllowMonitorChildSessionApprovalActions = true,
+                Session = fakeSession,
+            };
+            control.PermissionDebugInfoRequested += (_, args) =>
+            {
+                Assert.Equal("approval-copy", args.Request.RequestId);
+                args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
+                    new OpenCodePermissionDebugInfoPaneLinkSnapshot(true, ChildPaneId: "child-pane", ChildPaneKind: "subagent-slot", SourcePaneId: "parent-pane", LinkMode: "subagent-slot", SlotIndex: 0),
+                    new OpenCodePermissionDebugInfoParentSourceSnapshot(true, ParentPaneId: "parent-pane", ActiveSessionId: "session-parent", State: "WaitingForApproval", RoutedPendingApprovalIds: ["approval-copy"], VisiblePendingKind: "routed-approval"),
+                    new OpenCodePermissionDebugInfoTaskBindingSnapshot(true, ExpectedParentSessionId: "session-parent", ExpectedSourceMessageId: "msg-parent", ExpectedToolCallId: "call-parent", ChildSessionId: "session-child-copy", ChildToolCallId: "call-1", ChildMessageId: "msg-assistant", MatchCount: 1, SelectedTaskKey: "task-key", SelectedTaskStatus: "Running", Active: true, Foreground: true, Terminal: false, Background: false),
+                    new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(true, RecentRelevantEventCount: 1, ChildOperatorEventObserved: true, ChildOperatorRepairQueued: true, PermissionRouteObserved: true, PermissionRouteContainedTarget: true, PermissionRouteTargetPresenceCount: 1, PermissionRouteRequestCount: 1, RoutedSelectedRequestCount: 1),
+                    "routed-selected-visible"));
+            };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied = text;
+                    return Task.CompletedTask;
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied), TimeSpan.FromSeconds(2));
+
+            using var document = JsonDocument.Parse(copied);
+            var root = document.RootElement;
+            Assert.Equal("opencode-permission-debug.v2", root.GetProperty("kind").GetString());
+            Assert.True(root.GetProperty("paneLink").GetProperty("available").GetBoolean());
+            Assert.Equal("parent-pane", root.GetProperty("paneLink").GetProperty("sourcePaneId").GetString());
+            Assert.True(root.GetProperty("taskBinding").GetProperty("available").GetBoolean());
+            Assert.Equal("session-parent", root.GetProperty("parentSource").GetProperty("activeSessionId").GetString());
+            Assert.True(root.GetProperty("eventRefreshStatus").GetProperty("permissionRouteContainedTarget").GetBoolean());
+            Assert.DoesNotContain("src/**", copied, StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();

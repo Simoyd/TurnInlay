@@ -2781,6 +2781,55 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task PermissionDebugProjectionReportsRelevantOperatorEventsWithoutPayloads()
+    {
+        await using var session = CreateUninitializedSessionWithCredentials(
+            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
+
+        InvokeRecordDiagnosticEvent(session, "SECRET_RAW_PERMISSION_PAYLOAD", "permission.asked", sessionMatched: false, action: "received");
+
+        var projection = session.ExportPermissionDebugProjection("approval-target", "child-session");
+
+        Assert.Equal(1, projection.RecentRelevantEventCount);
+        Assert.Equal("permission.asked", projection.LastRelevantEventType);
+        Assert.Equal("received", projection.LastRelevantEventAction);
+        Assert.True(projection.ChildOperatorEventObserved);
+        Assert.False(projection.PermissionRouteObserved);
+        Assert.Null(projection.PermissionRouteContainedTarget);
+    }
+
+    [Fact]
+    public async Task PermissionDebugProjectionUsesExactLatestRequestSessionTargetPair()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string targetRequestId = "perm-target-pair";
+        const string targetSessionId = "child-target-pair";
+        const string otherSessionId = "child-other-pair";
+
+        server.SetPermissions(targetSessionId, [server.CreateApproval(targetRequestId, "edit", sessionId: targetSessionId)]);
+        server.SetPermissions(otherSessionId, [server.CreateApproval("perm-other-pair", "edit", sessionId: otherSessionId)]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Approval, CancellationToken.None);
+
+        var matched = session.ExportPermissionDebugProjection(targetRequestId, targetSessionId);
+        var crossPaired = session.ExportPermissionDebugProjection(targetRequestId, otherSessionId);
+        Assert.True(matched.PermissionRouteObserved);
+        Assert.True(matched.PermissionRouteContainedTarget);
+        Assert.True(matched.PermissionRouteTargetPresenceCount >= 1);
+        Assert.True(crossPaired.PermissionRouteObserved);
+        Assert.False(crossPaired.PermissionRouteContainedTarget);
+        Assert.Equal(0, crossPaired.PermissionRouteTargetPresenceCount);
+
+        server.SetPermissions(targetSessionId, []);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Approval, CancellationToken.None);
+
+        var stale = session.ExportPermissionDebugProjection(targetRequestId, targetSessionId);
+        Assert.True(stale.PermissionRouteObserved);
+        Assert.False(stale.PermissionRouteContainedTarget);
+        Assert.True(stale.PermissionRouteTargetPresenceCount >= 1);
+    }
+
+    [Fact]
     public async Task DiagnosticEventLossTreeSelectsFirstMissingAdjacentUpstreamHop()
     {
         await using var session = CreateUninitializedSessionWithCredentials(

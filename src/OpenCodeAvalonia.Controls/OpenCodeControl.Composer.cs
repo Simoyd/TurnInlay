@@ -376,34 +376,106 @@ public partial class OpenCodeControl
 
     private string BuildPendingApprovalDebugInfo(IOpenCodeSession session, OpenCodeApprovalRequest request)
     {
+        var childRequest = CreatePermissionDebugRequestContext(request, current: true, stale: false);
+        var hostArgs = new OpenCodePermissionDebugInfoRequestedEventArgs(childRequest);
+        PermissionDebugInfoRequested?.Invoke(this, hostArgs);
+        var hostSnapshot = NormalizePermissionDebugHostSnapshot(hostArgs.HostSnapshot);
         var payload = new
         {
-            kind = "opencode-permission-debug",
+            kind = "opencode-permission-debug.v2",
             capturedAtUtc = DateTimeOffset.UtcNow,
-            control = new
+            childRequest,
+            childControl = new
             {
                 interactionMode = InteractionMode.ToString(),
                 allowUserInput = AllowUserInput,
+                childMonitorApprovalOptIn = AllowMonitorChildSessionApprovalActions,
                 source = "child-session-monitor-approval-card",
-            },
-            session = new
-            {
                 activeSessionId = string.IsNullOrWhiteSpace(session.SessionId) ? null : session.SessionId,
                 state = session.State.ToString(),
+                pendingDirectApprovalIds = ToIdArray(session.PendingApproval?.RequestId),
+                pendingDirectQuestionIds = ToIdArray(session.PendingQuestion?.RequestId),
             },
-            approval = new
-            {
-                requestId = request.RequestId,
-                sessionId = request.SessionId,
-                permission = request.Permission,
-                patternCount = request.Patterns.Count,
-                toolCallId = request.ToolCallId,
-                messageId = request.MessageId,
-                metadataKeys = request.Metadata.Keys.OrderBy(key => key, StringComparer.Ordinal).ToArray(),
-            },
+            paneLink = hostSnapshot.PaneLink,
+            parentSource = hostSnapshot.ParentSource,
+            taskBinding = hostSnapshot.TaskBinding,
+            eventRefreshStatus = hostSnapshot.EventRefreshStatus,
+            classification = hostSnapshot.Classification,
+            limitations = hostSnapshot.Limitations ?? Array.Empty<string>(),
         };
 
-        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    }
+
+    private static OpenCodePermissionDebugInfoRequestContext CreatePermissionDebugRequestContext(
+        OpenCodeApprovalRequest request,
+        bool current,
+        bool stale)
+    {
+        return new OpenCodePermissionDebugInfoRequestContext(
+            request.RequestId,
+            request.SessionId,
+            request.Permission,
+            request.Patterns.Count,
+            request.ToolCallId,
+            request.MessageId,
+            request.Metadata.Keys.OrderBy(key => key, StringComparer.Ordinal).ToArray(),
+            current,
+            stale);
+    }
+
+    private static OpenCodePermissionDebugInfoHostSnapshot NormalizePermissionDebugHostSnapshot(OpenCodePermissionDebugInfoHostSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            return new OpenCodePermissionDebugInfoHostSnapshot(
+                PaneLink: new OpenCodePermissionDebugInfoPaneLinkSnapshot(false, "host-context-unhandled"),
+                ParentSource: new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "host-context-unhandled"),
+                TaskBinding: new OpenCodePermissionDebugInfoTaskBindingSnapshot(false, RejectionReasons: ["host-context-unhandled"]),
+                EventRefreshStatus: new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "host-context-unhandled"),
+                Classification: "no-source-pane-link",
+                Limitations: ["No host handled PermissionDebugInfoRequested; only child-local redacted fields are authoritative."]);
+        }
+
+        var limitations = snapshot.Limitations?.Where(static limitation => !string.IsNullOrWhiteSpace(limitation)).ToArray()
+            ?? Array.Empty<string>();
+        return snapshot with
+        {
+            PaneLink = snapshot.PaneLink ?? new OpenCodePermissionDebugInfoPaneLinkSnapshot(false, "host-context-missing-pane-link"),
+            ParentSource = snapshot.ParentSource ?? new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "host-context-missing-parent-source"),
+            TaskBinding = RedactUnavailablePermissionDebugTaskBinding(snapshot.TaskBinding)
+                ?? new OpenCodePermissionDebugInfoTaskBindingSnapshot(false, RejectionReasons: ["host-context-missing-task-binding"]),
+            EventRefreshStatus = snapshot.EventRefreshStatus ?? new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "host-context-missing-event-refresh-status"),
+            Classification = string.IsNullOrWhiteSpace(snapshot.Classification) ? "no-source-pane-link" : snapshot.Classification,
+            Limitations = limitations,
+        };
+    }
+
+    private static OpenCodePermissionDebugInfoTaskBindingSnapshot? RedactUnavailablePermissionDebugTaskBinding(OpenCodePermissionDebugInfoTaskBindingSnapshot? taskBinding)
+    {
+        if (taskBinding is null || taskBinding.Available)
+        {
+            return taskBinding;
+        }
+
+        return taskBinding with
+        {
+            ExpectedParentSessionId = null,
+            ExpectedSourceMessageId = null,
+            ExpectedToolCallId = null,
+            MatchCount = 0,
+            SelectedTaskKey = null,
+            SelectedTaskStatus = null,
+            Active = null,
+            Foreground = null,
+            Terminal = null,
+            Background = null,
+        };
+    }
+
+    private static IReadOnlyList<string> ToIdArray(string? id)
+    {
+        return string.IsNullOrWhiteSpace(id) ? Array.Empty<string>() : [id];
     }
 
     private async void OnQuestionSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

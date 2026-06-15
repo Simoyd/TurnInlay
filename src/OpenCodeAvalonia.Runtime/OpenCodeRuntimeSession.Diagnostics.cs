@@ -308,6 +308,12 @@ public sealed partial class OpenCodeRuntimeSession
     {
         lock (_diagnosticSync)
         {
+            _diagnosticRefreshSummaryHistory.Enqueue(summary);
+            while (_diagnosticRefreshSummaryHistory.Count > MaxDiagnosticRefreshes)
+            {
+                _diagnosticRefreshSummaryHistory.Dequeue();
+            }
+
             if (_diagnosticTraceCurrentWindow is null)
             {
                 return;

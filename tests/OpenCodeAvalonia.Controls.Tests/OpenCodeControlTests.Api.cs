@@ -92,9 +92,63 @@ public sealed partial class OpenCodeControlTests
                 "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeUnreadOperatorInputStateChangedEventArgs",
                 "OpenCodeAvalonia.Controls.OpenCodeControlInteractionMode",
                 "OpenCodeAvalonia.Controls.OpenCodeControlStartupMode",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoEventRefreshStatusSnapshot",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoHostSnapshot",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoPaneLinkSnapshot",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoParentSourceSnapshot",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoRefreshSummary",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoRequestContext",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodePermissionDebugInfoTaskBindingSnapshot",
                 "OpenCodeAvalonia.Controls.OpenCodeWorkspaceSelector",
             ],
             exported);
+    }
+
+    [Fact]
+    public void PermissionDebugPublicHostHookSurfaceMatchesContract()
+    {
+        var controlType = typeof(OpenCodeControl);
+
+        var eventInfo = controlType.GetEvent(
+            nameof(OpenCodeControl.PermissionDebugInfoRequested),
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        Assert.NotNull(eventInfo);
+        Assert.Equal(typeof(EventHandler<OpenCodePermissionDebugInfoRequestedEventArgs>), eventInfo!.EventHandlerType);
+
+        var parentHelper = controlType.GetMethod(
+            nameof(OpenCodeControl.CreatePermissionDebugInfoParentSourceSnapshot),
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            binder: null,
+            types: [typeof(string)],
+            modifiers: null);
+        Assert.NotNull(parentHelper);
+        Assert.Equal(typeof(OpenCodePermissionDebugInfoParentSourceSnapshot), parentHelper!.ReturnType);
+
+        var eventRefreshHelper = controlType.GetMethod(
+            nameof(OpenCodeControl.CreatePermissionDebugInfoEventRefreshStatusSnapshot),
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
+            binder: null,
+            types: [typeof(OpenCodePermissionDebugInfoRequestContext)],
+            modifiers: null);
+        Assert.NotNull(eventRefreshHelper);
+        Assert.Equal(typeof(OpenCodePermissionDebugInfoEventRefreshStatusSnapshot), eventRefreshHelper!.ReturnType);
+
+        var eventArgsMembers = typeof(OpenCodePermissionDebugInfoRequestedEventArgs)
+            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(member => member.MemberType is MemberTypes.Method or MemberTypes.Property)
+            .Where(member => !member.Name.StartsWith("get_", StringComparison.Ordinal))
+            .Select(member => member.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                nameof(OpenCodePermissionDebugInfoRequestedEventArgs.HostSnapshot),
+                nameof(OpenCodePermissionDebugInfoRequestedEventArgs.Request),
+                nameof(OpenCodePermissionDebugInfoRequestedEventArgs.SetHostSnapshot),
+            ],
+            eventArgsMembers);
     }
 
     [Fact]

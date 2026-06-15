@@ -6778,7 +6778,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             var source = recovered.Tabs[0].Panes.Single(pane => string.Equals(pane.Id, "a-1", StringComparison.Ordinal));
-            source.Control.Session = new ZellijTestSession("parent-1");
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
             var slots = recovered.Tabs[0].Panes.Where(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)).ToArray();
 
             Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
@@ -7610,7 +7611,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForRenderHydrationAsync(window);
             var source = window.ActiveTab.Panes[0];
             source.RestoredSessionId = "parent-1";
-            source.Control.Session = new ZellijTestSession("parent-1");
+            var sourceSession = new ZellijTestSession("parent-1");
+            source.Control.Session = sourceSession;
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
@@ -7646,6 +7648,90 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(IsEffectivelyVisible(slot.Control.FindControl<Border>("ApprovalCard")!));
             Assert.True(IsEffectivelyVisible(slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
             Assert.False(IsEffectivelyVisible(slot.Control.FindControl<TextBox>("ComposerTextBox")!));
+            var copied = string.Empty;
+            SetClipboardTextSetterForTesting(slot.Control, (text, _) =>
+            {
+                copied = text;
+                return Task.CompletedTask;
+            });
+            slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied));
+            using (var debugDocument = JsonDocument.Parse(copied))
+            {
+                var root = debugDocument.RootElement;
+                Assert.Equal("opencode-permission-debug.v2", root.GetProperty("kind").GetString());
+                Assert.Equal("subagent-slot", root.GetProperty("paneLink").GetProperty("linkMode").GetString());
+                Assert.Equal(source.Id, root.GetProperty("paneLink").GetProperty("sourcePaneId").GetString());
+                Assert.True(root.GetProperty("taskBinding").GetProperty("available").GetBoolean());
+                Assert.Equal("parent-1", root.GetProperty("taskBinding").GetProperty("expectedParentSessionId").GetString());
+                Assert.Equal("parent-1", root.GetProperty("parentSource").GetProperty("activeSessionId").GetString());
+                Assert.False(root.GetProperty("eventRefreshStatus").GetProperty("available").GetBoolean());
+                Assert.DoesNotContain("*", copied, StringComparison.Ordinal);
+            }
+            var inactiveStableKey = new OpenCodeSessionBoundTaskKey("parent-1", "msg-1", "tool-1").StableId;
+            sourceSession.ChildTaskLifecycles = [completed];
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Completed));
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1
+                && source.Control.SessionBoundTasks[0].Status == OpenCodeToolStatus.Completed);
+            copied = string.Empty;
+            slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied));
+            using (var inactiveDocument = JsonDocument.Parse(copied))
+            {
+                var root = inactiveDocument.RootElement;
+                var taskBinding = root.GetProperty("taskBinding");
+                Assert.Equal("safe-binding-missing", root.GetProperty("classification").GetString());
+                Assert.False(taskBinding.GetProperty("available").GetBoolean());
+                Assert.Equal(0, taskBinding.GetProperty("matchCount").GetInt32());
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedParentSessionId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedSourceMessageId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("expectedToolCallId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("selectedTaskKey").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("selectedTaskStatus").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("active").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("foreground").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("terminal").ValueKind);
+                Assert.Equal(JsonValueKind.Null, taskBinding.GetProperty("background").ValueKind);
+                Assert.Contains(taskBinding.GetProperty("rejectionReasons").EnumerateArray(), reason => reason.GetString() == "source-session-bound-task-not-active");
+                Assert.DoesNotContain(inactiveStableKey, copied, StringComparison.Ordinal);
+                Assert.DoesNotContain("parent-1", copied, StringComparison.Ordinal);
+                Assert.DoesNotContain("msg-1", copied, StringComparison.Ordinal);
+                Assert.DoesNotContain("tool-1", copied, StringComparison.Ordinal);
+            }
+            slot.SubagentSourcePaneId = "missing-source-pane";
+            copied = string.Empty;
+            slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied));
+            using (var missingLinkDocument = JsonDocument.Parse(copied))
+            {
+                var root = missingLinkDocument.RootElement;
+                Assert.Equal("no-source-pane-link", root.GetProperty("classification").GetString());
+                Assert.False(root.GetProperty("paneLink").GetProperty("available").GetBoolean());
+                Assert.Equal("source-pane-not-found", root.GetProperty("paneLink").GetProperty("unavailableReason").GetString());
+            }
+            slot.SubagentSourcePaneId = source.Id;
+            var originalSubagentReference = slot.SubagentSessionReference;
+            slot.SubagentSessionReference = slot.SubagentSessionReference! with { SourceToolCallId = "different-tool" };
+            copied = string.Empty;
+            slot.Control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied));
+            using (var mismatchDocument = JsonDocument.Parse(copied))
+            {
+                var root = mismatchDocument.RootElement;
+                Assert.Equal("safe-binding-missing", root.GetProperty("classification").GetString());
+                Assert.False(root.GetProperty("taskBinding").GetProperty("available").GetBoolean());
+                Assert.False(root.GetProperty("parentSource").GetProperty("available").GetBoolean());
+                Assert.Equal("safe-task-binding-rejected", root.GetProperty("parentSource").GetProperty("unavailableReason").GetString());
+                Assert.Equal(JsonValueKind.Null, root.GetProperty("parentSource").GetProperty("parentPaneId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, root.GetProperty("parentSource").GetProperty("activeSessionId").ValueKind);
+                Assert.False(root.GetProperty("eventRefreshStatus").GetProperty("available").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, root.GetProperty("taskBinding").GetProperty("expectedParentSessionId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, root.GetProperty("taskBinding").GetProperty("expectedSourceMessageId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, root.GetProperty("taskBinding").GetProperty("expectedToolCallId").ValueKind);
+                Assert.Contains(root.GetProperty("taskBinding").GetProperty("rejectionReasons").EnumerateArray(), reason => reason.GetString() == "source-session-bound-task-missing");
+            }
+            slot.SubagentSessionReference = originalSubagentReference;
             Assert.Contains(slot, window.ActiveTab.Panes);
             Assert.Equal(0, shutdowns);
             Assert.Single(graceDelays);
@@ -7666,6 +7752,56 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             window.Close();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("routed-approval", true, 1, "routed-selected-visible")]
+    [InlineData("direct-approval", true, 1, "routed-selected-but-ui-suppressed")]
+    [InlineData("none", false, 1, "request-stale")]
+    [InlineData("none", false, 0, "permission-route-missing-target")]
+    public void PermissionDebugClassificationDistinguishesVisibleSuppressedAndStaleRoutes(
+        string visiblePendingKind,
+        bool latestRouteContainsTarget,
+        int historicalPresenceCount,
+        string expectedClassification)
+    {
+        var parentSource = new OpenCodePermissionDebugInfoParentSourceSnapshot(
+            true,
+            ParentPaneId: "parent-pane",
+            ActiveSessionId: "parent-session",
+            State: "WaitingForApproval",
+            RoutedPendingApprovalIds: latestRouteContainsTarget ? ["approval-target"] : [],
+            VisiblePendingKind: visiblePendingKind);
+        var taskBinding = new OpenCodePermissionDebugInfoTaskBindingSnapshot(
+            true,
+            ExpectedParentSessionId: "parent-session",
+            ExpectedSourceMessageId: "msg-parent",
+            ExpectedToolCallId: "call-task",
+            ChildSessionId: "child-session",
+            MatchCount: 1,
+            Active: true,
+            Foreground: true,
+            Terminal: false,
+            Background: false);
+        var eventRefreshStatus = new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
+            true,
+            RecentRelevantEventCount: 1,
+            ChildOperatorEventObserved: true,
+            PermissionRouteObserved: true,
+            PermissionRouteContainedTarget: latestRouteContainsTarget,
+            PermissionRouteTargetPresenceCount: historicalPresenceCount);
+        var request = new OpenCodePermissionDebugInfoRequestContext(
+            "approval-target",
+            "child-session",
+            "edit",
+            1,
+            "call-child",
+            "msg-child",
+            [],
+            Current: true,
+            Stale: false);
+
+        Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
     }
 
     [Fact]
@@ -12432,6 +12568,17 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             .Where(presenter => string.Equals(presenter.Name, "PART_ContentPresenter", StringComparison.Ordinal)));
     }
 
+    private static string InvokePermissionDebugClassification(
+        OpenCodePermissionDebugInfoParentSourceSnapshot parentSource,
+        OpenCodePermissionDebugInfoTaskBindingSnapshot taskBinding,
+        OpenCodePermissionDebugInfoEventRefreshStatusSnapshot eventRefreshStatus,
+        OpenCodePermissionDebugInfoRequestContext request)
+    {
+        var method = typeof(MainWindow).GetMethod("ClassifyPermissionDebugInfo", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsType<string>(method!.Invoke(null, [parentSource, taskBinding, eventRefreshStatus, request]));
+    }
+
     private static MenuItem[] GetWorkspaceIconMenuItems(Button workspaceSelectButton)
     {
         var iconMenu = GetWorkspaceMenuItems(workspaceSelectButton).Single(menuItem => string.Equals(menuItem.Header as string, "Workspace icon", StringComparison.Ordinal));
@@ -12480,6 +12627,15 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var field = typeof(OpenCodeControl).GetField("_startBuiltInSessionAsync", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(field);
         field.SetValue(control, factory);
+    }
+
+    private static void SetClipboardTextSetterForTesting(
+        OpenCodeControl control,
+        Func<string, CancellationToken, Task> setter)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("SetClipboardTextSetterForTesting", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method.Invoke(control, [setter]);
     }
 
     private static OpenCodeMessage CreateAssistantTaskMessage(string messageId, string toolCallId, OpenCodeToolStatus status, string? metadata = null)

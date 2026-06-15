@@ -102,6 +102,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
     private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
+    private readonly Queue<OpenCodeRuntimeDiagnosticRefreshSummary> _diagnosticRefreshSummaryHistory = new();
+    private readonly Queue<OpenCodeRuntimePermissionRouteDiagnostic> _permissionRouteDiagnostics = new();
     private readonly Queue<OpenCodeRuntimeTaskMetadataTransition> _taskMetadataTransitions = new();
     private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
@@ -628,6 +630,121 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     .TakeLast(historyLimit)
                     .ToArray());
         }
+    }
+
+    internal OpenCodeRuntimePermissionDebugProjection ExportPermissionDebugProjection(
+        string targetRequestId,
+        string targetSessionId,
+        int historyLimit = 80)
+    {
+        historyLimit = Math.Clamp(historyLimit, 0, 300);
+        lock (_diagnosticSync)
+        {
+            var relevantEvents = _diagnosticEvents
+                .Where(static entry => entry.EventType is "permission.asked" or "permission.updated" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected")
+                .TakeLast(historyLimit)
+                .ToArray();
+            var refreshSummaries = _diagnosticRefreshSummaryHistory
+                .Where(static refresh => refresh.SelectedRoutes.Contains("permission", StringComparison.Ordinal)
+                    || string.Equals(refresh.Source, "sse-child-operator-event", StringComparison.Ordinal)
+                    || string.Equals(refresh.RoutePlan, RuntimeRefreshPlanKind.ChildOperatorRepair.ToString(), StringComparison.Ordinal))
+                .TakeLast(12)
+                .Select(static refresh => new OpenCodeRuntimePermissionDebugRefreshProjection(
+                    refresh.Source,
+                    refresh.RoutePlan,
+                    refresh.SelectedRoutes,
+                    refresh.Status,
+                    refresh.DurationMs,
+                    refresh.Routes.FirstOrDefault(static route => string.Equals(route.Label, "permission", StringComparison.Ordinal))?.ItemCount))
+                .ToArray();
+            var routeDiagnostics = _permissionRouteDiagnostics.TakeLast(historyLimit).ToArray();
+            var matchingRouteDiagnostics = routeDiagnostics
+                .Where(route => ContainsPermissionRouteTarget(route.RequestTargets, targetRequestId, targetSessionId))
+                .ToArray();
+            var latestPermissionRoute = routeDiagnostics.LastOrDefault();
+            var latestPermissionRouteContainsTarget = latestPermissionRoute is null
+                ? (bool?)null
+                : ContainsPermissionRouteTarget(latestPermissionRoute.RequestTargets, targetRequestId, targetSessionId);
+            var targetPresenceCount = matchingRouteDiagnostics.Length;
+            var childOperatorEvents = relevantEvents
+                .Where(static entry => string.Equals(entry.Kind, "sse", StringComparison.Ordinal)
+                    && string.Equals(entry.Action, "received", StringComparison.Ordinal)
+                    && entry.SessionMatched == false)
+                .ToArray();
+
+            return new OpenCodeRuntimePermissionDebugProjection(
+                relevantEvents.Length,
+                relevantEvents.LastOrDefault()?.EventType,
+                relevantEvents.LastOrDefault()?.Action,
+                childOperatorEvents.Length > 0,
+                refreshSummaries.Any(static refresh => string.Equals(refresh.Source, "sse-child-operator-event", StringComparison.Ordinal)
+                    && string.Equals(refresh.RoutePlan, RuntimeRefreshPlanKind.ChildOperatorRepair.ToString(), StringComparison.Ordinal)),
+                relevantEvents.Any(static entry => string.Equals(entry.RouteMode, "managed-global-event", StringComparison.Ordinal)
+                    && entry.DirectoryMatched == true
+                    && entry.SessionMatched == false),
+                routeDiagnostics.Length > 0,
+                latestPermissionRouteContainsTarget,
+                routeDiagnostics.Length == 0 ? null : targetPresenceCount,
+                latestPermissionRoute?.RequestIds.Count,
+                latestPermissionRoute?.RoutedSelectedRequestIds.Count,
+                refreshSummaries);
+        }
+    }
+
+    private static bool ContainsPermissionRouteTarget(
+        IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> targets,
+        string requestId,
+        string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId) || string.IsNullOrWhiteSpace(sessionId))
+        {
+            return false;
+        }
+
+        return targets.Any(target => string.Equals(target.RequestId, requestId, StringComparison.Ordinal)
+            && string.Equals(target.SessionId, sessionId, StringComparison.Ordinal));
+    }
+
+    private void RecordPermissionRouteDiagnostic(
+        long refreshSequence,
+        string source,
+        RuntimeRefreshPlan plan,
+        string selectedRoutes,
+        string applyStatus,
+        IReadOnlyList<OpenCodeApprovalRequest> requests,
+        IReadOnlyList<OpenCodeApprovalRequest> routedSelectedRequests)
+    {
+        lock (_diagnosticSync)
+        {
+            _permissionRouteDiagnostics.Enqueue(new OpenCodeRuntimePermissionRouteDiagnostic(
+                refreshSequence,
+                DateTimeOffset.UtcNow,
+                NormalizeDiagnosticRefreshSource(source),
+                plan.Kind.ToString(),
+                selectedRoutes,
+                applyStatus,
+                requests.Select(static request => request.RequestId).Where(static id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray(),
+                requests.Select(static request => request.SessionId).Where(static id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray(),
+                routedSelectedRequests.Select(static request => request.RequestId).Where(static id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray(),
+                routedSelectedRequests.Select(static request => request.SessionId).Where(static id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray(),
+                CreatePermissionRouteTargets(requests),
+                CreatePermissionRouteTargets(routedSelectedRequests)));
+            while (_permissionRouteDiagnostics.Count > MaxDiagnosticRefreshes)
+            {
+                _permissionRouteDiagnostics.Dequeue();
+            }
+        }
+    }
+
+    private static IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> CreatePermissionRouteTargets(
+        IReadOnlyList<OpenCodeApprovalRequest> requests)
+    {
+        return requests
+            .Where(static request => !string.IsNullOrWhiteSpace(request.RequestId)
+                && !string.IsNullOrWhiteSpace(request.SessionId))
+            .Select(static request => new OpenCodeRuntimePermissionRouteTarget(request.RequestId, request.SessionId))
+            .Distinct()
+            .ToArray();
     }
 
     internal IReadOnlyList<OpenCodeRuntimeTaskMetadataTransition> ExportTaskMetadataTransitions(int historyLimit = 300)
@@ -7051,16 +7168,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         var appliedOperatorResult = false;
                         if (approvalTask is not null)
                         {
-                            var approval = approvalTask.Result.Active;
+                            var approvalResult = approvalTask.Result;
+                            var approval = approvalResult.Active;
                             if (canApplyOperatorResults)
                             {
                                 changedKind |= OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
                                 _livePendingApproval = approval;
-                                _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(approvalTask.Result.Requests);
+                                _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(approvalResult.Requests);
                                 RefreshRoutedChildPendingInteractionOrder();
                                 appliedOperatorResult = true;
                                 shouldCaptureOperatorState |= _livePendingApproval is not null;
                             }
+
+                            RecordPermissionRouteDiagnostic(
+                                refreshSequence,
+                                source,
+                                plan,
+                                selectedRoutes,
+                                canApplyOperatorResults ? "applied" : "discarded:operator-state-revision",
+                                approvalResult.Requests,
+                                canApplyOperatorResults ? _liveRoutedChildPendingApprovals : Array.Empty<OpenCodeApprovalRequest>());
                         }
 
                         if (questionTask is not null)
@@ -7624,6 +7751,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             "watchdog" => "watchdog",
             "sse-event" => "sse-event",
             "sse-reconnect" => "sse-reconnect",
+            "sse-child-operator-event" => "sse-child-operator-event",
+            "sse-parent-child-event" => "sse-parent-child-event",
             "sse-apply-failed" => "sse-apply-failed",
             "state-transition" => "state-transition",
             "manual-refresh" => "manual-refresh",

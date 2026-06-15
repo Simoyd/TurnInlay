@@ -476,6 +476,8 @@ public partial class OpenCodeControl : UserControl
 
     public event EventHandler<OpenCodeSessionNavigationRequestedEventArgs>? SessionNavigationRequested;
 
+    public event EventHandler<OpenCodePermissionDebugInfoRequestedEventArgs>? PermissionDebugInfoRequested;
+
     public event EventHandler<OpenCodeChildSessionsChangedEventArgs>? ChildSessionsChanged;
 
     public event EventHandler<OpenCodeChildTaskLifecyclesChangedEventArgs>? ChildTaskLifecyclesChanged;
