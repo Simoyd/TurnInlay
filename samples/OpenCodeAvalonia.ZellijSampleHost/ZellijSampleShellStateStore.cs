@@ -346,6 +346,7 @@ internal static class ZellijSampleShellStateStore
                 SubagentSlotIndex = TryReadOptionalInt32(paneElement, "subagentSlotIndex"),
                 SubagentSessionReference = ReadSubagentSessionReference(paneElement),
                 SubagentActivationOrdinal = TryReadOptionalInt64(paneElement, "subagentActivationOrdinal"),
+                PromptDraftText = NormalizePromptDraftText(TryReadOptionalString(paneElement, "promptDraftText")),
             });
         }
 
@@ -647,6 +648,11 @@ internal static class ZellijSampleShellStateStore
     private static string? NormalizeOptionalString(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private static string? NormalizePromptDraftText(string? value)
+    {
+        return value is { Length: > 0 } ? value : null;
     }
 
     private static bool TryEnsureStateRoot(string shellStatePath, out string? error)

@@ -1,4 +1,5 @@
 using OpenCodeAvalonia.Core;
+using System.Text.Json.Serialization;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -99,6 +100,9 @@ public sealed record ZellijSampleShellPaneState(
     public OpenCodeSessionReference? SubagentSessionReference { get; init; }
 
     public long? SubagentActivationOrdinal { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PromptDraftText { get; init; }
 }
 
 public sealed record ZellijSampleSubagentActivationState(OpenCodeSessionReference Reference, long ActivationOrdinal);

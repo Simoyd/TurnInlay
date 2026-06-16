@@ -411,6 +411,196 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task PromptDraftIdleAutosaveCoalescesAndRestoresExactTextAfterStartup()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "draft-state.json");
+        var now = new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+        const string draft = "  first line\nsecond line  ";
+
+        await _session.Dispatch(async () =>
+        {
+            var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath))
+            {
+                PromptDraftClockForTesting = () => now,
+            };
+            first.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
+            var pane = first.Tabs[0].Panes[0];
+            pane.Control.SetDraftText(draft);
+
+            first.PollPromptDraftPersistenceForTesting();
+            Assert.Equal(0, first.ShellStateSaveAttemptCountForTesting);
+
+            now += TimeSpan.FromSeconds(1);
+            first.PollPromptDraftPersistenceForTesting();
+            Assert.Equal(0, first.ShellStateSaveAttemptCountForTesting);
+
+            now += TimeSpan.FromSeconds(2);
+            first.PollPromptDraftPersistenceForTesting();
+            await first.FlushShellStateAutosaveForTestingAsync();
+
+            var saved = await ReadShellStateAsync(statePath);
+            Assert.Equal(draft, saved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal(1, first.ShellStateSaveAttemptCountForTesting);
+            first.Close();
+
+            var second = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+            StubSeededPaneLifecycle(second);
+            Assert.Equal(draft, second.Tabs[0].Panes[0].Control.GetDraftText());
+            second.Show();
+            await WaitForDefaultStartupAsync(second);
+            Assert.Equal(draft, second.Tabs[0].Panes[0].Control.GetDraftText());
+            second.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptDraftMaxAgePersistsContinuousEditsToLatestValue()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "draft-max-age-state.json");
+        var now = new DateTimeOffset(2026, 6, 15, 13, 0, 0, TimeSpan.Zero);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath))
+            {
+                PromptDraftClockForTesting = () => now,
+            };
+            window.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
+            var pane = window.Tabs[0].Panes[0];
+
+            for (var edit = 0; edit < 12; edit++)
+            {
+                pane.Control.SetDraftText($"draft {edit}");
+                window.PollPromptDraftPersistenceForTesting();
+                now += TimeSpan.FromSeconds(1);
+            }
+
+            Assert.Equal(0, window.ShellStateSaveAttemptCountForTesting);
+
+            pane.Control.SetDraftText("draft final");
+            window.PollPromptDraftPersistenceForTesting();
+            await window.FlushShellStateAutosaveForTestingAsync();
+
+            var saved = await ReadShellStateAsync(statePath);
+            Assert.Equal("draft final", saved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal(1, window.ShellStateSaveAttemptCountForTesting);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptSubmittedClearsStaleDraftButPreservesNewerLiveDraft()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "draft-submit-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
+            var pane = window.Tabs[0].Panes[0];
+
+            pane.PromptDraftText = "stale draft";
+            pane.RestoredPromptDraftText = "stale draft";
+            pane.Control.SetDraftText(string.Empty);
+            RaisePromptSubmitted(pane.Control, "submitted");
+            await window.FlushShellStateAutosaveForTestingAsync();
+            var cleared = await ReadShellStateAsync(statePath);
+            Assert.Null(cleared.Tabs[0].Panes[0].PromptDraftText);
+
+            pane.PromptDraftText = "submitted draft";
+            pane.RestoredPromptDraftText = "submitted draft";
+            pane.Control.SetDraftText("newer unsent draft");
+            RaisePromptSubmitted(pane.Control, "submitted");
+            await window.FlushShellStateAutosaveForTestingAsync();
+            var preserved = await ReadShellStateAsync(statePath);
+            Assert.Equal("newer unsent draft", preserved.Tabs[0].Panes[0].PromptDraftText);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptDraftNormalCloseCapturesLatestLiveDraftWithoutWaitingForIdle()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "draft-close-state.json");
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            window.Tabs[0].Panes[0].Control.SetDraftText("close-time draft");
+
+            await CloseShownWindowAndDrainAsync(window);
+
+            var saved = await ReadShellStateAsync(statePath);
+            Assert.Equal("close-time draft", saved.Tabs[0].Panes[0].PromptDraftText);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WrongTypePromptDraftFieldLoadsAsAbsentWithoutQuarantine()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "wrong-type-draft-state.json");
+        await File.WriteAllTextAsync(statePath,
+            $$"""
+            {
+              "schemaVersion": 1,
+              "activeTabId": "tab-a",
+              "workspaceHeadersOnLeft": false,
+              "nextWorkspaceOrdinal": 2,
+              "tabs": [
+                {
+                  "id": "tab-a",
+                  "title": "Workspace A",
+                  "workspacePath": {{JsonSerializer.Serialize(workspace.Path)}},
+                  "selectedLayoutName": "test1",
+                  "nextPaneOrdinal": 2,
+                  "selectedStackedPaneIds": {},
+                  "panes": [
+                    {
+                      "id": "a-1",
+                      "title": "Operator",
+                      "workspaceOverride": null,
+                      "existingSessionId": null,
+                      "promptDraftText": { "text": "not accepted" }
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
+
+            Assert.Empty(window.ModalMessagesForTesting);
+            Assert.True(File.Exists(statePath));
+            Assert.Null(window.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal(string.Empty, window.Tabs[0].Panes[0].Control.GetDraftText());
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task NoRecoverShellStateStartsFreshAndDoesNotOverwriteIgnoredExistingStateOnClose()
     {
         using var persistedWorkspace = TemporaryDirectory.Create();
@@ -12554,6 +12744,14 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await File.ReadAllTextAsync(statePath),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         return Assert.IsType<ZellijSampleShellState>(state);
+    }
+
+    private static void RaisePromptSubmitted(OpenCodeControl control, string text)
+    {
+        var handler = Assert.IsType<EventHandler<string>>(typeof(OpenCodeControl)
+            .GetField("PromptSubmitted", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(control));
+        handler.Invoke(control, text);
     }
 
     private static void AssertPaneRuntimePersistence(

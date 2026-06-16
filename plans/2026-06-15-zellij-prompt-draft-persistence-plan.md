@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
-- Last updated: 2026-06-15
+- Phase: implemented in task branch `ai/zellij-prompt-draft-impl`
+- Last updated: 2026-06-16
 - Current confidence: high after five read-only max-confidence review lanes
-- Next action: implement in a separate prompt/workflow using the task-worktree write path and this handoff
+- Next action: coordinator review/merge after task-branch handoff
 
 ## Goal
 
@@ -179,8 +179,11 @@ None. The only material product decision, default-on vs opt-in, was answered by 
 - [done] Created write-capable task worktree for this plan artifact: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-zellij-prompt-draft-plan` on `ai/zellij-prompt-draft-plan`.
 - [done] Ran five read-only max-confidence review lanes.
 - [done] Synthesized findings into this plan.
-- [pending] Separate implementation prompt/workflow.
-- [pending] Focused tests and fast suite validation after implementation.
+- [done] Separate implementation prompt/workflow created `/home/operator/source/repos/worktrees/OpenCodeAvalonia-zellij-prompt-draft-impl` on `ai/zellij-prompt-draft-impl`.
+- [done] Implemented default-on sample-local prompt draft persistence, docs, and tests.
+- [done] Focused Zellij SampleHost prompt draft tests passed.
+- [done] Full Zellij SampleHost test project passed.
+- [done] Fast suite command passed on rerun after earlier transient exact-test reruns passed.
 
 ## Manual Blocker And Bypass Ledger
 

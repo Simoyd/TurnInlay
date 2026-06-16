@@ -44,6 +44,9 @@ public sealed class MainWindow : Window
     private const int SubagentPanelsInitialFixedRecentSelectorValue = 2;
     private const int SubagentPanelsMaxFixedRecentCount = 12;
     private static readonly TimeSpan AllActiveSubagentPanelGracePeriod = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PromptDraftPollInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan PromptDraftIdleThreshold = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan PromptDraftMaxUnsavedAge = TimeSpan.FromSeconds(12);
     private const int MaxConcurrentPaneShutdowns = 3;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
@@ -64,6 +67,7 @@ public sealed class MainWindow : Window
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private readonly DispatcherTimer _shellStateAutosaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private readonly DispatcherTimer _promptDraftPersistenceTimer = new() { Interval = PromptDraftPollInterval };
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
     private IReadOnlyList<ComboBoxItem> _layoutSelectorItems = Array.Empty<ComboBoxItem>();
     private readonly CancellationTokenSource _defaultStartupCts = new();
@@ -80,6 +84,7 @@ public sealed class MainWindow : Window
     private readonly HashSet<string> _activeAllActiveSubagentKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _terminalAllActiveSubagentKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _subagentSourceGenerations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PromptDraftPersistenceState> _promptDraftPersistenceStates = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly ScrollViewer _workspaceHeaderScroller;
@@ -165,6 +170,15 @@ public sealed class MainWindow : Window
 
     private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
 
+    private sealed class PromptDraftPersistenceState(string? observedDraft, DateTimeOffset observedAt)
+    {
+        public string? LastObservedDraft { get; set; } = observedDraft;
+
+        public DateTimeOffset? FirstUnsavedAt { get; set; }
+
+        public DateTimeOffset LastChangedAt { get; set; } = observedAt;
+    }
+
     internal sealed record RenderPlaceholderCommitContext(long Generation, string Reason);
 
     internal sealed record RenderHydrationGateContext(long Generation, string Reason, string PaneId, CancellationToken CancellationToken);
@@ -196,6 +210,7 @@ public sealed class MainWindow : Window
         _settings = settings;
         _paneStorageRoot = ResolvePaneStorageRoot(settings);
         _shellStateAutosaveTimer.Tick += OnShellStateAutosaveTimerTick;
+        _promptDraftPersistenceTimer.Tick += OnPromptDraftPersistenceTimerTick;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
         var startupState = PrepareShellStateStartup(settings);
@@ -232,6 +247,8 @@ public sealed class MainWindow : Window
             WirePaneControl(pane);
         }
 
+        StartPromptDraftPersistenceTimerIfEnabled();
+
         foreach (var tab in _tabs)
         {
             tab.SelectedLayoutName ??= _layoutDocument.SwapLayouts.FirstOrDefault()?.Name;
@@ -260,6 +277,7 @@ public sealed class MainWindow : Window
             _renderHydrationCts?.Cancel();
             _renderHydrationCts?.Dispose();
             _shellStateAutosaveTimer.Stop();
+            _promptDraftPersistenceTimer.Stop();
             _shellStateLock?.Dispose();
             foreach (var timer in _allActiveSubagentGraceTimers.Values)
             {
@@ -304,6 +322,23 @@ public sealed class MainWindow : Window
     {
         get => _shellStateAutosaveTimer.Interval;
         set => _shellStateAutosaveTimer.Interval = value;
+    }
+
+    internal TimeSpan PromptDraftPollIntervalForTesting
+    {
+        get => _promptDraftPersistenceTimer.Interval;
+        set => _promptDraftPersistenceTimer.Interval = value;
+    }
+
+    internal TimeSpan PromptDraftIdleThresholdForTesting { get; set; } = PromptDraftIdleThreshold;
+
+    internal TimeSpan PromptDraftMaxUnsavedAgeForTesting { get; set; } = PromptDraftMaxUnsavedAge;
+
+    internal Func<DateTimeOffset> PromptDraftClockForTesting { get; set; } = static () => DateTimeOffset.UtcNow;
+
+    internal void PollPromptDraftPersistenceForTesting()
+    {
+        OnPromptDraftPersistenceTimerTick(this, EventArgs.Empty);
     }
 
     internal Task FlushShellStateAutosaveForTestingAsync()
@@ -5485,6 +5520,7 @@ public sealed class MainWindow : Window
 
         try
         {
+            var draftBeforeStartup = pane.Control.GetDraftText();
             cancellationToken.ThrowIfCancellationRequested();
             if (TryFindPaneOwner(pane, out var catalogOwnerTab) && NeedsFreshModelCatalogResolution(pane))
             {
@@ -5523,6 +5559,7 @@ public sealed class MainWindow : Window
             ClearPaneStartupFailure(pane);
             pane.HasRaisedError = false;
             pane.LastRaisedErrorMessage = null;
+            ApplyRestoredPromptDraftAfterStartup(pane, draftBeforeStartup);
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = FormatStatusWithWorkspaceWarning(
@@ -5858,6 +5895,7 @@ public sealed class MainWindow : Window
             pane.HasRaisedError = false;
             pane.HasUnreadOperatorInput = false;
             pane.LastRaisedErrorMessage = null;
+            ClearPromptDraftSnapshot(pane);
             ConfigurePaneForDisplay(pane, force: true);
             _statusText = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
             MarkShellStateDirty($"pane reset {pane.Id}", ShellStateSaveUrgency.Immediate);
@@ -5914,6 +5952,7 @@ public sealed class MainWindow : Window
         var fallbackStackSelection = FindStackSelectionAfterRemoval(tab, pane.Id);
         if (!pane.IsStarted)
         {
+            ClearPromptDraftSnapshot(pane);
             tab.Panes.Remove(pane);
             ApplyStackSelection(tab, fallbackStackSelection);
             RequestRender("not-started pane closed");
@@ -5951,6 +5990,7 @@ public sealed class MainWindow : Window
             }
 
             var stackSelectionAfterClose = FindStackSelectionAfterRemoval(currentTab, paneId, fallbackStackSelection);
+            ClearPromptDraftSnapshot(currentPane);
             currentTab.Panes.Remove(currentPane);
             ApplyStackSelection(currentTab, stackSelectionAfterClose);
             RequestRender("pane closed");
@@ -8187,9 +8227,14 @@ public sealed class MainWindow : Window
         {
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasSubmittedPromptInCurrentRun = true;
+            var promptDraftChanged = SyncPromptDraftAfterSubmittedPrompt(pane);
             if (TrackPaneSessionIdentity(pane))
             {
                 MarkShellStateDirty($"prompt submitted for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
+            else if (promptDraftChanged)
+            {
+                MarkShellStateDirty($"prompt draft changed after submitted prompt for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
 
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
@@ -8577,6 +8622,14 @@ public sealed class MainWindow : Window
                     RestoredSessionBinding = paneState.SessionBinding,
                 };
 
+                var restoredPromptDraft = NormalizePromptDraftText(paneState.PromptDraftText);
+                if (restoredPromptDraft is not null && !IsMonitorChildPane(pane))
+                {
+                    pane.RestoredPromptDraftText = restoredPromptDraft;
+                    pane.PromptDraftText = restoredPromptDraft;
+                    pane.Control.SetDraftText(restoredPromptDraft);
+                }
+
                 if (subagentPanelsMode != ZellijSampleSubagentPanelsMode.Off)
                 {
                     foreach (var activation in paneState.SubagentActivationRegistry)
@@ -8691,6 +8744,7 @@ public sealed class MainWindow : Window
 
     private ZellijSampleShellState ExportShellState()
     {
+        CapturePromptDraftSnapshots(force: true);
         return new ZellijSampleShellState(
             ZellijSampleShellState.CurrentSchemaVersion,
             ActiveTab.Id,
@@ -8733,6 +8787,7 @@ public sealed class MainWindow : Window
                         SubagentSlotIndex = pane.IsSubagentSlot ? pane.SubagentSlotIndex : null,
                         SubagentSessionReference = pane.IsSubagentSlot ? pane.SubagentSessionReference : null,
                         SubagentActivationOrdinal = pane.IsSubagentSlot ? pane.SubagentActivationOrdinal : null,
+                        PromptDraftText = IsPromptDraftPersistenceEligible(pane) ? pane.PromptDraftText : null,
                     };
                 }).ToArray())
             {
@@ -8927,6 +8982,161 @@ public sealed class MainWindow : Window
     {
         return !string.IsNullOrWhiteSpace(_settings.ShellStatePath)
             && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(_settings.ShellStatePath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void StartPromptDraftPersistenceTimerIfEnabled()
+    {
+        if (_settings.ShellStateEnabled
+            && !string.IsNullOrWhiteSpace(_settings.ShellStatePath)
+            && !_suppressShellStateSave
+            && !_promptDraftPersistenceTimer.IsEnabled)
+        {
+            _promptDraftPersistenceTimer.Start();
+        }
+    }
+
+    private void OnPromptDraftPersistenceTimerTick(object? sender, EventArgs e)
+    {
+        if (CapturePromptDraftSnapshots(force: false))
+        {
+            MarkShellStateDirty("prompt draft changed", ShellStateSaveUrgency.Immediate);
+        }
+
+        StartPromptDraftPersistenceTimerIfEnabled();
+    }
+
+    private bool CapturePromptDraftSnapshots(bool force)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return Dispatcher.UIThread.InvokeAsync(() => CapturePromptDraftSnapshots(force)).GetAwaiter().GetResult();
+        }
+
+        var now = PromptDraftClockForTesting();
+        var livePaneIds = new HashSet<string>(StringComparer.Ordinal);
+        var changed = false;
+        foreach (var pane in _tabs.SelectMany(static tab => tab.Panes))
+        {
+            if (!IsPromptDraftPersistenceEligible(pane))
+            {
+                ClearPromptDraftSnapshot(pane);
+                continue;
+            }
+
+            livePaneIds.Add(pane.Id);
+            var liveDraft = NormalizePromptDraftText(pane.Control.GetDraftText());
+            var state = GetPromptDraftPersistenceState(pane.Id, liveDraft, now);
+            if (!string.Equals(state.LastObservedDraft, liveDraft, StringComparison.Ordinal))
+            {
+                state.LastObservedDraft = liveDraft;
+                state.LastChangedAt = now;
+                state.FirstUnsavedAt ??= now;
+            }
+
+            if (string.Equals(pane.PromptDraftText, liveDraft, StringComparison.Ordinal))
+            {
+                state.FirstUnsavedAt = null;
+                continue;
+            }
+
+            state.FirstUnsavedAt ??= now;
+            if (force
+                || now - state.LastChangedAt >= PromptDraftIdleThresholdForTesting
+                || now - state.FirstUnsavedAt.Value >= PromptDraftMaxUnsavedAgeForTesting)
+            {
+                changed |= SetPromptDraftSnapshot(pane, liveDraft);
+                state.FirstUnsavedAt = null;
+            }
+        }
+
+        RemoveStalePromptDraftPersistenceStates(livePaneIds);
+        return changed;
+    }
+
+    private PromptDraftPersistenceState GetPromptDraftPersistenceState(string paneId, string? liveDraft, DateTimeOffset now)
+    {
+        if (_promptDraftPersistenceStates.TryGetValue(paneId, out var state))
+        {
+            return state;
+        }
+
+        state = new PromptDraftPersistenceState(liveDraft, now);
+        _promptDraftPersistenceStates[paneId] = state;
+        return state;
+    }
+
+    private void RemoveStalePromptDraftPersistenceStates(HashSet<string> livePaneIds)
+    {
+        foreach (var paneId in _promptDraftPersistenceStates.Keys.ToArray())
+        {
+            if (!livePaneIds.Contains(paneId))
+            {
+                _promptDraftPersistenceStates.Remove(paneId);
+            }
+        }
+    }
+
+    private bool SetPromptDraftSnapshot(ZellijSamplePane pane, string? draft)
+    {
+        draft = NormalizePromptDraftText(draft);
+        if (string.Equals(pane.PromptDraftText, draft, StringComparison.Ordinal)
+            && string.Equals(pane.RestoredPromptDraftText, draft, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        pane.PromptDraftText = draft;
+        pane.RestoredPromptDraftText = draft;
+        return true;
+    }
+
+    private void ClearPromptDraftSnapshot(ZellijSamplePane pane)
+    {
+        pane.PromptDraftText = null;
+        pane.RestoredPromptDraftText = null;
+        _promptDraftPersistenceStates.Remove(pane.Id);
+    }
+
+    private bool SyncPromptDraftAfterSubmittedPrompt(ZellijSamplePane pane)
+    {
+        var liveDraft = IsPromptDraftPersistenceEligible(pane)
+            ? NormalizePromptDraftText(pane.Control.GetDraftText())
+            : null;
+        var changed = SetPromptDraftSnapshot(pane, liveDraft);
+        var now = PromptDraftClockForTesting();
+        _promptDraftPersistenceStates[pane.Id] = new PromptDraftPersistenceState(liveDraft, now);
+        return changed;
+    }
+
+    private void ApplyRestoredPromptDraftAfterStartup(ZellijSamplePane pane, string? fallbackDraft = null)
+    {
+        if (!IsPromptDraftPersistenceEligible(pane))
+        {
+            ClearPromptDraftSnapshot(pane);
+            return;
+        }
+
+        var draft = NormalizePromptDraftText(fallbackDraft) ?? NormalizePromptDraftText(pane.RestoredPromptDraftText);
+        if (draft is null)
+        {
+            return;
+        }
+
+        pane.Control.SetDraftText(draft);
+        SetPromptDraftSnapshot(pane, draft);
+        _promptDraftPersistenceStates[pane.Id] = new PromptDraftPersistenceState(draft, PromptDraftClockForTesting());
+    }
+
+    private static string? NormalizePromptDraftText(string? value)
+    {
+        return value is { Length: > 0 } ? value : null;
+    }
+
+    private bool IsPromptDraftPersistenceEligible(ZellijSamplePane pane)
+    {
+        return !IsMonitorChildPane(pane)
+            && !IsTransientAllActiveSubagentSlot(pane)
+            && pane.Control.AllowUserInput;
     }
 
     private bool IsConfiguredShellStateAlreadySaved()
