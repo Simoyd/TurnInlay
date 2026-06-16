@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implemented
+- Phase: follow-up implemented
 - Last updated: 2026-06-16
-- Current confidence: high after implementation and focused validation
-- Next action: review/merge handoff; full fast-suite aggregate has one unrelated Runtime test that passes when rerun alone
+- Current confidence: high after follow-up implementation, focused validation, and unrelated fast-suite failure rerun proof
+- Next action: separate review/commit handoff lane; this lane intentionally leaves changes uncommitted per request
 
 ## Goal
 
@@ -17,6 +17,8 @@ Fix Markdown link interaction in `OpenCodeControl` so link disclosure belongs to
 - Default-only external open handling in `OpenCodeControl` / `OpenCodeDefaultExternalOpenLauncher` for safe file targets.
 - Relative file target resolution against the control's effective workspace.
 - Conservative parsing of `:line` / `:line:column` suffixes for file default-open targets.
+- Conservative parsing of local-file line fragments such as `#L3`, `#L3C4`, and `#L3-L10` for file default-open targets.
+- DebugHost's unspecialized external-open bridge fallback should use the same control-owned/default-open normalization instead of raw `Process.Start` target handling.
 - Controls tests and reference docs that currently describe/assert whole-owner target-list tooltips.
 
 ## Out Of Scope
@@ -24,7 +26,7 @@ Fix Markdown link interaction in `OpenCodeControl` so link disclosure belongs to
 - Editor-specific line navigation. Default OS/app open only needs the file path.
 - SampleHost-specific workaround or new sample orchestration.
 - Embedded editor/browser/file viewer behavior.
-- Changing host override precedence: `ExternalOpenRequested` subscribers and `HostBridge` still own handling before default open.
+- Changing host override precedence for reusable control hosts: `ExternalOpenRequested` subscribers and `HostBridge` still own handling before control fallback. DebugHost's sample-local bridge fallback is narrowed to the shared control default opener only when no explicit DebugHost external-open override handles the request.
 - New visible chrome, icons, rows, or per-link buttons.
 - Managed WSL file default-open enablement; existing file suppression remains unless separately promoted.
 
@@ -33,6 +35,7 @@ Fix Markdown link interaction in `OpenCodeControl` so link disclosure belongs to
 - User request: tooltip only on actual link hover; Ctrl-click relative file links with `:line` suffixes should shell-open the file; control should own this default behavior.
 - `AGENTS.md`: product boundary is reusable control/runtime/contracts under `src/`; hosts own shells, but control owns presentation/interactions for an active session.
 - `docs/reference/control-contract.md`: external opens are notified to hosts; default open happens only when no host bridge/event subscriber is wired.
+- Follow-up user request: strip local-file line fragments such as `#L3` for Windows/local path default opens, and make DebugHost use the same control-owned/default-open normalization when it is not doing special host handling.
 - Current code evidence:
   - Whole-owner tooltip currently set in `src/OpenCodeAvalonia.Controls/SelectableRichProseText.cs` `UpdateLinkDisclosure`.
   - Link hit-testing and Ctrl/Cmd-click activation already exist in `SelectableRichProseText`.
@@ -69,9 +72,11 @@ Fix Markdown link interaction in `OpenCodeControl` so link disclosure belongs to
 - Human decisions required before implementation: none.
 - Default behavior remains host-first: any `ExternalOpenRequested` subscriber suppresses default open; a `HostBridge` handles the request before default open.
 - Default path normalization is default-open-only; hosts receive the original target, including line/column suffix.
+- Local-file line fragment stripping is default-open-only; raw host/event requests preserve the original target and `DisplayContext`.
 - Managed WSL file target default-open suppression remains in place.
 - Relative resolution uses the control's effective workspace because the control already owns that context for built-in runtime/default behavior.
 - The line suffix is parsed only to make default OS open find the file; no line jump is claimed.
+- DebugHost's explicit `openExternalAsync` hook remains raw/special host handling; the no-special-handler fallback delegates to the same Controls default-open helper with captured opener tests instead of launching GUI apps.
 
 ## UI Affordance Precedent Brief
 
@@ -108,7 +113,10 @@ None.
 - Existing right-click link menu and Ctrl/Cmd-click activation still work only on actual link spans.
 - Ctrl/Cmd-clicking a Markdown file link `relative/path.cs:552` default-opens `workspace/relative/path.cs` when no event subscriber/host bridge is present.
 - Ctrl/Cmd-clicking `relative/path.cs:552:17` default-opens `workspace/relative/path.cs`.
+- Ctrl/Cmd-clicking or otherwise default-opening a file target like `C:\Users\operator\source\repos\chat\AGENTS.md#L3` opens `C:\Users\operator\source\repos\chat\AGENTS.md` only.
+- Common bounded local-file line fragments `#L3C4` and `#L3-L10` are stripped for default file opens; arbitrary HTTP/HTTPS URL fragments are not stripped by the file default-open normalizer.
 - Host event subscribers and `HostBridge` still receive the original target with suffix and suppress default open.
+- DebugHost's unspecialized bridge fallback uses the shared Controls default-open normalization; explicit DebugHost external-open overrides still receive raw requests.
 - Managed WSL file requests remain default-open suppressed.
 - URL links and unsafe target rejection behavior remain unchanged.
 
@@ -118,6 +126,7 @@ None.
 - Add/update targeted Controls tests around `OpenExternalRequestAsync` / default opener capture for relative file suffix parsing and workspace resolution.
 - Add regression tests preserving host event/bridge raw target behavior.
 - Add regression tests preserving Managed WSL file suppression and URL behavior.
+- Add follow-up tests for Windows path `#L3` normalization, local-file fragment variants, DebugHost default fallback normalization, and DebugHost managed WSL suppression.
 - Later implementation validation should run focused tests first, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` from the implementation task worktree.
 - Do not agent-launch GUI apps for validation; captured default-open delegates are the proof path.
 
@@ -150,3 +159,4 @@ None.
 - 2026-06-16: Synthesized plan recorded; ready for a separate implementation prompt.
 - 2026-06-16: Implemented hover-only rich-link tooltips, default-only file target suffix stripping/workspace resolution, docs updates, and Controls tests.
 - 2026-06-16: Validation passed for focused Controls tests covering rich tooltip/default-open behavior (`17/17`) and broader Controls `Risk=ControlRichSurface|Risk=TranscriptRendering` tests (`106/106`). `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed on unrelated `OpenCodeRuntimeSessionSharedSidecarTests.GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch` in the Runtime project; that exact test passed when rerun alone, and all Controls/DebugHost/Zellij/LspBroker/Core fast tests in the aggregate passed.
+- 2026-06-16: Follow-up implementation stripped bounded local-file line fragments for default file opens, routed DebugHost's no-special-handler fallback through the shared Controls default-open helper, added Controls/DebugHost regression coverage, and updated reference/current-state docs. Focused Controls external-open tests passed (`12/12`) and focused DebugHost bridge tests passed (`4/4`). The first repo fast-suite run passed (`1462/1462`); after a constructor cleanup, the rerun of `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed only on the same previously observed unrelated Runtime test, while all Controls/DebugHost/Zellij/LspBroker/Core fast tests passed and that exact Runtime test passed when rerun alone (`1/1`). Changes are intentionally uncommitted for the separate handoff lane.

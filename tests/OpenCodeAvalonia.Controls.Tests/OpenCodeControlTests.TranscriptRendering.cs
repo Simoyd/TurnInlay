@@ -3822,6 +3822,54 @@ Safe paragraph.
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [Trait("Risk", "ControlRichSurface")]
+    [InlineData("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3", null, "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md")]
+    [InlineData("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3C4", null, "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md")]
+    [InlineData("docs/AGENTS.md#L3-L10", "/workspace/repo", "/workspace/repo/docs/AGENTS.md")]
+    [InlineData("file:///tmp/AGENTS.md#L3", null, "file:///tmp/AGENTS.md")]
+    [InlineData("https://example.test/AGENTS.md#L3", null, "https://example.test/AGENTS.md#L3")]
+    public void DefaultFileOpenNormalizationHandlesOnlySafeLocalLineFragments(string target, string? workspacePath, string expectedTarget)
+    {
+        var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, target)
+        {
+            SourceSurface = "MarkdownLink",
+            DisplayContext = target,
+        };
+
+        var defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(request, workspacePath);
+
+        Assert.Equal(expectedTarget, defaultOpenRequest.Target);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task WindowsMarkdownFileLinkWithLineFragmentDefaultOpenUsesFilePathOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string target = "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3";
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, "AGENTS.md line 3")
+            {
+                SourceSurface = "MarkdownLink",
+                DisplayContext = target,
+            };
+            var control = new OpenCodeControl();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, "msg-windows-file-fragment");
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.File, defaultOpen.Kind);
+            Assert.Equal("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md", defaultOpen.Target);
+            Assert.Equal(target, defaultOpen.DisplayContext);
+            Assert.Equal("MarkdownLink", defaultOpen.SourceSurface);
+
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task HostOpenRoutesReceiveRawMarkdownFileLineSuffixAndSuppressDefaultOpen()
     {

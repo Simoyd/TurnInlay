@@ -449,6 +449,72 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
     }
 
     [Fact]
+    public async Task BridgeDefaultExternalOpenUsesControlOwnedNormalization()
+    {
+        var structuredLog = new List<DebugHostDebugLogEntry>();
+        var opened = new List<OpenCodeExternalOpenRequest>();
+        var bridge = new DebugHostBridge(
+            () => null,
+            _ => { },
+            structuredLog.Add,
+            defaultOpenWorkspacePathProvider: () => "/workspace/repo",
+            defaultExternalOpenAsync: (request, _) =>
+            {
+                opened.Add(request);
+                return Task.CompletedTask;
+            });
+        var windowsFile = new OpenCodeExternalOpenRequest(
+            OpenCodeExternalOpenKind.File,
+            "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3",
+            "AGENTS.md line 3")
+        {
+            SourceSurface = "MarkdownLink",
+            DisplayContext = "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3",
+        };
+        var relativeFile = new OpenCodeExternalOpenRequest(
+            OpenCodeExternalOpenKind.File,
+            "docs/guide.md#L3-L10",
+            "Guide")
+        {
+            SourceSurface = "MarkdownLink",
+            DisplayContext = "docs/guide.md#L3-L10",
+        };
+
+        await bridge.OpenExternalAsync(windowsFile);
+        await bridge.OpenExternalAsync(relativeFile);
+
+        Assert.Equal(2, opened.Count);
+        Assert.Equal("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md", opened[0].Target);
+        Assert.Equal("/workspace/repo/docs/guide.md", opened[1].Target);
+        Assert.Equal(windowsFile.DisplayContext, opened[0].DisplayContext);
+        Assert.Contains(structuredLog, entry => entry.Message.Contains("bridge external open: File", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BridgeManagedWslSuppressionPreventsDefaultExternalOpen()
+    {
+        var opened = new List<OpenCodeExternalOpenRequest>();
+        var bridge = new DebugHostBridge(
+            () => null,
+            _ => { },
+            _ => { },
+            suppressDefaultShellOpen: _ => true,
+            defaultExternalOpenAsync: (request, _) =>
+            {
+                opened.Add(request);
+                return Task.CompletedTask;
+            });
+        var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "/home/user/repo/README.md#L3")
+        {
+            SourceSurface = "MarkdownLink",
+        };
+
+        await bridge.OpenExternalAsync(request);
+
+        Assert.Empty(opened);
+    }
+
+    [Fact]
     public void ManagedWslFileExternalOpenSuppressionAppliesOnlyToFileTargets()
     {
         var managedWslConfiguration = new OpenCodeRuntimeConfiguration

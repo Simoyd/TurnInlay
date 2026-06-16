@@ -285,6 +285,7 @@ Outro paragraph.
     [Trait("Risk", "TranscriptRendering")]
     [InlineData("file:///tmp/readme.md", OpenCodeExternalOpenKind.File)]
     [InlineData("docs/readme.md", OpenCodeExternalOpenKind.File)]
+    [InlineData("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3", OpenCodeExternalOpenKind.File)]
     public void AcceptedFileAndRelativeMarkdownLinksRemainSelectableInlineSpans(string target, OpenCodeExternalOpenKind expectedKind)
     {
         var block = Assert.Single(OpenCodeMarkdownRenderer.Render($"[target label]({target})").Blocks);

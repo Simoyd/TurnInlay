@@ -110,11 +110,19 @@ internal static class OpenCodeDefaultExternalOpenLauncher
 
     private static string StripFileLineSuffix(string target)
     {
-        if (string.IsNullOrWhiteSpace(target)
-            || (!IsWindowsDrivePath(target) && Uri.TryCreate(target, UriKind.Absolute, out _)))
+        if (string.IsNullOrWhiteSpace(target))
         {
             return target;
         }
+
+        if (!IsWindowsDrivePath(target)
+            && Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            && !string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase))
+        {
+            return target;
+        }
+
+        target = StripFileLineFragment(target);
 
         var lastColon = target.LastIndexOf(':');
         if (lastColon < 0 || lastColon == target.Length - 1 || !IsPositiveNumber(target.AsSpan(lastColon + 1)))
@@ -133,6 +141,74 @@ internal static class OpenCodeDefaultExternalOpenLauncher
         }
 
         return beforeLastColon;
+    }
+
+    private static string StripFileLineFragment(string target)
+    {
+        var fragmentMarker = target.LastIndexOf('#');
+        if (fragmentMarker < 0
+            || fragmentMarker == target.Length - 1
+            || !IsLineFragment(target.AsSpan(fragmentMarker + 1)))
+        {
+            return target;
+        }
+
+        return target[..fragmentMarker];
+    }
+
+    private static bool IsLineFragment(ReadOnlySpan<char> fragment)
+    {
+        if (fragment.Length < 2 || fragment[0] != 'L')
+        {
+            return false;
+        }
+
+        fragment = fragment[1..];
+        var lineEnd = ReadPositiveNumber(fragment);
+        if (lineEnd <= 0)
+        {
+            return false;
+        }
+
+        fragment = fragment[lineEnd..];
+        if (fragment.IsEmpty)
+        {
+            return true;
+        }
+
+        if (fragment[0] == 'C')
+        {
+            fragment = fragment[1..];
+            return ReadPositiveNumber(fragment) == fragment.Length;
+        }
+
+        if (fragment[0] != '-')
+        {
+            return false;
+        }
+
+        fragment = fragment[1..];
+        if (fragment.Length < 2 || fragment[0] != 'L')
+        {
+            return false;
+        }
+
+        fragment = fragment[1..];
+        var endLineEnd = ReadPositiveNumber(fragment);
+        return endLineEnd > 0 && endLineEnd == fragment.Length;
+    }
+
+    private static int ReadPositiveNumber(ReadOnlySpan<char> value)
+    {
+        var index = 0;
+        var hasNonZero = false;
+        while (index < value.Length && char.IsAsciiDigit(value[index]))
+        {
+            hasNonZero |= value[index] != '0';
+            index++;
+        }
+
+        return hasNonZero ? index : 0;
     }
 
     private static bool IsPositiveNumber(ReadOnlySpan<char> value)
