@@ -5,6 +5,42 @@ namespace OpenCodeAvalonia.Controls;
 
 internal static class OpenCodeDefaultExternalOpenLauncher
 {
+    public static OpenCodeExternalOpenRequest CreateDefaultOpenRequest(OpenCodeExternalOpenRequest request, string? workspacePath)
+    {
+        if (request.Kind != OpenCodeExternalOpenKind.File)
+        {
+            return request;
+        }
+
+        var target = StripFileLineSuffix(request.Target);
+        if (!string.Equals(target, request.Target, StringComparison.Ordinal))
+        {
+            request = request with { Target = target };
+        }
+
+        if (string.IsNullOrWhiteSpace(workspacePath)
+            || string.IsNullOrWhiteSpace(target)
+            || IsWindowsDrivePath(target)
+            || Path.IsPathRooted(target)
+            || Uri.TryCreate(target, UriKind.Absolute, out _))
+        {
+            return request;
+        }
+
+        try
+        {
+            return request with { Target = Path.GetFullPath(target, workspacePath.Trim()) };
+        }
+        catch (ArgumentException)
+        {
+            return request;
+        }
+        catch (NotSupportedException)
+        {
+            return request;
+        }
+    }
+
     public static Task OpenAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -70,5 +106,53 @@ internal static class OpenCodeDefaultExternalOpenLauncher
             && char.IsAsciiLetter(target[0])
             && target[1] == ':'
             && (target[2] == '\\' || target[2] == '/');
+    }
+
+    private static string StripFileLineSuffix(string target)
+    {
+        if (string.IsNullOrWhiteSpace(target)
+            || (!IsWindowsDrivePath(target) && Uri.TryCreate(target, UriKind.Absolute, out _)))
+        {
+            return target;
+        }
+
+        var lastColon = target.LastIndexOf(':');
+        if (lastColon < 0 || lastColon == target.Length - 1 || !IsPositiveNumber(target.AsSpan(lastColon + 1)))
+        {
+            return target;
+        }
+
+        var beforeLastColon = target[..lastColon];
+        var secondLastColon = beforeLastColon.LastIndexOf(':');
+        if (secondLastColon >= 0
+            && secondLastColon != 1
+            && secondLastColon < beforeLastColon.Length - 1
+            && IsPositiveNumber(beforeLastColon.AsSpan(secondLastColon + 1)))
+        {
+            return beforeLastColon[..secondLastColon];
+        }
+
+        return beforeLastColon;
+    }
+
+    private static bool IsPositiveNumber(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty)
+        {
+            return false;
+        }
+
+        var hasNonZero = false;
+        foreach (var character in value)
+        {
+            if (!char.IsAsciiDigit(character))
+            {
+                return false;
+            }
+
+            hasNonZero |= character != '0';
+        }
+
+        return hasNonZero;
     }
 }

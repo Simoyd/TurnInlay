@@ -3775,6 +3775,94 @@ Safe paragraph.
     }
 
     [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task RichMarkdownFileLinkWithLineSuffixDefaultOpenResolvesWorkspacePath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            const string target = "Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs:552";
+            fakeSession.UpdateTailMarkdownText($"Open [bridge]({target}) through the rich owner.");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                WorkspacePath = "/workspace/repo",
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && NormalizeNewlines(ReadSelectableText(block))?.Contains("bridge", StringComparison.Ordinal) == true));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var linkPoint = await GetNativeTextPositionPointAsync(window, richOwner, ownerText.IndexOf("bridge", StringComparison.Ordinal), "bridge".Length);
+
+            CtrlClick(window, linkPoint);
+            await WaitUntilAsync(() => defaultOpens.Count == 1, TimeSpan.FromSeconds(2));
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.File, defaultOpen.Kind);
+            Assert.Equal("/workspace/repo/Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs", defaultOpen.Target);
+            Assert.Equal(target, defaultOpen.DisplayContext);
+            Assert.Equal("MarkdownLink", defaultOpen.SourceSurface);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostOpenRoutesReceiveRawMarkdownFileLineSuffixAndSuppressDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string target = "Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs:552:17";
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, "bridge")
+            {
+                SourceSurface = "MarkdownLink",
+                DisplayContext = target,
+            };
+
+            var eventControl = new OpenCodeControl { WorkspacePath = "/workspace/repo" };
+            var eventDefaultOpens = CaptureDefaultExternalOpens(eventControl);
+            var eventRequests = new List<OpenCodeExternalOpenRequest>();
+            eventControl.ExternalOpenRequested += (_, args) => eventRequests.Add(args.Request);
+            await InvokeNonPublicTaskHandlerAsync(eventControl, "OpenExternalRequestAsync", request, "msg-event");
+
+            Assert.Equal(target, Assert.Single(eventRequests).Target);
+            Assert.Empty(eventDefaultOpens);
+
+            var hostBridge = new CountingPendingHostBridge();
+            var hostControl = new OpenCodeControl
+            {
+                WorkspacePath = "/workspace/repo",
+                HostBridge = hostBridge,
+            };
+            var hostDefaultOpens = CaptureDefaultExternalOpens(hostControl);
+            await InvokeNonPublicTaskHandlerAsync(hostControl, "OpenExternalRequestAsync", request, "msg-host");
+
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal(target, hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Empty(hostDefaultOpens);
+
+            await eventControl.ResetAsync();
+            await hostControl.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ExternalOpenEventSubscriberSuppressesDefaultOpenWithoutHostBridge()
     {
         await _session.Dispatch(async () =>

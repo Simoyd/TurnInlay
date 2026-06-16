@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented
 - Last updated: 2026-06-16
-- Current confidence: high after four read-only max-confidence review lanes
-- Next action: implement in a separate write prompt/work session; no product code changed by this planning pass
+- Current confidence: high after implementation and focused validation
+- Next action: review/merge handoff; full fast-suite aggregate has one unrelated Runtime test that passes when rerun alone
 
 ## Goal
 
@@ -148,3 +148,5 @@ None.
 - 2026-06-16: Initial read-only inspection identified whole-owner tooltip and unnormalized file target default-open behavior.
 - 2026-06-16: Four read-only max-confidence lanes reviewed architecture, target parsing/security, UI/accessibility precedent, and validation strategy.
 - 2026-06-16: Synthesized plan recorded; ready for a separate implementation prompt.
+- 2026-06-16: Implemented hover-only rich-link tooltips, default-only file target suffix stripping/workspace resolution, docs updates, and Controls tests.
+- 2026-06-16: Validation passed for focused Controls tests covering rich tooltip/default-open behavior (`17/17`) and broader Controls `Risk=ControlRichSurface|Risk=TranscriptRendering` tests (`106/106`). `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed on unrelated `OpenCodeRuntimeSessionSharedSidecarTests.GlobalEventFanoutUsesAuthoritativeSessionIdFallbackForSameSessionDirectoryMismatch` in the Runtime project; that exact test passed when rerun alone, and all Controls/DebugHost/Zellij/LspBroker/Core fast tests in the aggregate passed.

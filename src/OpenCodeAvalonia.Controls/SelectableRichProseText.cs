@@ -22,6 +22,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     private readonly List<RichProseVisualGapBoundary> _visualGapBoundaries = [];
     private readonly List<SourceGapBoundary> _sourceGapBoundaries = [];
     private PointerPressedLink? _pressedLink;
+    private string? _hoverDisclosureLinkId;
     private bool _hasLogicalPointerCapture;
     private bool _hasLogicalPointerSelection;
     private int _logicalSelectionStart;
@@ -173,11 +174,13 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         if (_visualGapBoundaries.Count == 0)
         {
             base.OnPointerMoved(e);
+            UpdateLinkHoverDisclosure(e.GetPosition(this));
             return;
         }
 
         if (_hasLogicalPointerCapture && e.Pointer.Captured == this && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
+            ClearLinkHoverDisclosure();
             if (TryMapVisualPointToSelection(e.GetPosition(this), out var mapped))
             {
                 SetNativeAndLogicalSelection(SelectionStart, mapped.NativeOffset, _logicalSelectionStart, mapped.LogicalOffset);
@@ -188,6 +191,13 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         }
 
         base.OnPointerMoved(e);
+        UpdateLinkHoverDisclosure(e.GetPosition(this));
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        ClearLinkHoverDisclosure();
+        base.OnPointerExited(e);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -845,21 +855,47 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     {
         if (_ownerLinkSpans.Count == 0)
         {
-            ToolTip.SetTip(this, null);
+            ClearLinkHoverDisclosure();
             AutomationProperties.SetHelpText(this, null);
             ContextMenu = null;
             return;
         }
 
-        var targets = _ownerLinkSpans
-            .Select(static span => span.Link.Target.Target)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
         var modifier = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "Cmd" : "Ctrl";
-        var help = $"Markdown link text is selectable. {modifier}+click opens accepted targets: {string.Join(", ", targets)}";
-        ToolTip.SetTip(this, help);
+        ClearLinkHoverDisclosure();
+        var help = $"Markdown link text is selectable. {modifier}+click opens the hovered link; the link context menu can open or copy targets.";
         AutomationProperties.SetHelpText(this, help);
         ContextMenu = CreateLinkContextMenu();
+    }
+
+    private void UpdateLinkHoverDisclosure(Point point)
+    {
+        if (!TryGetLinkAt(point, out var link))
+        {
+            ClearLinkHoverDisclosure();
+            return;
+        }
+
+        if (string.Equals(_hoverDisclosureLinkId, link.Link.LinkId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _hoverDisclosureLinkId = link.Link.LinkId;
+        var modifier = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "Cmd" : "Ctrl";
+        ToolTip.SetTip(this, $"{modifier}-click opens this link");
+    }
+
+    private void ClearLinkHoverDisclosure()
+    {
+        if (_hoverDisclosureLinkId is null && ToolTip.GetTip(this) is null)
+        {
+            return;
+        }
+
+        _hoverDisclosureLinkId = null;
+        ToolTip.SetIsOpen(this, false);
+        ToolTip.SetTip(this, null);
     }
 
     private ContextMenu CreateLinkContextMenu()

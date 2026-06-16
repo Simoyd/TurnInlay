@@ -1321,7 +1321,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        if (externalOpenRequested is not null || !CanOpenExternalByDefault(request))
+        if (externalOpenRequested is not null || !TryCreateDefaultExternalOpenRequest(request, out var defaultOpenRequest))
         {
             return;
         }
@@ -1329,22 +1329,34 @@ public partial class OpenCodeControl
         var defaultOpenCancellationToken = _shutdownCts.Token;
         try
         {
-            await _defaultExternalOpenAsync(request, defaultOpenCancellationToken).WaitAsync(defaultOpenCancellationToken).ConfigureAwait(false);
+            await _defaultExternalOpenAsync(defaultOpenRequest, defaultOpenCancellationToken).WaitAsync(defaultOpenCancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (defaultOpenCancellationToken.IsCancellationRequested)
         {
         }
     }
 
-    private bool CanOpenExternalByDefault(OpenCodeExternalOpenRequest request)
+    private bool TryCreateDefaultExternalOpenRequest(OpenCodeExternalOpenRequest request, out OpenCodeExternalOpenRequest defaultOpenRequest)
     {
+        defaultOpenRequest = default!;
         if (RuntimeConfiguration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
             && request.Kind == OpenCodeExternalOpenKind.File)
         {
             return false;
         }
 
-        return OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(request);
+        defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(request, ResolveDefaultOpenWorkspacePath());
+        return OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(defaultOpenRequest);
+    }
+
+    private string? ResolveDefaultOpenWorkspacePath()
+    {
+        if (!string.IsNullOrWhiteSpace(RuntimeConfiguration?.WorkspacePath))
+        {
+            return RuntimeConfiguration.WorkspacePath;
+        }
+
+        return string.IsNullOrWhiteSpace(WorkspacePath) ? null : WorkspacePath;
     }
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)
