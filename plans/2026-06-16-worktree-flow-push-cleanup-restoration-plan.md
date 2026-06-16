@@ -2,53 +2,55 @@
 
 ## Status
 
-- Phase: planning / ready for scoped implementation after final review-gate confirmation
+- Phase: final validation passed after targeted review fixups; coordinator handoff still pending
 - Last updated: 2026-06-16
 - Task worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-worktree-push-cleanup-plan`
 - Task branch: `ai/worktree-push-cleanup-plan`
-- Current intent: restore lost closeout/cleanup behavior in the global WSL `worktree-flow` skill and add explicit OpenCodeAvalonia opt-in policy for protected-root sync after push.
+- Current committed baseline: original plan committed at `24bf89b`
+- Current implementation route: repo docs are edited in this task worktree; the updated `worktree-flow` skill is produced only as a local in-repo handoff draft at `local-handoff/opencode-config/skills/worktree-flow/SKILL.md`.
+- Important handoff fact: the skill draft is not installed and will not affect running opencode until a human/operator copies it to the configured skill path and restarts opencode.
 
 ## Goal
 
-Restore the behavior lost in the latest global `worktree-flow` skill refactor so that a bare `push it` / merge-to-integration closeout does more than push the task commit:
+Restore the workflow behavior lost in the latest global `worktree-flow` skill refactor without mutating out-of-repo global configuration from this task lane:
 
-- integrate/push the task branch to the documented remote integration branch
+- integrate/push the task branch to the documented remote integration branch during authorized closeout
 - safely update any local integration branch mirror when allowed
-- clean up the completed task worktree
-- delete the completed local task branch only after it is contained in the updated integration ref
-- release/unreserve static-pool slots when static worktrees are used
-- keep protected-root updates off by default in the generic skill, while allowing repo-specific opt-in
+- keep protected-root sync off by default in the generic skill, while supporting explicit repo opt-in
 - explicitly opt OpenCodeAvalonia into guarded protected-root fast-forward after successful `origin/dev` push
+- clean up completed dynamic task worktrees after successful authorized push unless blocked
+- release/unreserve static-pool slots after successful authorized push unless blocked
+- delete completed local task branches only after containment is proven
+- restore submodule publish/cleanup/alignment gates and final handoff guardrails
 
 ## Scope
 
 ### In scope for implementation
 
-1. Update the configured WSL global skill repo:
-   - repo: `/home/operator/.config/opencode`
-   - file: `skills/worktree-flow/SKILL.md`
-2. Update OpenCodeAvalonia workflow docs in this repo, likely `AGENTS.md`, to declare:
-   - `worktreeAllocationModel: dynamic-task-worktrees`
-   - protected-root sync policy enabled for this repo after successful `origin/dev` push
-   - cleanup authorization for bare `push it` / merge-to-`origin/dev` closeout
-3. Keep changes workflow-only. No product code, sample code, tests, runtime behavior, or UI changes.
+1. Update `AGENTS.md` with compact OpenCodeAvalonia workflow-policy facts only:
+   - exact `worktreeAllocationModel: dynamic-task-worktrees` table declaration
+   - explicit protected-root sync opt-in for `/home/operator/source/repos/OpenCodeAvalonia` local `dev` after successful authorized `origin/dev` push
+   - clarified bare `push it` closeout: remote integration push, root-sync review/update, dynamic task-worktree cleanup, and contained branch deletion unless blocked
+2. Update this plan with max-confidence synthesis, the changed implementation route, validation evidence, and the manual blocker/bypass ledger.
+3. Create a full standalone local skill handoff draft at `local-handoff/opencode-config/skills/worktree-flow/SKILL.md`.
 
 ### Out of scope
 
-- Changing already-open task worktrees other than this planning branch.
-- Cleaning current stale/unmerged task branches.
+- Reading, writing, staging, committing, pushing, branching, merging, cleaning, or fetching outside this task worktree.
+- Editing the real global skill at `/home/operator/.config/opencode`.
+- Adding `.opencode` or any auto-loaded project skill path.
+- Modifying product code, samples, tests, runtime code, or UI.
+- Committing from this implementation lane; staging/commit are left to the coordinator after validation.
+- Cleaning current stale/unmerged task branches or other agents' worktrees.
 - Implementing static-pool infrastructure in OpenCodeAvalonia.
-- Changing opencode runtime code or non-worktree skills.
-- Launching UI apps or running product test suites.
 
 ## Authority Inputs
 
 - Current OpenCodeAvalonia authority: `AGENTS.md`, especially workflow facts and root/worktree paths.
 - Existing closeout authority: `docs/decisions/2026-04-23-worktree-branch-authority.md`.
 - Submodule cleanup/publish gates: `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md`.
-- Global skill repo latest commit: `e41f52d workflow skill update` in `/home/operator/.config/opencode`.
-- Previous global skill baseline: `46f548f Initial Commit`.
-- Diff fact: latest skill commit changed `skills/worktree-flow/SKILL.md` with `134` insertions and `316` deletions.
+- Global skill latest-refactor fact from planning: latest configured skill commit was `e41f52d workflow skill update`, previous baseline was `46f548f Initial Commit`, and the latest skill diff removed/weakened dynamic closeout, post-push cleanup, and submodule/final-state guardrails.
+- User's implementation instruction for this lane: produce a local dirty skill draft in the task worktree instead of mutating global config.
 
 ## Investigation Findings
 
@@ -56,152 +58,133 @@ The latest skill refactor correctly added explicit allocation models, including 
 
 Important removed/weakened areas:
 
-1. Dynamic closeout flow was removed. The current skill has a dynamic start section, but no dynamic equivalent of the static bare `push it` flow.
-2. The prior `Merge To Integration Branch / Bare push it` section was removed, including task-worktree-only integration, fetch/preflight, no task-branch push for bare `push it`, fast-forward push to the remote integration branch, and validation-after-integration expectations.
-3. The prior `Post-Push Root Sync And Cleanup` section was removed. That section covered guarded root sync, task worktree removal, pruning, branch deletion, submodule alignment, and cleanup blockers.
-4. Generic protected-root behavior should not always sync roots, but the current static flow now hard-says not to mutate protected root, which prevents repo opt-in unless repo docs override it clearly.
-5. Static closeout currently mentions slot idling and registry clearing, but cleanup/release should be framed as a critical closeout step for an authorized bare `push it`, not an optional afterthought.
-6. The submodule publish gate was removed from the generic skill. OpenCodeAvalonia still needs the gate before pushing parent commits with changed `upstream/opencode` gitlinks.
-7. The final response state-line rule, UI-precedent subagent reminder, richer required preflight, validation wording, and upstream/submodule task guidance were also removed.
-8. Current skill requires an exact repo-declared allocation model, but OpenCodeAvalonia currently states dynamic worktree facts without the exact token `worktreeAllocationModel: dynamic-task-worktrees`; this should be made explicit.
+1. Dynamic closeout flow was removed. The current skill had a dynamic start section, but no dynamic equivalent of the static bare `push it` flow.
+2. The prior merge-to-integration / bare `push it` section was removed, including task-worktree-only integration, fetch/preflight, no task-branch push for bare `push it`, fast-forward push to the remote integration branch, and validation-after-integration expectations.
+3. The prior post-push root sync and cleanup section was removed. That section covered guarded root sync, task worktree removal, pruning, branch deletion, submodule alignment, and cleanup blockers.
+4. Generic protected-root behavior should not always sync roots, but the skill must allow explicit repo opt-in.
+5. Static closeout must frame slot cleanup/release as required after an authorized successful push unless blocked.
+6. The submodule publish gate must be present before pushing parent commits with changed submodule gitlinks.
+7. Final response state-line guidance, UI-precedent subagent reminders, richer preflight, validation wording, and upstream/submodule task guidance need to remain reusable guardrails.
+8. OpenCodeAvalonia previously stated dynamic worktree facts without the exact allocation-model token required by the generic skill.
 
-## Review Gate Ledger
+## Max-Confidence / Review Gate Synthesis
 
 - Required by OpenCodeAvalonia policy before semantic workflow-policy implementation: `2` to `3` read-only `investigate` lanes using `gpt-5.5` / xhigh unless explicitly narrowed by the user.
-- Completed review lane:
+- Earlier review lane completed before the committed baseline plan:
   - Scope: broader workflow-policy regression audit, static parity, root-sync option, and important refactor removals.
   - Task/session: `session-id-0346`.
   - Result: restore dynamic cleanup parity, static release/unreserve, optional root sync, submodule gates, final state line, UI precedent reminder, and OpenCodeAvalonia allocation/root-sync declarations.
-- Attempted but cancelled lane:
-  - Scope: focused dynamic closeout diff audit.
-  - Result: cancelled twice by the task tool.
-- Parent manual audit performed after explicit user direction:
-  - Scope: focused dynamic closeout diff audit against `46f548f..e41f52d` and current skill text.
-  - Result: confirmed dynamic merge/push, post-push root sync, task worktree cleanup, branch deletion, and submodule cleanup/alignment were the key removed behaviors.
+- Repo docs review:
+  - Task/session: `session-id-0345`.
+  - Result: update `AGENTS.md` only by default; no new decision doc or `plans/README.md` update by default; do not duplicate the whole skill into `AGENTS.md`; add exact dynamic allocation-model declaration, protected-root sync opt-in, and clarified bare `push it` closeout including root-sync review/update plus worktree/branch cleanup.
+- Closeout safety review:
+  - Task/session: `session-id-0344`.
+  - Result: cleanup is required after authorized successful remote push unless blocked; dynamic and static need parity; cleanup needs containment/path/clean-state/submodule/artifact proofs; branch deletion happens only after containment and when not checked out; static slots release under registry lock without deleting slot directories; root sync must remain distinct from cleanup.
+- Validation handoff review:
+  - Task/session: `session-id-0343`.
+  - Result: create non-autoloading local skill draft at `local-handoff/opencode-config/skills/worktree-flow/SKILL.md`; avoid `.opencode`; stage only repo docs/plan paths later; final handoff must say the draft is not installed and restart/manual copy is pending; plan must not imply direct edits to `/home/operator/.config/opencode`.
+- Cancelled skill-rewrite review was manually covered by the coordinator per user instruction:
+  - Result to incorporate: keep allocation model/static-pool improvements from the current skill while restoring prior dynamic merge/push closeout, post-push root sync optionality, task worktree cleanup, branch deletion, submodule publish/cleanup/alignment gates, final state line, UI-precedent reminder, and validation/preflight guardrails.
 
-Implementation note: safest policy-complete implementation should either run one more successful read-only `investigate` lane before edits or treat the user's explicit instruction to substitute the parent manual audit for the cancelled lane as the narrowed review path for this scoped repair.
+## Implemented Changes
 
-## Planned Skill Changes
+### `AGENTS.md`
 
-Update `/home/operator/.config/opencode/skills/worktree-flow/SKILL.md` as follows:
+Implemented compact repo-specific policy additions only:
 
-1. Add a shared `Merge/Push Closeout` section used by both allocation models:
-   - enter only after explicit merge/push authorization or bare `push it` after this agent created the task commit
-   - current checkout must be the assigned dynamic worktree or claimed static slot
-   - current branch must be the task branch, not local integration/default branch
-   - tracked status must be clean and task work committed
-   - fetch the remote integration authority
-   - if the remote integration ref is not an ancestor of task `HEAD`, integrate it inside the task branch, resolve there, validate, and commit
-   - push `HEAD` to the documented remote integration branch, e.g. `git push origin HEAD:refs/heads/dev`
-   - never push `ai/...` for bare `push it`
-   - never force-push
+1. Added `Worktree allocation model | dynamic-task-worktrees` to the workflow facts table.
+2. Added protected-root sync opt-in for guarded fast-forward of `/home/operator/source/repos/OpenCodeAvalonia` local `dev` after successful authorized `origin/dev` push, only when clean, on `dev`, and ancestor-safe.
+3. Clarified bare `push it` closeout to merge/fast-forward the task branch to `origin/dev`, never push `ai/...` by default, then run guarded root-sync review/update and clean up the completed task worktree plus contained local branch unless blocked.
+4. Updated First 60 Seconds merge/push bullets to mention root-sync/cleanup according to repo policy.
 
-2. Add local integration mirror handling:
-   - after successful remote integration push, update local integration branch mirror only when safe
-   - skip/report if the local integration branch is checked out in any worktree, dirty, divergent, or missing required refs
-   - do not use this as permission to resolve conflicts or edit protected roots
+### `local-handoff/opencode-config/skills/worktree-flow/SKILL.md`
 
-3. Add generic protected-root sync policy:
-   - default: do not mutate protected root after push
-   - repo docs may explicitly opt in to guarded post-push root sync
-   - opt-in sync may only fast-forward a clean protected root on the expected branch when its `HEAD` is ancestor of the pushed integration tip
-   - if dirty, wrong branch, divergent, unavailable, or uninspectable: skip/report; do not reset/clean/rebase/resolve/switch branches
-   - if a pushed parent commit changes required submodule gitlinks and repo opts into ready-root alignment, align only recorded gitlinks via `submodule update --init --checkout <path>` and report skipped/blocked alignment
+Created a full standalone local skill draft with:
 
-4. Restore dynamic cleanup rules:
-   - for authorized merge-to-integration / bare `push it`, cleanup is part of closeout after successful remote push and root-sync decision
-   - prove remote integration ref contains the task branch tip
-   - prove task worktree tracked state is clean
-   - classify ignored/untracked artifacts; unknown artifacts block deletion
-   - deinitialize initialized task-worktree submodules when needed before removal
-   - remove the task worktree, prune stale metadata, then delete the local task branch with `git branch -d`
-   - never delete another agent's worktree or force-delete an uncontained branch
-
-5. Strengthen static cleanup/release rules:
-   - after authorized successful push, static slot cleanup/release is required unless blocked
-   - do not delete the slot directory itself
-   - put the slot into the repo-declared idle state, preferably detached at the remote integration ref
-   - delete the local task branch only when safely contained and not checked out
-   - clear registry `task` and `branch` under the registry lock only after slot cleanup/release is safe
-   - if any cleanup/release precondition fails, leave the slot claimed and report exact blocker
-
-6. Restore submodule publish gate:
-   - if parent task branch records a changed submodule gitlink, prove the gitlink commit is reachable from the repo-approved remote/ref before parent integration push
-   - a local-only submodule commit blocks parent integration push
-   - report upstream SHA/ref and sidecar/artifact proof status where relevant
-
-7. Restore general guardrails that should remain reusable:
-   - required preflight after resume/uncertainty before mutation
-   - exact validation status wording
-   - final response state-line guidance for repos that adopt it
-   - UI-precedent reminder for visible UI subagent lanes
-   - installation handoff note: after editing configured global skill files, restart opencode before relying on the changed skill
-
-## Planned OpenCodeAvalonia Repo Doc Changes
-
-Update `AGENTS.md` with compact repo-specific facts rather than copying the whole skill:
-
-1. Add an explicit workflow fact:
-   - `Worktree allocation model | dynamic-task-worktrees`
-2. Add an explicit protected-root sync policy fact:
-   - after successful `origin/dev` push from authorized closeout, this repo opts into fast-forwarding `/home/operator/source/repos/OpenCodeAvalonia` local `dev` when clean, on `dev`, and ancestor-safe
-3. Clarify bare `push it` closeout fact:
-   - push/fast-forward task branch to `origin/dev`
-   - perform guarded root-sync review/update according to the repo opt-in
-   - remove the completed task worktree
-   - delete the contained local task branch
-4. Keep detailed mechanics in the skill and durable decisions; do not bloat `AGENTS.md`.
-
-The existing decision `docs/decisions/2026-04-23-worktree-branch-authority.md` already contains the OpenCodeAvalonia root-sync and cleanup policy. Implementation should only update or add a decision if the intended policy changes, not merely because `AGENTS.md` gains explicit tokens required by the generic skill.
+1. Preserved frontmatter name/description/compatibility plus metadata for domain/style/allocation models.
+2. Generic default: protected-root sync is off; repos may explicitly opt in.
+3. Exact allocation model gate requiring one declared model before writes, build, test, validation, branch integration, cleanup, reset, or push.
+4. Strict read-only no-mutation rules and common protected-root contract.
+5. Resume/uncertainty preflight before mutation.
+6. Dynamic model start flow and dynamic closeout through shared merge/push closeout plus dynamic cleanup.
+7. Static model declarations, minimal registry contract, claim flow, validation, closeout through shared merge/push closeout, and static release/unreserve.
+8. Shared merge/push closeout for both models, including assigned-worktree/claimed-slot restriction, committed clean task branch, fetch, integration of remote integration ref when needed, validation after final integration point, push `HEAD` to the remote integration branch, no bare `push it` task-branch push, and no force-push.
+9. Local integration mirror safe-update rules.
+10. Protected-root sync opt-in rules and optional recorded-gitlink submodule alignment under repo opt-in.
+11. Required cleanup after authorized successful push unless blocked, with common proofs, dynamic cleanup, and static cleanup/release.
+12. Restored submodule publish gate and upstream/submodule task notes.
+13. Restored subagent dispatch UI-precedent and repo-declared workflow-policy gate reminders.
+14. Restored validation wording, completion integrity, final state-line guidance, and installation/restart handoff note.
 
 ## Acceptance Criteria
 
-- Global `worktree-flow` skill has a dynamic bare `push it` / merge-to-integration flow again.
-- Static and dynamic closeout both require cleanup/release after successful authorized integration push unless a named blocker exists.
-- Static-pool closeout includes registry unreserve under lock after safe slot cleanup.
-- Generic skill default is no protected-root mutation, with explicit repo opt-in supported.
-- OpenCodeAvalonia explicitly declares `worktreeAllocationModel: dynamic-task-worktrees`.
-- OpenCodeAvalonia explicitly opts into guarded protected-root fast-forward after successful `origin/dev` push.
-- Branch deletion uses safe deletion and only after the branch tip is contained in the updated integration ref.
-- Submodule gitlink publish and cleanup/alignment guardrails are present.
-- Final wording tells users to restart opencode after skill edits.
+- [x] Local `worktree-flow` skill draft has a dynamic bare `push it` / merge-to-integration flow again.
+- [x] Static and dynamic closeout both require cleanup/release after successful authorized integration push unless a named blocker exists.
+- [x] Static-pool closeout includes registry unreserve under lock after safe slot cleanup.
+- [x] Generic skill default is no protected-root mutation, with explicit repo opt-in supported.
+- [x] OpenCodeAvalonia explicitly declares `worktreeAllocationModel: dynamic-task-worktrees` in `AGENTS.md`.
+- [x] OpenCodeAvalonia explicitly opts into guarded protected-root fast-forward after successful `origin/dev` push.
+- [x] Branch deletion uses safe deletion and only after the branch tip is contained in the updated integration ref.
+- [x] Submodule gitlink publish and cleanup/alignment guardrails are present.
+- [x] Handoff wording records that the local skill draft is not installed until copied to the configured skill path and opencode is restarted.
 
 ## Validation Strategy
 
-- For OpenCodeAvalonia docs/plan changes: run docs-only validation from the task worktree:
+- Docs-only validation from the task worktree:
   - `git diff --check`
   - conflict-marker scan
-  - targeted stale-wording scan for root-sync / allocation-model wording
-- For global opencode skill repo changes:
-  - inspect `git status --short --branch`
-  - inspect `git diff --check`
-  - inspect the final skill diff for accidental product-specific overreach
-- Product build/test: not applicable if only workflow docs/skill text change.
-- Runtime/UI validation: not applicable.
+  - targeted stale-wording scan for global-config direct-edit wording, allocation-model wording, protected-root sync wording, and accidental `.opencode` path creation
+- Product build/test: not applicable; product code/contracts/build/runtime/tests are untouched.
+- Runtime/UI validation: not applicable; runtime/UI are untouched.
+- Global opencode skill repo validation: not run by this lane because global config is out of scope and must remain unmodified.
+
+## Validation Results
+
+Implementation-lane validation already recorded before targeted review fixups:
+
+- passed — `git diff --check` from the task worktree produced no output.
+- passed — conflict-marker scan for Markdown files found no conflict markers.
+- passed — targeted stale-wording scan found no remaining old instructions to edit or commit `/home/operator/.config/opencode` directly from this lane.
+- passed — targeted allocation/root-sync/handoff scan found the intended `AGENTS.md`, plan, and local skill draft wording.
+- passed — accidental `.opencode` path scan found no `.opencode/**` files.
+- not applicable — product build/test, runtime validation, and UI validation; this lane changed only workflow docs and a local skill handoff draft.
+- not run — global opencode skill repo validation; global config is out of scope and was not modified.
+
+Final validation after targeted review fixups passed in lane `session-id-0342`:
+
+- passed — `git status --short --branch` matched the expected dirty handoff shape: `M AGENTS.md`, `M plans/...`, and `?? local-handoff/`.
+- passed — `git diff --check` produced no output.
+- passed — conflict-marker scan over the exact touched files found no conflict markers.
+- passed — accidental `.opencode/**` path check found no `.opencode/**` path.
+- passed — `AGENTS.md` exact token check found line 27 contains `worktreeAllocationModel: dynamic-task-worktrees`.
+- passed — local skill draft token checks found protected-root sync default/off, `git branch -d`, `registry lock`, `submodule`, `not installed`, and restart handoff wording.
+- not applicable — product/runtime/UI validation; product/runtime/UI files and behavior are untouched.
 
 ## Manual Blocker And Bypass Ledger
 
-- None currently blocking planning.
-- Implementation may need a final review-gate decision if no additional `investigate` lane can be completed.
-- Skill edits are outside this repo's checkout and must be made in `/home/operator/.config/opencode`; after edits, opencode must be restarted to load the updated skill.
+- Global skill installation is out of scope for this repo-limited task. The local draft at `local-handoff/opencode-config/skills/worktree-flow/SKILL.md` is a handoff artifact only; a human/operator must copy it to the configured skill path and restart opencode before it takes effect.
+- This implementation lane is explicitly not committing. Coordinator must stage/commit repo docs/plan paths later and leave or separately handle the local skill draft according to the requested uncommitted handoff.
+- No product/runtime/UI validation is required because only workflow docs and the local skill handoff draft changed.
 
 ## Done Ledger
 
-- [x] Identified configured WSL global skill path: `/home/operator/.config/opencode/skills/worktree-flow/SKILL.md`.
-- [x] Verified global skill repo latest commit: `e41f52d workflow skill update`.
-- [x] Compared latest skill with previous `46f548f` baseline.
-- [x] Ran one successful read-only investigate review lane for broader workflow regression/static parity.
-- [x] Per user direction, performed parent manual audit for the cancelled closeout-diff lane.
-- [x] Created this plan artifact.
+- [x] Identified configured WSL global skill path during planning: `/home/operator/.config/opencode/skills/worktree-flow/SKILL.md`.
+- [x] Verified global skill latest planning baseline: `e41f52d workflow skill update` compared against previous `46f548f` baseline.
+- [x] Created committed baseline plan artifact at `24bf89b`.
+- [x] Incorporated repo docs review synthesis from `session-id-0345`.
+- [x] Incorporated closeout safety review synthesis from `session-id-0344`.
+- [x] Incorporated validation handoff review synthesis from `session-id-0343`.
+- [x] Updated implementation route from global config edit to local non-autoloading skill draft.
+- [x] Updated `AGENTS.md` with compact allocation-model, root-sync opt-in, and bare `push it` cleanup policy.
+- [x] Created `local-handoff/opencode-config/skills/worktree-flow/SKILL.md` as the uninstalled skill handoff draft.
+- [x] Updated this plan with implementation evidence, validation strategy, and blockers.
+- [x] Recorded final validation from lane `session-id-0342` after targeted review fixups.
 
-## Implementation Handoff
+## Coordinator Handoff
 
-Recommended next implementation sequence:
+Recommended next sequence:
 
-1. Optionally run one more read-only `investigate` lane if strict workflow-policy gate compliance is desired before edits.
-2. Edit `/home/operator/.config/opencode/skills/worktree-flow/SKILL.md` first, restoring generic closeout/cleanup behavior with dynamic/static parity and root-sync opt-in.
-3. Edit OpenCodeAvalonia `AGENTS.md` second to declare the exact dynamic allocation model and root-sync opt-in.
-4. Validate docs/skill diffs.
-5. Commit OpenCodeAvalonia doc/plan changes on `ai/worktree-push-cleanup-plan`.
-6. Commit the global opencode skill repo change in `/home/operator/.config/opencode` if desired by that repo's normal config workflow.
-7. Tell the operator to restart opencode before relying on the changed skill.
+1. Review the recorded final validation evidence from lane `session-id-0342`.
+2. Review diffs for `AGENTS.md`, this plan, and `local-handoff/opencode-config/skills/worktree-flow/SKILL.md`.
+3. Stage only intended repo docs/plan paths for commit unless the coordinator intentionally decides how to handle the local skill draft; the draft was requested to remain an uncommitted dirty handoff file.
+4. Tell the operator that the skill draft is not installed; manual copy to the configured skill path and opencode restart are pending.
