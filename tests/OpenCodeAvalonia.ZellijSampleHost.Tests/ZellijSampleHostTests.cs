@@ -552,6 +552,74 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task PromptDraftCloseDuringInFlightSaveSchedulesFreshSnapshot()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var stateDirectory = TemporaryDirectory.Create();
+        var statePath = Path.Combine(stateDirectory.Path, "draft-close-inflight-state.json");
+        var saveBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockedOnce = false;
+
+        await _session.Dispatch(async () =>
+        {
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
+            window.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
+            StubSeededPaneLifecycle(window);
+            window.Closed += (_, _) => closed.SetResult();
+
+            try
+            {
+                window.Show();
+                await WaitForDefaultStartupAsync(window);
+                await window.FlushShellStateAutosaveForTestingAsync();
+
+                ZellijSampleShellStateStore.FaultInjectorForTesting = point =>
+                {
+                    if (point == ZellijSampleShellStateStoreFaultPoint.BeforeReplaceExistingTarget && !blockedOnce)
+                    {
+                        blockedOnce = true;
+                        saveBlocked.SetResult();
+                        releaseSave.Task.GetAwaiter().GetResult();
+                    }
+                };
+
+                window.ToggleWorkspaceHeaderPlacement();
+                var saveTask = window.FlushShellStateAutosaveForTestingAsync();
+                await saveBlocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+                Assert.False(saveTask.IsCompleted);
+                window.Tabs[0].Panes[0].Control.SetDraftText("close typed after save captured state");
+                window.Close();
+                await Task.Delay(50);
+
+                Assert.False(closed.Task.IsCompleted);
+
+                ZellijSampleShellStateStore.FaultInjectorForTesting = null;
+                releaseSave.SetResult();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await saveTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+                var saved = await ReadShellStateAsync(statePath);
+                Assert.True(saved.WorkspaceHeadersOnLeft);
+                Assert.Equal("close typed after save captured state", saved.Tabs[0].Panes[0].PromptDraftText);
+            }
+            finally
+            {
+                ZellijSampleShellStateStore.FaultInjectorForTesting = null;
+                releaseSave.TrySetResult();
+                if (!closed.Task.IsCompleted)
+                {
+                    window.Close();
+                }
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WrongTypePromptDraftFieldLoadsAsAbsentWithoutQuarantine()
     {
         using var workspace = TemporaryDirectory.Create();

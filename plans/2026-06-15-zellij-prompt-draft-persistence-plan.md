@@ -184,6 +184,7 @@ None. The only material product decision, default-on vs opt-in, was answered by 
 - [done] Focused Zellij SampleHost prompt draft tests passed.
 - [done] Full Zellij SampleHost test project passed.
 - [done] Fast suite command passed on rerun after earlier transient exact-test reruns passed.
+- [done] Follow-up review fix: force-snapshot requests made while a shell-state save is already running now schedule another save-loop iteration, with regression coverage for close typed-after-capture draft persistence.
 
 ## Manual Blocker And Bypass Ledger
 

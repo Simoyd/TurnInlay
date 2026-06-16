@@ -9234,7 +9234,11 @@ public sealed class MainWindow : Window
 
         if (_shellStateSaveLoopRunning)
         {
-            if (!forceSnapshot)
+            if (forceSnapshot)
+            {
+                _shellStateSaveForceSnapshot = true;
+            }
+            else
             {
                 _shellStateSaveRequested = true;
             }
