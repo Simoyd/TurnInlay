@@ -18,8 +18,31 @@ The goal is straightforward: become the best open-source foundation for teams th
 
 Pre-release.
 
+### API stability
+
+The public API is intentionally **not stable** and should not be treated as close to, or representative of, a future `1.0` API. OpenCodeAvalonia is still pre-first-RC/preview-stage: repo-owned control, runtime, and contract surfaces may be renamed, removed, narrowed, or reclassified before stable package claims. The recommended path today is the black-box `OpenCodeControl` with built-in runtime startup; retained host-provided session and direct runtime-session seams are advanced preview escape hatches, not a hardened third-party adapter framework.
+
+### Preview package status
+
+The current portable package path is a local/manual alpha preview for extracted-folder review of the Zellij SampleHost. It is a framework-dependent Windows `win-x64` package and requires an installed .NET 10 x64 Runtime or SDK. Direct packaged EXE launch reads `opencodeavalonia-package.json` next to the executable, uses package-owned mutable state under `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/`, and keeps source/dev runs separate under `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/`.
+
+Preview artifacts are not signed. Package checksums are for accidental corruption detection only; they are not signing, attestation, certification, or release-grade authenticity evidence. Signing/certification is deferred to the RC/public release path.
+
 Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace and cross-workspace shared leasing for compatible built-in sessions, explicit markdown/rendering support, the baseline black-box control path, a polished one-control debug host, layout-aware transcript bottom-follow proof, and an early Zellij-style sample host with sample-owned dynamic pane add/close controls for layout testing are already landed.
-The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and any follow-up sample refinement found during manual smoke testing.
+The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and follow-up sample refinement are before-RC or stronger-release-claim work, not prerequisites for a local/manual alpha preview package.
+
+### Not claimed yet
+
+- RC readiness.
+- Stable API or `1.0` compatibility.
+- Signed or certified artifacts.
+- Installer, MSIX/MSI, updater, attestation, or SBOM.
+- CI-backed release quality unless a specific release record says otherwise.
+- Complete multi-RID sidecar distribution or validation.
+- Package-managed sidecar acquisition for downstream hosts.
+- Provider/account/OAuth/settings UX ownership.
+- Formal accessibility validation.
+- Production support posture.
 
 ## Quick Start
 
