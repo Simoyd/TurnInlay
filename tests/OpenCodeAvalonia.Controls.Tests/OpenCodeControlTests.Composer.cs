@@ -4141,6 +4141,265 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerCtrlTCyclesDefaultToNextVariantAndKeepsFocus()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["balanced", "deep"], null);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
+
+            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "balanced", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            Assert.Equal(1, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal("balanced", fakeSession.Capabilities.CurrentVariant);
+            Assert.Equal("balanced", control.CurrentRunTarget!.Model.Variant);
+            Assert.True(composer.IsFocused);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTWrapsLastVariantToDefaultNull()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["balanced", "deep"], "deep");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
+
+            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+            Assert.Null(fakeSession.LastSelectedVariant);
+            Assert.Null(fakeSession.Capabilities.CurrentVariant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
+            Assert.True(composer.IsFocused);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTNoOpsWhenVariantSelectionUnavailable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var unsupportedSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(unsupportedSession, ["balanced", "deep"], null, supportsVariantSelection: false);
+            var unsupportedControl = new OpenCodeControl { Session = unsupportedSession };
+            var unsupportedWindow = new Window { Width = 900, Height = 700, Content = unsupportedControl };
+            var unsupportedComposer = unsupportedControl.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(unsupportedComposer);
+
+            unsupportedWindow.Show();
+            await WaitForLayoutAsync(4);
+            var unsupportedKey = CreateComposerKeyArgs(Key.T, KeyModifiers.Control);
+            InvokeNonPublicHandler(unsupportedControl, "OnComposerKeyDown", unsupportedComposer, unsupportedKey);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(unsupportedKey.Handled);
+            Assert.Equal(0, unsupportedSession.SetVariantAsyncCallCount);
+
+            unsupportedWindow.Close();
+            await unsupportedControl.ResetAsync();
+            await unsupportedSession.DisposeAsync();
+
+            var emptyVariantSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(emptyVariantSession, [], null);
+            var emptyVariantControl = new OpenCodeControl { Session = emptyVariantSession };
+            var emptyVariantWindow = new Window { Width = 900, Height = 700, Content = emptyVariantControl };
+            var emptyVariantComposer = emptyVariantControl.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(emptyVariantComposer);
+
+            emptyVariantWindow.Show();
+            await WaitForLayoutAsync(4);
+            var emptyVariantKey = CreateComposerKeyArgs(Key.T, KeyModifiers.Control);
+            InvokeNonPublicHandler(emptyVariantControl, "OnComposerKeyDown", emptyVariantComposer, emptyVariantKey);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(emptyVariantKey.Handled);
+            Assert.Equal(0, emptyVariantSession.SetVariantAsyncCallCount);
+
+            emptyVariantWindow.Close();
+            await emptyVariantControl.ResetAsync();
+            await emptyVariantSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTNoOpsWhenOperatorInputIsBlocked()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["balanced", "deep"], null);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                AllowUserInput = false,
+            };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var blockedKey = CreateComposerKeyArgs(Key.T, KeyModifiers.Control);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, blockedKey);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(blockedKey.Handled);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(fakeSession.LastSelectedVariant);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTNoOpsWhileSuggestionsOrPreeditAreActive()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["balanced", "deep"], null);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            Assert.NotNull(composer);
+            Assert.NotNull(suggestions);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Text = "/";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => ((IEnumerable<object>)suggestions!.ItemsSource!).Any(), TimeSpan.FromSeconds(2));
+
+            var suggestionsKey = CreateComposerKeyArgs(Key.T, KeyModifiers.Control);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, suggestionsKey);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(suggestionsKey.Handled);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+
+            composer.Text = "preedit draft";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => !((IEnumerable<object>)suggestions.ItemsSource!).Any(), TimeSpan.FromSeconds(2));
+            var presenter = Assert.Single(composer.GetVisualDescendants().OfType<TextPresenter>());
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "ni");
+
+            var preeditKey = CreateComposerKeyArgs(Key.T, KeyModifiers.Control);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, preeditKey);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(preeditKey.Handled);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, string.Empty);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTRequiresExactControlModifier()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["balanced", "deep"], null);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var controlShift = CreateComposerKeyArgs(Key.T, KeyModifiers.Control | KeyModifiers.Shift);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, controlShift);
+            var controlAlt = CreateComposerKeyArgs(Key.T, KeyModifiers.Control | KeyModifiers.Alt);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, controlAlt);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(controlShift.Handled);
+            Assert.False(controlAlt.Handled);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(fakeSession.LastSelectedVariant);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCtrlTSelectsExplicitDefaultVariantDistinctFromControlDefault()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            ConfigureVariantSelectionForTest(fakeSession, ["Default", "low"], null);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            composer!.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+
+            await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
+
+            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "Default", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            Assert.Equal(1, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal("Default", fakeSession.Capabilities.CurrentVariant);
+            Assert.Equal("Default", control.CurrentRunTarget!.Model.Variant);
+            Assert.True(composer.IsFocused);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerEnterSubmitsAndModifiedEnterInsertsNewLine()
     {
         await _session.Dispatch(async () =>
@@ -4380,6 +4639,34 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static void ConfigureVariantSelectionForTest(
+        FakeSession session,
+        IReadOnlyList<string> availableVariants,
+        string? currentVariant,
+        bool supportsVariantSelection = true)
+    {
+        var currentModel = session.Capabilities.CurrentModel;
+        session.Capabilities = session.Capabilities with
+        {
+            SupportsVariantSelection = supportsVariantSelection,
+            AvailableVariants = availableVariants,
+            CurrentVariant = currentVariant,
+            CurrentModel = currentModel is null
+                ? null
+                : new OpenCodeModelSelection(currentModel.ProviderId, currentModel.ModelId, currentVariant),
+        };
+    }
+
+    private static KeyEventArgs CreateComposerKeyArgs(Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        return new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = key,
+            KeyModifiers = modifiers,
+        };
     }
 
     private static async Task PressComposerKeyAsync(Window window, Key key, KeyModifiers modifiers = KeyModifiers.None)

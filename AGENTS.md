@@ -24,13 +24,15 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Item | Value |
 | --- | --- |
 | Reusable workflow procedure | `worktree-flow` skill |
+| Worktree allocation model | `worktreeAllocationModel: dynamic-task-worktrees` |
 | Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
 | Protected root branch | local `dev` |
+| Protected-root sync after authorized `origin/dev` push | OpenCodeAvalonia opts into guarded fast-forward of `/home/operator/source/repos/OpenCodeAvalonia` local `dev` only when the root is clean, on `dev`, and ancestor-safe; otherwise skip/report |
 | Task worktree parent | `/home/operator/source/repos/worktrees` |
 | Integration authority | `origin/dev` |
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
-| Bare `push it` after this agent created a task commit | merge/fast-forward task branch to `origin/dev`; do not push `ai/...` |
+| Bare `push it` after this agent created a task commit | merge/fast-forward task branch to `origin/dev`; do not push `ai/...`; then run guarded root-sync review/update per repo opt-in and clean up the completed task worktree plus contained local task branch unless blocked |
 | Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
 
 When generic workflow procedure is needed, use the `worktree-flow` skill instead of copying rules into this file. Keep repo docs focused on OpenCodeAvalonia-specific facts, validation commands, product boundaries, helper-script caveats, and current implementation truth.
@@ -41,7 +43,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 2. Decide the mode before acting:
    - **Read-only review/investigation:** inspect files and read-only Git state only; do not mutate anything.
    - **Write or durable handoff work:** use this thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from fetched `origin/dev` when the thread has none.
-   - **Merge/push closeout:** only after explicit authorization or a bare `push it` after this agent created a task-branch commit; use `origin/dev` as the target unless the user explicitly names another allowed ref.
+   - **Merge/push closeout:** only after explicit authorization or a bare `push it` after this agent created a task-branch commit; use `origin/dev` as the target unless the user explicitly names another allowed ref, then run guarded root-sync review/update and cleanup according to repo policy.
 3. Verify location before edits and after any context loss:
    ```bash
    git rev-parse --show-toplevel
@@ -50,7 +52,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
    ```
 4. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
 5. For nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery handoff, or any task with manual blockers/bypasses, create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger`.
-6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout; do not push the task branch unless the user explicitly asks to push that specific branch.
+6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout plus guarded root-sync/cleanup; do not push the task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Routes
 

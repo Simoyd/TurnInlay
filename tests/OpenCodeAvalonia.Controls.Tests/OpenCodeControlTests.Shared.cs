@@ -2319,6 +2319,12 @@ var value = {index};
         return ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages");
     }
 
+    private static string ReadMessagePlainText(OpenCodeControl control, string messageId)
+    {
+        var message = ReadViewModelMessages(control).SingleOrDefault(message => string.Equals(ReadStringProperty(message, "Id"), messageId, StringComparison.Ordinal));
+        return message is null ? string.Empty : ReadProperty<string>(message, "PlainText");
+    }
+
     private static Button? FindToolDetailToggle(Window window, string headerText)
     {
         return window.GetVisualDescendants()

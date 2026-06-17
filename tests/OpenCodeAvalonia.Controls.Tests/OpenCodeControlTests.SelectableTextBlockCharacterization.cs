@@ -570,7 +570,23 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Open link", StringComparison.Ordinal) == true);
             Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy target", StringComparison.Ordinal) == true);
             Assert.Contains(menuItems, item => item.Header?.ToString()?.StartsWith("Copy text", StringComparison.Ordinal) == true);
-            Assert.Contains("https://example.com/docs", ToolTip.GetTip(block)?.ToString(), StringComparison.Ordinal);
+            Assert.Null(ToolTip.GetTip(block));
+
+            var ownerText = NormalizeNewlines(ReadSelectableText(block))!;
+            var nonLinkPoint = await GetNativeTextPositionPointAsync(window, block, ownerText.IndexOf("This has", StringComparison.Ordinal), "This".Length);
+            window.MouseMove(nonLinkPoint, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(ToolTip.GetTip(block));
+
+            var linkPoint = await GetNativeTextPositionPointAsync(window, block, ownerText.IndexOf("link label", StringComparison.Ordinal), "link label".Length);
+            window.MouseMove(linkPoint, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Contains("click opens this link", ToolTip.GetTip(block)?.ToString(), StringComparison.Ordinal);
+
+            var tailPoint = await GetNativeTextPositionPointAsync(window, block, ownerText.IndexOf("and", StringComparison.Ordinal), "and".Length);
+            window.MouseMove(tailPoint, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Null(ToolTip.GetTip(block));
 
             window.Close();
             return true;

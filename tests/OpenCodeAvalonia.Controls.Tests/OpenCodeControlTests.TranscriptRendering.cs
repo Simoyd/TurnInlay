@@ -216,7 +216,8 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
 
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"),
                 TimeSpan.FromSeconds(2));
             Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
             Assert.True(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"), "ShowInlineThinkingIndicator"));
@@ -253,7 +254,8 @@ public sealed partial class OpenCodeControlTests
 
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"),
                 TimeSpan.FromSeconds(2));
             await WaitForLayoutAsync(2);
 
@@ -292,7 +294,8 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
 
             await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt")
+                    && ReadViewModelMessages(control).Any(message => ReadStringProperty(message, "Id") == "msg-empty-assistant-tail"),
                 TimeSpan.FromSeconds(2));
             Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
             var messages = ReadViewModelMessages(control).ToArray();
@@ -3767,6 +3770,142 @@ Safe paragraph.
             window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task RichMarkdownFileLinkWithLineSuffixDefaultOpenResolvesWorkspacePath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            const string target = "Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs:552";
+            fakeSession.UpdateTailMarkdownText($"Open [bridge]({target}) through the rich owner.");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                WorkspacePath = "/workspace/repo",
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var richOwner = Assert.Single(window.GetVisualDescendants()
+                .OfType<SelectableRichProseText>()
+                .Where(block => IsEffectivelyVisible(block)
+                    && NormalizeNewlines(ReadSelectableText(block))?.Contains("bridge", StringComparison.Ordinal) == true));
+            var ownerText = NormalizeNewlines(ReadSelectableText(richOwner))!;
+            var linkPoint = await GetNativeTextPositionPointAsync(window, richOwner, ownerText.IndexOf("bridge", StringComparison.Ordinal), "bridge".Length);
+
+            CtrlClick(window, linkPoint);
+            await WaitUntilAsync(() => defaultOpens.Count == 1, TimeSpan.FromSeconds(2));
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.File, defaultOpen.Kind);
+            Assert.Equal("/workspace/repo/Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs", defaultOpen.Target);
+            Assert.Equal(target, defaultOpen.DisplayContext);
+            Assert.Equal("MarkdownLink", defaultOpen.SourceSurface);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [Trait("Risk", "ControlRichSurface")]
+    [InlineData("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3", null, "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md")]
+    [InlineData("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3C4", null, "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md")]
+    [InlineData("docs/AGENTS.md#L3-L10", "/workspace/repo", "/workspace/repo/docs/AGENTS.md")]
+    [InlineData("file:///tmp/AGENTS.md#L3", null, "file:///tmp/AGENTS.md")]
+    [InlineData("https://example.test/AGENTS.md#L3", null, "https://example.test/AGENTS.md#L3")]
+    public void DefaultFileOpenNormalizationHandlesOnlySafeLocalLineFragments(string target, string? workspacePath, string expectedTarget)
+    {
+        var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, target)
+        {
+            SourceSurface = "MarkdownLink",
+            DisplayContext = target,
+        };
+
+        var defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(request, workspacePath);
+
+        Assert.Equal(expectedTarget, defaultOpenRequest.Target);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task WindowsMarkdownFileLinkWithLineFragmentDefaultOpenUsesFilePathOnly()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string target = "C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md#L3";
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, "AGENTS.md line 3")
+            {
+                SourceSurface = "MarkdownLink",
+                DisplayContext = target,
+            };
+            var control = new OpenCodeControl();
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, "msg-windows-file-fragment");
+
+            var defaultOpen = Assert.Single(defaultOpens);
+            Assert.Equal(OpenCodeExternalOpenKind.File, defaultOpen.Kind);
+            Assert.Equal("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md", defaultOpen.Target);
+            Assert.Equal(target, defaultOpen.DisplayContext);
+            Assert.Equal("MarkdownLink", defaultOpen.SourceSurface);
+
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostOpenRoutesReceiveRawMarkdownFileLineSuffixAndSuppressDefaultOpen()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string target = "Assets/Scripts/GameObjectBridge/OrbitalMissionRuntimeBridge.Presentation.cs:552:17";
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, target, "bridge")
+            {
+                SourceSurface = "MarkdownLink",
+                DisplayContext = target,
+            };
+
+            var eventControl = new OpenCodeControl { WorkspacePath = "/workspace/repo" };
+            var eventDefaultOpens = CaptureDefaultExternalOpens(eventControl);
+            var eventRequests = new List<OpenCodeExternalOpenRequest>();
+            eventControl.ExternalOpenRequested += (_, args) => eventRequests.Add(args.Request);
+            await InvokeNonPublicTaskHandlerAsync(eventControl, "OpenExternalRequestAsync", request, "msg-event");
+
+            Assert.Equal(target, Assert.Single(eventRequests).Target);
+            Assert.Empty(eventDefaultOpens);
+
+            var hostBridge = new CountingPendingHostBridge();
+            var hostControl = new OpenCodeControl
+            {
+                WorkspacePath = "/workspace/repo",
+                HostBridge = hostBridge,
+            };
+            var hostDefaultOpens = CaptureDefaultExternalOpens(hostControl);
+            await InvokeNonPublicTaskHandlerAsync(hostControl, "OpenExternalRequestAsync", request, "msg-host");
+
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal(target, hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Empty(hostDefaultOpens);
+
+            await eventControl.ResetAsync();
+            await hostControl.ResetAsync();
             return true;
         }, CancellationToken.None);
     }

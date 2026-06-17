@@ -425,6 +425,79 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslPackageOnlyRetriesTransientGithubBuildFailure()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var output = Path.Combine(root, "app output");
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            TransientBuildFailuresBeforeSuccess = 1,
+        };
+        InstallProgramTestHooks(fakeRunner);
+        try
+        {
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    output,
+                    "--repo-root",
+                    repo.Root,
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-build-distro",
+                    "Ubuntu",
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(2, fakeRunner.BuildCommandCount);
+        Assert.Equal(1, fakeRunner.BuildCopyCount);
+        Assert.True(File.Exists(Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
+    }
+
+    [Fact]
+    public async Task ManagedWslPackageOnlyFailsAfterTransientGithubBuildRetryBudget()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            TransientBuildFailuresBeforeSuccess = int.MaxValue,
+        };
+        InstallProgramTestHooks(fakeRunner);
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+                [
+                    "--target-dir",
+                    Path.Combine(root, "app"),
+                    "--repo-root",
+                    repo.Root,
+                    "--managed-wsl-package-only",
+                    "--managed-wsl-build-distro",
+                    "Ubuntu",
+                ]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(3, fakeRunner.BuildCommandCount);
+        Assert.Equal(0, fakeRunner.BuildCopyCount);
+        Assert.Contains("failed after retrying transient package/network failures", error.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlyRunsWslTextProbesWithAllowedHostEnvironment()
     {
         using var repo = FakeSidecarEnsureRepo.Create(root);
@@ -1565,6 +1638,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         public int BuildCopyCount { get; private set; }
 
+        public int TransientBuildFailuresBeforeSuccess { get; init; }
+
         public Task<ProcessResult> RunAsync(ProcessRequest request)
         {
             Requests.Add(request);
@@ -1657,6 +1732,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             if (script.Contains("run build", StringComparison.Ordinal))
             {
                 BuildCommandCount++;
+                if (BuildCommandCount <= TransientBuildFailuresBeforeSuccess)
+                {
+                    return new ProcessResult(1, string.Empty, "error GET https://api.github.com/repos/anomalyco/ghostty-web/tarball/main - 504\nerror ghostty-web@github:anomalyco/ghostty-web#main failed to resolve\n");
+                }
+
                 if (!BuildScriptPrependsResolvedBunDirectoryToPath(script))
                 {
                     return new ProcessResult(127, string.Empty, "/usr/bin/bash: line 1: bun: command not found\n");

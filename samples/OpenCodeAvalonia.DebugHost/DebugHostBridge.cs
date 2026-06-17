@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.DebugHost;
@@ -13,6 +13,8 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
     private readonly Action<DebugHostDebugLogEntry>? _structuredLog;
     private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? _openExternalAsync;
     private readonly Func<OpenCodeExternalOpenRequest, bool>? _suppressDefaultShellOpen;
+    private readonly Func<string?>? _defaultOpenWorkspacePathProvider;
+    private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task> _defaultExternalOpenAsync;
 
     public DebugHostBridge(
         Func<Window?> ownerProvider,
@@ -24,6 +26,7 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
         _log = log;
         _openExternalAsync = openExternalAsync;
         _suppressDefaultShellOpen = suppressDefaultShellOpen;
+        _defaultExternalOpenAsync = OpenCodeDefaultExternalOpenLauncher.OpenAsync;
     }
 
     internal DebugHostBridge(
@@ -31,10 +34,17 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
         Action<string> log,
         Action<DebugHostDebugLogEntry> structuredLog,
         Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null,
-        Func<OpenCodeExternalOpenRequest, bool>? suppressDefaultShellOpen = null)
-        : this(ownerProvider, log, openExternalAsync, suppressDefaultShellOpen)
+        Func<OpenCodeExternalOpenRequest, bool>? suppressDefaultShellOpen = null,
+        Func<string?>? defaultOpenWorkspacePathProvider = null,
+        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? defaultExternalOpenAsync = null)
     {
+        _ownerProvider = ownerProvider;
+        _log = log;
         _structuredLog = structuredLog;
+        _openExternalAsync = openExternalAsync;
+        _suppressDefaultShellOpen = suppressDefaultShellOpen;
+        _defaultOpenWorkspacePathProvider = defaultOpenWorkspacePathProvider;
+        _defaultExternalOpenAsync = defaultExternalOpenAsync ?? OpenCodeDefaultExternalOpenLauncher.OpenAsync;
     }
 
     public async Task<OpenCodeApprovalDecision> RequestApprovalAsync(
@@ -77,11 +87,15 @@ public sealed class DebugHostBridge : IOpenCodeHostBridge
             return;
         }
 
-        Process.Start(new ProcessStartInfo
+        var defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(
+            request,
+            _defaultOpenWorkspacePathProvider?.Invoke());
+        if (!OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(defaultOpenRequest))
         {
-            FileName = request.Target,
-            UseShellExecute = true,
-        });
+            return;
+        }
+
+        await _defaultExternalOpenAsync(defaultOpenRequest, cancellationToken).ConfigureAwait(false);
     }
 
     private void Log(DebugHostDebugLogEntry entry)

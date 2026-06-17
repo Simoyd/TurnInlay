@@ -715,6 +715,12 @@ public partial class OpenCodeControl
             return;
         }
 
+        if (e.Key == Key.T && e.KeyModifiers == KeyModifiers.Control && TryCycleComposerVariant())
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.J && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.Handled = true;
@@ -744,6 +750,36 @@ public partial class OpenCodeControl
         }
 
         RunUiAction(SubmitComposerDraftAsync);
+    }
+
+    private bool TryCycleComposerVariant()
+    {
+        if (_composerSuggestions.Count > 0 || !AllowsOperatorInput || !_viewModel.ShowVariantPicker)
+        {
+            return false;
+        }
+
+        var items = _viewModel.AvailableVariantItems;
+        if (items.Count < 2)
+        {
+            return false;
+        }
+
+        var selectedItem = _viewModel.SelectedVariantItem;
+        var selectedIndex = selectedItem is null ? -1 : items.IndexOf(selectedItem);
+        if (selectedIndex < 0)
+        {
+            selectedIndex = 0;
+        }
+
+        var nextItem = items[(selectedIndex + 1) % items.Count];
+        if (string.Equals(nextItem.Variant, _viewModel.SelectedVariant, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        RunUiAction(() => SetVariantAsync(nextItem.Variant));
+        return true;
     }
 
     private void OnComposerKeyDownAfterTextBox(object? sender, KeyEventArgs e)

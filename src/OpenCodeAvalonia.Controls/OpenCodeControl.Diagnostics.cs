@@ -115,7 +115,7 @@ public partial class OpenCodeControl
 
         Dispatcher.UIThread.Post(
             () => RecordControlPresentationDiagnosticEvent("render-priority", scope),
-            DispatcherPriority.Render);
+            IsTranscriptOnlyStreamingSync(scope) ? DispatcherPriority.Background : DispatcherPriority.Render);
     }
 
     private void RecordControlPresentationDiagnosticEvent(string phase, OpenCodeControlSyncScope? scope = null)

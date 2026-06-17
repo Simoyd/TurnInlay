@@ -105,7 +105,8 @@ public partial class MainWindow : Window
             () => this,
             AppendDebugEntry,
             AppendDebugEntry,
-            suppressDefaultShellOpen: request => ShouldSuppressDefaultShellOpenForManagedWsl(ControlSurface.RuntimeConfiguration, request));
+            suppressDefaultShellOpen: request => ShouldSuppressDefaultShellOpenForManagedWsl(ControlSurface.RuntimeConfiguration, request),
+            defaultOpenWorkspacePathProvider: ResolveDefaultOpenWorkspacePath);
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
 
@@ -141,6 +142,16 @@ public partial class MainWindow : Window
     {
         return configuration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
             && request.Kind == OpenCodeExternalOpenKind.File;
+    }
+
+    private string? ResolveDefaultOpenWorkspacePath()
+    {
+        if (!string.IsNullOrWhiteSpace(ControlSurface.RuntimeConfiguration?.WorkspacePath))
+        {
+            return ControlSurface.RuntimeConfiguration.WorkspacePath;
+        }
+
+        return string.IsNullOrWhiteSpace(WorkspacePath) ? null : WorkspacePath;
     }
 
     public IReadOnlyList<string> DebugLogEntries => _debugEntries;

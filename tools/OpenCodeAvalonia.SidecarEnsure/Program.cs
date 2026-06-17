@@ -28,6 +28,7 @@ internal static class Program
     private const int WslSourceExportTimeoutSeconds = 180;
     private const int WslBuildTimeoutSeconds = 1200;
     private const int WslValidationTimeoutSeconds = 60;
+    private const int ManagedWslBuildTransientRetryCount = 2;
 
     private static readonly HashSet<string> WindowsBuildWorkspaceExcludedNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -559,12 +560,11 @@ internal static class Program
             ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--frozen-lockfile", "--ignore-scripts"],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "Bun dependency install failed inside the managed WSL build workspace.").ConfigureAwait(false);
-        await InvokeWslAsync(
+        await InvokeManagedWslBuildWithTransientRetryAsync(
             wslPath,
             selectedDistro,
             ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
-            TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
-            "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
+            TimeSpan.FromSeconds(WslBuildTimeoutSeconds)).ConfigureAwait(false);
 
         var builtVersion = await InvokeWslTextAsync(
             wslPath,
@@ -598,6 +598,51 @@ internal static class Program
         Directory.CreateDirectory(cacheRoot);
         File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
         WriteStep($"Wrote managed WSL dev sidecar stamp: {stampPath}");
+    }
+
+    private static async Task InvokeManagedWslBuildWithTransientRetryAsync(
+        string wslPath,
+        string selectedDistro,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout)
+    {
+        ToolFailureException? firstTransientFailure = null;
+        for (var attempt = 0; attempt <= ManagedWslBuildTransientRetryCount; attempt++)
+        {
+            try
+            {
+                await InvokeWslAsync(
+                    wslPath,
+                    selectedDistro,
+                    arguments,
+                    timeout,
+                    "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
+                return;
+            }
+            catch (ToolFailureException exception) when (IsTransientManagedWslBuildFailure(exception.Message) && attempt < ManagedWslBuildTransientRetryCount)
+            {
+                firstTransientFailure ??= exception;
+                WriteStep($"OpenCode managed WSL sidecar build hit a transient package/network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
+            }
+            catch (ToolFailureException exception) when (firstTransientFailure is not null)
+            {
+                throw new ToolFailureException(
+                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package/network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
+                    exception);
+            }
+        }
+    }
+
+    private static bool IsTransientManagedWslBuildFailure(string message)
+    {
+        return (message.Contains("github.com", StringComparison.OrdinalIgnoreCase) && message.Contains("failed to resolve", StringComparison.OrdinalIgnoreCase))
+            || message.Contains(" 500", StringComparison.OrdinalIgnoreCase)
+            || message.Contains(" 502", StringComparison.OrdinalIgnoreCase)
+            || message.Contains(" 503", StringComparison.OrdinalIgnoreCase)
+            || message.Contains(" 504", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("ETIMEDOUT", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("ECONNRESET", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("network", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<IReadOnlyList<WslDistroInfo>> ListWslDistrosAsync(string wslPath)
