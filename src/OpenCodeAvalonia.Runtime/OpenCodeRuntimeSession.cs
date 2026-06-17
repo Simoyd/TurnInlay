@@ -235,6 +235,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private readonly record struct RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind Kind, string SessionId, string RequestId);
 
+    private readonly record struct RuntimeQueuedRefreshDiagnosticSnapshot(
+        bool IsChildOperatorRepairQueued,
+        string Source,
+        RuntimeRefreshPlan Plan,
+        int CoalescedCount);
+
     private sealed record PendingApprovalLoadResult(
         OpenCodeApprovalRequest? Active,
         IReadOnlyList<OpenCodeApprovalRequest> Requests);
@@ -638,6 +644,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         int historyLimit = 80)
     {
         historyLimit = Math.Clamp(historyLimit, 0, 300);
+        var queuedRefreshSnapshot = CapturePermissionDebugQueuedRefreshSnapshot();
         lock (_diagnosticSync)
         {
             var relevantEvents = _diagnosticEvents
@@ -679,7 +686,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     && entry.SessionMatched == false)
                 .ToArray();
             var safeTaskProjection = CreatePermissionDebugSafeTaskProjection(targetSessionId);
-            var childOperatorRepairProjection = CreatePermissionDebugChildOperatorRepairProjection(refreshSummaries);
+            var childOperatorRepairProjection = CreatePermissionDebugChildOperatorRepairProjection(refreshSummaries, queuedRefreshSnapshot);
 
             return new OpenCodeRuntimePermissionDebugProjection(
                 relevantEvents.Length,
@@ -800,23 +807,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     }
 
     private OpenCodeRuntimePermissionDebugChildOperatorRepairProjection CreatePermissionDebugChildOperatorRepairProjection(
-        IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> refreshSummaries)
+        IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> refreshSummaries,
+        RuntimeQueuedRefreshDiagnosticSnapshot queuedRefreshSnapshot)
     {
-        lock (_refreshSync)
+        if (queuedRefreshSnapshot.IsChildOperatorRepairQueued)
         {
-            if (_refreshQueued != 0
-                && (string.Equals(_diagnosticQueuedRefreshSource, "sse-child-operator-event", StringComparison.Ordinal)
-                    || _queuedRefreshPlan.Kind == RuntimeRefreshPlanKind.ChildOperatorRepair))
-            {
-                return new OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
-                    _diagnosticQueuedRefreshCoalescedCount > 0 ? "coalesced" : "queued",
-                    NormalizeDiagnosticRefreshSource(_diagnosticQueuedRefreshSource),
-                    _queuedRefreshPlan.Kind.ToString(),
-                    FormatRefreshRoutes(_queuedRefreshPlan.Routes),
-                    "queued",
-                    _queuedRefreshPlan.Routes.HasFlag(RuntimeRefreshRoute.Children),
-                    _diagnosticQueuedRefreshCoalescedCount);
-            }
+            return new OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
+                queuedRefreshSnapshot.CoalescedCount > 0 ? "coalesced" : "queued",
+                NormalizeDiagnosticRefreshSource(queuedRefreshSnapshot.Source),
+                queuedRefreshSnapshot.Plan.Kind.ToString(),
+                FormatRefreshRoutes(queuedRefreshSnapshot.Plan.Routes),
+                "queued",
+                queuedRefreshSnapshot.Plan.Routes.HasFlag(RuntimeRefreshRoute.Children),
+                queuedRefreshSnapshot.CoalescedCount);
         }
 
         var latestRepair = refreshSummaries
@@ -842,6 +845,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             latestRepair.Status,
             latestRepair.SelectedRoutes.Contains("children", StringComparison.Ordinal),
             0);
+    }
+
+    private RuntimeQueuedRefreshDiagnosticSnapshot CapturePermissionDebugQueuedRefreshSnapshot()
+    {
+        lock (_refreshSync)
+        {
+            var isChildOperatorRepairQueued = _refreshQueued != 0
+                && (string.Equals(_diagnosticQueuedRefreshSource, "sse-child-operator-event", StringComparison.Ordinal)
+                    || _queuedRefreshPlan.Kind == RuntimeRefreshPlanKind.ChildOperatorRepair);
+            return new RuntimeQueuedRefreshDiagnosticSnapshot(
+                isChildOperatorRepairQueued,
+                _diagnosticQueuedRefreshSource,
+                _queuedRefreshPlan,
+                _diagnosticQueuedRefreshCoalescedCount);
+        }
     }
 
     private static IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> CountIds(IEnumerable<string?> ids, bool onlyDuplicates)

@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implemented source fix; validation in progress.
+- Phase: review blockers fixed; focused runtime and hygiene validation passed for follow-up.
 - Last updated: 2026-06-17.
 - Current confidence: high that H1 was the live failure: multi-row child permission ambiguity in runtime routed selection.
-- Next action: run final hygiene/fast validation and hand off the task branch without push/merge/cleanup.
+- Next action: coordinator review and handoff commit; no push/merge/cleanup/protected-root work in this follow-up.
 - Branch/worktree: `ai/child-operator-fanout` in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-child-operator-fanout`.
 - Push status: do not push, merge, cleanup, or touch protected root per current implementation request.
 
@@ -18,6 +18,7 @@
 - Extended `opencode-permission-debug.v2`/runtime projection with bounded redacted fields: selected-target containment, latest relevant route apply status, target-session request/id counts, duplicate request/session id counts, runtime target safe-task candidate/rejection counts, and child-operator repair route state.
 - Updated Zellij classification so selected-target containment is not treated as rejection, discarded operator-state apply status reports `apply-discarded`, and runtime safe-task rejection reasons can produce specific `safe-route-rejected:<reason>` classifications.
 - Updated `docs/architecture/current-state.md` and `docs/reference/control-contract.md` for the routed-selection behavior and debug payload field additions.
+- Follow-up review-blocker fix: permission-debug export now snapshots queued child-operator repair state under `_refreshSync` before taking `_diagnosticSync`, then builds the bounded debug projection without taking `_refreshSync` inside the diagnostic lock. This removes the `_diagnosticSync` -> `_refreshSync` half of the inversion while preserving queued/coalesced/completed repair projection semantics.
 
 ## Goal
 
@@ -298,6 +299,9 @@ Run a changed-file conflict-marker scan.
 - [x] Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - [x] Validation passed: `git diff --check`.
 - [x] Validation passed: changed-file conflict-marker scan.
+- [x] Follow-up review blocker fixed: permission-debug export no longer acquires `_refreshSync` while holding `_diagnosticSync`.
+- [x] Follow-up validation passed: focused runtime `RoutedPending|ChildOperator|PermissionDebugProjection` filter after the lock-order fix.
+- [x] Follow-up validation passed: `git diff --check` and changed-file conflict-marker scan after the lock-order/status-header edits.
 
 ## Manual Blocker And Bypass Ledger
 
