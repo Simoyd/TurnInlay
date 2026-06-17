@@ -31,40 +31,6 @@ Preview artifacts are not signed. Package checksums are for accidental corruptio
 Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace and cross-workspace shared leasing for compatible built-in sessions, explicit markdown/rendering support, the baseline black-box control path, a polished one-control debug host, layout-aware transcript bottom-follow proof, and an early Zellij-style sample host with sample-owned dynamic pane add/close controls for layout testing are already landed.
 The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and follow-up sample refinement are before-RC or stronger-release-claim work, not prerequisites for a local/manual alpha preview package.
 
-### Not claimed yet
-
-- RC readiness.
-- Stable API or `1.0` compatibility.
-- Signed or certified artifacts.
-- Installer, MSIX/MSI, updater, attestation, or SBOM.
-- CI-backed release quality unless a specific release record says otherwise.
-- Complete multi-RID sidecar distribution or validation.
-- Package-managed sidecar acquisition for downstream hosts.
-- Provider/account/OAuth/settings UX ownership.
-- Formal accessibility validation.
-- Production support posture.
-
-## Quick Start
-
-```bash
-dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
-```
-
-From Windows PowerShell, when running the WSL checkout through its UNC path:
-
-```powershell
-& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
-```
-
-`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`.
-
-Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
-
-Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
-
-Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
-
 ## Why This Exists
 
 AI-assisted development capability increasingly becomes part of a company's internal toolchain and workflow stack, not just another standalone app.
@@ -79,7 +45,20 @@ For some teams, a finished vendor product is the right tradeoff. For others, it 
 
 If OpenCode-backed capability needs to live inside your own engineering stack, the framework layer matters.
 
-OpenCodeAvalonia exists for teams that want reusable infrastructure, stable seams, and host-owned control over workflow, policy, UX, and future tooling choices.
+OpenCodeAvalonia exists for teams that want reusable infrastructure, stable seams (not yet), and host-owned control over workflow, policy, UX, and future tooling choices.
+
+## Not claimed yet
+
+- RC readiness.
+- Stable API or `1.0` compatibility.
+- Signed or certified artifacts.
+- Installer, MSIX/MSI, updater, attestation, or SBOM.
+- CI-backed release quality unless a specific release record says otherwise.
+- Complete multi-RID sidecar distribution or validation.
+- Package-managed sidecar acquisition for downstream hosts.
+- Provider/account/OAuth/settings UX ownership.
+- Formal accessibility validation.
+- Production support posture.
 
 ## Why Avalonia
 
@@ -157,6 +136,27 @@ The first landed starter is `samples/OpenCodeAvalonia.DebugHost`, a focused debu
 The richer public sample-host direction is represented by `samples/OpenCodeAvalonia.ZellijSampleHost`, an early Zellij-style shell proof around host-owned tabs, panes, workspace paths, and real `OpenCodeControl` instances. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
+
+## Quick Start
+
+```bash
+dotnet build OpenCodeAvalonia.sln
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
+```
+
+From Windows PowerShell, when running the WSL checkout through its UNC path:
+
+```powershell
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
+```
+
+`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`.
+
+Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
+
+Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
+
+Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
 ## Current Implementation State
 
