@@ -58,6 +58,24 @@ public sealed record OpenCodePermissionDebugInfoRefreshSummary(
     double? DurationMs,
     int? PermissionRouteItemCount = null);
 
+public sealed record OpenCodePermissionDebugInfoIdCount(string Id, int Count);
+
+public sealed record OpenCodePermissionDebugInfoSafeTaskSnapshot(
+    string? TargetSessionId,
+    int CandidateCount,
+    int SafeCandidateCount,
+    int SelectedSafeTaskCount,
+    IReadOnlyList<OpenCodePermissionDebugInfoIdCount>? RejectionReasonCounts = null);
+
+public sealed record OpenCodePermissionDebugInfoChildOperatorRepairSnapshot(
+    string State,
+    string? LatestSource = null,
+    string? LatestRoutePlan = null,
+    string? LatestSelectedRoutes = null,
+    string? LatestStatus = null,
+    bool LatestSelectedRoutesIncludedChildren = false,
+    int LatestCoalescedCount = 0);
+
 public sealed record OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
     bool Available,
     string? UnavailableReason = null,
@@ -72,6 +90,14 @@ public sealed record OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
     int? PermissionRouteTargetPresenceCount = null,
     int? PermissionRouteRequestCount = null,
     int? RoutedSelectedRequestCount = null,
+    bool? RoutedSelectedContainedTarget = null,
+    string? LatestPermissionRouteApplyStatus = null,
+    int? TargetSessionRequestCount = null,
+    IReadOnlyList<OpenCodePermissionDebugInfoIdCount>? TargetSessionRequestIdCounts = null,
+    IReadOnlyList<OpenCodePermissionDebugInfoIdCount>? DuplicateRequestIdCounts = null,
+    IReadOnlyList<OpenCodePermissionDebugInfoIdCount>? DuplicateSessionIdCounts = null,
+    OpenCodePermissionDebugInfoSafeTaskSnapshot? TargetSafeTask = null,
+    OpenCodePermissionDebugInfoChildOperatorRepairSnapshot? ChildOperatorRepair = null,
     IReadOnlyList<OpenCodePermissionDebugInfoRefreshSummary>? RecentRefreshes = null);
 
 public sealed record OpenCodePermissionDebugInfoHostSnapshot(

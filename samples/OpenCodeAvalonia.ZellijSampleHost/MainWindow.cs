@@ -8497,10 +8497,26 @@ public sealed class MainWindow : Window
         }
 
         var routedApprovalIds = parentSource.RoutedPendingApprovalIds ?? Array.Empty<string>();
+        if (eventRefreshStatus.RoutedSelectedContainedTarget == true
+            && !routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal))
+        {
+            return "routed-selected-but-ui-suppressed";
+        }
+
         if (eventRefreshStatus.PermissionRouteContainedTarget == true
             && !routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal))
         {
-            return "safe-route-rejected";
+            if (string.Equals(eventRefreshStatus.LatestPermissionRouteApplyStatus, "discarded:operator-state-revision", StringComparison.Ordinal))
+            {
+                return "apply-discarded";
+            }
+
+            var safeTaskReason = eventRefreshStatus.TargetSafeTask?.RejectionReasonCounts?
+                .Select(static reason => reason.Id)
+                .FirstOrDefault(static reason => !string.IsNullOrWhiteSpace(reason));
+            return string.IsNullOrWhiteSpace(safeTaskReason)
+                ? "safe-route-rejected"
+                : $"safe-route-rejected:{safeTaskReason}";
         }
 
         if (routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal)

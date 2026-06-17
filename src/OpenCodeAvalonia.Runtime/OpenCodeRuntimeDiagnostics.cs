@@ -22,7 +22,33 @@ internal sealed record OpenCodeRuntimePermissionDebugProjection(
     int? PermissionRouteTargetPresenceCount,
     int? PermissionRouteRequestCount,
     int? RoutedSelectedRequestCount,
+    bool? RoutedSelectedContainedTarget,
+    string? LatestPermissionRouteApplyStatus,
+    int? TargetSessionRequestCount,
+    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> TargetSessionRequestIdCounts,
+    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> DuplicateRequestIdCounts,
+    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> DuplicateSessionIdCounts,
+    OpenCodeRuntimePermissionDebugSafeTaskProjection TargetSafeTask,
+    OpenCodeRuntimePermissionDebugChildOperatorRepairProjection ChildOperatorRepair,
     IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> RecentRefreshes);
+
+internal sealed record OpenCodeRuntimePermissionDebugIdCount(string Id, int Count);
+
+internal sealed record OpenCodeRuntimePermissionDebugSafeTaskProjection(
+    string? TargetSessionId,
+    int CandidateCount,
+    int SafeCandidateCount,
+    int SelectedSafeTaskCount,
+    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> RejectionReasonCounts);
+
+internal sealed record OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
+    string State,
+    string? LatestSource,
+    string? LatestRoutePlan,
+    string? LatestSelectedRoutes,
+    string? LatestStatus,
+    bool LatestSelectedRoutesIncludedChildren,
+    int LatestCoalescedCount);
 
 internal sealed record OpenCodeRuntimePermissionDebugRefreshProjection(
     string Source,

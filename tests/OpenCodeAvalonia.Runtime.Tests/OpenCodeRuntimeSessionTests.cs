@@ -1957,6 +1957,96 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RoutedPendingApprovalSelectsUniqueRequestsForSafeChildSessionWithMultipleRows()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-multiple-approvals";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-multiple-approvals", "call-child-multiple-approvals", childSessionId, session.SessionId)]);
+        server.SetPermissions(childSessionId,
+        [
+            server.CreateApproval("perm-child-first", "edit", "call-child-first", "msg-child-first", sessionId: childSessionId),
+            server.CreateApproval("perm-child-first", "edit", "call-child-first-duplicate", "msg-child-first-duplicate", sessionId: childSessionId),
+            server.CreateApproval("perm-child-second", "edit", "call-child-second", "msg-child-second", sessionId: childSessionId),
+        ]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        var first = routed.RoutedPendingApproval;
+        Assert.NotNull(first);
+        Assert.Equal("perm-child-first", first.RequestId);
+        var projection = session.ExportPermissionDebugProjection("perm-child-first", childSessionId);
+        Assert.True(projection.PermissionRouteContainedTarget);
+        Assert.True(projection.RoutedSelectedContainedTarget);
+        Assert.Equal("applied", projection.LatestPermissionRouteApplyStatus);
+        Assert.Equal(3, projection.TargetSessionRequestCount);
+        Assert.Equal(2, projection.RoutedSelectedRequestCount);
+        Assert.Contains(projection.TargetSessionRequestIdCounts, count => count.Id == "perm-child-first" && count.Count == 2);
+        Assert.Contains(projection.DuplicateRequestIdCounts, count => count.Id == "perm-child-first" && count.Count == 2);
+        Assert.Contains(projection.DuplicateSessionIdCounts, count => count.Id == childSessionId && count.Count == 3);
+        Assert.Equal(1, projection.TargetSafeTask.SelectedSafeTaskCount);
+
+        await routed.RespondToRoutedApprovalAsync(first!, new OpenCodeApprovalDecision("perm-child-first", OpenCodeApprovalReply.Once));
+
+        Assert.Equal(1, server.PermissionReplyCount);
+        Assert.Equal("perm-child-second", routed.RoutedPendingApproval?.RequestId);
+    }
+
+    [Fact]
+    public async Task RoutedPendingApprovalAllowsChildPermissionToolAndMessageIdsToDifferFromParentTaskIds()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-mismatched-permission-origin";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-parent-task-origin", "call-parent-task-origin", childSessionId, session.SessionId)]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-mismatched-origin", "edit", "call-child-internal-origin", "msg-child-internal-origin", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Equal("perm-child-mismatched-origin", routed.RoutedPendingApproval?.RequestId);
+        var projection = session.ExportPermissionDebugProjection("perm-child-mismatched-origin", childSessionId);
+        Assert.True(projection.PermissionRouteContainedTarget);
+        Assert.True(projection.RoutedSelectedContainedTarget);
+        Assert.Empty(projection.TargetSafeTask.RejectionReasonCounts);
+    }
+
+    [Fact]
+    public async Task RoutedPendingApprovalFailsClosedAndDiagnosesDuplicateActiveChildSessionTasks()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-duplicate-active";
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateTaskMessage("msg-task-duplicate-active-a", "call-child-duplicate-active-a", childSessionId, session.SessionId),
+            server.CreateTaskMessage("msg-task-duplicate-active-b", "call-child-duplicate-active-b", childSessionId, session.SessionId),
+        ]);
+        server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-duplicate-active", "edit", "call-child-duplicate-active", "msg-child-duplicate-active", sessionId: childSessionId)]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.Null(routed.RoutedPendingApproval);
+        var projection = session.ExportPermissionDebugProjection("perm-child-duplicate-active", childSessionId);
+        Assert.True(projection.PermissionRouteContainedTarget);
+        Assert.False(projection.RoutedSelectedContainedTarget);
+        Assert.Equal(2, projection.TargetSafeTask.SafeCandidateCount);
+        Assert.Equal(0, projection.TargetSafeTask.SelectedSafeTaskCount);
+        Assert.Contains(projection.TargetSafeTask.RejectionReasonCounts, count => count.Id == "duplicate-child-session" && count.Count == 1);
+    }
+
+    [Fact]
     public async Task RoutedPendingPropertiesExposeOnlyChildPendingWhileActivePendingStaysDirect()
     {
         using var server = new FakeOpenCodeServer();
@@ -2796,6 +2886,9 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(projection.ChildOperatorEventObserved);
         Assert.False(projection.PermissionRouteObserved);
         Assert.Null(projection.PermissionRouteContainedTarget);
+        Assert.Null(projection.RoutedSelectedContainedTarget);
+        Assert.Equal("none", projection.ChildOperatorRepair.State);
+        Assert.DoesNotContain("SECRET_RAW_PERMISSION_PAYLOAD", JsonSerializer.Serialize(projection), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2815,6 +2908,10 @@ public sealed class OpenCodeRuntimeSessionTests
         var crossPaired = session.ExportPermissionDebugProjection(targetRequestId, otherSessionId);
         Assert.True(matched.PermissionRouteObserved);
         Assert.True(matched.PermissionRouteContainedTarget);
+        Assert.False(matched.RoutedSelectedContainedTarget);
+        Assert.Equal("applied", matched.LatestPermissionRouteApplyStatus);
+        Assert.Equal(1, matched.TargetSessionRequestCount);
+        Assert.Contains(matched.TargetSessionRequestIdCounts, count => count.Id == targetRequestId && count.Count == 1);
         Assert.True(matched.PermissionRouteTargetPresenceCount >= 1);
         Assert.True(crossPaired.PermissionRouteObserved);
         Assert.False(crossPaired.PermissionRouteContainedTarget);

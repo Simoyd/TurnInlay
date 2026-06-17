@@ -55,6 +55,34 @@ public partial class OpenCodeControl
             PermissionRouteTargetPresenceCount: projection.PermissionRouteTargetPresenceCount,
             PermissionRouteRequestCount: projection.PermissionRouteRequestCount,
             RoutedSelectedRequestCount: projection.RoutedSelectedRequestCount,
+            RoutedSelectedContainedTarget: projection.RoutedSelectedContainedTarget,
+            LatestPermissionRouteApplyStatus: projection.LatestPermissionRouteApplyStatus,
+            TargetSessionRequestCount: projection.TargetSessionRequestCount,
+            TargetSessionRequestIdCounts: projection.TargetSessionRequestIdCounts
+                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
+                .ToArray(),
+            DuplicateRequestIdCounts: projection.DuplicateRequestIdCounts
+                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
+                .ToArray(),
+            DuplicateSessionIdCounts: projection.DuplicateSessionIdCounts
+                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
+                .ToArray(),
+            TargetSafeTask: new OpenCodePermissionDebugInfoSafeTaskSnapshot(
+                projection.TargetSafeTask.TargetSessionId,
+                projection.TargetSafeTask.CandidateCount,
+                projection.TargetSafeTask.SafeCandidateCount,
+                projection.TargetSafeTask.SelectedSafeTaskCount,
+                projection.TargetSafeTask.RejectionReasonCounts
+                    .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
+                    .ToArray()),
+            ChildOperatorRepair: new OpenCodePermissionDebugInfoChildOperatorRepairSnapshot(
+                projection.ChildOperatorRepair.State,
+                projection.ChildOperatorRepair.LatestSource,
+                projection.ChildOperatorRepair.LatestRoutePlan,
+                projection.ChildOperatorRepair.LatestSelectedRoutes,
+                projection.ChildOperatorRepair.LatestStatus,
+                projection.ChildOperatorRepair.LatestSelectedRoutesIncludedChildren,
+                projection.ChildOperatorRepair.LatestCoalescedCount),
             RecentRefreshes: projection.RecentRefreshes
                 .Select(static refresh => new OpenCodePermissionDebugInfoRefreshSummary(
                     refresh.Source,

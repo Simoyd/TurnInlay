@@ -662,15 +662,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 .Where(route => ContainsPermissionRouteTarget(route.RequestTargets, targetRequestId, targetSessionId))
                 .ToArray();
             var latestPermissionRoute = routeDiagnostics.LastOrDefault();
+            var latestRelevantPermissionRoute = matchingRouteDiagnostics.LastOrDefault() ?? latestPermissionRoute;
             var latestPermissionRouteContainsTarget = latestPermissionRoute is null
                 ? (bool?)null
                 : ContainsPermissionRouteTarget(latestPermissionRoute.RequestTargets, targetRequestId, targetSessionId);
+            var latestRoutedSelectedContainsTarget = latestPermissionRoute is null
+                ? (bool?)null
+                : ContainsPermissionRouteTarget(latestPermissionRoute.RoutedSelectedTargets, targetRequestId, targetSessionId);
             var targetPresenceCount = matchingRouteDiagnostics.Length;
+            var targetSessionRequests = latestPermissionRoute?.RequestTargets
+                .Where(target => string.Equals(target.SessionId, targetSessionId, StringComparison.Ordinal))
+                .ToArray() ?? Array.Empty<OpenCodeRuntimePermissionRouteTarget>();
             var childOperatorEvents = relevantEvents
                 .Where(static entry => string.Equals(entry.Kind, "sse", StringComparison.Ordinal)
                     && string.Equals(entry.Action, "received", StringComparison.Ordinal)
                     && entry.SessionMatched == false)
                 .ToArray();
+            var safeTaskProjection = CreatePermissionDebugSafeTaskProjection(targetSessionId);
+            var childOperatorRepairProjection = CreatePermissionDebugChildOperatorRepairProjection(refreshSummaries);
 
             return new OpenCodeRuntimePermissionDebugProjection(
                 relevantEvents.Length,
@@ -686,9 +695,165 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 latestPermissionRouteContainsTarget,
                 routeDiagnostics.Length == 0 ? null : targetPresenceCount,
                 latestPermissionRoute?.RequestIds.Count,
-                latestPermissionRoute?.RoutedSelectedRequestIds.Count,
+                latestPermissionRoute?.RoutedSelectedTargets.Count,
+                latestRoutedSelectedContainsTarget,
+                latestRelevantPermissionRoute?.ApplyStatus,
+                latestPermissionRoute is null ? null : targetSessionRequests.Length,
+                CountIds(targetSessionRequests.Select(static target => target.RequestId), onlyDuplicates: false),
+                CountIds(latestPermissionRoute?.RequestTargets.Select(static target => target.RequestId) ?? Array.Empty<string>(), onlyDuplicates: true),
+                CountIds(latestPermissionRoute?.RequestTargets.Select(static target => target.SessionId) ?? Array.Empty<string>(), onlyDuplicates: true),
+                safeTaskProjection,
+                childOperatorRepairProjection,
                 refreshSummaries);
         }
+    }
+
+    private OpenCodeRuntimePermissionDebugSafeTaskProjection CreatePermissionDebugSafeTaskProjection(string targetSessionId)
+    {
+        if (string.IsNullOrWhiteSpace(targetSessionId))
+        {
+            return new OpenCodeRuntimePermissionDebugSafeTaskProjection(null, 0, 0, 0, [new OpenCodeRuntimePermissionDebugIdCount("target-session-id-missing", 1)]);
+        }
+
+        var target = targetSessionId.Trim();
+        var targetTasks = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions)
+            .Where(lifecycle => string.Equals(lifecycle.ChildSession.SessionId, target, StringComparison.Ordinal))
+            .Select(lifecycle => new OpenCodeSessionBoundTask(
+                new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                lifecycle.ChildSession,
+                lifecycle.Status,
+                null,
+                null,
+                null,
+                null,
+                lifecycle.Timestamp))
+            .ToArray();
+        var safeCandidateCount = targetTasks.Count(IsSafeActiveChildTask);
+        var selectedSafeTaskCount = GetSafeActiveChildTasksInOrder()
+            .Count(task => string.Equals(task.ChildSession.SessionId, target, StringComparison.Ordinal));
+        var reasons = new List<string>();
+        if (targetTasks.Length == 0)
+        {
+            reasons.Add("no-safe-task");
+        }
+
+        foreach (var task in targetTasks)
+        {
+            if (!task.IsActive)
+            {
+                reasons.Add("inactive");
+            }
+
+            if (task.IsFinished)
+            {
+                reasons.Add("terminal");
+            }
+
+            if (string.IsNullOrWhiteSpace(SessionId))
+            {
+                reasons.Add("parent-session-id-missing");
+            }
+
+            if (string.IsNullOrWhiteSpace(task.ChildSession.SessionId))
+            {
+                reasons.Add("child-session-id-missing");
+            }
+            else if (string.Equals(task.ChildSession.SessionId, SessionId, StringComparison.Ordinal))
+            {
+                reasons.Add("self-session");
+            }
+
+            if (!string.Equals(task.ParentSessionId, SessionId, StringComparison.Ordinal)
+                || !string.Equals(task.ChildSession.ParentSessionId, SessionId, StringComparison.Ordinal))
+            {
+                reasons.Add("cross-parent");
+            }
+
+            if (!string.Equals(task.ChildSession.SourceMessageId, task.SourceMessageId, StringComparison.Ordinal)
+                || !string.Equals(task.ChildSession.SourceToolCallId, task.ToolCallId, StringComparison.Ordinal))
+            {
+                reasons.Add("source-mismatch");
+            }
+        }
+
+        if (targetTasks.GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal).Any(static group => group.Count() > 1))
+        {
+            reasons.Add("ambiguous-task-key");
+        }
+
+        if (safeCandidateCount > 1 && selectedSafeTaskCount == 0)
+        {
+            reasons.Add("duplicate-child-session");
+        }
+
+        if (selectedSafeTaskCount == 0 && reasons.Count == 0)
+        {
+            reasons.Add("no-safe-task");
+        }
+
+        return new OpenCodeRuntimePermissionDebugSafeTaskProjection(
+            target,
+            targetTasks.Length,
+            safeCandidateCount,
+            selectedSafeTaskCount,
+            CountIds(reasons, onlyDuplicates: false));
+    }
+
+    private OpenCodeRuntimePermissionDebugChildOperatorRepairProjection CreatePermissionDebugChildOperatorRepairProjection(
+        IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> refreshSummaries)
+    {
+        lock (_refreshSync)
+        {
+            if (_refreshQueued != 0
+                && (string.Equals(_diagnosticQueuedRefreshSource, "sse-child-operator-event", StringComparison.Ordinal)
+                    || _queuedRefreshPlan.Kind == RuntimeRefreshPlanKind.ChildOperatorRepair))
+            {
+                return new OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
+                    _diagnosticQueuedRefreshCoalescedCount > 0 ? "coalesced" : "queued",
+                    NormalizeDiagnosticRefreshSource(_diagnosticQueuedRefreshSource),
+                    _queuedRefreshPlan.Kind.ToString(),
+                    FormatRefreshRoutes(_queuedRefreshPlan.Routes),
+                    "queued",
+                    _queuedRefreshPlan.Routes.HasFlag(RuntimeRefreshRoute.Children),
+                    _diagnosticQueuedRefreshCoalescedCount);
+            }
+        }
+
+        var latestRepair = refreshSummaries
+            .LastOrDefault(static refresh => string.Equals(refresh.Source, "sse-child-operator-event", StringComparison.Ordinal)
+                || string.Equals(refresh.RoutePlan, RuntimeRefreshPlanKind.ChildOperatorRepair.ToString(), StringComparison.Ordinal));
+        if (latestRepair is null)
+        {
+            return new OpenCodeRuntimePermissionDebugChildOperatorRepairProjection("none", null, null, null, null, false, 0);
+        }
+
+        var state = latestRepair.Status switch
+        {
+            "completed" => latestRepair.SelectedRoutes.Contains("children", StringComparison.Ordinal) ? "completed" : "completed-without-children",
+            "cancelled" => "discarded",
+            "failed" => "failed",
+            _ => latestRepair.Status,
+        };
+        return new OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
+            state,
+            latestRepair.Source,
+            latestRepair.RoutePlan,
+            latestRepair.SelectedRoutes,
+            latestRepair.Status,
+            latestRepair.SelectedRoutes.Contains("children", StringComparison.Ordinal),
+            0);
+    }
+
+    private static IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> CountIds(IEnumerable<string?> ids, bool onlyDuplicates)
+    {
+        return ids
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Select(static id => id!.Trim())
+            .GroupBy(static id => id, StringComparer.Ordinal)
+            .Where(group => !onlyDuplicates || group.Count() > 1)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => new OpenCodeRuntimePermissionDebugIdCount(group.Key, group.Count()))
+            .ToArray();
     }
 
     private static bool ContainsPermissionRouteTarget(
@@ -743,7 +908,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .Where(static request => !string.IsNullOrWhiteSpace(request.RequestId)
                 && !string.IsNullOrWhiteSpace(request.SessionId))
             .Select(static request => new OpenCodeRuntimePermissionRouteTarget(request.RequestId, request.SessionId))
-            .Distinct()
             .ToArray();
     }
 
@@ -2883,9 +3047,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         foreach (var task in safeTasks)
         {
             var matches = requests.Where(request => isSafeMatch(request, task)).ToArray();
-            if (matches.Length == 1 && selected.All(existing => !sameRequest(existing, matches[0])))
+            foreach (var match in matches)
             {
-                selected.Add(matches[0]);
+                if (selected.All(existing => !sameRequest(existing, match)))
+                {
+                    selected.Add(match);
+                }
             }
         }
 

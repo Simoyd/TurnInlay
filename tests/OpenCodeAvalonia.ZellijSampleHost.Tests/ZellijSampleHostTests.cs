@@ -7804,6 +7804,63 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
     }
 
+    [Theory]
+    [InlineData(true, null, null, "routed-selected-but-ui-suppressed")]
+    [InlineData(false, "discarded:operator-state-revision", null, "apply-discarded")]
+    [InlineData(false, "applied", "duplicate-child-session", "safe-route-rejected:duplicate-child-session")]
+    public void PermissionDebugClassificationUsesSelectedTargetApplyStatusAndRuntimeSafeTaskReasons(
+        bool routedSelectedContainedTarget,
+        string? latestApplyStatus,
+        string? safeTaskReason,
+        string expectedClassification)
+    {
+        var parentSource = new OpenCodePermissionDebugInfoParentSourceSnapshot(
+            true,
+            ParentPaneId: "parent-pane",
+            ActiveSessionId: "parent-session",
+            State: "WaitingForApproval",
+            RoutedPendingApprovalIds: ["different-visible-approval"],
+            VisiblePendingKind: "routed-approval");
+        var taskBinding = new OpenCodePermissionDebugInfoTaskBindingSnapshot(
+            true,
+            ExpectedParentSessionId: "parent-session",
+            ExpectedSourceMessageId: "msg-parent",
+            ExpectedToolCallId: "call-task",
+            ChildSessionId: "child-session",
+            MatchCount: 1,
+            Active: true,
+            Foreground: true,
+            Terminal: false,
+            Background: false);
+        var eventRefreshStatus = new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
+            true,
+            RecentRelevantEventCount: 1,
+            ChildOperatorEventObserved: true,
+            PermissionRouteObserved: true,
+            PermissionRouteContainedTarget: true,
+            PermissionRouteTargetPresenceCount: 1,
+            RoutedSelectedContainedTarget: routedSelectedContainedTarget,
+            LatestPermissionRouteApplyStatus: latestApplyStatus,
+            TargetSafeTask: new OpenCodePermissionDebugInfoSafeTaskSnapshot(
+                "child-session",
+                CandidateCount: safeTaskReason is null ? 1 : 2,
+                SafeCandidateCount: safeTaskReason is null ? 1 : 2,
+                SelectedSafeTaskCount: safeTaskReason is null ? 1 : 0,
+                RejectionReasonCounts: safeTaskReason is null ? [] : [new OpenCodePermissionDebugInfoIdCount(safeTaskReason, 1)]));
+        var request = new OpenCodePermissionDebugInfoRequestContext(
+            "approval-target",
+            "child-session",
+            "edit",
+            1,
+            "call-child",
+            "msg-child",
+            [],
+            Current: true,
+            Stale: false);
+
+        Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
+    }
+
     [Fact]
     public async Task AllActiveSubagentPanelsEnableAfterRunningReplaysCurrentLifecycleSnapshot()
     {
