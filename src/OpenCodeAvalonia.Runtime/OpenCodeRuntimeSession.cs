@@ -4712,7 +4712,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var changed = summary is null
             ? _retainedChildTaskActivitySummaries.Remove(childSessionId)
-            : !_retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
+            : !_retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
         if (!changed)
         {
             return false;
@@ -4738,7 +4738,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         var changed = summary is null
             ? _retryChildTaskActivitySummaries.Remove(childSessionId)
-            : !_retryChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !Equals(existing, summary);
+            : !_retryChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
         if (!changed)
         {
             return false;
@@ -4814,7 +4814,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> right)
     {
         return left.Count == right.Count
-               && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && Equals(pair.Value, candidate));
+               && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && TaskActivitySummariesVisiblyEqual(pair.Value, candidate));
+    }
+
+    private static bool TaskActivitySummariesVisiblyEqual(OpenCodeTaskActivitySummary left, OpenCodeTaskActivitySummary right)
+    {
+        return left.Kind == right.Kind
+               && left.Status == right.Status
+               && string.Equals(left.ToolName, right.ToolName, StringComparison.Ordinal)
+               && string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+               && left.ToolCallCount == right.ToolCallCount
+               && left.Duration == right.Duration
+               && left.RetryAttempt == right.RetryAttempt;
     }
 
     private async Task<bool> TryApplyMessageUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)

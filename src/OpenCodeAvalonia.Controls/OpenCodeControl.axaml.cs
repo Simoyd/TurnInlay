@@ -275,6 +275,7 @@ public partial class OpenCodeControl : UserControl
     private IReadOnlyList<OpenCodeSessionReference> _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
     private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
     private IReadOnlyList<OpenCodeSessionBoundTask> _lastPublishedSessionBoundTasks = Array.AsReadOnly(Array.Empty<OpenCodeSessionBoundTask>());
+    private string? _lastToolActivityPresentationFingerprint;
     private readonly HashSet<string> _startedSessionBoundTaskKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _finishedSessionBoundTaskKeys = new(StringComparer.Ordinal);
     private OpenCodeSessionState _lastPublishedState;

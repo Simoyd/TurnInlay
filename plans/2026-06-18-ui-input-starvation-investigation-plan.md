@@ -1,15 +1,17 @@
 # UI Input Starvation During Hidden Subagent Activity Investigation
 
 Date: 2026-06-18
-Status: Investigation handoff; max-confidence reviewed; no product implementation in this plan
+Status: Targeted implementation in progress; max-confidence reviewed; no GUI smoke authorized
 Branch: `ai/ui-input-starvation-theories`
 Worktree: `/home/operator/source/repos/worktrees/ui-input-starvation-theories`
 
 ## Scope
 
-Preserve the current investigation state for a reported UI responsiveness issue so a later agent can resume after context compaction without losing the technical detail.
+Preserve the investigation state for a reported UI responsiveness issue and track the approved targeted first implementation slice.
 
-No code changes are implemented here. This document records theories, evidence, and the fastest proof path.
+The current implementation slice is deliberately limited to the four user-approved fixes: row/key-scoped replacement-context invalidation, narrow task-activity-only presentation sync, visible-no-op task activity de-dupe, and pure `SessionCatalog` no-op presentation mapping. Broad instrumentation, SampleHost render/save/chrome coalescing, GUI smoke, global event-hub redesign, public diagnostics API expansion, hidden-session shutdown/reset, and persistence disablement remain out of scope.
+
+User update for this implementation lane: skip the earlier instrumentation-first default for now and implement the targeted fixes first.
 
 ## Max-Confidence Planning Result
 
@@ -431,7 +433,13 @@ Four additional read-only investigate lanes reviewed this plan after it was pers
 - [x] Recorded subagent task ids and conclusions.
 - [x] Ran max-confidence read-only review with four investigate lanes.
 - [x] Recorded max-confidence defaults, no-human-decision status, implementation sequence, and residual proof gaps.
-- [ ] Implement fix or instrumentation. Not in scope for this handoff document.
+- [x] Implemented row/key-scoped replacement-context fingerprints so task/todo replacement invalidation is scoped to messages with matching tool keys instead of every transcript row.
+- [x] Implemented task-activity-only narrow transcript-row refresh for existing task tool rows, with fallback to full message sync only when the projected message order is no longer safe for narrow apply.
+- [x] Moved pure `ToolActivity` sync to the background dispatcher pump so UI input can preempt task subtitle updates while all bound collection/property mutation remains on the UI thread.
+- [x] Implemented visible-stable task activity de-dupe in runtime child activity summary storage and in control-side pure `ToolActivity` queueing, ignoring timestamp-only churn.
+- [x] Mapped pure `SessionCatalog` changes to `None` presentation sync while preserving runtime catalog invalidation/notifications for host/catalog consumers.
+- [x] Added focused Controls tests for row-local task activity invalidation, nested working-row task activity refresh, input-yield/background task activity sync, timestamp-only no-op de-dupe, and pure `SessionCatalog` no-op presentation mapping.
+- [x] Ran focused `Risk=TranscriptRendering` validation and the repo fast suite successfully after the nested-row review fix.
 - [ ] Validate live UI/input behavior. Not run; requires manual/operator or explicitly authorized app launch.
 
 ## Manual Blocker And Bypass Ledger
@@ -441,7 +449,7 @@ Four additional read-only investigate lanes reviewed this plan after it was pers
 | Live Windows/Zellij reproduction | Blocked / not run | Agents must not launch SampleHost GUI without explicit authorization. |
 | Runtime/control diagnostic snapshot from actual stall | Not available | Need operator capture or explicit follow-up instrumentation/run. |
 | Zellij SampleHost diagnostic capture route | Gap identified | DebugHost has diagnostic routes; Zellij capture likely needs sample-local/internal instrumentation unless operator provides a snapshot route. |
-| Product fix | Not implemented | This plan is a durable investigation handoff only. |
+| Product fix | Implemented in task-branch worktree for local handoff | Four targeted fixes only; no instrumentation, SampleHost coalescing, GUI smoke, event-hub redesign, public diagnostics API, hidden-session shutdown/reset, or persistence changes. |
 | Bypasses | None used | No fake validation or narrowed runtime proof claimed. |
 
 ## Later Validation Strategy For Implementation
@@ -461,11 +469,20 @@ Manual Windows/Zellij proof remains blocked/not run unless the operator provides
 
 ## Validation
 
-Docs-only validation for this handoff:
+Current implementation validation:
+
+- passed: targeted Controls regression command `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TaskActivitySummaryChangeUpdatesOnlyOwningTranscriptTaskRowAfterInputYield|FullyQualifiedName~ToolActivityNarrowSyncUpdatesTaskReplacementNestedInWorkingRow|FullyQualifiedName~ToolActivityTimestampOnlyChangeDoesNotResyncTranscriptRows|FullyQualifiedName~PureSessionCatalogChangeDoesNotSyncPresentation"`; selected two tests because the timestamp-only and catalog names were not exact.
+- passed: corrected behavior coverage through `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`; actual additional test names are `TimestampOnlyTaskActivityChangeDoesNotQueuePresentationSync` and `PureSessionCatalogChangeDoesNotRefreshControlPresentation`; result was 99 passed.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; final state passed across all projects: Core 16, Runtime 604, Controls 469, DebugHost 84, ZellijSampleHost 318, LspBroker 13.
+- passed: `git diff --check`.
+- passed: `git diff --name-only --diff-filter=U` found no unresolved files.
+- not run: GUI/app smoke; blocked unless explicitly authorized by the operator.
+
+Earlier docs-only validation for the investigation handoff:
 
 - passed: `git diff --check` before staging tracked docs changes.
 - passed: `git diff --cached --check` after staging the new plan and index update.
 - passed: conflict-marker scan for edited Markdown under `plans/`.
 - passed: changed-file/diff review.
 
-Product build/tests are not applicable for this document-only handoff because no product code, contracts, build files, tests, runtime behavior, or UI implementation changed.
+Product build/tests are applicable for the current implementation slice; targeted Controls coverage, `Risk=TranscriptRendering`, and the repo fast suite passed after the review fix.

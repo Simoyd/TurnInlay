@@ -1084,6 +1084,11 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Title);
         }
 
+        public void SetTitleForTest(string? title)
+        {
+            Title = title;
+        }
+
         public void UpdateTailMarkdownText(string text)
         {
             if (Messages.Count == 0)
@@ -2311,6 +2316,13 @@ var value = {index};
     private static T ReadProperty<T>(object instance, string propertyName)
     {
         return (T)instance.GetType().GetProperty(propertyName)!.GetValue(instance)!;
+    }
+
+    private static T ReadAnyProperty<T>(object instance, string propertyName)
+    {
+        var property = instance.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.NotNull(property);
+        return (T)property!.GetValue(instance)!;
     }
 
     private static IEnumerable<object> ReadViewModelMessages(OpenCodeControl control)

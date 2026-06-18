@@ -165,6 +165,13 @@ public partial class OpenCodeControl
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
     {
         var scope = MapSyncScope(e.Kind);
+        if (scope == OpenCodeControlSyncScope.ToolActivity
+            && sender is IOpenCodeSession changedSession
+            && IsNoOpToolActivityPresentationChange(changedSession))
+        {
+            scope = OpenCodeControlSyncScope.None;
+        }
+
         RecordControlSyncDiagnosticEvent(
             "session-changed",
             scope,
@@ -329,7 +336,7 @@ public partial class OpenCodeControl
 
     private static bool RequiresForegroundSyncPump(OpenCodeControlSyncScope scope)
     {
-        return (scope & ~OpenCodeControlSyncScope.Transcript) != OpenCodeControlSyncScope.None;
+        return (scope & ~(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.ToolActivity)) != OpenCodeControlSyncScope.None;
     }
 
     private static bool IsTranscriptOnlyStreamingSync(OpenCodeControlSyncScope scope)
@@ -406,6 +413,7 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.State)
@@ -636,7 +644,13 @@ public partial class OpenCodeControl
             scope |= OpenCodeControlSyncScope.Title;
         }
 
-        return scope == OpenCodeControlSyncScope.None ? OpenCodeControlSyncScope.All : scope;
+        if (scope == OpenCodeControlSyncScope.None
+            && (changeKind & ~OpenCodeSessionChangeKind.SessionCatalog) != OpenCodeSessionChangeKind.None)
+        {
+            return OpenCodeControlSyncScope.All;
+        }
+
+        return scope;
     }
 
     private void ClearQueuedSync()
@@ -666,8 +680,92 @@ public partial class OpenCodeControl
         _lastPublishedChildSessions = Array.Empty<OpenCodeSessionReference>();
         _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
         _lastPublishedSessionBoundTasks = Array.AsReadOnly(Array.Empty<OpenCodeSessionBoundTask>());
+        _lastToolActivityPresentationFingerprint = null;
         _startedSessionBoundTaskKeys.Clear();
         _finishedSessionBoundTaskKeys.Clear();
+    }
+
+    private bool IsNoOpToolActivityPresentationChange(IOpenCodeSession session)
+    {
+        lock (_syncGate)
+        {
+            if (_queuedSyncScope != OpenCodeControlSyncScope.None || _foregroundSyncQueued || _backgroundSyncQueued || _syncFlushInProgress)
+            {
+                return false;
+            }
+        }
+
+        var previous = _lastToolActivityPresentationFingerprint;
+        return previous is not null
+               && string.Equals(previous, CreateToolActivityPresentationFingerprint(session), StringComparison.Ordinal);
+    }
+
+    private static string CreateToolActivityPresentationFingerprint(IOpenCodeSession session)
+    {
+        var builder = new System.Text.StringBuilder();
+        AppendFingerprintValue(builder, "tool-activities");
+        foreach (var activity in session.ToolActivities)
+        {
+            AppendFingerprintValue(builder, activity.CallId);
+            AppendFingerprintValue(builder, activity.ToolName);
+            AppendFingerprintValue(builder, ((int)activity.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            AppendFingerprintValue(builder, activity.Title);
+            AppendFingerprintValue(builder, activity.Summary);
+        }
+
+        AppendFingerprintValue(builder, "child-lifecycles");
+        if (session is IOpenCodeChildTaskLifecycleSession lifecycleSession)
+        {
+            foreach (var lifecycle in lifecycleSession.ChildTaskLifecycles)
+            {
+                AppendFingerprintValue(builder, lifecycle.ParentSessionId);
+                AppendFingerprintValue(builder, lifecycle.SourceMessageId);
+                AppendFingerprintValue(builder, lifecycle.ToolCallId);
+                AppendFingerprintValue(builder, ((int)lifecycle.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, lifecycle.ChildSession.SessionId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.ParentSessionId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Title);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Description);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Agent);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Model?.ProviderId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Model?.ModelId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.Model?.Variant);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.SourceMessageId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.SourceToolCallId);
+            }
+        }
+
+        AppendFingerprintValue(builder, "child-summaries");
+        if (session is IOpenCodeChildTaskActivitySession activitySession)
+        {
+            foreach (var pair in activitySession.ChildTaskActivitySummaries.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                AppendFingerprintValue(builder, pair.Key);
+                AppendTaskActivitySummaryFingerprint(builder, pair.Value);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendTaskActivitySummaryFingerprint(System.Text.StringBuilder builder, OpenCodeTaskActivitySummary summary)
+    {
+        AppendFingerprintValue(builder, ((int)summary.Kind).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.ToolName);
+        AppendFingerprintValue(builder, summary.Title);
+        AppendFingerprintValue(builder, ((int)summary.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.ToolCallCount?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.Duration?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, summary.RetryAttempt?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static void AppendFingerprintValue(System.Text.StringBuilder builder, string? value)
+    {
+        value ??= string.Empty;
+        builder.Append('|');
+        builder.Append(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.Append(':');
+        builder.Append(value);
     }
 
     private OpenCodeFeatureToggles EffectiveFeatureToggles()

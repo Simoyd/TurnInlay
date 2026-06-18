@@ -702,13 +702,17 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        var requiresFullMessageSync = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.State)
-            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
             || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
-            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
+        if (requiresFullMessageSync)
         {
             SyncMessages(session, GetWorkBoundaries(session), toggles, diagnosticsEnabled);
+        }
+        else if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
+        {
+            SyncTaskActivityTranscriptRows(session, GetWorkBoundaries(session), toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -1418,10 +1422,86 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         stopwatch.Stop();
+        UpdateRenderApplyDiagnostics(projected.Count, applyCounts, beforeTailId, beforeTailFingerprint, stopwatch.Elapsed.TotalMilliseconds);
+
+        _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
+        _contextTokenCount = ExtractLatestContextTokenCount(source);
+        TrimExpansionOverridesToCurrentTranscript();
+        RefreshContextSizeText();
+    }
+
+    private void SyncTaskActivityTranscriptRows(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled)
+    {
+        // UI thread required: applies render state to existing bound transcript rows.
+        var source = session.Messages;
+        var capabilities = session.Capabilities;
+        var sessionState = session.State;
+        var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
+        var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+        if (!HasSameMessageOrder(projected))
+        {
+            SyncMessages(session, workBoundaries, toggles, diagnosticsEnabled);
+            return;
+        }
+
+        renderOptions = renderOptions with
+        {
+            QueuedUserMessageIds = queuedUserMessageIds,
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities)),
+        };
+        var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
+        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
+        var beforeTail = Messages.LastOrDefault();
+        var beforeTailId = beforeTail?.Id;
+        var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
+        var stopwatch = Stopwatch.StartNew();
+        var applied = 0;
+        var changed = 0;
+
+        foreach (var message in projected)
+        {
+            if (string.IsNullOrEmpty(renderOptions.ReplacementContext.GetMessageFingerprint(message))
+                || !_messagesById.TryGetValue(message.Id, out var item))
+            {
+                continue;
+            }
+
+            applied++;
+            if (item.Apply(GetOrCreateRenderState(
+                message,
+                renderOptions,
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId))))
+            {
+                changed++;
+            }
+        }
+
+        stopwatch.Stop();
+        UpdateRenderApplyDiagnostics(
+            projected.Count,
+            new RenderApplyCounts(applied, changed, applied - changed),
+            beforeTailId,
+            beforeTailFingerprint,
+            stopwatch.Elapsed.TotalMilliseconds);
+    }
+
+    private void UpdateRenderApplyDiagnostics(
+        int projectedCount,
+        RenderApplyCounts applyCounts,
+        string? beforeTailId,
+        int? beforeTailFingerprint,
+        double elapsedMilliseconds)
+    {
         var afterTail = Messages.LastOrDefault();
         var afterTailFingerprint = afterTail?.HasRenderState == true ? (int?)afterTail.RenderFingerprint : null;
         _lastRenderApplyDiagnostics = new OpenCodeControlRenderApplyDiagnostic(
-            projected.Count,
+            projectedCount,
             applyCounts.Applied,
             applyCounts.Changed,
             applyCounts.NoOp,
@@ -1435,12 +1515,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 && afterTailFingerprint is not null
                 && string.Equals(beforeTailId, afterTail?.Id, StringComparison.Ordinal)
                 && beforeTailFingerprint == afterTailFingerprint,
-            stopwatch.Elapsed.TotalMilliseconds);
-
-        _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
-        _contextTokenCount = ExtractLatestContextTokenCount(source);
-        TrimExpansionOverridesToCurrentTranscript();
-        RefreshContextSizeText();
+            elapsedMilliseconds);
     }
 
     private IReadOnlyList<OpenCodeMessage> ProjectTranscriptSupplements(
