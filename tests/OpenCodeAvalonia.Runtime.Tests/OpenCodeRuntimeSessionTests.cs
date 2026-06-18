@@ -7450,6 +7450,105 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RestoredExistingSessionStableRepairFetchesWorkBoundariesForSubsequentCompletedTurns()
+    {
+        using var server = new FakeOpenCodeServer();
+        var existingSessionId = server.SessionId;
+        server.SetMessages(existingSessionId,
+        [
+            server.CreateUserMessage("msg-restored-user", "restore this conversation"),
+            server.CreateAssistantMessage("msg-restored-final", "Restored answer", "msg-restored-user", "stop"),
+        ]);
+        server.SetTurnsPayload(existingSessionId, new { turns = Array.Empty<object>() });
+        server.SetStatus(existingSessionId, new { type = "idle" });
+
+        await using var session = await server.CreateSessionAsync(
+            existingSessionId: existingSessionId,
+            createSessionOnStart: false);
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-restored-final"),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(session.WorkBoundaries);
+        var turnsRequestsAfterRestore = server.CountRequests($"/session/{existingSessionId}/turns");
+
+        await session.SubmitAsync("first post-restart prompt");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var firstPromptMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(firstPromptMessageId));
+        server.SetMessages(existingSessionId,
+        [
+            server.CreateUserMessage("msg-restored-user", "restore this conversation"),
+            server.CreateAssistantMessage("msg-restored-final", "Restored answer", "msg-restored-user", "stop"),
+            server.CreateUserMessage(firstPromptMessageId!, "first post-restart prompt"),
+            server.CreateAssistantMessage("msg-first-tool", "checking", firstPromptMessageId, "tool-calls"),
+            server.CreateAssistantMessage("msg-first-final", "first done", firstPromptMessageId, "stop"),
+        ]);
+        server.SetTurnsPayload(existingSessionId, new
+        {
+            turns = new[]
+            {
+                CreateTurnPayload("msg-restored-user", Array.Empty<string>(), "msg-restored-final"),
+                CreateTurnPayload(firstPromptMessageId!, ["msg-first-tool"], "msg-first-final"),
+            },
+        });
+        server.SetStatus(existingSessionId, new { type = "idle" });
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 2
+                && session.WorkBoundaries.Any(boundary => boundary.StartMessageId == firstPromptMessageId && boundary.FinalOutputMessageId == "msg-first-final"),
+            TimeSpan.FromSeconds(10));
+        Assert.True(server.CountRequests($"/session/{existingSessionId}/turns") > turnsRequestsAfterRestore);
+
+        var turnsRequestsAfterFirstRepair = server.CountRequests($"/session/{existingSessionId}/turns");
+        await session.SubmitAsync("second post-restart prompt");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var secondPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var secondPromptMessageId = secondPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(secondPromptMessageId));
+        server.SetMessages(existingSessionId,
+        [
+            server.CreateUserMessage("msg-restored-user", "restore this conversation"),
+            server.CreateAssistantMessage("msg-restored-final", "Restored answer", "msg-restored-user", "stop"),
+            server.CreateUserMessage(firstPromptMessageId!, "first post-restart prompt"),
+            server.CreateAssistantMessage("msg-first-tool", "checking", firstPromptMessageId, "tool-calls"),
+            server.CreateAssistantMessage("msg-first-final", "first done", firstPromptMessageId, "stop"),
+            server.CreateUserMessage(secondPromptMessageId!, "second post-restart prompt"),
+            server.CreateAssistantMessage("msg-second-tool", "checking again", secondPromptMessageId, "tool-calls"),
+            server.CreateAssistantMessage("msg-second-final", "second done", secondPromptMessageId, "stop"),
+        ]);
+        server.SetTurnsPayload(existingSessionId, new
+        {
+            turns = new[]
+            {
+                CreateTurnPayload("msg-restored-user", Array.Empty<string>(), "msg-restored-final"),
+                CreateTurnPayload(firstPromptMessageId!, ["msg-first-tool"], "msg-first-final"),
+                CreateTurnPayload(secondPromptMessageId!, ["msg-second-tool"], "msg-second-final"),
+            },
+        });
+        server.SetStatus(existingSessionId, new { type = "idle" });
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 3
+                && session.WorkBoundaries.Any(boundary => boundary.StartMessageId == secondPromptMessageId && boundary.FinalOutputMessageId == "msg-second-final"),
+            TimeSpan.FromSeconds(10));
+        Assert.True(server.CountRequests($"/session/{existingSessionId}/turns") > turnsRequestsAfterFirstRepair);
+
+        static object CreateTurnPayload(string startMessageId, IReadOnlyList<string> intermediateMessageIds, string finalOutputMessageId)
+        {
+            return new
+            {
+                id = $"turn:{startMessageId}",
+                startMessageID = startMessageId,
+                intermediateMessageIDs = intermediateMessageIds,
+                compactionBoundaryMessageIDs = Array.Empty<string>(),
+                finalOutputMessageID = finalOutputMessageId,
+                status = "complete",
+            };
+        }
+    }
+
+    [Fact]
     public async Task RuntimeBuildsCompactionSummaryWorkBoundaryFromDeterministicMetadata()
     {
         using var server = new FakeOpenCodeServer();

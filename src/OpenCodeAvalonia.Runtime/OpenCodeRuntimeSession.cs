@@ -168,6 +168,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool _hasImportedWorkBoundaryFacts;
     private OpenCodeRuntimeBootstrapFacts _runtimeBootstrapFacts = OpenCodeRuntimeBootstrapFacts.Empty;
     private readonly RuntimeRouteSupportEnvelope _routeSupport = new();
+    private string? _lastStableWorkBoundaryRepairFingerprint;
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
     private long _diagnosticSequence;
@@ -234,6 +235,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     }
 
     private readonly record struct RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind Kind, string SessionId, string RequestId);
+
+    private readonly record struct CompletedTranscriptTurn(string StartMessageId, string FinalOutputMessageId);
 
     private readonly record struct RuntimeQueuedRefreshDiagnosticSnapshot(
         bool IsChildOperatorRepairQueued,
@@ -5659,6 +5662,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
         _hasImportedWorkBoundaryFacts = false;
+        _lastStableWorkBoundaryRepairFingerprint = null;
     }
 
     private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> MergeImportedAndLoadedWorkBoundaries(
@@ -6914,6 +6918,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.WorkBoundary);
     }
 
+    private static RuntimeRefreshPlan CreateStableWorkBoundaryRepairPlan()
+    {
+        return new RuntimeRefreshPlan(
+            RuntimeRefreshPlanKind.FinalReconcile,
+            RuntimeRefreshRoute.WorkBoundary);
+    }
+
     private static RuntimeRefreshPlan CreateChildLifecycleReconcilePlan()
     {
         return CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile)
@@ -6922,7 +6933,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private RuntimeRefreshPlan CreateSubmittedPromptRepairPlan()
     {
-        return WorkBoundaries.Count > 0 || _hasImportedWorkBoundaryFacts
+        return WorkBoundaries.Count > 0 || _hasImportedWorkBoundaryFacts || ShouldAttemptStableWorkBoundaryRepairForCurrentState()
             ? CreateTranscriptBoundaryRepairPlan()
             : CreateRefreshPlan(RuntimeRefreshPlanKind.FastTranscriptRepair);
     }
@@ -6998,6 +7009,118 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static bool HasRefreshRoute(RuntimeRefreshPlan plan, RuntimeRefreshRoute route)
     {
         return (plan.Routes & route) == route;
+    }
+
+    private bool ShouldAttemptStableWorkBoundaryRepairForCurrentState()
+    {
+        return HasActiveSession
+            && _routeSupport.AuthoritativeWorkBoundary != OpenCodeRuntimeRouteSupport.Unsupported
+            && IsStableForWorkBoundaryRepair(State)
+            && TryGetMissingCompletedWorkBoundaryFingerprint(Messages, WorkBoundaries, out _);
+    }
+
+    private bool TryMarkStableWorkBoundaryRepairNeeded(string source)
+    {
+        if (!ShouldAllowStableWorkBoundaryRepairSource(source)
+            || !HasActiveSession
+            || _routeSupport.AuthoritativeWorkBoundary == OpenCodeRuntimeRouteSupport.Unsupported
+            || !IsStableForWorkBoundaryRepair(State)
+            || !TryGetMissingCompletedWorkBoundaryFingerprint(Messages, WorkBoundaries, out var fingerprint)
+            || string.Equals(_lastStableWorkBoundaryRepairFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _lastStableWorkBoundaryRepairFingerprint = fingerprint;
+        RecordDiagnosticEvent("turns", null, true, "queued:stable-boundary-repair", null, null, null, null);
+        return true;
+    }
+
+    private bool ShouldAllowStableWorkBoundaryRepairSource(string source)
+    {
+        return string.Equals(source, "submit", StringComparison.Ordinal)
+            || string.Equals(source, "watchdog", StringComparison.Ordinal)
+            || (string.Equals(source, "manual-refresh", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(_configuration.ExistingSessionId));
+    }
+
+    private static bool IsStableForWorkBoundaryRepair(OpenCodeSessionState state)
+    {
+        return state is not (OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling);
+    }
+
+    private static bool TryGetMissingCompletedWorkBoundaryFingerprint(
+        IReadOnlyList<OpenCodeMessage> messages,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        out string fingerprint)
+    {
+        fingerprint = string.Empty;
+        var missing = GetCompletedTranscriptTurns(messages)
+            .Where(turn => !HasCompletedWorkBoundary(workBoundaries, turn))
+            .Select(turn => $"{turn.StartMessageId}>{turn.FinalOutputMessageId}")
+            .ToArray();
+        if (missing.Length == 0)
+        {
+            return false;
+        }
+
+        fingerprint = string.Join("|", missing);
+        return true;
+    }
+
+    private static IReadOnlyList<CompletedTranscriptTurn> GetCompletedTranscriptTurns(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var completedTurns = new List<CompletedTranscriptTurn>();
+        for (var index = 0; index < messages.Count; index++)
+        {
+            var startMessage = messages[index];
+            if (!IsAssistantReplyExpectedUserMessage(startMessage))
+            {
+                continue;
+            }
+
+            var nextStartIndex = messages.Count;
+            for (var nextIndex = index + 1; nextIndex < messages.Count; nextIndex++)
+            {
+                if (IsAssistantReplyExpectedUserMessage(messages[nextIndex]))
+                {
+                    nextStartIndex = nextIndex;
+                    break;
+                }
+            }
+
+            var assistantMessages = messages
+                .Skip(index + 1)
+                .Take(nextStartIndex - index - 1)
+                .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
+                .ToArray();
+            OpenCodeMessage? finalMessage = null;
+            for (var assistantIndex = 0; assistantIndex < assistantMessages.Length; assistantIndex++)
+            {
+                var assistantMessage = assistantMessages[assistantIndex];
+                if (IsTerminalAssistantTurnMessageForPrompt(assistantMessage, startMessage.Id)
+                    && !IsDuplicateImplicitTerminalAssistantReply(assistantMessage, assistantMessages.Take(assistantIndex)))
+                {
+                    finalMessage = assistantMessage;
+                }
+            }
+
+            if (finalMessage is not null)
+            {
+                completedTurns.Add(new CompletedTranscriptTurn(startMessage.Id, finalMessage.Id));
+            }
+        }
+
+        return completedTurns;
+    }
+
+    private static bool HasCompletedWorkBoundary(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        CompletedTranscriptTurn turn)
+    {
+        return workBoundaries.Any(boundary => boundary.IsComplete
+            && string.Equals(boundary.StartMessageId, turn.StartMessageId, StringComparison.Ordinal)
+            && string.Equals(boundary.FinalOutputMessageId, turn.FinalOutputMessageId, StringComparison.Ordinal));
     }
 
     private static bool ShouldCaptureRecoverableSnapshot(RuntimeRefreshPlan plan)
@@ -7093,6 +7216,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var mergeOutcome = "unknown";
         var refreshStartedOperatorStateRevision = 0L;
         var shouldCaptureCompletedStableRepair = false;
+        var queueStableWorkBoundaryRepair = false;
         var summaryStatus = "cancelled";
         var refreshLockAcquired = false;
         Exception? pendingException = null;
@@ -7498,6 +7622,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                 postMergeAssistantLength);
                         summaryStatus = "complete";
                         RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                        queueStableWorkBoundaryRepair = TryMarkStableWorkBoundaryRepairNeeded(source);
                     }
                 }
                 finally
@@ -7549,6 +7674,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var notifyStarted = Stopwatch.GetTimestamp();
             NotifyChanged(changedKind);
             notifyDurationMs = Stopwatch.GetElapsedTime(notifyStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+        }
+
+        if (pendingException is null && queueStableWorkBoundaryRepair)
+        {
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript, "stable-work-boundary", CreateStableWorkBoundaryRepairPlan());
         }
 
         if (terminalPromptMessageToPersist is not null)
