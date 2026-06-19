@@ -30,6 +30,7 @@ WSL agents should prefer the native Git flow described by `worktree-flow` unless
 | `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch closeout | Authorized fast-path closeout only | Only for clean branches already containing current `origin/dev` with validation already run after that point. |
 | `scripts/agent-recover-merge-closeout.ps1` | Recover after a successful push when root sync/cleanup was interrupted | Interrupted closeout recovery only | Completes safe root sync/worktree cleanup after proving pushed commit and reachability. |
 | `scripts/dotnet-test-measured.ps1` | Measure `dotnet test` elapsed time | Write-mode validation only | Runs tests and writes normal build/test outputs. |
+| `scripts/run-slow-tests-with-sidecar.sh` | Sidecar-aware slow-suite validation from WSL/Linux | Write-mode validation only | Builds DebugHost without launching it, provisions/verifies the current-RID app-local custom sidecar, then runs the slow-suite test filter with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set. Can initialize `upstream/opencode`, require Bun/Git/network/cache availability, and write normal build/test/sidecar artifacts. |
 
 If a script reports `[agent-workflow:blocked]`, treat it as either a real workflow blocker or a script limitation to report. Do not continue manually around a failed guard unless every documented preflight invariant is satisfied and the manual/native step is exactly the documented way to satisfy the named precondition.
 
@@ -52,6 +53,26 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, commit the upstream change first, then commit the parent repo gitlink plus docs/plan updates on the parent task branch.
 
 Publishing an upstream `avalonia/...` branch for gitlink fetchability is allowed only through the existing upstream submodule publication policy in `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` or an explicit user request. A reachable upstream source commit is not live sidecar artifact proof.
+
+## Sidecar-Aware Slow Suite Helper
+
+`scripts/run-slow-tests-with-sidecar.sh` is the normal WSL/Linux route for all-slow validation and focused `Risk=RuntimeSidecar` validation when the slow suite requires the supported current-RID custom sidecar artifact. It runs from the repo root or any child path through its script location and does not launch DebugHost or any GUI app.
+
+Default usage:
+
+```bash
+bash scripts/run-slow-tests-with-sidecar.sh
+```
+
+Focused runtime-sidecar usage:
+
+```bash
+bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"
+```
+
+The helper resolves the current .NET RID from `dotnet --info` (`RID:`), normalizes distro-specific Linux RIDs such as `ubuntu.24.04-x64` to the portable artifact RID used by SidecarEnsure/runtime resolver (`linux-x64` or `linux-arm64`), and falls back to a narrow `uname` portable OS/architecture map when the .NET RID is unavailable. It then builds `samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj` in Debug with `OpenCodeAvaloniaEnsureDevSidecar=true` and `OpenCodeAvaloniaPackageManagedWslSidecar=false`, verifies `samples/OpenCodeAvalonia.DebugHost/bin/<Configuration>/net10.0/runtimes/<portable-artifact-rid>/native/<opencode executable>` exists, and checks executable permission for non-Windows RIDs. The verified native directory becomes `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` for the `dotnet test` step, while `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0` prevents source-launch fallback. The test step also passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` to avoid re-running sidecar ensure through solution builds.
+
+Cold provisioning can initialize/update `upstream/opencode`, require the parent gitlink to match, require Git and Bun, run `bun install` and the OpenCode sidecar build, use external package/cache state, populate `artifacts/opencode-sidecars/...`, and write app-local DebugHost `bin/`/`obj/` outputs. Report missing Bun, unavailable caches/network/package dependencies, unsupported current RID, submodule failures, gitlink mismatch, or missing/non-executable app-local sidecar as `blocked` unless the task explicitly scopes a different proof route. Do not replace this route with fake sidecars, ambient `PATH` executables, official sidecars, or source-only proof when claiming live `Risk=RuntimeSidecar` validation.
 
 ## Merge To `origin/dev`
 
