@@ -62,12 +62,12 @@ Run only the slow risk group that matches the changed code.
 
 | Changed area | Command |
 | --- | --- |
-| Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` |
-| Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` |
-| Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
-| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` plus `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle"` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input |
-| Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` |
-| Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` |
+| Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` |
+| Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` |
+| Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` |
+| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` plus `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input |
+| Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` |
+| Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` |
 
 `Risk=RuntimeSidecar` is strict live artifact proof. Before running it locally, build DebugHost so the .NET sidecar ensure tool stages the current-RID custom sidecar, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` to the resulting app-local `runtimes/<rid>/native` directory or exact executable path, set `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, and set `OpenCodeAvaloniaEnsureDevSidecar=false` for the test/build commands. Use a fresh test-owned `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` for OpenCode-owned state isolation and do not set generic `HOME`/XDG roots or legacy `OPENCODE_CONFIG_DIR`, `OPENCODE_DB`, or `OPENCODE_PLUGIN_META_FILE` paths to sidecar state; inherited generic roots are no longer part of launch-environment lease identity. The default project output path is `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<rid>/native`. Windows-from-WSL launcher runs that use `--artifacts-path` place app-local output under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\debug-windows`; locate the DebugHost build output under that artifact tree, then use its `runtimes/<rid>/native` subdirectory or exact `opencode.exe` path. Missing or invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is a test failure, not a skipped proof.
 
@@ -84,14 +84,14 @@ Last measured: 2026-04-26 on a Windows task worktree after the working-block ori
 | Command | Measured wall-clock | Timeout guidance |
 | --- | ---: | ---: |
 | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | `71.8s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow"` | `283.4s` | at least `1800s` |
-| `dotnet test OpenCodeAvalonia.sln` | `322.6s` | at least `1800s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` | `263.9s` | at least `1800s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` | `37.6s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` | `14.9s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` | `30.8s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` | `19.6s` | at least `600s` |
-| `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering\|Risk=TranscriptScroll\|Risk=ControlRichSurface"` | `297.9s` | at least `1800s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow" -m:1` | `283.4s` | at least `1800s` |
+| `dotnet test OpenCodeAvalonia.sln -m:1` | `322.6s` | at least `1800s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` | `263.9s` | at least `1800s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` | `37.6s` | at least `600s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` | `14.9s` | at least `600s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` | `30.8s` | at least `600s` |
+| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` | `19.6s` | at least `600s` |
+| `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering\|Risk=TranscriptScroll\|Risk=ControlRichSurface" -m:1` | `297.9s` | at least `1800s` |
 
 These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local custom sidecar artifact state, network conditions, and display/layout timing.
 

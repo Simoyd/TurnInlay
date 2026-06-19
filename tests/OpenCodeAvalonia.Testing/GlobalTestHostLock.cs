@@ -5,6 +5,7 @@ namespace OpenCodeAvalonia.Testing;
 internal static class GlobalTestHostLock
 {
     private static readonly string LockPath = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.Tests.GlobalState.Lock.v2");
+    private static readonly TimeSpan LockAcquisitionTimeout = TimeSpan.FromMinutes(10);
 
     private static FileStream? _lockStream;
     private static int _released;
@@ -14,6 +15,8 @@ internal static class GlobalTestHostLock
     {
         Directory.CreateDirectory(Path.GetDirectoryName(LockPath)!);
 
+        var deadline = DateTimeOffset.UtcNow + LockAcquisitionTimeout;
+        var attemptCount = 0;
         while (true)
         {
             try
@@ -23,6 +26,13 @@ internal static class GlobalTestHostLock
             }
             catch (IOException)
             {
+                attemptCount++;
+                if (DateTimeOffset.UtcNow >= deadline)
+                {
+                    throw new TimeoutException(
+                        $"Timed out after {LockAcquisitionTimeout} waiting for the OpenCodeAvalonia test global-state lock '{LockPath}'. Attempts={attemptCount}. Another test host may be hung or still shutting down.");
+                }
+
                 Thread.Sleep(100);
             }
         }

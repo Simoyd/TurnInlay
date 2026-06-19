@@ -19,6 +19,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -27,6 +28,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -34,6 +36,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
@@ -44,8 +47,8 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
-            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
-            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot));
+            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
             var changeCount = 0;
             session.Changed += (_, _) => Interlocked.Increment(ref changeCount);
 
@@ -120,6 +123,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -128,6 +132,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
         }
     }
@@ -141,6 +147,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -149,6 +156,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -156,18 +164,19 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
 
             await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
-            });
+            }, GetRuntimeStorageRoot(environmentRoot));
             var runtimeSession = Assert.IsType<OpenCodeRuntimeSession>(session);
             var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
             var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
@@ -219,6 +228,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -227,6 +237,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
         }
     }
@@ -240,6 +252,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -248,6 +261,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
         var originalShell = Environment.GetEnvironmentVariable("SHELL");
         OpenCodeRuntimeSessionRunner? runner = null;
 
@@ -257,6 +271,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
@@ -265,14 +280,14 @@ public sealed class OpenCodeRuntimeSmokeTests
                 Environment.SetEnvironmentVariable("SHELL", "/bin/sh");
             }
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));
 
             runner = await OpenCodeRuntime.StartSessionRunnerAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
-            });
+            }, GetRuntimeStorageRoot(environmentRoot));
             Assert.NotNull(runner.Session);
             var session = runner.Session!;
             var changeCount = 0;
@@ -326,6 +341,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
             Environment.SetEnvironmentVariable("SHELL", originalShell);
 
             try
@@ -343,6 +359,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
         }
     }
 
@@ -355,6 +373,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -363,6 +382,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -370,11 +390,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
 
             var startedBefore = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
             var configuration = new OpenCodeRuntimeConfiguration
@@ -385,8 +406,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             };
 
             var sessions = await Task.WhenAll(
-                OpenCodeRuntime.StartSessionAsync(configuration),
-                OpenCodeRuntime.StartSessionAsync(configuration));
+                OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot)),
+                OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot)));
 
             await using var first = sessions[0];
             await using var second = sessions[1];
@@ -408,6 +429,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -416,6 +438,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
         }
     }
 
@@ -428,6 +452,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var workspace = CreateTemporaryWorkspace(nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
         var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
@@ -435,6 +460,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -442,14 +468,20 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
 
             await using var lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
-                new OpenCodeSidecarLeaseRequest(workspace, "127.0.0.1", 0, false),
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
                 CancellationToken.None);
             Assert.NotNull(lease.Credentials);
 
@@ -472,6 +504,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -480,6 +513,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
             try
             {
@@ -501,6 +536,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var firstWorkspace = CreateTemporaryWorkspace(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated) + "A");
         var secondWorkspace = CreateTemporaryWorkspace(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated) + "B");
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -509,6 +545,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
         var originalShell = Environment.GetEnvironmentVariable("SHELL");
 
         try
@@ -517,6 +554,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
@@ -525,7 +563,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 Environment.SetEnvironmentVariable("SHELL", "/bin/sh");
             }
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated));
 
             var startedBefore = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
             var firstConfiguration = new OpenCodeRuntimeConfiguration
@@ -547,8 +585,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             File.WriteAllText(Path.Combine(secondWorkspace, secondFileName), "second workspace only");
 
             var sessions = await Task.WhenAll(
-                OpenCodeRuntime.StartSessionAsync(firstConfiguration),
-                OpenCodeRuntime.StartSessionAsync(secondConfiguration));
+                OpenCodeRuntime.StartSessionAsync(firstConfiguration, GetRuntimeStorageRoot(environmentRoot)),
+                OpenCodeRuntime.StartSessionAsync(secondConfiguration, GetRuntimeStorageRoot(environmentRoot)));
 
             await using var first = sessions[0];
             await using var second = sessions[1];
@@ -624,6 +662,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
             Environment.SetEnvironmentVariable("SHELL", originalShell);
 
             try
@@ -633,6 +672,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
             try
             {
@@ -661,6 +702,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var workspaceRoot = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach));
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -669,6 +711,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -676,11 +719,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach));
 
             var titleSentinel = $"OCA catalog attach title {Guid.NewGuid():N}";
             var promptSentinel = $"OCA catalog attach prompt {Guid.NewGuid():N}";
@@ -693,7 +737,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 RestoreLatestAutosaveOnStart = false,
                 SessionTitle = titleSentinel,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
-            }))
+            }, GetRuntimeStorageRoot(environmentRoot)))
             {
                 Assert.Equal(OpenCodeSessionState.Ready, first.State);
                 Assert.False(string.IsNullOrWhiteSpace(first.SessionId));
@@ -733,7 +777,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 CreateSessionOnStart = false,
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
-            });
+            }, GetRuntimeStorageRoot(environmentRoot));
 
             Assert.Equal(createdSessionId, attached.SessionId);
             Assert.Equal(OpenCodeSessionState.Ready, attached.State);
@@ -752,6 +796,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -760,6 +805,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
             try
             {
@@ -780,6 +827,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(SupportedSidecarArtifactExposesStagedContextRoute));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -788,6 +836,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -795,11 +844,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SupportedSidecarArtifactExposesStagedContextRoute));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(SupportedSidecarArtifactExposesStagedContextRoute));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -808,7 +858,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
-            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot));
             var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
             var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
 
@@ -853,6 +903,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -861,6 +912,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
         }
     }
@@ -874,6 +927,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -882,6 +936,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -889,11 +944,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -902,7 +958,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
-            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot));
             var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
             var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
             var hiddenSentinel = $"OCA-HIDDEN-STAGED-CONTEXT-{Guid.NewGuid():N}";
@@ -957,6 +1013,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -965,6 +1022,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
         }
     }
@@ -978,6 +1037,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -986,6 +1046,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -993,11 +1054,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -1006,7 +1068,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
-            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot));
             var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
             var contextSentinel = $"OCA-VISIBLE-CONTEXT-{Guid.NewGuid():N}";
             var visiblePrompt = $"OCA visible follow-up prompt {Guid.NewGuid():N}";
@@ -1055,6 +1117,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -1063,6 +1126,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             catch
             {
             }
+
+            TryDeleteDirectory(environmentRoot);
 
         }
     }
@@ -1076,6 +1141,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -1084,6 +1150,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
 
         try
         {
@@ -1091,11 +1158,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -1104,7 +1172,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
-            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot));
             var prompt = $"OCA authoritative turn proof {Guid.NewGuid():N}";
 
             await session.SubmitAsync(prompt);
@@ -1135,6 +1203,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
 
             try
             {
@@ -1144,11 +1213,12 @@ public sealed class OpenCodeRuntimeSmokeTests
             {
             }
 
+            TryDeleteDirectory(environmentRoot);
+
         }
     }
 
     [Fact]
-    [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
     public void CurrentRidUsesForkReleaseMetadata()
     {
@@ -1440,13 +1510,14 @@ public sealed class OpenCodeRuntimeSmokeTests
     private static async Task<OpenCodeResolvedRuntimeSidecar> AssertResolvedCustomOverrideSidecarAsync(
         string artifactRoot,
         string poisonedPathDirectory,
+        string environmentRoot,
         string testName)
     {
         Assert.True(
             OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset),
             $"{testName} requires known current-RID sidecar metadata.");
 
-        var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+        var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(GetSidecarEnvironmentRoot(environmentRoot), CancellationToken.None);
         Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
         Assert.True(
             OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version),
@@ -1508,6 +1579,42 @@ public sealed class OpenCodeRuntimeSmokeTests
         var directory = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "runtime-smoke-workspaces", testName, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
+    }
+
+    private static string CreateTemporaryEnvironmentRoot(string testName)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "runtime-smoke-environments", testName, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "environment-metadata.json"),
+            "{\"schemaVersion\":1,\"installId\":\"runtime-smoke\"}");
+        Directory.CreateDirectory(GetRuntimeStorageRoot(directory));
+        Directory.CreateDirectory(GetSidecarEnvironmentRoot(directory));
+        return directory;
+    }
+
+    private static string GetRuntimeStorageRoot(string environmentRoot)
+    {
+        return Path.Combine(environmentRoot, "runtime-storage");
+    }
+
+    private static string GetSidecarEnvironmentRoot(string environmentRoot)
+    {
+        return Path.Combine(environmentRoot, "sidecar-state");
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout, Func<string>? describeFailure = null)

@@ -76,7 +76,6 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    [Trait("Speed", "Slow")]
     [Trait("Risk", "ControlRichSurface")]
     public async Task ControlShowsThinRichSurfacesAndRespectsToggles()
     {
@@ -95,7 +94,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(3);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -133,7 +132,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
 
-            window.Close();
+            await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);

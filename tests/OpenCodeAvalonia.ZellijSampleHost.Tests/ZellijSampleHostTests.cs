@@ -396,7 +396,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             first.ToggleWorkspaceHeaderPlacement();
             first.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-default-persisted");
             Assert.All(first.Tabs, tab => Assert.Equal(Path.GetFullPath(firstWorkspace.Path), Path.GetFullPath(tab.WorkspacePath)));
-            first.SaveShellStateForTesting(statePath);
+            await first.FlushShellStateAutosaveForTestingAsync();
             first.Close();
 
             var second = new MainWindow(ZellijSampleHostSettings.FromArgs([], laterWorkspace.Path, appData.Path));
@@ -11982,13 +11982,18 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(pane.CurrentResetWorkspaceButton.IsEnabled);
 
             pane.CurrentResetWorkspaceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => pane.WorkspaceOverride is null && pane.WorkspaceOverrideReference is null);
+            await WaitUntilAsync(() =>
+                !pane.IsOperationInProgress
+                && pane.WorkspaceOverride is null
+                && pane.WorkspaceOverrideReference is null
+                && string.Equals(Path.GetFullPath(workspace.Path), pane.AppliedWorkspacePath, StringComparison.Ordinal)
+                && string.Equals(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath, StringComparison.Ordinal));
+            await window.FlushShellStateAutosaveForTestingAsync();
 
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.AppliedWorkspacePath);
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.False(pane.CurrentResetWorkspaceButton!.IsVisible);
 
-            window.SaveShellStateForTesting(statePath);
             var exported = JsonSerializer.Deserialize<ZellijSampleShellState>(await File.ReadAllTextAsync(statePath), new JsonSerializerOptions(JsonSerializerDefaults.Web));
             var exportedPane = Assert.Single(exported!.Tabs[0].Panes, candidate => candidate.Id == pane.Id);
             Assert.Null(exportedPane.WorkspaceOverride);

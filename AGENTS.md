@@ -66,7 +66,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 | C# task-worktree LSP broker | Write-mode only: use `tools/OpenCodeAvalonia.LspBroker` from the assigned task worktree; `ensure` may start a loopback worker and query commands must not auto-start | State/logs stay under ignored `artifacts/oca-lsp/`; see `docs/playbooks/csharp-lsp-broker.md`. |
 | Windows app smoke | Manual/operator route only. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for DebugHost/Zellij SampleHost, or other GUI/app launch commands from an agent unless the user explicitly authorizes that exact UI launch. | Side-effecting; may open desktop windows and interfere with the operator. UI validation is manual unless explicitly delegated. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | Write-mode validation only; use timeout guidance from `docs/playbooks/test-selection.md`. |
-| Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>"` | Run the matching risk group or exact slow test when touched code can affect it. |
+| Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>" -m:1` | Run the matching risk group or exact slow test when touched code can affect it. |
 | Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required when product/build/runtime/contracts are untouched. |
 
 Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`; test selection lives in `docs/playbooks/test-selection.md`; docs validation lives in `docs/playbooks/docs-maintenance.md`.

@@ -1824,6 +1824,14 @@ var value = {index};
         }
     }
 
+    private static async Task CloseWindowAndDrainAsync(Window window, int passes = 2)
+    {
+        // UI thread required: headless windows should close before dispatcher teardown and
+        // queued render/layout continuations should drain deterministically.
+        window.Close();
+        await WaitForLayoutAsync(passes);
+    }
+
     private static async Task OpenSessionMenuAsync(OpenCodeControl control, int layoutPasses = 2)
     {
         var sessionMenuButton = control.FindControl<Button>("SessionMenuButton");

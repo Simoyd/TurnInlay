@@ -156,6 +156,7 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task LongMessageCopyActionSticksToTranscriptViewportUntilMessageBottomScrollsOff()
     {
@@ -229,7 +230,7 @@ const shortLine = 1;
             Assert.True(pastBubbleBounds.Bottom < 0, $"Expected long bubble bottom above viewport after scrolling past it. Bottom={pastBubbleBounds.Bottom}.");
             Assert.True(pastActionBounds.Bottom < 0, $"Expected copy action to scroll off with its message. Bottom={pastActionBounds.Bottom}.");
 
-            window.Close();
+            await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -393,6 +394,7 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset()
     {
@@ -467,7 +469,7 @@ const shortLine = 1;
             Assert.InRange(Math.Abs(after.OffsetY - before.OffsetY), 0, 0.5);
             Assert.False(IsAtScrollBottom(scrollViewer));
 
-            window.Close();
+            await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -645,6 +647,7 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task TaskProgressPanelLayoutChangesPreserveTranscriptScrollMode()
     {
@@ -735,7 +738,7 @@ const shortLine = 1;
             await WaitForLayoutAsync(4);
             AssertOffBottomCenterAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 3);
 
-            window.Close();
+            await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);

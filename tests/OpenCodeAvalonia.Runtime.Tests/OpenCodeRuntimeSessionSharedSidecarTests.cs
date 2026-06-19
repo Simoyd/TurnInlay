@@ -1573,42 +1573,61 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await first.InitializeAsync();
         await second.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var globalEventHub = leaseProvider.GetGlobalEventHub(workspace);
+        Assert.NotNull(globalEventHub);
+        using var globalHubDiagnostics = new GlobalHubDiagnosticProbe(globalEventHub);
 
-        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_first", "FIRST")]);
-        server.PushGlobalEvent(workspace, "message.updated", new
+        var firstDelivered = globalHubDiagnostics.WaitForAsync(
+            entry => entry.EventType == "session.compacted"
+                && entry.DeliverySessionId == first.SessionId
+                && entry.Action == "delivered",
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "session.compacted", new
         {
             sessionID = first.SessionId,
-            info = new { id = "msg_first", sessionID = first.SessionId },
         });
 
-        await WaitUntilAsync(() => HasText(first, "FIRST"), TimeSpan.FromSeconds(3));
-        Assert.DoesNotContain(second.Messages, message => HasText(message, "FIRST"));
+        var firstDeliveredDiagnostic = await firstDelivered;
+        Assert.Equal(1, firstDeliveredDiagnostic.SubscriberCount);
 
-        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_other_dir", "OTHER DIRECTORY")]);
-        server.PushGlobalEvent(Path.Combine(workspace, "other"), "message.updated", new
+        var mismatchDelivered = globalHubDiagnostics.WaitForAsync(
+            entry => entry.EventType == "session.compacted"
+                && entry.DeliverySessionId == first.SessionId
+                && entry.Action == "delivered-session-id-directory-mismatch"
+                && entry.DirectoryMatched == false,
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(Path.Combine(workspace, "other"), "session.compacted", new
         {
             sessionID = first.SessionId,
-            info = new { id = "msg_other_dir", sessionID = first.SessionId },
         });
-        await WaitUntilAsync(() => HasText(first, "OTHER DIRECTORY"), TimeSpan.FromSeconds(3));
+        var mismatchDeliveredDiagnostic = await mismatchDelivered;
+        Assert.Equal(1, mismatchDeliveredDiagnostic.SubscriberCount);
         Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
             entry.Kind == "sse"
-            && entry.EventType == "message.updated"
+            && entry.EventType == "session.compacted"
             && entry.Action == "received"
             && entry.DirectoryMatched == false);
 
-        server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_second", "SECOND")]);
-        server.PushGlobalEvent(workspace, "message.updated", new
+        var secondDelivered = globalHubDiagnostics.WaitForAsync(
+            entry => entry.EventType == "session.compacted"
+                && entry.DeliverySessionId == second.SessionId
+                && entry.Action == "delivered",
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "session.compacted", new
         {
             sessionID = second.SessionId,
-            info = new { id = "msg_second", sessionID = second.SessionId },
         });
 
-        await WaitUntilAsync(() => HasText(second, "SECOND"), TimeSpan.FromSeconds(3));
-        Assert.DoesNotContain(first.Messages, message => HasText(message, "SECOND"));
+        var secondDeliveredDiagnostic = await secondDelivered;
+        Assert.Equal(1, secondDeliveredDiagnostic.SubscriberCount);
 
-        server.PushGlobalEvent(workspace, "message.updated", new { info = new { id = "no-session" } });
-        await Task.Delay(300);
+        var missingSessionDiagnostic = globalHubDiagnostics.WaitForAsync(
+            entry => entry.EventType == "session.compacted"
+                && entry.Action == "ignored"
+                && entry.ReceiveState == "missing-session-id",
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "session.compacted", new { compacted = true });
+        await missingSessionDiagnostic;
         Assert.Empty(server.EventRequestPaths);
     }
 
@@ -2936,6 +2955,105 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     private static bool HasText(OpenCodeMessage message, string text)
     {
         return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == text);
+    }
+
+    private sealed class GlobalHubDiagnosticProbe : IDisposable
+    {
+        private readonly OpenCodeGlobalEventHub _hub;
+        private readonly object _sync = new();
+        private readonly List<OpenCodeGlobalEventHubDiagnosticEvent> _events = [];
+        private readonly List<Waiter> _waiters = [];
+
+        public GlobalHubDiagnosticProbe(OpenCodeGlobalEventHub hub)
+        {
+            _hub = hub;
+            _hub.DiagnosticRecorded += OnDiagnosticRecorded;
+        }
+
+        public Task<OpenCodeGlobalEventHubDiagnosticEvent> WaitForAsync(
+            Func<OpenCodeGlobalEventHubDiagnosticEvent, bool> predicate,
+            TimeSpan timeout)
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            Waiter waiter;
+            lock (_sync)
+            {
+                var existing = _events.FirstOrDefault(predicate);
+                if (existing is not null)
+                {
+                    return Task.FromResult(existing);
+                }
+
+                waiter = new Waiter(predicate);
+                _waiters.Add(waiter);
+            }
+
+            return WaitForAsync(waiter, timeout);
+        }
+
+        public void Dispose()
+        {
+            _hub.DiagnosticRecorded -= OnDiagnosticRecorded;
+        }
+
+        private async Task<OpenCodeGlobalEventHubDiagnosticEvent> WaitForAsync(Waiter waiter, TimeSpan timeout)
+        {
+            try
+            {
+                return await waiter.Completion.Task.WaitAsync(timeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException ex)
+            {
+                string[] observed;
+                lock (_sync)
+                {
+                    observed = _events
+                        .Select(static entry => $"phase={entry.Phase}; type={entry.EventType}; action={entry.Action}; session={entry.DeliverySessionId}; state={entry.ReceiveState}; directoryMatched={entry.DirectoryMatched}; subscribers={entry.SubscriberCount}")
+                        .ToArray();
+                }
+
+                throw new TimeoutException(
+                    "Timed out waiting for a matching global event hub diagnostic. Observed diagnostics: "
+                    + string.Join(" | ", observed),
+                    ex);
+            }
+            finally
+            {
+                lock (_sync)
+                {
+                    _waiters.Remove(waiter);
+                }
+            }
+        }
+
+        private void OnDiagnosticRecorded(OpenCodeGlobalEventHubDiagnosticEvent diagnostic)
+        {
+            lock (_sync)
+            {
+                _events.Add(diagnostic);
+                for (var index = _waiters.Count - 1; index >= 0; index--)
+                {
+                    var waiter = _waiters[index];
+                    if (!waiter.Predicate(diagnostic))
+                    {
+                        continue;
+                    }
+
+                    _waiters.RemoveAt(index);
+                    waiter.Completion.TrySetResult(diagnostic);
+                }
+            }
+        }
+
+        private sealed record Waiter(
+            Func<OpenCodeGlobalEventHubDiagnosticEvent, bool> Predicate,
+            TaskCompletionSource<OpenCodeGlobalEventHubDiagnosticEvent> Completion)
+        {
+            public Waiter(Func<OpenCodeGlobalEventHubDiagnosticEvent, bool> predicate)
+                : this(predicate, new TaskCompletionSource<OpenCodeGlobalEventHubDiagnosticEvent>(TaskCreationOptions.RunContinuationsAsynchronously))
+            {
+            }
+        }
     }
 
     private sealed class FakeSidecarLeaseProvider(
