@@ -759,6 +759,287 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task TaskActivitySummaryChangeUpdatesOnlyOwningTranscriptTaskRowAfterInputYield()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tasks");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Delegate work")]),
+                CreateTestMessage("msg-task-one", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task-one", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
+                CreateTestMessage("msg-task-two", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task-two", "task", OpenCodeToolStatus.Running, "Check tests", "test src", null)]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-one", "parent-session", "Review task", "subagent", null, null, "msg-task-one", "call-task-one"),
+                    "parent-session",
+                    "msg-task-one",
+                    "call-task-one",
+                    OpenCodeToolStatus.Running,
+                    now),
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-two", "parent-session", "Test task", "subagent", null, null, "msg-task-two", "call-task-two"),
+                    "parent-session",
+                    "msg-task-two",
+                    "call-task-two",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-one"] = new("bash", OpenCodeToolStatus.Running, "initial one", now),
+                ["child-two"] = new("bash", OpenCodeToolStatus.Running, "initial two", now),
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await WaitUntilAsync(
+                () => string.Equals(ReadTaskActivitySummaryText(control, "msg-task-one"), "↳ Bash: initial one", StringComparison.Ordinal)
+                    && string.Equals(ReadTaskActivitySummaryText(control, "msg-task-two"), "↳ Bash: initial two", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+
+            var firstBefore = ReadRenderFingerprint(control, "msg-task-one");
+            var secondBefore = ReadRenderFingerprint(control, "msg-task-two");
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-one"] = new("bash", OpenCodeToolStatus.Running, "updated one", now.AddSeconds(1)),
+                ["child-two"] = new("bash", OpenCodeToolStatus.Running, "initial two", now.AddSeconds(1)),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            var inputCheckpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatcher.UIThread.Post(
+                () => inputCheckpoint.SetResult(ReadTaskActivitySummaryText(control, "msg-task-one")),
+                DispatcherPriority.Input);
+
+            Assert.Equal("↳ Bash: initial one", await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitUntilAsync(
+                () => string.Equals(ReadTaskActivitySummaryText(control, "msg-task-one"), "↳ Bash: updated one", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+
+            Assert.NotEqual(firstBefore, ReadRenderFingerprint(control, "msg-task-one"));
+            Assert.Equal(secondBefore, ReadRenderFingerprint(control, "msg-task-two"));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ToolActivityNarrowSyncUpdatesTaskReplacementNestedInWorkingRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using task");
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsTaskProgress = true,
+            };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Delegate hidden work")]),
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
+                CreateTestMessage("msg-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Continuing")]),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-task"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "initial hidden", now),
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await WaitUntilAsync(
+                () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: initial hidden", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+            var initialIds = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            var workingRowId = Assert.Single(initialIds, id => id.StartsWith("oca-working:", StringComparison.Ordinal));
+            Assert.Equal(["msg-start", workingRowId, "msg-final"], initialIds);
+            var workingBefore = ReadRenderFingerprint(control, workingRowId);
+            var tailBefore = ReadRenderFingerprint(control, "msg-final");
+            var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+            var beforePresentationSequence = beforeDiagnostics.PresentationEvents
+                .Where(static entry => string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal))
+                .Select(static entry => entry.Sequence)
+                .DefaultIfEmpty()
+                .Max();
+
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "updated hidden", now.AddSeconds(1)),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+
+            await WaitUntilAsync(
+                () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: updated hidden", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+            var afterIds = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            var afterDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+
+            Assert.Equal(initialIds, afterIds);
+            Assert.NotEqual(workingBefore, ReadRenderFingerprint(control, workingRowId));
+            Assert.Equal(tailBefore, ReadRenderFingerprint(control, "msg-final"));
+            Assert.Contains(
+                afterDiagnostics.PresentationEvents,
+                entry => entry.Sequence > beforePresentationSequence
+                    && string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal)
+                    && string.Equals(entry.Scope, nameof(OpenCodeControlSyncScope.ToolActivity), StringComparison.Ordinal)
+                    && entry.ProjectedRowCount == 3
+                    && entry.RowsApplied == 1
+                    && entry.RowsChanged == 1);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TimestampOnlyTaskActivityChangeDoesNotQueuePresentationSync()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using task");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                new OpenCodeChildTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "same visible text", now),
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await WaitUntilAsync(
+                () => string.Equals(ReadTaskActivitySummaryText(control, "msg-task"), "↳ Bash: same visible text", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
+
+            var beforeFingerprint = ReadRenderFingerprint(control, "msg-task");
+            var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+            var beforeSyncAppliedSequence = beforeDiagnostics.SyncEvents
+                .Where(static entry => string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal))
+                .Select(static entry => entry.Sequence)
+                .DefaultIfEmpty()
+                .Max();
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            {
+                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "same visible text", now.AddSeconds(30)),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+
+            var afterDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+            Assert.Equal(beforeFingerprint, ReadRenderFingerprint(control, "msg-task"));
+            Assert.DoesNotContain(
+                afterDiagnostics.SyncEvents,
+                entry => entry.Sequence > beforeSyncAppliedSequence && string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task PureSessionCatalogChangeDoesNotRefreshControlPresentation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Hello")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await WaitUntilAsync(() => string.Equals(ReadProperty<string>(control.DataContext!, "TitleText"), "OpenCode", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
+            var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+            var beforeSyncAppliedSequence = beforeDiagnostics.SyncEvents
+                .Where(static entry => string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal))
+                .Select(static entry => entry.Sequence)
+                .DefaultIfEmpty()
+                .Max();
+
+            fakeSession.SetTitleForTest("Catalog-only title");
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.SessionCatalog);
+            await WaitForLayoutAsync(4);
+
+            var afterDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
+            Assert.Equal("OpenCode", ReadProperty<string>(control.DataContext!, "TitleText"));
+            Assert.Contains(afterDiagnostics.SyncEvents, entry => entry.ChangeKind == nameof(OpenCodeSessionChangeKind.SessionCatalog) && entry.Scope == nameof(OpenCodeControlSyncScope.None));
+            Assert.DoesNotContain(
+                afterDiagnostics.SyncEvents,
+                entry => entry.Sequence > beforeSyncAppliedSequence && string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static int ReadRenderFingerprint(OpenCodeControl control, string messageId)
+    {
+        var message = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == messageId);
+        return ReadAnyProperty<int>(message, "RenderFingerprint");
+    }
+
+    private static string ReadTaskActivitySummaryText(OpenCodeControl control, string messageId)
+    {
+        var message = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == messageId);
+        var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(message)), "Tool");
+        return ReadProperty<string>(tool, "ActivitySummaryText");
+    }
+
+    private static string ReadWorkingNestedTaskActivitySummaryText(OpenCodeControl control, string messageId)
+    {
+        var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+        var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
+        var nestedMessage = Assert.Single(
+            ReadProperty<IEnumerable<object>>(working, "Messages"),
+            message => string.Equals(ReadProperty<string>(message, "Id"), messageId, StringComparison.Ordinal));
+        var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedMessage)), "Tool");
+        return ReadProperty<string>(tool, "ActivitySummaryText");
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task SuppressedTranscriptActivityRowsDoNotExposeLiveEmptyAssistantProtocolNotice()
     {
         await _session.Dispatch(async () =>

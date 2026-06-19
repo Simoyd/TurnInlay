@@ -669,7 +669,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(options.ShowCompactionRecall);
         hash.Add(options.ShowDiagnostics);
         hash.Add(options.ShowMessageActions);
-        hash.Add(options.ReplacementContext.Fingerprint, StringComparer.Ordinal);
+        hash.Add(options.ReplacementContext.GetMessageFingerprint(message), StringComparer.Ordinal);
 
         foreach (var part in message.Parts)
         {
