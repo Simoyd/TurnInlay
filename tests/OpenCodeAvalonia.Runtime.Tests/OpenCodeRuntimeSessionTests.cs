@@ -7398,6 +7398,87 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task FirstCompletedPromptWithoutIdleEventFetchesWorkBoundaryOnNextSessionRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        var submitTask = session.SubmitAsync("first completed prompt without idle");
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage(promptMessageId!, "first completed prompt without idle"),
+                server.CreateAssistantMessage("msg-final-live", "done", promptMessageId, "stop"),
+            ]);
+            server.SetTurnsPayload(session.SessionId, new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = $"turn:{promptMessageId}",
+                        startMessageID = promptMessageId,
+                        intermediateMessageIDs = Array.Empty<string>(),
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = "msg-final-live",
+                        status = "complete",
+                    },
+                },
+            });
+            var turnsPath = $"/session/{session.SessionId}/turns";
+            var turnsRequestsBeforeSubmitCompletion = server.CountRequests(turnsPath);
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = "msg-final-live",
+                    role = "assistant",
+                    parentID = promptMessageId,
+                    finish = "stop",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => message.Id == "msg-final-live"),
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await submitTask;
+
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].IsComplete,
+                TimeSpan.FromSeconds(10));
+
+            Assert.True(server.CountRequests(turnsPath) > turnsRequestsBeforeSubmitCompletion);
+            var boundary = Assert.Single(session.WorkBoundaries);
+            Assert.Equal(promptMessageId, boundary.StartMessageId);
+            Assert.Equal("msg-final-live", boundary.FinalOutputMessageId);
+            Assert.Equal(OpenCodeTranscriptWorkBoundaryStatus.Complete, boundary.Status);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
     public async Task RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle()
     {
         using var server = new FakeOpenCodeServer();
@@ -8884,6 +8965,180 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(["msg-tool"], boundary.IntermediateMessageIds);
         Assert.Equal("msg-final", boundary.FinalOutputMessageId);
         Assert.Equal(OpenCodeTranscriptWorkBoundaryStatus.Complete, boundary.Status);
+    }
+
+    [Fact]
+    public async Task RuntimeAcceptsAuthoritativeTurnsWhenImplicitFinalOutputIsPresent()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.Equal("msg-start", boundary.StartMessageId);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+        Assert.Equal(OpenCodeTranscriptWorkBoundaryStatus.Complete, boundary.Status);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
+    public async Task RuntimeRejectsAuthoritativeTurnsWhenFinalOutputHasUnknownFinishReason()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start", "unknown"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Equal(OpenCodeSessionState.Running, session.State);
+        Assert.Equal("Responding", session.StatusText);
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry => entry.Kind == "turns" && entry.Action == "facts-invalid");
+    }
+
+    [Theory]
+    [InlineData("missing-final-output-property")]
+    [InlineData("stale-final-output-id")]
+    [InlineData("stale-intermediate-id")]
+    public async Task RuntimeRejectsAuthoritativeTurnsWhenCompleteTurnReferencesMissingIds(string shape)
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-tool", "working", "msg-start", "tool-calls"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, shape switch
+        {
+            "missing-final-output-property" => new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = "turn:msg-start",
+                        startMessageID = "msg-start",
+                        intermediateMessageIDs = new[] { "msg-tool" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        status = "complete",
+                    },
+                },
+            },
+            "stale-final-output-id" => new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = "turn:msg-start",
+                        startMessageID = "msg-start",
+                        intermediateMessageIDs = new[] { "msg-tool" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = "msg-stale-final",
+                        status = "complete",
+                    },
+                },
+            },
+            "stale-intermediate-id" => new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = "turn:msg-start",
+                        startMessageID = "msg-start",
+                        intermediateMessageIDs = new[] { "msg-tool", "msg-stale-tool" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = "msg-final",
+                        status = "complete",
+                    },
+                },
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry => entry.Kind == "turns" && entry.Action == "facts-invalid");
+    }
+
+    [Fact]
+    public async Task RuntimeRejectsAuthoritativeTurnsWhenFinalOutputParentChainDoesNotReachPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-missing-parent", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry => entry.Kind == "turns" && entry.Action == "facts-invalid");
     }
 
     [Fact]

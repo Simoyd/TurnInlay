@@ -672,6 +672,60 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptActiveToolActivityStaysSuppressedWhenToolIsHiddenByWorkBoundary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Run hidden tool")]),
+                CreateTestMessage("msg-tool", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", null)]),
+                CreateTestMessage("msg-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Tool result summarized")]),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsTaskProgress = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-tool", "msg-start", ["msg-tool"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow)]);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var rowIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            Assert.Equal(3, rowIds.Length);
+            Assert.Equal("msg-start", rowIds[0]);
+            Assert.StartsWith("oca-working:", rowIds[1], StringComparison.Ordinal);
+            Assert.Equal("msg-final", rowIds[2]);
+            Assert.DoesNotContain(rowIds, id => string.Equals(id, "msg-tool", StringComparison.Ordinal));
+            Assert.DoesNotContain(rowIds, id => id.StartsWith("oca-activity:", StringComparison.Ordinal));
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            var nestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
+            Assert.Equal("msg-tool", ReadProperty<string>(nestedMessage, "Id"));
+            var nestedTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedMessage)), "Tool");
+            Assert.Equal("Tool — bash: Checking repo — Running", ReadProperty<string>(nestedTool, "Header"));
+
+            var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(IncludeText: true));
+            Assert.Contains(diagnostics.Projection.Decisions, decision => decision.Contains("work-tool: accepted", StringComparison.Ordinal));
+            Assert.Contains(diagnostics.Projection.Rows, row => row.BlockKinds.Contains("Working") && row.Blocks.Any(block => block.NestedMessageIds.Contains("msg-tool")));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptSupplementsClearOnResetAndSessionRebind()
     {
         await _session.Dispatch(async () =>
@@ -875,6 +929,7 @@ public sealed partial class OpenCodeControlTests
             var initialIds = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
             var workingRowId = Assert.Single(initialIds, id => id.StartsWith("oca-working:", StringComparison.Ordinal));
             Assert.Equal(["msg-start", workingRowId, "msg-final"], initialIds);
+            Assert.DoesNotContain(initialIds, id => id.StartsWith("oca-activity:", StringComparison.Ordinal));
             var workingBefore = ReadRenderFingerprint(control, workingRowId);
             var tailBefore = ReadRenderFingerprint(control, "msg-final");
             var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
