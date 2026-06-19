@@ -24,11 +24,17 @@ Options:
                                   normalization. Distro-specific Linux .NET RIDs such
                                   as ubuntu.24.04-x64 map to linux-x64/linux-arm64.
                                   Normal WSL/Linux agents should omit this.
-  --dry-run                       Resolve and print the artifact RID and paths without
-                                  building DebugHost or running tests.
+  --dry-run                       Resolve and print the artifact RID, paths, and Bun
+                                  preflight without building DebugHost or running tests.
   -h, --help                      Show this help.
 
 Any arguments after -- are appended to the dotnet test command.
+
+Before provisioning, the helper ensures Bun is reachable by first honoring bun on
+PATH, then probing common non-interactive WSL/user install locations:
+BUN_INSTALL/bin/bun, HOME/.bun/bin/bun, HOME/.local/share/bun/bin/bun,
+/usr/local/bin/bun, and /opt/bun/bin/bun. When a fallback executable is found,
+its directory is prepended to PATH for SidecarEnsure and the dotnet build.
 USAGE
 }
 
@@ -162,6 +168,54 @@ executable_name_for_rid() {
   esac
 }
 
+resolve_bun_executable() {
+  local bun_on_path candidate
+  if bun_on_path="$(command -v bun 2>/dev/null)"; then
+    printf '%s\n' "$bun_on_path"
+    return 0
+  fi
+
+  local candidates=()
+  if [ -n "${BUN_INSTALL:-}" ]; then
+    candidates+=("${BUN_INSTALL%/}/bin/bun")
+  fi
+
+  if [ -n "${HOME:-}" ]; then
+    candidates+=("$HOME/.bun/bin/bun")
+    candidates+=("$HOME/.local/share/bun/bin/bun")
+  fi
+
+  candidates+=("/usr/local/bin/bun")
+  candidates+=("/opt/bun/bin/bun")
+
+  for candidate in "${candidates[@]}"; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+ensure_bun_on_path() {
+  local resolved_bun_executable bun_dir
+  if ! resolved_bun_executable="$(resolve_bun_executable)"; then
+    return 1
+  fi
+
+  bun_dir="$(cd -- "$(dirname -- "$resolved_bun_executable")" && pwd)"
+  case ":$PATH:" in
+    *":$bun_dir:"*)
+      ;;
+    *)
+      export PATH="$bun_dir:$PATH"
+      ;;
+  esac
+
+  bun_executable="$resolved_bun_executable"
+}
+
 if [ -z "$runtime_identifier" ]; then
   runtime_identifier="$(resolve_current_artifact_rid)"
 else
@@ -175,13 +229,28 @@ fi
 executable_name="$(executable_name_for_rid "$runtime_identifier")"
 asset_root="$repo_root/samples/OpenCodeAvalonia.DebugHost/bin/$configuration/net10.0/runtimes/$runtime_identifier/native"
 sidecar_executable="$asset_root/$executable_name"
+bun_executable=""
+bun_path_status="not found; provisioning would fail before sidecar build"
+if ensure_bun_on_path; then
+  bun_path_status="$bun_executable"
+fi
 
 if [ "$dry_run" = true ]; then
   printf 'Resolved sidecar artifact RID=%s\n' "$runtime_identifier"
   printf 'Planned OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
   printf 'Planned sidecar executable=%s\n' "$sidecar_executable"
+  printf 'Resolved Bun executable=%s\n' "$bun_path_status"
+  effective_bun_on_path="$(command -v bun 2>/dev/null || true)"
+  printf 'Effective provisioning PATH bun=%s\n' "${effective_bun_on_path:-not found}"
   exit 0
 fi
+
+if [ -z "$bun_executable" ]; then
+  printf 'Required tool bun was not found on PATH or common WSL/user install locations. Install Bun or set PATH/BUN_INSTALL so SidecarEnsure can build the repo-recorded OpenCode dev sidecar. Checked: BUN_INSTALL/bin/bun, HOME/.bun/bin/bun, HOME/.local/share/bun/bin/bun, /usr/local/bin/bun, /opt/bun/bin/bun.\n' >&2
+  exit 2
+fi
+
+printf 'Using Bun executable: %s\n' "$bun_executable"
 
 printf 'Provisioning current portable artifact-RID DebugHost sidecar artifact for %s...\n' "$runtime_identifier"
 dotnet build "$debughost_project" \
