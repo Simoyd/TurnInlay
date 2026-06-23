@@ -2232,9 +2232,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var action = invocation.Kind;
         var actionOption = ResolveExecutableRuntimeAction(action);
-        var sourceMessageId = action is OpenCodeRuntimeActionKind.Fork or OpenCodeRuntimeActionKind.Undo
-            ? ResolveRuntimeActionSourceMessageId(invocation)
-            : null;
+        string? sourceMessageId = null;
+        object? forkRequestBody = null;
+        if (action == OpenCodeRuntimeActionKind.Undo)
+        {
+            sourceMessageId = ResolveRuntimeActionSourceMessageId(invocation);
+        }
+        else if (action == OpenCodeRuntimeActionKind.Fork)
+        {
+            var forkBoundaryMessageId = ResolveForkRuntimeActionBoundaryMessageId(invocation, out sourceMessageId);
+            forkRequestBody = forkBoundaryMessageId is null ? null : new { messageID = forkBoundaryMessageId };
+        }
 
         if (action == OpenCodeRuntimeActionKind.Share && _shareUri is not null)
         {
@@ -2248,7 +2256,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             OpenCodeRuntimeActionKind.Compact => throw new InvalidOperationException("A selected model is required to compact the active session."),
             OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = sourceMessageId }),
             OpenCodeRuntimeActionKind.Redo => (HttpMethod.Post, $"/session/{SessionId}/unrevert", (object?)new { }),
-            OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", (object?)new { messageID = sourceMessageId }),
+            OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", forkRequestBody),
             OpenCodeRuntimeActionKind.Share => (HttpMethod.Post, $"/session/{SessionId}/share", (object?)new { }),
             OpenCodeRuntimeActionKind.Unshare => (HttpMethod.Delete, $"/session/{SessionId}/share", (object?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
@@ -2402,6 +2410,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return message.Id;
+    }
+
+    private string? ResolveForkRuntimeActionBoundaryMessageId(OpenCodeRuntimeActionInvocation invocation, out string? resultSourceMessageId)
+    {
+        resultSourceMessageId = null;
+        var visibleLiveUserMessages = GetVisibleUserMessages(_liveMessages);
+        if (!string.IsNullOrWhiteSpace(invocation.SourceMessageId))
+        {
+            var sourceMessageId = invocation.SourceMessageId.Trim();
+            if (visibleLiveUserMessages.Any(message => string.Equals(message.Id, sourceMessageId, StringComparison.Ordinal)))
+            {
+                resultSourceMessageId = sourceMessageId;
+                return sourceMessageId;
+            }
+
+            throw new InvalidOperationException("The selected source message is not a current live user message in the active session.");
+        }
+
+        if (visibleLiveUserMessages.Count == 0)
+        {
+            throw new InvalidOperationException("There is no current live user message for the selected runtime action in the active session.");
+        }
+
+        return string.IsNullOrWhiteSpace(_revertMessageId) ? null : _revertMessageId.Trim();
     }
 
     private OpenCodeModelSelection? GetRuntimeActionModel()

@@ -11076,13 +11076,9 @@ public sealed class OpenCodeRuntimeSessionTests
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
         Assert.Equal(session.SessionId, fork.SessionReference?.ParentSessionId);
-        Assert.Equal("msg-user", fork.SessionReference?.SourceMessageId);
+        Assert.Null(fork.SessionReference?.SourceMessageId);
         Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
-        Assert.NotNull(server.LastRuntimeActionBodyJson);
-        using (var forkBody = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
-        {
-            Assert.Equal("msg-user", forkBody.RootElement.GetProperty("messageID").GetString());
-        }
+        Assert.Null(server.LastRuntimeActionBodyJson);
 
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
         Assert.Equal("POST", server.LastRuntimeActionMethod);
@@ -11325,6 +11321,51 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(server.LastRuntimeActionBodyJson);
         using var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
         Assert.Equal("msg-003", undo.RootElement.GetProperty("messageID").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeForkWithoutSourceAtLiveTailPostsNoMessageBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "first fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "latest fork point"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        Assert.Null(result.SessionReference?.SourceMessageId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+        Assert.Null(server.LastRuntimeActionBodyJson);
+    }
+
+    [Fact]
+    public async Task RuntimeForkWithoutSourceAfterRevertUsesRevertBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "visible fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "hidden reverted fork point"),
+            server.CreateAssistantMessage("msg-004", "hidden answer"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        Assert.Null(result.SessionReference?.SourceMessageId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using var fork = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
+        Assert.Equal("msg-003", fork.RootElement.GetProperty("messageID").GetString());
     }
 
     [Fact]

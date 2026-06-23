@@ -35,6 +35,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Portable versioned extracted app packaging | `plans/2026-06-07-portable-versioned-packaging-plan.md`; framework-dependent installed-.NET cleanup route in `plans/2026-06-08-framework-dependent-portable-package-plan.md`; current locked runtime asset layout cleanup in `plans/2026-06-08-portable-runtime-layout-plan.md` |
 | Transcript copy side-action bottom alignment | `plans/2026-05-01-transcript-copy-bottom-align-plan.md` |
 | Transcript message context actions and undo visual parity | `plans/2026-06-04-message-context-actions-undo-plan.md` |
+| Runtime session-level fork at current tail | `plans/2026-06-23-fork-at-end-plan.md` |
 | Transcript activity and todo output parity | `plans/2026-06-09-transcript-activity-todo-parity-plan.md` |
 | Transcript tool/task/todo replacement doodads | `plans/2026-06-10-transcript-tool-row-replacement-plan.md` |
 | Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |

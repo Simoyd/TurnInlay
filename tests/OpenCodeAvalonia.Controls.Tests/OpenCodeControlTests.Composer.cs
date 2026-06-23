@@ -3646,6 +3646,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
+            Assert.Null(fakeSession.LastRuntimeActionSourceMessageId);
             Assert.NotNull(request);
             Assert.Equal("ses-fork", request!.Target.SessionId);
             Assert.Equal("ses-test", request.Target.ParentSessionId);
