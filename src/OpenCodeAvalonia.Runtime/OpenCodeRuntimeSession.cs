@@ -2203,6 +2203,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             query += $"&tail_start_id={Uri.EscapeDataString(reference.TailStartMessageId)}";
         }
 
+        if (!string.IsNullOrWhiteSpace(reference.SourceMessageId))
+        {
+            query += $"&message_id={Uri.EscapeDataString(reference.SourceMessageId)}";
+        }
+
         if (IsRouteUnsupported(_routeSupport.CompactionRecall))
         {
             throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");

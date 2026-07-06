@@ -493,13 +493,20 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        var reference = requestedReference;
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("reference", out var referenceElement) && referenceElement.ValueKind == JsonValueKind.Object)
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("reference", out var referenceElement)
+            || referenceElement.ValueKind != JsonValueKind.Object)
         {
-            reference = new OpenCodeCompactionRangeReference(
-                GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? requestedReference.MarkerId,
-                GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tail_start_id") ?? requestedReference.TailStartMessageId,
-                GetOptionalString(referenceElement, "messageID") ?? requestedReference.SourceMessageId);
+            throw new InvalidOperationException("OpenCode compacted transcript range recall did not echo the requested compaction row reference.");
+        }
+
+        var reference = new OpenCodeCompactionRangeReference(
+            GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? string.Empty,
+            GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tailStartId") ?? GetOptionalString(referenceElement, "tail_start_id"),
+            GetOptionalString(referenceElement, "messageID") ?? GetOptionalString(referenceElement, "messageId") ?? GetOptionalString(referenceElement, "sourceMessageID") ?? GetOptionalString(referenceElement, "sourceMessageId"));
+        if (!IsMatchingCompactionRecallReference(requestedReference, reference))
+        {
+            throw new InvalidOperationException("OpenCode compacted transcript range recall returned a different compaction row reference.");
         }
 
         return new OpenCodeCompactedTranscriptRange(
@@ -507,6 +514,20 @@ public sealed partial class OpenCodeRuntimeSession
             parsedMessages.ToReadOnly(),
             !root.TryGetProperty("complete", out var complete) || complete.ValueKind != JsonValueKind.False,
             root.ValueKind == JsonValueKind.Object ? GetOptionalString(root, "notice") : null);
+    }
+
+    private static bool IsMatchingCompactionRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
+    {
+        return !string.IsNullOrWhiteSpace(actual.MarkerId)
+               && string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
+               && RequiredEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
+               && RequiredEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
+    }
+
+    private static bool RequiredEchoMatches(string? expected, string? actual)
+    {
+        return string.IsNullOrWhiteSpace(expected)
+               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
     }
 
     private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(

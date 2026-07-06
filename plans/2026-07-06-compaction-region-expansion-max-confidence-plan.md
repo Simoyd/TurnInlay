@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: upstream-branch-published-artifact-validation-pending
 - Last updated: 2026-07-06
 - Current confidence: high on root cause, implementation route, and product semantics after human decision.
-- Next action: use a separate implementation prompt to make the bounded interval plus immediate-continuity Controls/Runtime/custom-sidecar changes.
+- Next action: rerun current-RID `Risk=RuntimeSidecar` artifact proof from the parent worktree now that the upstream sidecar commit is pushed and parent gitlink/resolver identity point at it.
 
 ## Goal
 
@@ -121,9 +121,26 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - [x] 2026-07-06: Completed five read-only max-confidence review lanes and synthesized findings.
 - [x] 2026-07-06: Resolved carry-forward human decision: bounded interval plus immediate continuity.
 - [x] 2026-07-06: Freeze plan for later implementation.
+- [x] 2026-07-06: Implemented Controls bounded archive interval projection so later archive details begin at their own work boundary, non-latest rows own their hidden raw post/final messages, and only the immediately previous summary/replay/fallback prompt is carried forward as continuity.
+- [x] 2026-07-06: Implemented runtime recall identity fail-closed behavior and control-side mismatch rejection for returned marker/tail/source row references.
+- [x] 2026-07-06: Updated the custom sidecar `/session/{sessionID}/compacted_range` source route to treat `marker`/`message_id` as compaction message identity and return row-local messages plus immediate previous continuity instead of a cumulative prefix.
+- [x] 2026-07-06: Added focused Controls, Runtime fake-server, and upstream source route regression coverage for repeated compactions, marker-specific recall, and mismatched/omitted recall identity.
+- [x] 2026-07-06: Focused Controls validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptProjectsRepeatedRouteBackedCompactionsAsSeparateArchiveRows|FullyQualifiedName~CompactionSummaryRejectsFallbackRecallForDifferentRowReference" -m:1` passed 2/2.
+- [x] 2026-07-06: Focused Runtime validation passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes|FullyQualifiedName~RuntimeCompactedRangeRecallUsesRequestedMarkerSpecificPayload|FullyQualifiedName~RuntimeCompactedRangeRecallRejectsMismatchedReferenceEcho|FullyQualifiedName~RuntimeCompactedRangeRecallRequiresReferenceEchoForRequestedIdentity" -m:1` passed 4/4.
+- [x] 2026-07-06: Fast suite validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed Core 16, Runtime 616, Controls 469, DebugHost 84, ZellijSampleHost 318, LspBroker 13.
+- [x] 2026-07-06: Transcript scroll risk validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` passed Controls 18/18; other test assemblies reported no matching tests.
+- [x] 2026-07-06: Diff hygiene passed: `git diff --check -- . ':!upstream/opencode' && git -C upstream/opencode diff --check`; conflict-marker scan had one known false positive from a Markdown Setext heading fixture in `OpenCodeMarkdownRendererTests.cs`.
+- [x] 2026-07-06: Review-fix lane changed the custom sidecar compacted-range route to fail closed with an empty incomplete response when the marker is not a compaction part or no complete derived compaction turn is available, so marker-present/no-turn cases no longer fall through to `slice(0, markerIndex)`.
+- [x] 2026-07-06: Review-fix lane changed sidecar compacted-range continuity to return only the previous compaction summary and replay prompt IDs; raw synthetic `compaction_continue` prompt IDs remain turn machinery and are excluded from compacted-range recall continuity.
+- [x] 2026-07-06: Review-fix lane added upstream source-route tests for marker-present fail-closed behavior and synthetic-continuity exclusion, and updated current-state wording so row-local route source changes are described as pending local upstream work until durable gitlink/artifact proof exists.
+- [x] 2026-07-06: Review-fix validation attempt remained blocked: `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "compacted range"` failed before test execution with `preload not found "@opentui/solid/preload"`; diff whitespace checks passed.
+- [x] 2026-07-06: Pushed upstream sidecar source commit `2d657c4b54276b3909d6106d3ef2e6767659b006` to `Simoyd/opencode` branch `ai/compaction-region-range` with the row-local/fail-closed compacted-range route changes.
+- [x] 2026-07-06: Updated parent gitlink, `OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit`, SidecarEnsure's expected fork source commit, current sidecar truth docs, and this plan to the reachable upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006`.
 
 ## Manual Blocker And Bypass Ledger
 
-- No manual blocker remains.
+- Current-RID custom sidecar artifact proof remains pending after publishing the upstream branch. Earlier `Risk=RuntimeSidecar` proof was blocked because `upstream/opencode` had dirty tracked local changes; the submodule source is now committed/pushed and the proof must be rerun from the parent worktree. Source and fake-server tests are not runtime artifact proof.
+- Upstream source-route test execution remains blocked: `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "returns row-local compacted range"` and the later review-fix command `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "compacted range"` failed before executing tests with `preload not found "@opentui/solid/preload"`; dependencies were not installed in this lane.
+- Submodule durability blocker is resolved for local parent handoff: upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006` is pushed to branch `ai/compaction-region-range`. Parent integration/push still requires normal submodule reachability and artifact-proof gates.
 - No bypass currently accepted.
-- Manual UI validation is not required for this planning task. It may be useful after implementation if visual transcript expansion behavior needs operator confirmation.
+- Manual UI validation is not required for this non-visual implementation; no UI launch is authorized in this lane.
