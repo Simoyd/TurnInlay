@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: reviewed / pending human semantics decision
+- Phase: ready-for-implementation
 - Last updated: 2026-07-06
-- Current confidence: high on root cause and implementation route; medium on exact prior-summary carry-forward semantics until the human decision below is resolved.
-- Next action: resolve the carry-forward decision, then use a separate implementation prompt to make the region-local Controls/Runtime/custom-sidecar changes.
+- Current confidence: high on root cause, implementation route, and product semantics after human decision.
+- Next action: use a separate implementation prompt to make the bounded interval plus immediate-continuity Controls/Runtime/custom-sidecar changes.
 
 ## Goal
 
@@ -36,7 +36,7 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 
 ## Current Plan
 
-1. **Resolve the carry-forward semantic.** The implementation must choose whether later archive expansion may include the immediately previous compaction's summary/replay-prompt continuity rows. The recommended default is strict row-local expansion, but current docs/tests intentionally encode carry-forward.
+1. **Apply chosen carry-forward semantic.** Later archive expansion should use bounded intervals and may include the immediately previous compaction's summary/replay-prompt continuity rows. It must not include raw earlier transcript context.
 2. **Define one shared bounded interval rule.** Controls should not have separate hidden-id and archive-detail range logic. The same bounded compaction interval model must decide which raw messages are hidden and which archive owns them, so no message is both hidden from top level and absent from every archive.
 3. **Fix Controls local archive detail first.** Replace prefix-based local archive construction in `OpenCodeControlViewModel.Projection.cs` with bounded region construction for the target compaction. The first archive may own the initial prefix; later archives must not re-own raw messages from earlier compaction intervals.
 4. **Fix custom sidecar recall semantics.** Update the OpenCodeAvalonia-added `/compacted_range` seam so fallback recall returns the row-local range for the requested compaction, not the full cumulative head. Prefer deriving the range from existing persisted facts (`compactionMessageID`, `summaryMessageID`, `tail_start_id`, prior compaction/tail facts, and parent relationships); add narrow custom metadata only if derivation is unsafe.
@@ -53,6 +53,7 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - Default API posture: keep `OpenCodeCompactionRangeReference` shape unless implementation proves it insufficient; use its existing marker/tail/source fields for identity.
 - Default sidecar protocol posture: preserve custom-sidecar-only/version-locked behavior; do not add official/ambient sidecar compatibility fallbacks.
 - Default validation posture: source-only or fake-server proof is insufficient for a changed custom sidecar route; the selected current-RID custom sidecar artifact must be proven or the blocker/bypass recorded.
+- Human-selected archive semantic: bounded interval plus immediate continuity. Later archives may retain the immediately previous compaction's summary/replay/fallback prompt as continuity, while excluding raw prior intervals.
 
 ## Synthesized Review Findings
 
@@ -72,15 +73,13 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 
 ## Human Decisions
 
-- **Decision needed before implementation: choose archive carry-forward semantics.**
-  - **Recommended default:** strict row-local expansion. The third archive expansion should not contain prior compaction raw messages, prior final outputs, prior prompts, prior carried summaries, or prior replay/fallback prompt rows. This best matches the user's wording that expanding the third compaction should contain only third-compaction content.
-  - **Alternative:** bounded interval with immediate semantic continuity. Later archives may still begin with the immediately previous compaction's summary/replay/fallback prompt as continuity, but must not include raw earlier transcript context. This preserves current docs/tests around carry-forward while fixing cumulative raw leakage.
-  - **Why this needs a human decision:** current repo references and tests intentionally encode carry-forward, but the reported desired behavior sounds stricter. There is no purely technical winner.
+- None remaining.
+- Resolved on 2026-07-06: use bounded interval plus immediate semantic continuity. Later archives may begin with the immediately previous compaction's summary/replay/fallback prompt as continuity, but must not include raw earlier transcript context.
 
 ## Gaps, Concerns, And Blockers
 
-- The carry-forward decision blocks exact expected visible IDs/text in implementation tests.
-- The current reference docs say each non-latest compaction's real summary and replay/fallback prompt are carried into the following archive. Implementation must update `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` if strict row-local expansion is chosen.
+- No remaining human-decision blocker.
+- The current reference docs already say each non-latest compaction's real summary and replay/fallback prompt are carried into the following archive. Implementation should preserve that immediate-continuity wording while clarifying that raw earlier intervals must not leak into later archive details.
 - The sidecar recall route currently exposes a cumulative head. Per-compaction recall may require extra range-bound metadata if it cannot be derived safely from existing messages.
 - Existing tests encode carry-forward behavior and need intentional updates rather than assertion-only additions.
 - Review lanes could not initialize the active worktree's upstream submodule under read-only rules. Implementation should inspect/edit initialized upstream source only in its write-mode task worktree.
@@ -88,12 +87,12 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 
 ## Acceptance Criteria
 
-- With three compactions, expanding only the third/latest compacted row reveals only the chosen third-row content and does not reveal first/second raw archived context.
+- With three compactions, expanding only the third/latest compacted row reveals the third bounded interval plus the immediately previous summary/replay/fallback prompt continuity rows, and does not reveal first/second raw archived context.
 - Expanding one compaction row keeps other compaction rows collapsed and separate.
 - Fallback recall for the third row requests and applies only the third row's marker/tail/source identity.
 - Runtime/custom-sidecar recall returns row-local message IDs for the requested compaction.
 - Docs accurately describe the final local archive and fallback recall semantics.
-- If strict row-local semantics are chosen, tests prove prior summary/replay/fallback prompt rows are absent from later archive details. If carry-forward semantics are chosen, tests prove only the allowed immediate continuity rows are present and raw prior context is absent.
+- Tests prove only the allowed immediate continuity rows are present in later archive details and raw prior context is absent.
 
 ## Validation Strategy
 
@@ -110,7 +109,7 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 
 ## Implementation Handoff
 
-- Stop after this plan and review synthesis. A later explicit implementation prompt should use the repo task-worktree flow, resolve or apply the carry-forward decision, implement the chosen region-local semantics, update docs/tests, validate, and commit.
+- Stop after this plan and review synthesis. A later explicit implementation prompt should use the repo task-worktree flow, implement bounded interval plus immediate-continuity semantics, update docs/tests, validate, and commit.
 
 ## Lifecycle Ledger
 
@@ -120,11 +119,11 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - [x] 2026-07-06: User requested max-confidence plan.
 - [x] 2026-07-06: Created initial max-confidence plan artifact in task worktree `ai/compaction-region-plan`.
 - [x] 2026-07-06: Completed five read-only max-confidence review lanes and synthesized findings.
-- [ ] 2026-07-06: Resolve carry-forward human decision.
-- [ ] 2026-07-06: Freeze plan for later implementation.
+- [x] 2026-07-06: Resolved carry-forward human decision: bounded interval plus immediate continuity.
+- [x] 2026-07-06: Freeze plan for later implementation.
 
 ## Manual Blocker And Bypass Ledger
 
-- Manual blocker: carry-forward semantics need human decision before exact implementation/test expectations are final.
+- No manual blocker remains.
 - No bypass currently accepted.
 - Manual UI validation is not required for this planning task. It may be useful after implementation if visual transcript expansion behavior needs operator confirmation.
