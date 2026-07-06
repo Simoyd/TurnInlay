@@ -103,7 +103,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Streaming root-cause diagnostics | `plans/2026-05-20-streaming-root-cause-diagnostics-plan.md` |
 | Streaming cadence research brief | `plans/2026-05-20-streaming-cadence-research-brief.md` |
 | Refresh route performance and streaming fast path | `plans/2026-05-20-refresh-route-performance-plan.md` |
-| Hidden-subagent UI input starvation investigation | `plans/2026-06-18-ui-input-starvation-investigation-plan.md` records the current no-implementation investigation handoff for Windows not-responding/input-starvation while hidden subagents continue to drive tiny visible parent task-subheading updates. |
+| Hidden-subagent UI input starvation investigation | `plans/2026-06-18-ui-input-starvation-investigation-plan.md` records the current no-implementation investigation handoff for Windows not-responding/input-starvation while hidden subagents continue to drive tiny visible parent task-subheading updates. Follow-up Zellij SampleHost live diagnostics capture route is `plans/2026-07-06-samplehost-live-diagnostics-plan.md`. |
 | Node/Vite sidecar build blocker | `plans/2026-05-20-node-vite-sidecar-build-blocker.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
