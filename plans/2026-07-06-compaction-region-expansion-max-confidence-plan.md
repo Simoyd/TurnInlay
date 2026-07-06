@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: upstream-branch-published-artifact-validation-pending
+- Phase: parent-committed-artifact-validation-blocked
 - Last updated: 2026-07-06
 - Current confidence: high on root cause, implementation route, and product semantics after human decision.
-- Next action: rerun current-RID `Risk=RuntimeSidecar` artifact proof from the parent worktree now that the upstream sidecar commit is pushed and parent gitlink/resolver identity point at it.
+- Next action: reconcile upstream Bun lockfile/dependency state for commit `2d657c4b54276b3909d6106d3ef2e6767659b006`, then rerun current-RID `Risk=RuntimeSidecar` artifact proof.
 
 ## Goal
 
@@ -136,10 +136,15 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - [x] 2026-07-06: Review-fix validation attempt remained blocked: `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "compacted range"` failed before test execution with `preload not found "@opentui/solid/preload"`; diff whitespace checks passed.
 - [x] 2026-07-06: Pushed upstream sidecar source commit `2d657c4b54276b3909d6106d3ef2e6767659b006` to `Simoyd/opencode` branch `ai/compaction-region-range` with the row-local/fail-closed compacted-range route changes.
 - [x] 2026-07-06: Updated parent gitlink, `OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit`, SidecarEnsure's expected fork source commit, current sidecar truth docs, and this plan to the reachable upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006`.
+- [x] 2026-07-06: Created parent local commit `39aca3a` (`fix: make compaction recall row-local`) recording the Controls/Runtime/docs/tests changes plus parent `upstream/opencode` gitlink to pushed upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006`.
+- [x] 2026-07-06: Post-commit sidecar gitlink guard passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore --filter "FullyQualifiedName~SidecarGitlinkMatchesResolverExpectedCommit" -m:1` passed 1/1.
+- [x] 2026-07-06: Post-commit fast suite passed: `dotnet test OpenCodeAvalonia.sln --no-restore --filter "Speed!=Slow" -m:1` passed Core 16, Runtime 616, Controls 469, DebugHost 84, ZellijSampleHost 318, LspBroker 13.
+- [x] 2026-07-06: Post-commit sidecar-aware proof reached upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006` but remained blocked: `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` failed during DebugHost sidecar provisioning because `/home/operator/.bun/bin/bun install --frozen-lockfile --ignore-scripts` reported `lockfile had changes, but lockfile is frozen`.
+- [x] 2026-07-06: Post-commit upstream source test remained blocked: `/home/operator/.bun/bin/bun test --timeout 30000 test/server/session-messages.test.ts --filter "compacted range"` failed before test execution with `preload not found "@opentui/solid/preload"`.
 
 ## Manual Blocker And Bypass Ledger
 
-- Current-RID custom sidecar artifact proof remains pending after publishing the upstream branch. Earlier `Risk=RuntimeSidecar` proof was blocked because `upstream/opencode` had dirty tracked local changes; the submodule source is now committed/pushed and the proof must be rerun from the parent worktree. Source and fake-server tests are not runtime artifact proof.
+- Current-RID custom sidecar artifact proof remains blocked after publishing the upstream branch and creating parent commit `39aca3a`: `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` failed during DebugHost sidecar provisioning because Bun reported `lockfile had changes, but lockfile is frozen` for `bun install --frozen-lockfile --ignore-scripts`. Source and fake-server tests are not runtime artifact proof.
 - Upstream source-route test execution remains blocked: `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "returns row-local compacted range"` and the later review-fix command `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "compacted range"` failed before executing tests with `preload not found "@opentui/solid/preload"`; dependencies were not installed in this lane.
 - Submodule durability blocker is resolved for local parent handoff: upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006` is pushed to branch `ai/compaction-region-range`. Parent integration/push still requires normal submodule reachability and artifact-proof gates.
 - No bypass currently accepted.
