@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented-pending-review
 - Last updated: 2026-07-06
 - Current confidence: high for diagnostics plan shape; live root cause remains unproven until operator capture during lag.
-- Next action: wait for a separate explicit implementation prompt.
+- Next action: review the implementation diff and run any handoff validation/commit lane; live lag capture remains operator-owned.
 
 ## Goal
 
@@ -174,7 +174,8 @@ Automated validation should use three layers without agent-run app launch:
 - `Ctrl+Alt+Shift+D` in Zellij SampleHost copies a sanitized bounded diagnostic report.
 - Current Zellij portable SampleHost build includes diagnostics because the compile symbol is enabled.
 - Diagnostics can be disabled later by changing one obvious project property/symbol path.
-- Captured report includes enough process-lifetime counters to evaluate All-Active pane accumulation, hidden/started sessions, subscriber fanout, polling/watchdog loops, save/render/draft churn, input-path cost, dispatcher delay, and process memory/GC/thread state.
+- Captured report includes enough process-lifetime counters to evaluate SampleHost-observable All-Active pane accumulation, hidden/started sessions, save/render/draft churn, input-path cost, dispatcher delay, and process memory/GC/thread state.
+- Captured report explicitly records that runtime/global-hub subscriber fanout and runtime polling/watchdog internals are omitted in the current sample-local-only scope; evaluating those internals requires a later narrow internal hook if operator captures show SampleHost-local counters are insufficient.
 - Report excludes raw prompts, transcripts, raw payloads, secrets, full paths, provider/account identifiers, raw IDs, and raw exception/status text.
 - No visible UI affordance or HTTP endpoint is added.
 - No bug fixes are mixed into the diagnostics task.
@@ -204,6 +205,14 @@ Automated validation should use three layers without agent-run app launch:
 - [x] Completed six max-confidence read-only review lanes.
 - [x] Updated plan from review synthesis.
 - [x] Commit plan artifact for durable handoff.
+- [x] Implemented Zellij project-local diagnostics compile property/symbol defaulting on for current SampleHost builds.
+- [x] Implemented SampleHost-local rolling counters, bounded slow-event/dispatcher rings, process summary, opaque tokenization, and sanitized bounded Markdown formatter.
+- [x] Implemented one hidden `MainWindow` tunnel `Ctrl+Alt+Shift+D` clipboard capture path with repeat/reentrant suppression and no file fallback.
+- [x] Instrumented SampleHost pane inventory, All-Active/subagent source state, render/hydration, shell-state save/export, prompt-draft polling, input source-candidate scans, control event counters, dispatcher heartbeat, and process counters.
+- [x] Added focused diagnostics tests for ring bounds/drop counts, formatter cap/sanitization, hotkey route/clipboard copy, and opaque-token snapshot behavior.
+- [x] Validation run: focused diagnostics tests passed; full Zellij SampleHost test project passed; repository fast suite was run at final state but failed on one existing-flake-shaped unrelated test per attempt, and both exact failed tests passed on immediate rerun.
+- [x] Review-required reconciliation pass removed extra per-key pane recounting from diagnostics input instrumentation, narrowed plan acceptance to sample-local diagnostics coverage, and strengthened the hotkey sanitization test to assert the real active pane id is omitted.
+- [x] Review-required omission report fix made the clipboard formatter emit only allowlisted omission descriptions while explicitly naming omitted runtime/global-hub subscriber/fanout and runtime polling/watchdog internals.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -213,5 +222,6 @@ Automated validation should use three layers without agent-run app launch:
 | Agent-run UI smoke | Not authorized | Repo policy blocks launching SampleHost UI unless explicitly authorized for that exact launch. |
 | Clipboard fallback file | Default rejected | No automatic temp-file fallback; truncate clipboard report instead. |
 | Product fix | Out of scope | This plan intentionally captures diagnostics only. |
-| Source-level symbol propagation | Implementation caution | If source hooks are `#if` gated, implementation must prove propagation to referenced projects. |
+| Source-level symbol propagation | Not used | Implementation stayed SampleHost-local and did not add `src/` compile-symbol hooks; report records unavailable runtime/global-hub/polling internals as omitted. |
+| Runtime/global-hub/polling internals | Accepted scoped limitation | No public/internal source hook was added in this diagnostics-only pass; the report records these internals as omitted, and a later narrow hook remains available only if operator captures show SampleHost-local counters are insufficient. |
 | Bypasses | None | No fake proof or narrowed runtime proof claimed. |
