@@ -1,0 +1,378 @@
+# Reasoning Lines OpenCode CLI Parity Max-Confidence Plan
+
+## Status
+
+- Phase: max-confidence review complete; frozen and ready for a separate implementation prompt
+- Last updated: 2026-07-10
+- Current confidence: high for implementation direction from direct selected-upstream evidence plus five independent read-only review lanes; implementation/runtime/manual proof has not run
+- Next action: start a separate implementation lane from this frozen handoff
+- Human decisions: none
+
+## Goal
+
+Bring `OpenCodeControl` reasoning rows materially in line with the repo-selected OpenCode CLI/TUI presentation while preserving Avalonia interaction, selection, copy, theming, accessibility, and transcript-scroll contracts.
+
+The target completed-state grammar is:
+
+```text
++ Thought: Investigating diagnostics tool conflict · 13.7s
++ Thought: Researching Avalonia diagnostics API usage · 3.1s
++ Thought: Planning targeted file inspection · 72ms
+```
+
+The target expanded grammar is:
+
+```text
+- Thought: Investigating diagnostics tool conflict · 13.7s    Copy reasoning
+  <!-- -->
+```
+
+This replaces repeated generic `> Reasoning trace` labels and the duplicate boxed `Reasoning trace` heading with a title-bearing, duration-aware, compact disclosure line. It does not claim pixel-identical terminal rendering.
+
+## Scope
+
+### In scope
+
+- Preserve one visible reasoning row per normalized `OpenCodeReasoningMessagePart` whose selected-upstream display-cleaned text is non-empty, in source part order before later assistant output.
+- Extract the conservative leading bold reasoning summary used by the selected OpenCode TUI and present it in the row header.
+- Preserve the remaining reasoning body as expanded selectable content and preserve copy of the full original reasoning text.
+- Match selected-upstream display cleanup by removing the literal provider placeholder `[REDACTED]`, trimming the display text, and suppressing a display-cleaned empty part without deleting or rewriting normalized source data.
+- Normalize existing upstream reasoning-part `time.start` / `time.end` facts so completed rows can show CLI-formatted duration and live rows can distinguish `Thinking` from settled `Thought`.
+- Replace `v` / `>` and generic labeling with the selected CLI's ASCII `-` / `+`, `Thought`, `Thinking`, title, separator, and duration grammar.
+- Use a per-control host-overridable reasoning/warning resource based on the selected OpenCode theme's warning color and dim only the expanded marker/header without making state color-only.
+- Remove the expanded reasoning card's duplicate label and heavy border/background; keep a compact indented body and visible scoped copy action.
+- Preserve pointer, Enter/Space, in-memory expansion/focus across streaming and time-only refreshes, bottom-follow pause, transcript order, feature-toggle, capability, and snapshot compatibility behavior.
+- Add focused Core, Runtime, Controls, snapshot-tool, accessibility, and scroll/rendering proof.
+- Update current transcript/control docs and UI-snapshot target documentation when implementation lands.
+
+### Out of scope
+
+- Changing upstream OpenCode or the selected sidecar artifact.
+- Adding a new runtime route, event, capability, provider requirement, or sidecar negotiation path.
+- Adding a public thinking-mode selector or changing the existing reasoning feature toggle/capability gate.
+- Changing transcript work-boundary/compaction projection, tool/task/todo doodads, assistant output order, composer UI, session menu, DebugHost shell, or Zellij SampleHost shell.
+- Persisting volatile reasoning expansion state; reasoning expansion remains intentionally excluded from snapshot presentation-state round trips.
+- Hiding, redacting, summarizing, or rewriting reasoning beyond the selected TUI's literal `[REDACTED]` display cleanup and conservative leading-title split.
+- Inventing a terminal-spinner glyph or claiming exact animated-spinner parity. The current-scope default is state text plus the normal disclosure affordance; any later spinner/icon proposal requires a refreshed precedent brief.
+- Suppressing or redesigning the existing generic inline activity indicator. It remains an established separate session-phase surface and may coexist with an active reasoning row in this scoped change.
+- Formal accessibility certification or unauthorized interactive desktop/UI launch.
+
+## Authority Inputs And Evidence
+
+### Selected OpenCode precedent
+
+- Selected upstream commit: `45d95016ce5b96c172b43a531d32415015ba94dd`.
+- `upstream/opencode/packages/opencode/src/cli/cmd/tui/routes/session/index.tsx:1583-1681`:
+  - removes `[REDACTED]`, trims content, and treats per-part `time.end` as completion;
+  - suppresses the row when the cleaned display content is empty;
+  - defaults the minimal row collapsed;
+  - extracts a title and renders the remainder as the body;
+  - renders completed rows as `+ Thought: <title> · <duration>` and expanded rows with `-`;
+  - renders active rows as `Thinking` / `Thinking: <title>`;
+  - uses warning color, with reduced opacity while open.
+- `upstream/opencode/packages/opencode/src/cli/cmd/tui/context/thinking.ts:8-17` and `upstream/opencode/packages/opencode/test/cli/tui/thinking.test.ts:4-35` define and test the conservative leading-bold-title split.
+- `upstream/opencode/packages/opencode/src/util/locale.ts:39-59` defines the visible duration formatting used by the screenshots.
+- `upstream/opencode/packages/opencode/src/cli/cmd/tui/context/theme/opencode.json:12-22,60-63` maps default dark warning to `#f5a742` and light warning to `#d68c27`.
+- Upstream commits `03bb53c38` (`fix(tui): separate thinking header from markdown body`) and `af30b315b` (`fix(tui): restore thinking spinner`) establish that header/body separation and live-vs-settled state are deliberate current behavior.
+- `upstream/opencode/packages/core/src/v1/session.ts:109-119` and generated SDK types expose required reasoning `time.start` and optional `time.end`; no upstream protocol change is needed.
+
+### Current OpenCodeAvalonia facts
+
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs:825` currently normalizes only reasoning text and format, so duration and reliable live/settled presentation facts are discarded.
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:856-860` parses reasoning text/format but not its nested time object.
+- `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs:331-337` creates one reasoning block per part in source order; `:689-692` fingerprints text/format only, so a time-only completion update would not repaint without a fingerprint change.
+- `src/OpenCodeAvalonia.Controls/OpenCodeTranscriptDetailViewItems.cs:312-360` owns the volatile reasoning disclosure state and copy target.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:460-482` renders generic `Reasoning trace`, `v` / `>`, then a bordered card with a second `Reasoning trace` label and the raw source text.
+- Existing tests protect reasoning-before-output order, collapsed default, copy/expansion infrastructure, bottom-follow pause, presentation-state exclusion, mixed transcript rendering, and dense detail geometry.
+- `tools/OpenCodeAvalonia.UiSnapshots` already provides a sanitized headless/Skia control capture route and a scene preparation hook suitable for opening one reasoning disclosure without adding product seams.
+
+## Current Gap Summary
+
+| Concern | Current behavior | Target behavior |
+| --- | --- | --- |
+| Row identity | Every row says `Reasoning trace` | `Thought` plus extracted title when present |
+| Completion timing | Upstream part timing is discarded | Optional normalized start/end and CLI-formatted duration |
+| Disclosure glyph | `>` collapsed, `v` expanded | `+` collapsed, `-` expanded |
+| Active state | Generic row regardless of per-part lifecycle | `Thinking` when start exists without end; `Thought` otherwise |
+| Streaming refresh | Rebuild has no reasoning-specific in-memory state carry-forward | Timing/text refresh preserves expansion and focus by stable reasoning key |
+| Expanded content | Duplicated heading inside bordered card; full raw text repeats title | Unboxed indented body with extracted title omitted; full raw copy retained |
+| Color | Generic muted transcript text | Host-overridable warning/reasoning color; expanded header dimmed |
+| Repaint trigger | Text/format only | Text, format, and normalized timing facts |
+| Visual proof | Mixed snapshot contains a generic collapsed marker only | Dedicated sanitized collapsed/expanded reasoning-line capture at normal and narrow widths |
+
+## UI Affordance Precedent Brief
+
+### External precedent
+
+- The user's supplied target is the OpenCode CLI/TUI itself, not a generic chat application.
+- The repo-selected OpenCode implementation uses one compact warning-colored line per reasoning part, `+` and `-` as the disclosure markers, `Thought` for settled content, `Thinking` for active content, a conservatively extracted title, and an optional duration.
+- The selected implementation removes the provider placeholder `[REDACTED]`, trims display content, and omits a row whose cleaned display content is empty before title/body projection.
+- Expanded content sits below and is indented; it is not wrapped in a separate titled card.
+- The selected implementation keeps the row single-line/no-wrap and lets the available terminal width constrain it.
+
+### Design-system icon candidates
+
+- No icon-font, SVG, Fluent icon, emoji, or new asset is selected.
+- The chosen markers are the exact ASCII text markers from the target OpenCode TUI: `+` for collapsed and `-` for expanded.
+- The existing Avalonia focus visual remains the keyboard-focus affordance; no terminal spinner glyph is introduced in this scope.
+- Because the terminal spinner is intentionally excluded, active Avalonia rows use the same literal `+` / `-` disclosure markers as settled rows; this is an explicit local accessibility deviation from the selected TUI.
+
+### Rejected icons, glyphs, and metaphors
+
+- Reject the current `>` / `v`: it preserves generic local disclosure grammar but misses the explicit OpenCode target supplied by the user.
+- Reject Unicode triangles, chevrons, lightbulbs, brains, sparkles, and emoji: they invent a visual language absent from the target and can vary by font/platform.
+- Reject a guessed spinner-character sequence: the target's spinner implementation is terminal-specific, and a new Avalonia animation/timer is unnecessary for the completed-line outcome.
+- Reject a card, callout, or extra header row: it increases density and repeats metadata that the target keeps inline.
+
+### Local constraints
+
+- `OpenCodeControl` owns transcript presentation for one active session; no host-shell change is needed.
+- Reasoning remains behind existing capability and feature-toggle gates and remains before assistant output in source-part chronology.
+- The disclosure must stay a real focusable `Button`, support pointer plus Enter/Space, expose collapsed/expanded state in automation text, and retain a non-pointer copy path.
+- The existing visible `Copy reasoning` action is a current contract and remains visible while expanded even though the terminal target has no equivalent button. It must be a sibling button, never nested inside the disclosure button.
+- Opening reasoning must continue to pause transcript auto-follow instead of snapping the operator away.
+- Reasoning expansion remains volatile and must not be imported/exported as stable presentation state.
+- Stable reasoning keys must still carry volatile expansion and focus through text/timing render replacement, including nested `Working` and compaction detail.
+- Text/body selection remains a native selectable island. The row itself is action chrome, not selectable transcript content.
+- Use `DynamicResource` for the new reasoning brush so hosts can override it directly in the specific `OpenCodeControl.Resources`; do not claim application/ancestor override precedence, hard-code terminal background, or replace the control's theme.
+- At narrow width, keep marker, `Thought`/`Thinking`, and copy action reachable; keep one header line; trim trailing title/duration text rather than adding a second metadata row; expose the full header through tooltip and automation metadata.
+- Align the expanded body beneath the first character of `Thought`/`Thinking` using the disclosure padding, fixed marker slot, and content gap rather than an unrelated transcript-lane margin.
+- Preserve the current generic inline activity indicator unchanged in this scope. An active snapshot must make any coexistence with `+ Thinking` visible for review rather than silently changing established session-phase behavior.
+
+### Recommended pattern
+
+- Completed/collapsed: `+ Thought: <title> · <duration>`.
+- Completed/expanded: a shrinking disclosure `- Thought: <title> · <duration>` plus an expanded-only sibling `Copy reasoning`, followed by an indented muted selectable body.
+- Active with trustworthy `start` and no `end`: `+ Thinking` / `+ Thinking: <title>` when collapsed and `- Thinking` / `- Thinking: <title>` when expanded, with no duration; do not invent a spinner glyph.
+- Missing title: preserve the selected TUI grammar (`Thought`, `Thought: <duration>`, or active `Thinking`).
+- Missing/invalid timing: omit duration rather than estimating it from message/session timestamps. Equal start/end is valid `0ms`; end-before-start is invalid and omitted rather than clamped.
+- Title parsing: consume only `**Title**` followed by a blank line or end-of-content; preserve ordinary leading bold prose such as `**Important:** keep this in the body.`
+- Display cleanup: remove the literal selected-upstream `[REDACTED]` placeholder and trim before title parsing; omit a cleaned-empty row. Keep full original source in copy payloads for visible rows.
+- Expanded body: use the remainder after title extraction; hide the body region when empty; do not show a duplicate heading/card. Keep the native selectable wrapped raw-text body as an intentional Avalonia deviation from the TUI's subtle Markdown code renderer.
+- Default color: new per-control-overridable reasoning brush matching selected dark warning `#F5A742`; use `0.70` opacity for only the open marker/header to retain local normal-text contrast, and keep existing muted text for body/copy chrome. The upstream `0.60` is precedent, not an accessibility override.
+
+### Rejected alternatives
+
+- Keep `Reasoning trace` and only recolor it: misses the title/duration information hierarchy that motivated the request.
+- Derive duration from message creation/completion timestamps: one assistant message can contain multiple reasoning parts, so message-level timing is not per-line truth.
+- Put title parsing in Runtime: the split is presentation grammar, while Runtime should only normalize protocol timing.
+- Replace the normalized reasoning record or make timing positional/required: breaks existing host construction and old snapshot payloads without need.
+- Reuse the generic timestamp parser unchanged: reasoning schema timestamps are Unix milliseconds, while the generic helper applies seconds/milliseconds heuristics and can throw on out-of-range values.
+- Persist expanded reasoning rows: conflicts with current volatile-state policy and turns a compact transcript preference into durable session state.
+- Remove copy to match the CLI exactly: regresses an existing control/accessibility affordance for no business value.
+- Suppress the generic inline activity indicator as part of this row-only task: changes an established phase/status contract and broadens the requested scope.
+
+### Accessibility requirements
+
+- The disclosure button's automation name must use the full untrimmed `Thinking` or `Thought` header plus `collapsed`/`expanded`; help text must say that Enter or Space shows/hides reasoning details. Do not include `+` / `-` in the automation name or rely on color/markers alone.
+- Enter and Space must toggle the same state as pointer activation and preserve focus.
+- `Copy reasoning` remains a separate tab stop/sibling button, has help text stating that it copies complete reasoning including the extracted title, does not toggle the row, and copies the complete original reasoning source.
+- The expanded body remains selectable and readable by assistive technology.
+- Active/settled state must be visible in text, not color or animation alone.
+
+### Validation plan and status
+
+- Automated structure, keyboard, automation, parser, duration, copy, and scroll tests: planned, not run.
+- Sanitized headless/Skia snapshots at `900x700` and `360x700`, containing expanded/collapsed completed lines, an active line, a long trimmed title, a title-free body, and visible copy: planned, not run.
+- Dark/default resource and direct per-control host-override proof: planned, not run.
+- Hover/focus/pressed, body alignment/selection, sibling copy geometry, inline-indicator coexistence, and narrow-width inspection: planned through headless tests/snapshots, not run.
+- Disabled/selected states: not applicable because the reasoning disclosure has no ordinary disabled/selected product state.
+- Interactive desktop/manual visual acceptance: blocked unless explicitly authorized; not run and not claimed.
+- Formal accessibility validation: out of scope; not applicable to this implementation plan.
+
+## Defaults And Decisions Made
+
+1. Treat selected OpenCode source plus the user's screenshots as the visual/behavioral precedent; do not generalize from unrelated chat apps.
+2. Add nullable `StartedAt` and `CompletedAt` init properties to the existing repo-owned preview `OpenCodeReasoningMessagePart` rather than changing its positional constructor. Existing host callers and old snapshots remain valid.
+3. Parse only nested reasoning `time.start` / `time.end` as safe nonnegative Unix milliseconds. Do not reuse the current seconds/milliseconds heuristic unchanged; malformed, fractional, string, negative, or out-of-range timing stays null without dropping the reasoning part. Outer SSE event time is not part-completion time.
+4. Merge reasoning text and timing independently: preserve the longest accumulated text; never erase known timing with null; allow a matching active tuple to gain completion; prefer a coherent completed tuple over missing/active timing; and never min/max conflicting tuples or synthesize a start/end pair from unrelated facts.
+5. Make reasoning caught-up checks timing-aware as a partial order: refreshed text/format must cover live text/format and every timing fact known live, while a refreshed non-null completion may enrich a live null completion. Audit stale-refresh early returns so timing cannot regress after pending flags clear.
+6. Include both timestamps in Controls render fingerprints so an end-time-only update changes `Thinking` to `Thought` and adds duration without another text delta. Carry volatile expansion by existing `ExpansionKey` across block replacement and verify/retain focus; do not make it snapshot-persistent.
+7. Keep display cleanup and title/body projection pure and Controls-owned. Remove the selected literal `[REDACTED]` display placeholder, trim, suppress cleaned-empty display, and then match the selected TUI's tested title grammar rather than accepting arbitrary first-line bold text. Preserve normalized/full-source copy data separately.
+8. Format durations deterministically with invariant output: integer milliseconds below one second, one decimal second below one minute, floor-based minute/second and hour/minute pairs, and a corrected day/hour pair at 24 hours or more rather than reproducing the selected source's apparent long-duration bug. Equal timestamps show `0ms`; end-before-start omits duration.
+9. Treat `StartedAt != null && CompletedAt == null` as active. Use explicit local `+ Thinking` / `- Thinking` disclosure grammar because terminal spinner animation is out of scope. Treat missing timing as unknown/settled `Thought` with no duration so custom sessions and old snapshots do not remain visually “thinking” forever.
+10. Keep the existing generic inline activity indicator unchanged even when it coexists with active reasoning. Suppression is a separate established-status behavior change, not required to improve the reasoning lines themselves.
+11. Preserve existing full-source copy behavior, feature gate, source order, nested `Working`/compaction behavior, and scroll interaction. Place `Copy reasoning` as an expanded-only sibling control, never inside the disclosure button.
+12. Add a dedicated sanitized `control-reasoning-lines` snapshot target rather than relying only on the crowded mixed-transcript fixture. Use the existing scene preparation hook to expand one uniquely identified line without adding a product API.
+13. Add normalized timing to the existing internal redacted reasoning diagnostic projection so time parsing/settling is inspectable without exposing provider payloads.
+14. No new upstream route/event/capability is required, but implementation newly consumes selected-artifact reasoning timing. Add one current-RID selected-sidecar fake-provider smoke test that emits reasoning content and proves final normalized start/end/duration availability without real credentials; do not relabel source/fake-parser tests as artifact proof.
+
+## Current Plan
+
+### Phase 1 — Normalize per-part timing without breaking existing callers
+
+- Extend `OpenCodeReasoningMessagePart` with nullable init-only `StartedAt` and `CompletedAt`.
+- Parse nested `time.start` and `time.end` with a reasoning-specific safe Unix-millisecond path; do not consume outer event emission time or let malformed/out-of-range values reject the message.
+- Audit every reasoning live/refresh merge path so the longest safe text and richest valid timing converge together.
+- Update caught-up/equality and stale-refresh behavior so a refreshed non-null end is richer than an in-flight null end, while known live timing cannot silently regress to missing route timing.
+- Extend internal redacted diagnostics with normalized timing facts.
+- Extend snapshot JSON round-trip and Runtime parser/live-update tests for complete, active, missing, negative, fractional, string, out-of-range, outer-event-time, and end-only-update cases.
+
+### Phase 2 — Build a pure Controls-owned reasoning presentation projection
+
+- Project selected-upstream-cleaned display text into conservative `Title`, remaining `BodyText`, lifecycle text, optional `DurationText`, and composed header/automation strings while retaining full original source for copy.
+- Match selected upstream title-parser edge cases, including title-only, CRLF, indented body, ordinary bold prose, whitespace-only content, and multiple later bold blocks.
+- Match selected duration thresholds with deterministic invariant tests (`0ms`, `72ms`, `999ms`, `1.0s`, `13.7s`, `1m 0s`, `1h 0m`) and use a corrected `1d 0h` long-duration fallback.
+- Keep `CopyTarget.Text` equal to the original complete reasoning text, not the displayed body.
+- Add timing fields to render-state fingerprints so presentation refreshes on lifecycle-only updates.
+- Reconcile same-key reasoning items/blocks so operator expansion and focus survive streaming/timing replacement without entering snapshot presentation state.
+
+### Phase 3 — Replace the generic reasoning card with the CLI-like line
+
+- Add a narrowly named dynamic reasoning/warning brush resource with the selected dark default.
+- Change the reasoning header to a one-row grid containing a shrinking disclosure button and an auto-sized expanded-only sibling copy button.
+- Use `+` / `-`, `Thought` / `Thinking`, semibold warning text, ellipsis/no second metadata row, and `0.70` opacity on only the open marker/header.
+- Replace `ReasoningDetailBubble` with an unboxed expanded region aligned beneath `Thought`/`Thinking`. Render only non-empty `BodyText`; show no duplicate `Reasoning trace` label.
+- Keep the expanded body selectable, muted, wrapped, and separate from action chrome.
+- Keep existing detail-toggle handlers so pointer/keyboard behavior and bottom-follow anchoring remain on the proven path.
+- Bind full dynamic automation name/help text and tooltip; preserve the separately named/tabbable copy button and ensure copy clicks do not toggle.
+
+### Phase 4 — Prove behavior and visual shape
+
+- Controls projection tests: one row per cleaned-nonempty part, source order, `[REDACTED]`/redacted-only behavior, title/body split, title-only empty-body suppression, no generic duplicate label, duration grammar, active-to-settled transition, missing timing fallback, and full-source copy.
+- Controls headless interaction tests: collapsed default, active and settled `+` / `-`, pointer and Enter/Space toggle-once behavior, focus/automation text, sibling copy tab order/non-toggle behavior, selectable-body interaction, direct per-control resource override, and narrow-width single-line/copy bounds.
+- Regression tests: reasoning still renders before assistant output; expansion/focus survives streaming and time-only completion; expansion still pauses auto-follow; the same behavior works inside expanded `Working`/compaction detail; volatile reasoning keys remain excluded from snapshot presentation-state persistence.
+- Runtime tests: route and SSE part parsing preserve start/end; outer event time is ignored; delta, pending, and stale-refresh reconciliation preserve longer text plus richer completion timing.
+- Core tests: additive timing JSON round trip and old timing-free JSON compatibility.
+- Current-RID selected-sidecar smoke: use the existing fake OpenAI-compatible provider path to emit reasoning content and assert a final normalized reasoning part has selected-artifact timing; no external provider account is needed.
+- Snapshot tool: add a sanitized `control-reasoning-lines` fixture with expanded/collapsed completed lines, an active line, long-title trimming, a title-free body, visible copy, and no real provider/path/session data; capture `900x700` and `360x700`, verify both manifest entries/dimensions, and inspect both PNGs.
+
+### Phase 5 — Update durable truth and validate
+
+- Update `docs/reference/transcript-projection.md` with `Thought`/`Thinking`, title split, duration, body, copy, and volatile expansion semantics.
+- Update `docs/reference/control-contract.md` and `docs/architecture/current-state.md` to replace generic dense `Reasoning trace` wording with the implemented CLI-like reasoning-line behavior.
+- Update `docs/playbooks/ui-snapshot-vision.md` for the new sanitized target.
+- Keep `plans/README.md` routed to this plan while it is current.
+- Run exact changed tests first, then `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Risk=ControlRichSurface`, the exact new `Risk=RuntimeSidecar` smoke through the sidecar-aware helper, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- Run the dedicated headless snapshot command at normal and narrow widths and inspect the PNGs. Do not launch DebugHost, Zellij SampleHost, or any GUI without exact authorization.
+- Keep proof tiers distinct: parser fixtures prove normalization, selected-sidecar smoke proves artifact emission/intake, headless tests prove Avalonia structure/interaction, inspected PNGs prove only captured headless visual shape, and real-provider/desktop parity remains manual and unclaimed.
+
+## Acceptance Criteria
+
+- Completed titled reasoning parts render `+ Thought: <title> · <duration>` when collapsed and `- Thought: <title> · <duration>` when expanded.
+- Active reasoning with valid start/no end renders `+ Thinking[: <title>]` or `- Thinking[: <title>]` with no duration; a time-only completion update changes it to `Thought` and adds duration without another text delta.
+- Multiple display-cleaned non-empty reasoning parts remain multiple compact rows in original message-part order; `[REDACTED]`-only/empty parts do not create blank rows, and generic repeated `Reasoning trace` labels are absent.
+- The selected conservative title parser removes only the leading summary title from the displayed body; ordinary leading bold prose remains body content.
+- Missing/malformed timing does not hide a non-empty row or fabricate duration; equal start/end renders `0ms`, inverted timing omits duration, and timing-free custom/session snapshot data renders settled `Thought` with no duration.
+- Streaming/refresh reconciliation preserves longest text plus richest coherent timing, and a timing/text update does not collapse or defocus a same-key reasoning disclosure.
+- Expanded content is aligned below `Thought`/`Thinking`, indented and unboxed, has no duplicate heading, remains selectable without toggling the row, and preserves full original copy through a visible sibling `Copy reasoning` action.
+- Collapsed/expanded and active/settled state is communicated through text and automation, not color alone.
+- Pointer, Enter, and Space each toggle disclosure once without losing focus or the existing transcript-detail/bottom-follow behavior; Tab reaches the sibling copy action while expanded.
+- Reasoning remains before later assistant output, remains feature/capability gated, and remains volatile/non-persisted.
+- The reasoning warning color is a dynamic direct-per-control host-overridable resource; the default `#F5A742`, host override, and marker/header-only `0.70` open opacity are covered without changing the whole theme.
+- Existing generic inline activity-indicator behavior remains unchanged and any active-row coexistence is visible in the dedicated fixture rather than silently suppressed.
+- Normal- and narrow-width sanitized headless snapshots show compact completed/active lines without a duplicate card/header, clipped copy action, or extra metadata row.
+- Relevant focused, fast, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Risk=ControlRichSurface`, and exact selected-artifact `Risk=RuntimeSidecar` tests pass before implementation handoff.
+- Product docs describe only behavior actually implemented and validated; no pixel-perfect CLI, manual desktop, provider, or formal accessibility claim is made without corresponding evidence.
+
+## Validation Strategy
+
+### Focused automated proof
+
+- Core contract serialization tests for additive timing and timing-free compatibility.
+- Runtime fake-server/parser tests for strict nested Unix-millisecond parsing, outer-event-time rejection, and live/pending/stale-refresh merge convergence.
+- Selected current-RID custom-sidecar smoke with a local fake provider proving real artifact reasoning timing intake.
+- Controls pure/view-item tests for display cleanup, title/body, duration, header strings, automation strings, diagnostics, expansion carry-forward, and full copy payload.
+- Avalonia headless tests for visual-tree structure, one-line header layout, disclosure interaction, focus/keyboard, sibling copy behavior, selection, resource override, and body/card removal.
+- Existing exact reasoning order and scroll-anchor tests, updated only where labels/geometry intentionally change.
+
+### Required implementation commands
+
+```bash
+dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~<new reasoning timing test>" -m:1
+dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~<new reasoning timing/parser tests>" -m:1
+dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~<new reasoning presentation tests>|FullyQualifiedName~ReasoningTraceRendersBeforeAssistantOutput|FullyQualifiedName~ReasoningTraceExpansionPausesTranscriptAutoFollow" -m:1
+dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1
+dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1
+dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1
+bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~<new selected-sidecar reasoning timing smoke test>"
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
+git diff --check
+```
+
+Replace placeholder exact-test names with the actual names introduced by implementation. Tag the selected-artifact smoke `Speed=Slow` and `Risk=RuntimeSidecar`. Inspect the snapshot manifest, both successful entries/pixel dimensions, and both PNGs; generation alone is not visual acceptance.
+
+### Manual proof
+
+- Interactive Windows/default-theme review with a real provider reasoning trace is manual/operator-owned and requires explicit launch authorization.
+- If provided later, capture an explicit acceptance checkpoint for collapsed density, expanded-body alignment, live-to-settled transition, duration, keyboard focus, and narrow pane behavior.
+
+## Planning Validation Record
+
+- `git diff --check`: passed for the plan/index changes.
+- Conflict-marker and stale pending-review wording scans: passed.
+- Plan structure review: passed for explicit human-decision status, five lane identifiers/scopes, source-backed UI Affordance Precedent Brief, flat done ledger, required eight-column Manual Blocker And Bypass Ledger, acceptance criteria, proof tiers, and separate implementation boundary.
+- Product build/tests/snapshots: not applicable to this planning-only docs handoff and not run. Every listed implementation validation remains future required work, not planning evidence.
+- Interactive desktop/provider/manual proof: not run and explicitly unclaimed.
+
+## Max-Confidence Review Record
+
+Five read-only `investigate`/xhigh review lanes completed on 2026-07-10. No lane edited files or ran builds/tests/formatters.
+
+| Lane | Task/session | Owned lens | Material contribution |
+| --- | --- | --- | --- |
+| Selected CLI precedent | `session-id-0318` | Exact user outcome and selected OpenCode TUI grammar/history | Clarified `[REDACTED]` cleanup/empty suppression, active spinner deviation, `0.60` upstream opacity, active-indicator coexistence, and the upstream long-duration defect |
+| Core/Runtime timing | `session-id-0317` | Contract shape, strict parsing, streaming/stale-refresh convergence, snapshots, artifact proof | Required strict Unix-millisecond parsing, monotonic text/timing merge, timing-aware caught-up checks, diagnostic facts, and selected-artifact smoke |
+| Controls/Avalonia architecture | `session-id-0316` | View-item/block lifecycle, AXAML, resources, bindings, handlers, focus, nested projection, snapshots | Found timing-repaint expansion/focus loss risk, sibling-copy requirement, reflection-binding convention, direct per-control resource override scope, and nested/detail proof needs |
+| UX/accessibility/precedent | `session-id-0315` | Affordance brief, density, contrast, focus, automation, selection, narrow width | Set explicit active `+`/`-`, body/copy alignment, exact automation behavior, `0.70` local contrast default, and richer normal/narrow snapshot contents |
+| Validation/docs/handoff | `session-id-0314` | Proof tiers, risk suites, docs, ledgers, durable handoff | Added `Risk=ControlRichSurface`, expansion/copy/selection/narrow regressions, exact plan docs, required ledger shape, and index/commit closeout checks |
+
+Parent synthesis:
+
+- All lanes agreed that the title-bearing compact `Thought` direction is source-backed and that no human product decision is needed.
+- The plan now treats reasoning-part timing as strict Unix milliseconds and requires independent longest-text/richest-timing reconciliation; this resolves the largest hidden Runtime correctness risk.
+- The plan now explicitly preserves volatile expansion and focus through timing-triggered render replacement, including nested detail, without changing snapshot persistence.
+- The plan now uses sibling disclosure/copy buttons, full accessibility metadata, body alignment derived from the marker slot, and direct per-control resource override proof.
+- Reviewers disagreed on redacted-only visibility. The parent chose the exact selected-upstream default: clean the literal placeholder and suppress display-cleaned empty rows rather than preserve meaningless placeholder-only chrome.
+- Reviewers disagreed on suppressing the generic inline `Thinking` card. The parent chose the smaller current-scope default: leave the established session-phase indicator unchanged and expose coexistence in the active snapshot fixture.
+- Reviewers disagreed on exact upstream `0.60` versus accessible local open opacity. The parent chose `0.70` for normal-text contrast while retaining the same warning-color/dim-open intent.
+- Reviewers disagreed on live sidecar necessity. Because this is max-confidence planning and Runtime newly consumes selected-artifact timing, the parent chose one narrow selected-current-RID fake-provider smoke in addition to parser/source proof; no real credentials are required.
+- Negative/inverted duration is omitted rather than fabricated as `0ms`; equal timestamps remain valid `0ms`. The selected source's apparent 24-hour formatter defect is not copied.
+
+## Human Decisions
+
+None.
+
+## Gaps, Concerns, And Blockers
+
+- No implementation-blocking product or architecture decision remains.
+- Interactive manual UI validation is unavailable without explicit authorization and must not be implied by headless tests, selected-sidecar smoke, or snapshots.
+- A real external-provider reasoning trace is not required because the selected-sidecar fake-provider smoke can prove artifact timing intake, but final real-provider/desktop visual parity remains unclaimed until operator evidence exists.
+- If the selected current-RID artifact smoke fails to emit reasoning timing despite the selected schema, implementation must remain incomplete/blocked for artifact-backed duration success, retain fail-soft no-duration behavior, and record the exact artifact gap; do not infer duration or broaden sidecar negotiation.
+- No credentials, provider account, upstream mutation, or external production change is required for the planned source implementation.
+
+## Implementation Handoff
+
+- Stop after max-confidence planning. A separate explicit implementation prompt is required.
+- Use this plan's source-backed defaults rather than reopening routine choices.
+- Before visible edits, verify this `UI Affordance Precedent Brief` still matches the user request and current selected upstream source.
+- If implementation proposes new iconography, spinner animation, extra rows/cards, a public thinking-mode toggle, or persisted reasoning expansion, stop and refresh the brief/plan instead of silently expanding scope.
+- Keep implementation on an exclusive task worktree/branch and update this plan's ledgers and validation record during the later implementation lane.
+
+## Done Ledger
+
+- [x] Re-read repo authority after resume and establish the protected-root/task-worktree mode.
+- [x] Create exclusive task worktree `reasoning-cli-parity-plan` on `ai/reasoning-cli-parity-plan` from fetched `origin/dev`.
+- [x] Audit current Core, Runtime, Controls, tests, docs, and UI snapshot tooling.
+- [x] Audit the repo-selected OpenCode reasoning header, summary parser, timing schema, duration formatter, theme, tests, and relevant history.
+- [x] Record the source-backed UI Affordance Precedent Brief.
+- [x] Draft the initial current-scope implementation and validation plan.
+- [x] Complete five read-only max-confidence review lanes.
+- [x] Synthesize material findings and resolve defaultable disagreements.
+- [x] Record explicit human-decision status and remaining blockers.
+- [x] Freeze the plan as ready for a separate implementation prompt.
+- [x] Validate plan/index Markdown and prepare the durable task-branch commit handoff.
+- [x] Product implementation explicitly remains out of scope and has not started in this planning task.
+
+## Manual Blocker And Bypass Ledger
+
+Manual blocker/bypass ledger: clear for this planning handoff; later manual desktop/provider and formal-accessibility evidence is explicitly out of scope and remains unclaimed.
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Interactive desktop visual acceptance | Pixel/density/focus acceptance in the real Windows host | Exact future UI-launch authorization and operator acceptance checkpoint | Repo policy forbids agent-run GUI launch without exact authorization | Deterministic headless tests plus inspected sanitized PNGs are supplemental only, not manual acceptance | Not requested for this planning task | Out of scope; unclaimed | After implementation, request the documented manual QA checkpoint only if the user wants desktop visual acceptance recorded |
+| Real external-provider reasoning trace | Real-provider visual parity claim | Provider/account plus operator-run reasoning session | Planning has no provider requirement and must not read/use credentials | Selected-current-RID sidecar plus local fake provider proves artifact timing intake; no real-provider claim | Not requested for this planning task | Out of scope; unclaimed | Keep final wording bounded; record real-provider evidence only through a later explicit checkpoint |
+| Formal accessibility validation | Formal accessibility/conformance claim | Post-RC specialist/manual assistive-technology validation | Current repo posture defers formal validation | Automated keyboard, automation metadata, focus, selection, and contrast checks only | Not needed for current scope | Out of scope; unclaimed | Preserve the post-RC formal-validation route |
+| Selected current-RID sidecar artifact | Artifact-backed reasoning timing intake | Repo-selected artifact provisioned by the implementation validation helper | Not available as planning evidence because builds/tests are prohibited during max-confidence review | No bypass accepted; implementation must run the exact selected-artifact smoke or report blocked | Not needed as a human decision | Planned automated requirement | Run the sidecar-aware exact smoke during implementation; record any provisioning/emission blocker honestly |
+| Credentials/secrets or upstream mutation | None | None | None required | None | Not needed | Clear | Continue without credentials or upstream changes |
