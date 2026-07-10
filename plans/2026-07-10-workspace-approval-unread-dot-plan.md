@@ -1,0 +1,277 @@
+# Workspace Approval Unread Dot Max-Confidence Plan
+
+## Status
+
+- Phase: max-confidence review complete; ready for a separate implementation prompt
+- Last updated: 2026-07-10
+- Current confidence: high from four independent read-only reviews that the existing dot chrome and SampleHost aggregation are sound and the missing behavior is a Controls-layer projection/lifecycle gap
+- Next action: stop before implementation; under a separate explicit prompt, add focused failing regressions and apply the smallest Controls-owned correction
+
+## Goal
+
+Make the existing small blue workspace-tab unread dot appear when a pane has a newly unread approval that the operator can act on, including the current safe child-agent approval routes, while preserving the existing meaning that the dot is unread operator input rather than a generic busy/status light.
+
+The correction should cover:
+
+- direct approvals in normal interactive panes;
+- safely parent-routed child approvals/questions shown by an interactive parent control; and
+- direct approvals shown by an opted-in controlled child/subagent monitor pane through `AllowMonitorChildSessionApprovalActions`.
+
+## Scope
+
+- `src/OpenCodeAvalonia.Controls`
+  - Align unread pending-interaction identity with the pending interaction actually visible/actionable in the control.
+  - Preserve exact request identity, acknowledgement dwell, resolution clearing, and monitor fail-closed rules.
+- `samples/OpenCodeAvalonia.ZellijSampleHost`
+  - Verify the existing pane unread event and workspace aggregation path against real controlled-child approval flows.
+  - Change sample code only if a focused reproducer proves a separate host synchronization/render gap.
+- `tests/OpenCodeAvalonia.Controls.Tests`
+  - Add routed-child and monitor-child unread regressions.
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`
+  - Add a real controlled-child approval-to-workspace-dot regression rather than relying only on a direct interactive fake session.
+- `docs/reference/control-contract.md` and `docs/architecture/current-state.md`
+  - Correct current behavior wording if implementation changes which control-visible pending requests set unread.
+
+## Out Of Scope
+
+- New dot chrome, color, icon, count badge, text pill, row, tab slot, or layout redesign.
+- Treating `WaitingForApproval` state alone as unread when no modeled request is visible.
+- Turning the dot into a generic running, waiting, error, or session-status indicator.
+- Making generic monitor controls interactive.
+- Showing or answering questions in monitor-child panes; the current exception is approval-only.
+- Persisting unread state across shell recovery/restart.
+- Runtime/sidecar event, routing, approval-policy, or protocol changes unless implementation evidence disproves the current control-projection diagnosis.
+- Sample orchestration or shared sample lifecycle infrastructure.
+- Agent-launched GUI/app smoke without a later explicit authorization for that exact launch.
+
+## Authority Inputs
+
+- User report in this conversation: the blue dot is absent from the SampleHost workspace tab while an agent is waiting for approval.
+- `AGENTS.md` product/sample boundary, worktree, validation, and manual-UI rules.
+- `docs/architecture/current-state.md` current unread aggregation and child approval truth.
+- `docs/reference/control-contract.md` current `HasUnreadOperatorInput`, routed pending interaction, monitor-child approval, and event semantics.
+- `plans/2026-06-11-unread-turn-attention-dot-plan.md` for the accepted unread-dot semantics and prior UI precedent.
+- `plans/2026-06-10-subagent-parent-routing-max-confidence-plan.md` for parent-owned child approval/question routing.
+- `plans/2026-06-12-child-operator-global-fanout-plan.md` for the later monitor-child direct approval exception.
+- Current source and tests listed in the evidence section below.
+
+## Verified Current Evidence
+
+1. `MainWindow.BuildWorkspaceHeaderItem(...)` already creates the existing six-pixel blue `zellijUnreadDot` whenever `WorkspaceHasUnreadOperatorInput(tab)` is true.
+2. `WorkspaceHasUnreadOperatorInput(...)` aggregates `ZellijSamplePane.HasUnreadOperatorInput`, and `WirePaneControl(...)` updates that pane field from `OpenCodeControl.UnreadOperatorInputStateChanged` before requesting a shell render.
+3. The existing SampleHost regression `WorkspaceHeaderUnreadDotUpdatesFromOpenCodeControlPendingApprovalUnreadEvent` covers only a direct approval on a normal interactive fake session. It does not cover parent-routed child pending state or a controlled child monitor pane.
+4. `OpenCodeControlSubmissionRules.ResolvePendingApproval/ResolvePendingQuestion` applies active-parent precedence and can expose safe `IOpenCodeRoutedPendingInteractionSession` child requests to an interactive parent control.
+5. `OpenCodeControlViewModel.ResolveVisiblePendingApproval(...)` additionally allows a monitor control with `AllowMonitorChildSessionApprovalActions=true` to show its direct `session.PendingApproval` while keeping generic monitor controls closed.
+6. `OpenCodeControl.ObserveUnreadOperatorInputFromSession(...)` and `CanAcknowledgeUnreadOperatorInput(...)` currently inspect only raw `session.PendingApproval` / `session.PendingQuestion`, and `AllowsUnreadOperatorInput(...)` rejects all monitor-mode pending requests. The unread projection therefore does not match either of the later child-agent approval surfaces.
+7. Commit history confirms the integration order: pending operator-input unread landed in `6233bfe`, then monitor-child direct approval support landed later in `e0c7d11`; no routed/monitor-child unread regression exists today.
+8. The existing dot style and direct-interactive approval test show that the visible tab affordance itself exists. The initial plan therefore defaults to a state-projection/test correction, not a visual redesign.
+
+## Max-Confidence Review Lanes
+
+Four read-only investigate/xhigh lanes reviewed the complete initial plan on 2026-07-10:
+
+| Lane | Task/session id | Lens | Material result |
+| --- | --- | --- | --- |
+| 1 | `session-id-0313` | Control state model, contracts, lifecycle | Verified the direct/routed/monitor mismatch; required mode-aware actionable projection to remain separate from passive pending status and recommended exact structured identities plus precedence-safe lifecycle memory. |
+| 2 | `session-id-0312` | Zellij SampleHost routes, wiring, hidden panes, render lifecycle | Verified steady-state production wiring/rendering should work after a Controls fix; identified late monitor-child reclassification ordering as a regression target and recommended a realistic hidden-workspace All Active child test. |
+| 3 | `session-id-0311` | Failure modes, sequencing, test/validation quality | Found that direct approval and question can coexist, so a singular pending key is unsafe; required per-identity set/clear semantics, precedence transitions, lifecycle-race coverage, and accurate focused filters. |
+| 4 | `session-id-0310` | UX, accessibility, and UI affordance precedent | Accepted reuse of the existing dot after strengthening citations, owner accessibility checks, duplicate-surface semantics, narrow/top/left coverage, and the no-new-chrome wording. |
+
+Consensus: no human decision or external implementation blocker remains. The correction belongs in Controls, SampleHost should stay an event-driven consumer, passive pending status must not be collapsed into actionable unread, and duplicate parent/child surfaces retain per-control acknowledgement with resolution-driven convergence.
+
+## Current Plan
+
+1. **Lock down the failing behavior with focused regressions before changing product code.**
+   - Controls: an interactive parent with a safe routed child approval sets `HasUnreadOperatorInput`, raises `UnreadOperatorInputStateChanged`, and shows the existing header dot.
+   - Controls: the same routed behavior covers a question because interactive parent controls already own routed child questions.
+   - Controls: an opted-in monitor-child control with a direct approval sets unread, while a generic monitor, a monitor with only routed pending state, and a monitor-child question remain suppressed.
+   - Controls: direct approval and direct question can coexist; acknowledging/resolving one exact identity leaves unread set when the other remains unread.
+   - Controls: exact request resolution and matching-surface focus dwell clear only that identity; the same exact identity stays read and a different kind, session id, or request id retriggers.
+   - Controls: cover direct-over-routed cross-kind precedence, routed-to-direct-to-routed transitions, new-vs-acknowledged routed requests, mode/opt-in transitions, dwell replacement, detach/reset, and no stale timer/event resurrection.
+   - SampleHost: derive a real hidden-workspace reproducer from `AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndShowsDirectApprovalActions`: start a built-in-bound controlled child, switch away from its workspace, raise a full direct pending approval, assert control/pane/workspace unread, then resolve through the child approval action and assert clearing.
+
+2. **Use one mode-aware actionable pending snapshot for UI and unread semantics.**
+   - Interactive controls: expose direct active-session approval/question identities first; when neither direct kind is present, expose safe routed child approval/question identities under existing active-parent precedence.
+   - Opted-in monitor-child controls: allow only the direct active child-session approval already exposed by `AllowMonitorChildSessionApprovalActions`.
+   - Generic monitor controls: continue to suppress unread pending interactions.
+   - Support zero, one, or both approval/question identities because current runtime and UI can expose both kinds simultaneously.
+   - Do not infer unread from `OpenCodeSessionState.WaitingForApproval`, status text, activity badges, or shell state.
+   - Consolidate the existing duplicated actionable-visibility decision in the narrowest control-owned helper so view-model rendering, unread observation, matching-surface acknowledgement, and stale action checks cannot drift again.
+   - Keep `PendingInteractionStateChanged` separate and unchanged: it is intentionally a broader passive boolean status signal used by SampleHost monitor-pane activity/keepalive logic, not an actionable/unread projection.
+
+3. **Preserve exact unread lifecycle semantics.**
+   - Represent approval/question identity structurally as exact ordinal `{ Kind, SessionId, RequestId }`; do not use delimiter-concatenated strings as the identity model.
+   - Keep candidate/visibility state separate from observed/read state so temporary active-parent precedence does not look like resolution.
+   - A qualifying identity becomes unread on first actionable exposure, including an existing direct approval newly exposed by enabling the monitor-child opt-in.
+   - Acknowledged identities do not resurrect on stable refresh or after temporary direct-over-routed preemption; routed identities never previously exposed become unread when revealed.
+   - Generic monitor/mode suppression continues clearing the current control unread output and does not resurrect an already observed same identity when re-enabled; a genuinely new identity still triggers.
+   - Preserve immediate removal when an exact request resolves, but keep aggregate unread true when another qualifying identity remains unread or appears simultaneously.
+   - Preserve about-three-second acknowledgement only while keyboard focus remains inside the matching visible approval/question surface; clear only that identity.
+   - Keep duplicate parent/child copies control-local: focus dwell in one control does not acknowledge the other, while request resolution converges both after their session projections refresh.
+   - Preserve completed-turn behavior unchanged.
+
+4. **Keep the SampleHost aggregation data-driven and minimal.**
+   - Continue consuming `HasUnreadOperatorInput`/`UnreadOperatorInputStateChanged`; do not inspect the control visual tree or reinterpret `HasPendingApprovalRequest` as unread.
+   - Keep one dot per workspace regardless of how many panes observe the same request.
+   - Do not persist pane/workspace unread state.
+   - Do not add speculative property-to-pane initialization or render scheduling; production pane wiring precedes startup and the render generation path already rebuilds all workspace headers.
+   - Verify late interactive-to-controlled-monitor reclassification with an already pending approval. If the current `InteractionMode`/opt-in assignment order drops unread, make configuration order or transition handling safe without introducing shell-owned unread inference.
+
+5. **Update durable behavior docs after implementation.**
+   - Clarify that interactive control unread includes its safe control-visible routed child approval/question.
+   - Clarify that the narrow monitor-child exception can mark a direct approval unread without making generic monitor controls interactive.
+   - Preserve the statement that state-only `WaitingForApproval` does not set unread.
+
+6. **Validate from the narrowest reproducer outward.**
+   - Run exact focused Controls unread/routed/monitor-child tests.
+   - Run exact focused Zellij workspace-dot and controlled-child approval tests.
+   - Run `Risk=ControlRichSurface` because control pending-surface behavior changes.
+   - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+   - Run diff/whitespace and changed-file conflict-marker checks.
+   - Do not launch DebugHost/Zellij SampleHost from the agent without explicit authorization; report manual visual validation honestly.
+
+## Defaults And Decisions Made
+
+- Preserve the existing blue-dot visual and unread semantics; this is not a request for a new status badge.
+- Treat the visible/actionable control projection as authoritative instead of raw session state.
+- Cover both missing integration paths because current source proves both can show an agent approval without setting unread: interactive parent-routed requests and opted-in direct monitor-child approvals.
+- Keep generic monitor panes fail-closed and keep the monitor exception approval-only.
+- Keep passive `PendingInteractionStateChanged` semantics unchanged and separate from actionable unread.
+- Track simultaneous qualifying requests independently rather than forcing approval/question into one priority key.
+- Keep duplicate parent/child acknowledgement local to each control; one workspace dot remains visible while any pane copy is unread, and request resolution clears all observers as updates arrive.
+- Prefer a reusable Controls-layer correction; do not patch the SampleHost by equating pending status with unread.
+- Keep runtime/sidecar code out of scope unless a failing focused control reproducer disproves the verified projection mismatch.
+- Human decisions: none.
+
+## Synthesized Review Findings
+
+- The reported symptom is not a styling or render-slot defect. Existing six-pixel dot creation, workspace aggregation, unread event wiring, and hidden-pane model storage are present and already covered for direct interactive approvals.
+- Two real integration omissions exist: interactive unread ignores safe routed child approval/question state, and monitor unread ignores the later direct monitor-child approval surface.
+- Replacing raw `session.PendingApproval` with one singular resolved request would be insufficient. Approval/question can coexist, and active-parent precedence can temporarily hide routed state; implementation needs exact per-identity lifecycle memory.
+- Actionable UI/unread and passive pending status have different contracts. Collapsing them would risk closing All Active monitor panes or turning unread into persistent pending status.
+- SampleHost should need only a realistic regression and, conditionally, order-safe late reclassification. No status-text, activity-badge, visual-tree, persistence, or orchestration workaround is justified.
+- No new public API, runtime route, sidecar behavior, icon, color, row, or tab slot is needed.
+
+## UI Affordance Precedent Brief
+
+### External Precedent
+
+- The accepted prior brief in `plans/2026-06-11-unread-turn-attention-dot-plan.md` uses [Material UI Badge](https://mui.com/material-ui/react-badge/) `variant="dot"` precedent for a binary unread/new state and requires accessible meaning on the owning control.
+- [Fluent 2 Badge guidance](https://fluent2.microsoft.design/components/web/react/core/badge/usage) likewise places a normally non-focusable badge near its owner while the owner communicates meaning.
+- [VS Code tab theme colors](https://code.visualstudio.com/api/references/theme-color#editor-groups-tabs) show compact tab-adjacent state decoration in dense developer chrome, but modified/dirty semantics are not borrowed here.
+- This follow-up changes no visual metaphor. It restores existing dot visibility for additional qualifying approval paths.
+
+### Design-System Icon Candidates
+
+- Selected: none. The local affordance is an existing geometric `Border` dot, not an icon, and no iconography change is needed.
+- Rejected: Material Symbols `notifications`, `error`, and `priority_high`; each introduces a new metaphor or error/alert meaning that conflicts with the current binary unread contract.
+
+### Local Constraints
+
+- The reusable control header already owns `HeaderStatusDot`, sized by `OpenCodeControlStatusDotSize=6` and using the existing accent brush.
+- The SampleHost workspace tab already owns a six-pixel `zellijUnreadDot` using `#7AA2F7` inside the current icon/title row.
+- The workspace strip must keep its current row count, tab slots, styling, selected/inactive geometry, narrow-title trimming, and top/left placement. The existing conditional inline dot already has a six-pixel-plus-spacing footprint; this plan adds no new geometry beyond that established unread state.
+- Host-owned workspace tabs remain sample-local; unread request semantics remain owned by the reusable control contract.
+
+### Recommended Pattern
+
+- Reuse the existing hidden-by-default dot and existing workspace aggregation path unchanged.
+- Correct only the state projection that decides whether the existing dot is visible.
+- Keep the dot non-focusable and non-hit-testable.
+
+### Rejected Alternatives
+
+- Reintroducing `Approval`/`Question` state pills: conflicts with the prior workspace-tab badge-removal decision and adds density.
+- Making the dot visible from `WaitingForApproval` state alone: can produce false attention without a modeled actionable request.
+- Aggregating `HasPendingApprovalRequest` directly in SampleHost: changes unread into persistent pending status and bypasses acknowledgement semantics.
+- New count badges, icons, colors, rows, or tab slots: unnecessary and outside the user request.
+
+### Accessibility And Validation
+
+- Preserve a stable workspace select-button automation name; add `Contains unread operator input pane` only to its dynamic help text/tooltip while unread and remove that wording on clear.
+- Preserve the dot automation name/help text and the non-pointer route: select the workspace, select a stacked pane when applicable, focus a named action in the matching approval/question surface, and use its existing keyboard actions. Workspace selection alone does not acknowledge unread.
+- Verify top and left workspace headers, active/inactive workspaces, icon/no-icon tabs, hidden/stacked controlled panes, narrow titles, exact six-pixel size/current accent color, one dot per workspace, no state pill, and focus-dwell clearing.
+- Automated headless assertions should prove existence, visibility, tooltip/help text, and clearing. Manual desktop visual validation remains not run unless explicitly authorized.
+
+## Acceptance Criteria
+
+- A direct pending approval in an interactive pane still produces the control unread event and workspace dot.
+- A safe routed child approval or question visible in an interactive parent control produces unread and the workspace dot.
+- A direct pending approval visible in an opted-in controlled child/subagent monitor pane produces unread and the workspace dot.
+- A generic monitor pane, a routed pending request suppressed in monitor mode, a monitor-child question, or `WaitingForApproval` state without a modeled visible request does not produce unread.
+- Resolving an exact visible request removes that identity immediately; focusing its matching visible surface for about three seconds also acknowledges only that identity. Aggregate unread stays true while another qualifying identity remains unread.
+- A read request does not resurrect on refresh or after temporary active-parent preemption with the same exact identity; a different kind, session id, or request id retriggers unread.
+- Late controlled-child reclassification preserves unread for a pending actionable approval, while an already acknowledged same identity does not resurrect.
+- Parent and child controls may independently hold the same request unread; dwelling in one leaves the workspace dot when the other pane remains unread, and resolving the request clears both after projection updates.
+- Completed-turn unread behavior remains unchanged.
+- Hidden/stacked/unmounted pane state still contributes through the pane model, and unread remains non-persisted.
+- No new visual chrome, state pill, icon, color, row, tab slot, focus stop, or geometry beyond the existing inline unread-dot footprint is introduced.
+- Public behavior docs and tests describe the same direct/routed/monitor-child boundary.
+
+## Validation Strategy
+
+Implementation validation should include:
+
+1. Run the exact new Controls regressions by full method name, then run `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~UnreadOperatorInput" -m:1`. Name every new focused regression with `UnreadOperatorInput`; the existing `~RoutedPending` substring does not currently select a Controls test.
+2. Run the exact new SampleHost regression by full method name, then run `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~WorkspaceHeaderUnreadDot|FullyQualifiedName~AllActiveSubagentPanelsBuiltInMonitorPendingApproval" -m:1`. Name the new integration test with `WorkspaceHeaderUnreadDot`.
+3. `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1`
+4. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
+5. `git diff --check` plus a changed-file conflict-marker scan.
+6. Manual/operator desktop visual confirmation: not agent-run by default; report `not run` unless explicitly authorized and completed.
+
+No `Risk=RuntimePolling` or `Risk=RuntimeSidecar` run is planned for a Controls-only projection correction. Add the matching runtime risk validation only if implementation changes runtime event/refresh/routing code or makes live sidecar claims.
+
+## Human Decisions
+
+None. Four review lanes agreed on the conservative default: existing actionable direct/routed/monitor-child approval boundaries, per-control acknowledgement, one workspace aggregate dot, no generic-monitor broadening, and no visual redesign.
+
+## Gaps, Concerns, And Blockers
+
+- The user's exact live path is not yet instrumented in this planning turn; current source supports two concrete missing paths, and the implementation regressions should cover both instead of guessing which one was observed.
+- Parent/child duplicate-surface behavior is resolved by default: acknowledgement is per control, the workspace remains unread while either pane copy is unread, and request resolution is the convergence event. No global read-state API is planned.
+- Manual desktop visual validation is not authorized and remains unclaimed. Automated headless proof can verify the existing dot is present but cannot replace subjective/operator visual confirmation.
+- No implementation blocker is currently known.
+
+## Implementation Handoff
+
+- Stop after this max-confidence review; implementation requires a separate explicit prompt.
+- Start future implementation from latest `origin/dev` in an exclusive task worktree, or continue this task worktree only if repo workflow ownership remains valid and the user explicitly requests implementation in this thread.
+- Add focused failing regressions first, then make the smallest Controls-layer correction.
+- Do not broaden monitor interaction, runtime routing, or SampleHost status semantics to make the test pass.
+- Update `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and this plan's implementation/validation ledgers when implementation begins.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Manual desktop visual confirmation | Subjective confirmation that the existing six-pixel dot is visible in the user's real SampleHost flow | Explicit authorization for an agent GUI launch or later operator checkpoint | Repo policy prohibits agent-launched GUI/app smoke by default | Automated headless visibility/accessibility tests only; not a substitute for manual proof | Not requested | Not run; does not block planning | Keep manual proof unclaimed and request a checkpoint only if later needed for completion wording |
+| Runtime/provider credentials | None for the planned Controls/SampleHost source correction | None | Not applicable | None | Not needed | Clear | Keep runtime code out of scope unless evidence changes |
+| Human product decision | Direct/routed/monitor-child unread boundary and duplicate-surface acknowledgement | None under the synthesized current-contract default | Four review lanes found a safe per-control default | None | Not needed | Clear | Implement the recorded default if later authorized |
+| Bypasses/fallbacks | Correct approval unread semantics | None | Not applicable | No SampleHost pending-status workaround accepted | Not needed | Clear | Implement at the reusable control projection if later authorized |
+
+Manual blocker/bypass ledger: 1 unclaimed manual-validation item; no bypass is accepted as visual proof.
+
+## Planning Validation Ledger
+
+| Check | Status | Notes |
+| --- | --- | --- |
+| Tracked Markdown whitespace | passed | `git diff --check` produced no output. |
+| New plan Markdown whitespace | passed | `git diff --no-index --check /dev/null plans/2026-07-10-workspace-approval-unread-dot-plan.md` produced no check output after normalizing the expected new-file diff status. |
+| Conflict-marker scan | passed | Targeted `python3` scan found no unresolved markers in this plan or `plans/README.md`. |
+| Placeholder/stale-status scan | passed | Targeted `python3` scan found no unresolved implementation placeholders or stale review/synthesis status wording. |
+| Required plan sections and review ids | passed | Status, scope, review lanes, UI precedent, human decisions, validation, ledgers, and all four task/session ids are present. |
+| Plan routing index | passed | `plans/README.md` routes the unread-dot area to this current follow-up while retaining the base implementation record. |
+| Product build/tests | not applicable | This turn changes planning Markdown only and intentionally stops before implementation. |
+| Manual desktop visual validation | not run | No GUI launch was authorized; this remains an implementation/manual-proof concern, not planning validation. |
+
+## Flat Done Ledger
+
+- [x] 2026-07-10: Read `AGENTS.md` and loaded `worktree-flow`, `max-confidence`, `avalonia`, and `ui-precedent` guidance plus Avalonia expert rules.
+- [x] 2026-07-10: Created exclusive worktree `/home/operator/source/repos/worktrees/approval-workspace-dot-plan` on `ai/approval-workspace-dot-plan` from fetched `origin/dev`.
+- [x] 2026-07-10: Traced the existing workspace dot, pane aggregation, unread control projection, routed pending resolver, and monitor-child direct approval exception.
+- [x] 2026-07-10: Confirmed current tests cover direct interactive approval only and lack routed-child/monitor-child unread coverage.
+- [x] 2026-07-10: Drafted this initial implementation plan and refreshed the UI Affordance Precedent Brief without changing product code.
+- [x] 2026-07-10: Ran four read-only investigate/xhigh max-confidence review lanes covering control lifecycle, SampleHost routes, validation/failure modes, and UX/accessibility precedent.
+- [x] 2026-07-10: Synthesized review findings, resolved duplicate-surface and multi-identity defaults, strengthened the precedent/validation plan, and confirmed human decisions are none.
+- [x] 2026-07-10: Passed docs-only planning validation and prepared the plan/index changes for the required local task-branch handoff commit.
+- [ ] Future implementation: add failing regressions, correct control-visible unread projection, update behavior docs, validate, and commit under a separate explicit implementation prompt.
