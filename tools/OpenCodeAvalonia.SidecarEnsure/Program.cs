@@ -14,7 +14,7 @@ internal static class Program
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkSourceCommit = "1057d1e051942c572d5c329af5eeb1aa1a86ba02";
+    private const string ExpectedForkSourceCommit = "737a16a012f4c08a5234e00b2d77ac1fd883fccf";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
     private const string ManagedWslRuntimeIdentifier = "linux-x64";

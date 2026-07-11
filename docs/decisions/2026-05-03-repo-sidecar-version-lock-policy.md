@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the current source lineage selects published upstream commit `1057d1e051942c572d5c329af5eeb1aa1a86ba02`, while the selected release remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. This source/provenance pin advance does not claim that the unchanged release artifact was built from the new commit or that artifact/runtime proof has passed.
+Accepted. Supersession note: the current source lineage selects published, buildable upstream commit `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; its parent `1057d1e051942c572d5c329af5eeb1aa1a86ba02` remains the historical GPT-5.6 behavior commit. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. No release artifact built from `737a16a012f4c08a5234e00b2d77ac1fd883fccf` has been built, published, or proven; release-artifact availability is not claimed. Parent-authoritative local current-RID dev-artifact/runtime proof remains pending after the prerequisite parent commit and does not depend on release publication.
 
 ## Decision
 
