@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the current sidecar lineage selects release `1.16.2-avalonia.20260608.1`, stamped dev `1.16.2-avalonia.dev`, and upstream commit `45d95016ce5b96c172b43a531d32415015ba94dd`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
+Accepted. Supersession note: the current source lineage selects published upstream commit `1057d1e051942c572d5c329af5eeb1aa1a86ba02`, while the selected release remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. This source/provenance pin advance does not claim that the unchanged release artifact was built from the new commit or that artifact/runtime proof has passed.
 
 ## Decision
 
