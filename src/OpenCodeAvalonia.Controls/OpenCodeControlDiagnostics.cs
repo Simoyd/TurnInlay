@@ -134,6 +134,10 @@ internal sealed record OpenCodeMessagePartDiagnosticView(int Index, string Kind)
 
     public string? Format { get; init; }
 
+    public DateTimeOffset? ReasoningStartedAt { get; init; }
+
+    public DateTimeOffset? ReasoningCompletedAt { get; init; }
+
     public bool? IsSynthetic { get; init; }
 
     public bool? IsCompactionContinue { get; init; }

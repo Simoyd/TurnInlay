@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence review complete; frozen and ready for a separate implementation prompt
+- Phase: current-scope implementation, independent review, and source/headless validation complete; selected-artifact proof blocked; local task-branch commit is the remaining handoff action
 - Last updated: 2026-07-10
-- Current confidence: high for implementation direction from direct selected-upstream evidence plus five independent read-only review lanes; implementation/runtime/manual proof has not run
-- Next action: start a separate implementation lane from this frozen handoff
+- Current confidence: high for implemented Core/Runtime/Controls behavior from focused, risk-suite, fast-suite, and inspected headless-snapshot proof; selected-artifact reasoning timing smoke is blocked before execution by the selected upstream frozen-lockfile mismatch
+- Next action: create the local task-branch handoff commit without pushing; any upstream/provenance repair requires separate user promotion and remains outside this task
 - Human decisions: none
 
 ## Goal
@@ -76,7 +76,9 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - Upstream commits `03bb53c38` (`fix(tui): separate thinking header from markdown body`) and `af30b315b` (`fix(tui): restore thinking spinner`) establish that header/body separation and live-vs-settled state are deliberate current behavior.
 - `upstream/opencode/packages/core/src/v1/session.ts:109-119` and generated SDK types expose required reasoning `time.start` and optional `time.end`; no upstream protocol change is needed.
 
-### Current OpenCodeAvalonia facts
+### Pre-implementation OpenCodeAvalonia baseline facts
+
+The facts below record the implementation baseline that motivated this plan. They are historical evidence, not claims about the landed work described in the Implementation Record.
 
 - `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs:825` currently normalizes only reasoning text and format, so duration and reliable live/settled presentation facts are discarded.
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:856-860` parses reasoning text/format but not its nested time object.
@@ -86,7 +88,9 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - Existing tests protect reasoning-before-output order, collapsed default, copy/expansion infrastructure, bottom-follow pause, presentation-state exclusion, mixed transcript rendering, and dense detail geometry.
 - `tools/OpenCodeAvalonia.UiSnapshots` already provides a sanitized headless/Skia control capture route and a scene preparation hook suitable for opening one reasoning disclosure without adding product seams.
 
-## Current Gap Summary
+## Pre-implementation Gap Summary
+
+This table records the baseline-to-target gap before implementation. The Implementation Record and Status sections are authoritative for the current landed state.
 
 | Concern | Current behavior | Target behavior |
 | --- | --- | --- |
@@ -172,10 +176,10 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 
 ### Validation plan and status
 
-- Automated structure, keyboard, automation, parser, duration, copy, and scroll tests: planned, not run.
-- Sanitized headless/Skia snapshots at `900x700` and `360x700`, containing expanded/collapsed completed lines, an active line, a long trimmed title, a title-free body, and visible copy: planned, not run.
-- Dark/default resource and direct per-control host-override proof: planned, not run.
-- Hover/focus/pressed, body alignment/selection, sibling copy geometry, inline-indicator coexistence, and narrow-width inspection: planned through headless tests/snapshots, not run.
+- Automated structure, keyboard, automation, parser, duration, copy, focus retention, nested-state retention, and scroll tests: passed in focused and risk suites.
+- Sanitized headless/Skia snapshots at `900x700` and `360x700`, containing expanded/collapsed completed lines, an active line, a long trimmed title, a title-free body, visible copy, and generic inline-indicator coexistence: generated and visually inspected; passed for captured headless shape.
+- Default resource and direct per-control host-override proof: passed by source/headless tests; default warning color is visible in inspected PNGs.
+- Focus, body alignment/selection, sibling copy geometry, inline-indicator coexistence, and narrow-width inspection: passed by headless tests and inspected snapshots. Hover/pressed visual acceptance remains covered by existing button style behavior rather than a new golden/manual claim.
 - Disabled/selected states: not applicable because the reasoning disclosure has no ordinary disabled/selected product state.
 - Interactive desktop/manual visual acceptance: blocked unless explicitly authorized; not run and not claimed.
 - Formal accessibility validation: out of scope; not applicable to this implementation plan.
@@ -195,7 +199,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 11. Preserve existing full-source copy behavior, feature gate, source order, nested `Working`/compaction behavior, and scroll interaction. Place `Copy reasoning` as an expanded-only sibling control, never inside the disclosure button.
 12. Add a dedicated sanitized `control-reasoning-lines` snapshot target rather than relying only on the crowded mixed-transcript fixture. Use the existing scene preparation hook to expand one uniquely identified line without adding a product API.
 13. Add normalized timing to the existing internal redacted reasoning diagnostic projection so time parsing/settling is inspectable without exposing provider payloads.
-14. No new upstream route/event/capability is required, but implementation newly consumes selected-artifact reasoning timing. Add one current-RID selected-sidecar fake-provider smoke test that emits reasoning content and proves final normalized start/end/duration availability without real credentials; do not relabel source/fake-parser tests as artifact proof.
+14. No new upstream route/event/capability is required, but implementation newly consumes selected-artifact reasoning timing. Add one current-RID selected-sidecar fake-provider smoke test intended to prove final normalized start/end/duration availability without real credentials; until that exact smoke executes and passes, no artifact proof exists and source/fake-parser tests must not be relabeled as artifact proof.
 
 ## Current Plan
 
@@ -234,7 +238,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - Regression tests: reasoning still renders before assistant output; expansion/focus survives streaming and time-only completion; expansion still pauses auto-follow; the same behavior works inside expanded `Working`/compaction detail; volatile reasoning keys remain excluded from snapshot presentation-state persistence.
 - Runtime tests: route and SSE part parsing preserve start/end; outer event time is ignored; delta, pending, and stale-refresh reconciliation preserve longer text plus richer completion timing.
 - Core tests: additive timing JSON round trip and old timing-free JSON compatibility.
-- Current-RID selected-sidecar smoke: use the existing fake OpenAI-compatible provider path to emit reasoning content and assert a final normalized reasoning part has selected-artifact timing; no external provider account is needed.
+- Current-RID selected-sidecar smoke: use the existing fake OpenAI-compatible provider path to emit reasoning content and assert a final normalized reasoning part has selected-artifact timing; no external provider account is needed. This command is currently blocked before execution and therefore supplies no artifact proof.
 - Snapshot tool: add a sanitized `control-reasoning-lines` fixture with expanded/collapsed completed lines, an active line, long-title trimming, a title-free body, visible copy, and no real provider/path/session data; capture `900x700` and `360x700`, verify both manifest entries/dimensions, and inspect both PNGs.
 
 ### Phase 5 — Update durable truth and validate
@@ -245,7 +249,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - Keep `plans/README.md` routed to this plan while it is current.
 - Run exact changed tests first, then `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Risk=ControlRichSurface`, the exact new `Risk=RuntimeSidecar` smoke through the sidecar-aware helper, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - Run the dedicated headless snapshot command at normal and narrow widths and inspect the PNGs. Do not launch DebugHost, Zellij SampleHost, or any GUI without exact authorization.
-- Keep proof tiers distinct: parser fixtures prove normalization, selected-sidecar smoke proves artifact emission/intake, headless tests prove Avalonia structure/interaction, inspected PNGs prove only captured headless visual shape, and real-provider/desktop parity remains manual and unclaimed.
+- Keep proof tiers distinct: parser fixtures prove normalization; the selected-sidecar smoke would prove artifact emission/intake only after it executes and passes, and is currently blocked with no artifact proof; headless tests prove Avalonia structure/interaction; inspected PNGs prove only captured headless visual shape; and real-provider/desktop parity remains manual and unclaimed.
 
 ## Acceptance Criteria
 
@@ -262,7 +266,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - The reasoning warning color is a dynamic direct-per-control host-overridable resource; the default `#F5A742`, host override, and marker/header-only `0.70` open opacity are covered without changing the whole theme.
 - Existing generic inline activity-indicator behavior remains unchanged and any active-row coexistence is visible in the dedicated fixture rather than silently suppressed.
 - Normal- and narrow-width sanitized headless snapshots show compact completed/active lines without a duplicate card/header, clipped copy action, or extra metadata row.
-- Relevant focused, fast, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, `Risk=ControlRichSurface`, and exact selected-artifact `Risk=RuntimeSidecar` tests pass before implementation handoff.
+- Relevant focused, fast, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Risk=ControlRichSurface` tests pass for source handoff. Artifact-backed completion remains blocked until the exact selected-artifact `Risk=RuntimeSidecar` smoke executes and passes; the handoff must name that blocker rather than imply artifact proof.
 - Product docs describe only behavior actually implemented and validated; no pixel-perfect CLI, manual desktop, provider, or formal accessibility claim is made without corresponding evidence.
 
 ## Validation Strategy
@@ -271,7 +275,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 
 - Core contract serialization tests for additive timing and timing-free compatibility.
 - Runtime fake-server/parser tests for strict nested Unix-millisecond parsing, outer-event-time rejection, and live/pending/stale-refresh merge convergence.
-- Selected current-RID custom-sidecar smoke with a local fake provider proving real artifact reasoning timing intake.
+- Selected current-RID custom-sidecar smoke with a local fake provider, intended to prove real artifact reasoning timing intake; it is currently blocked before execution, so no artifact proof exists.
 - Controls pure/view-item tests for display cleanup, title/body, duration, header strings, automation strings, diagnostics, expansion carry-forward, and full copy payload.
 - Avalonia headless tests for visual-tree structure, one-line header layout, disclosure interaction, focus/keyboard, sibling copy behavior, selection, resource override, and body/card removal.
 - Existing exact reasoning order and scroll-anchor tests, updated only where labels/geometry intentionally change.
@@ -279,19 +283,19 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 ### Required implementation commands
 
 ```bash
-dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~<new reasoning timing test>" -m:1
-dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~<new reasoning timing/parser tests>" -m:1
-dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~<new reasoning presentation tests>|FullyQualifiedName~ReasoningTraceRendersBeforeAssistantOutput|FullyQualifiedName~ReasoningTraceExpansionPausesTranscriptAutoFollow" -m:1
+dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~ReasoningTimingRoundTripsWithoutChangingPositionalConstruction|FullyQualifiedName~TimingFreeReasoningJsonRemainsCompatible" -m:1
+dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ReasoningRouteParsingAcceptsOnlySafeNestedUnixMilliseconds|FullyQualifiedName~ReasoningSseAndStaleRefreshPreserveLongestTextAndRicherTiming|FullyQualifiedName~ReasoningPendingCompletionSurvivesCaughtUpStaleRefreshTimingConflicts|FullyQualifiedName~ReasoningTimingSurvivesSessionSnapshotExportAndImport" -m:1
+dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Reasoning|FullyQualifiedName~ReasoningTraceRendersBeforeAssistantOutput|FullyQualifiedName~ReasoningTraceExpansionPausesTranscriptAutoFollow" -m:1
 dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1
 dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1
 dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1
-bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~<new selected-sidecar reasoning timing smoke test>"
+bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider"
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
 git diff --check
 ```
 
-Replace placeholder exact-test names with the actual names introduced by implementation. Tag the selected-artifact smoke `Speed=Slow` and `Risk=RuntimeSidecar`. Inspect the snapshot manifest, both successful entries/pixel dimensions, and both PNGs; generation alone is not visual acceptance.
+The commands above contain the exact implemented test names. Preserve the selected-artifact smoke tags `Speed=Slow` and `Risk=RuntimeSidecar`. Inspect the snapshot manifest, both successful entries/pixel dimensions, and both PNGs; generation alone is not visual acceptance.
 
 ### Manual proof
 
@@ -303,8 +307,28 @@ Replace placeholder exact-test names with the actual names introduced by impleme
 - `git diff --check`: passed for the plan/index changes.
 - Conflict-marker and stale pending-review wording scans: passed.
 - Plan structure review: passed for explicit human-decision status, five lane identifiers/scopes, source-backed UI Affordance Precedent Brief, flat done ledger, required eight-column Manual Blocker And Bypass Ledger, acceptance criteria, proof tiers, and separate implementation boundary.
-- Product build/tests/snapshots: not applicable to this planning-only docs handoff and not run. Every listed implementation validation remains future required work, not planning evidence.
+- Historical planning-lane product build/tests/snapshots: not applicable and not run in that read-only planning lane. The later implementation evidence is recorded separately below and supersedes this as current validation status.
 - Interactive desktop/provider/manual proof: not run and explicitly unclaimed.
+
+## Implementation Record
+
+- Core timing contract: `OpenCodeReasoningMessagePart` retains its positional constructor and adds nullable init-only `StartedAt`/`CompletedAt`; focused round-trip and timing-free compatibility tests passed.
+- Runtime: nested strict Unix-millisecond parsing, fail-soft malformed handling, timing-aware caught-up checks, independent longest-text/richest-timing merge, pending/stale preservation, missing-part stale preservation, and normalized redacted diagnostic timing are implemented. Focused route/SSE/pending/stale tests passed.
+- Controls: display cleanup/title/body/duration projection, timing fingerprints, volatile same-key expansion retention including nested `Working`/compaction detail, focus restoration, CLI-like sibling-action AXAML, accessibility metadata, dynamic warning resource, and scoped full-source copy are implemented. Focused Controls reasoning tests passed `23/23`.
+- Snapshot tooling: `control-reasoning-lines` is implemented without a product API. The `900x700` and `360x700` entries captured at exact dimensions and both PNGs were inspected; completed/active rows, title trimming, title-free expanded body, visible sibling copy, and generic inline activity coexistence were visible without clipping or a duplicate reasoning card/header.
+- Selected-artifact proof source: `CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider` is added with `Speed=Slow` and `Risk=RuntimeSidecar`; it uses the existing selected-artifact/local fake OpenAI-compatible provider path and needs no credentials or fake product route/capability.
+- Durable docs: transcript projection, control contract, current state, and UI snapshot vision docs now describe the implemented behavior and bounded proof tiers.
+- DevTools lane: both sample hosts reference `AvaloniaUI.DiagnosticsSupport 2.2.3` and use exactly one DEBUG-only `.WithDeveloperTools()` builder attachment route. The initial mandatory migration checklist asked for both `.WithDeveloperTools()` and `AttachDeveloperTools()`, but DiagnosticsSupport 2.2.3 runtime inspection/review found that dual attachment throws and current official documentation presents those APIs as alternatives. The unsafe second attachment was intentionally not retained because it would break Debug startup. Release startup does not attach diagnostics, and `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md` records the safety exception and supersedes the historical blanket rejection; the plan does not claim every original checklist wiring item was simultaneously satisfied.
+- Earlier implementation validation passed focused Core `2/2`, focused Runtime `2/2`, focused Controls `23/23`, `Risk=TranscriptRendering` `102/102`, `Risk=TranscriptScroll` `18/18`, `Risk=ControlRichSurface` `38/38`, and an earlier fast solution run of Core `18/18`, Runtime `615/615`, Controls `488/488`, DebugHost `84/84`, Zellij SampleHost `318/318`, and LSP broker `13/13`; targeted Runtime-tests and snapshot-tool builds, `git diff --check`, and headless snapshot generation/inspection also passed. These counts are historical pre-follow-up evidence, not the final validation state.
+- Earlier DevTools-lane evidence retained for chronology: one still-earlier full fast run had a transient Controls diagnostic timing failure, its exact rerun passed, and the then-current Controls fast project passed `468/468`. A later pre-follow-up Controls fast project passed `488/488`; neither is labeled as the final current-state run.
+- Historical pre-follow-up fast-suite detail: Core `18/18`, Runtime `615/615`, Controls `488/488`, DebugHost `84/84`, and LSP broker `13/13` passed; Zellij SampleHost had one unrelated Avalonia Headless dispatcher-ownership failure in `AllActiveSubagentPanelsSwitchToFixedRecentRestartsRetainedInFlightStaleCloseSlot`, whose exact rerun passed `1/1`, followed by a complete Zellij fast-project pass `318/318`.
+- Final follow-up validation passed after stale-refresh, source-ordinal, role-aware focus, presentation-state, real pointer/Tab/clipboard/coordinate, snapshot-preparation, and DevTools single-route corrections: focused Core `2/2`; focused Runtime `4/4`; focused Controls reasoning `25/25`; `Risk=TranscriptRendering` `102/102`; `Risk=ControlRichSurface` `38/38`; `Risk=TranscriptScroll` `18/18`; Runtime/Controls/UI-snapshot focused builds; and Debug/Release builds of both sample hosts with sidecar provisioning explicitly disabled. The final fast solution run passed Core `18/18`, Runtime `617/617`, Controls `490/490`, DebugHost `84/84`, and LSP broker `13/13`; Zellij had one transient Avalonia Headless dispatcher-ownership failure in `WindowCloseCancelsQueuedAddPaneStartupBeforeStart`, whose exact rerun passed `1/1`, followed by a complete Zellij fast-project pass `318/318`. The first ordinary DebugHost build attempt was blocked by the known missing/provenance-invalid sidecar provisioning path before the source-only build was rerun with `OpenCodeAvaloniaEnsureDevSidecar=false`; it is not artifact proof.
+- Validation blocked: the exact sidecar-aware reasoning smoke reached Bun `1.3.14` and selected upstream commit `45d95016ce5b96c172b43a531d32415015ba94dd`, then provisioning failed at `bun install --frozen-lockfile --ignore-scripts` because the mutable `github:anomalyco/ghostty-web#main` dependency had moved from the lockfile's `20bd361...` revision to remote `513463a...`, so Bun reported that the selected upstream lockfile would change. The smoke itself did not execute. Upstream edits/submodule-gitlink changes are out of scope, so no bypass was used.
+- Validation not run/out of scope: interactive DebugHost/Zellij/Windows GUI, real external-provider session, desktop visual acceptance, and formal accessibility validation. No interactive application was launched.
+- Completion-review docs follow-up: active-plan baseline labels, proof-tier wording, validation chronology, DevTools checklist exception, control resource contract, status, done ledger, and blocker ledger were reconciled. Docs-focused `git diff --check`, edited-Markdown conflict-marker scans, and targeted stale-wording scans passed; product builds/tests were not run for this wording-only follow-up and are not applicable to these documentation edits.
+- Independent final review passed with no high/medium findings: Runtime `session-id-0309`, Avalonia/UI `session-id-0308`, and completion/docs/handoff `session-id-0307`. All retained the selected-artifact proof as the sole blocker. Blocker triage `session-id-0306` confirmed mutable `ghostty-web#main` resolution drift that this task did not cause and classified repair as a separate authorized upstream/provenance task.
+- Independent final validation `session-id-0305` passed focused Core `2/2`, focused Runtime `4/4`, Controls reasoning/order/scroll `25/25`, `Risk=TranscriptRendering` `102/102`, `Risk=TranscriptScroll` `18/18`, `Risk=ControlRichSurface` `38/38`, and the final `Speed!=Slow` solution run `1540/1540` (Core `18`, Runtime `617`, Controls `490`, DebugHost `84`, Zellij SampleHost `318`, LSP broker `13`). Debug and Release builds of both sample hosts with sidecar staging disabled passed with zero warnings/errors. Dedicated `900x700` and `360x700` snapshots were generated at exact dimensions and independently accepted for the captured headless scope. Global `avdt`/package/API/DEBUG-only DevTools checks, diff/check, conflict/TODO/placeholder/unmerged scans, and upstream cleanliness/gitlink alignment at `45d95016ce5b96c172b43a531d32415015ba94dd` passed.
+- The same independent validation attempted the exact selected-artifact smoke, which was blocked before test execution at `bun install --frozen-lockfile --ignore-scripts` because the lockfile would change. No bypass was used. GUI/manual desktop, real external-provider, and formal-accessibility proof remain unclaimed and out of scope. The finalized ledger and intended file set are ready for the repo-required local task-branch commit in this handoff; its resulting hash is reported in the handoff response rather than backfilled into this commit.
 
 ## Max-Confidence Review Record
 
@@ -327,7 +351,7 @@ Parent synthesis:
 - Reviewers disagreed on redacted-only visibility. The parent chose the exact selected-upstream default: clean the literal placeholder and suppress display-cleaned empty rows rather than preserve meaningless placeholder-only chrome.
 - Reviewers disagreed on suppressing the generic inline `Thinking` card. The parent chose the smaller current-scope default: leave the established session-phase indicator unchanged and expose coexistence in the active snapshot fixture.
 - Reviewers disagreed on exact upstream `0.60` versus accessible local open opacity. The parent chose `0.70` for normal-text contrast while retaining the same warning-color/dim-open intent.
-- Reviewers disagreed on live sidecar necessity. Because this is max-confidence planning and Runtime newly consumes selected-artifact timing, the parent chose one narrow selected-current-RID fake-provider smoke in addition to parser/source proof; no real credentials are required.
+- Reviewers disagreed on live sidecar necessity. The planning synthesis selected one narrow selected-current-RID fake-provider smoke in addition to parser/source proof; no real credentials are required. Its source exists, but execution is blocked and no artifact proof exists.
 - Negative/inverted duration is omitted rather than fabricated as `0ms`; equal timestamps remain valid `0ms`. The selected source's apparent 24-hour formatter defect is not copied.
 
 ## Human Decisions
@@ -337,18 +361,18 @@ None.
 ## Gaps, Concerns, And Blockers
 
 - No implementation-blocking product or architecture decision remains.
-- Interactive manual UI validation is unavailable without explicit authorization and must not be implied by headless tests, selected-sidecar smoke, or snapshots.
-- A real external-provider reasoning trace is not required because the selected-sidecar fake-provider smoke can prove artifact timing intake, but final real-provider/desktop visual parity remains unclaimed until operator evidence exists.
-- If the selected current-RID artifact smoke fails to emit reasoning timing despite the selected schema, implementation must remain incomplete/blocked for artifact-backed duration success, retain fail-soft no-duration behavior, and record the exact artifact gap; do not infer duration or broaden sidecar negotiation.
-- No credentials, provider account, upstream mutation, or external production change is required for the planned source implementation.
+- Interactive manual UI validation is unavailable without explicit authorization and must not be implied by headless tests, the blocked selected-sidecar smoke source, or snapshots.
+- A real external-provider reasoning trace is not required for current-scope source completion. The selected-sidecar fake-provider smoke is blocked before execution, no artifact timing-intake proof exists, and final real-provider/desktop visual parity remains unclaimed.
+- Artifact-backed duration completion remains blocked until the exact selected current-RID smoke executes and passes. Retain fail-soft no-duration behavior; do not infer duration, broaden sidecar negotiation, or accept a source/fake-server bypass.
+- No credentials, provider account, upstream mutation, or external production change is required for the completed current-scope source implementation.
 
 ## Implementation Handoff
 
-- Stop after max-confidence planning. A separate explicit implementation prompt is required.
-- Use this plan's source-backed defaults rather than reopening routine choices.
-- Before visible edits, verify this `UI Affordance Precedent Brief` still matches the user request and current selected upstream source.
-- If implementation proposes new iconography, spinner animation, extra rows/cards, a public thinking-mode toggle, or persisted reasoning expansion, stop and refresh the brief/plan instead of silently expanding scope.
-- Keep implementation on an exclusive task worktree/branch and update this plan's ledgers and validation record during the later implementation lane.
+- Source implementation has run in the assigned exclusive worktree using this plan's frozen defaults; do not reopen or broaden the completed product choices during independent review.
+- Independent review should audit the phase/acceptance map, rerun the narrowest useful checks, and keep the selected-artifact smoke classified as blocked until the frozen-lockfile provisioning issue is resolved through an authorized upstream/artifact route.
+- Do not add iconography, spinner animation, extra rows/cards, a public thinking-mode toggle, persisted reasoning expansion, sample-shell behavior, or a sample orchestration layer while addressing validation findings.
+- Interactive GUI, real-provider, and formal-accessibility proof remain manual/out of scope unless separately authorized.
+- The implementation lane intentionally leaves staging/commit to the coordinator or later authorized handoff step.
 
 ## Done Ledger
 
@@ -363,16 +387,32 @@ None.
 - [x] Record explicit human-decision status and remaining blockers.
 - [x] Freeze the plan as ready for a separate implementation prompt.
 - [x] Validate plan/index Markdown and prepare the durable task-branch commit handoff.
-- [x] Product implementation explicitly remains out of scope and has not started in this planning task.
+- [x] Reconcile the conflicting DevTools checklist through the documented safety exception: one DEBUG-only `.WithDeveloperTools()` route per sample, no unsafe second attachment, and a superseding durable decision.
+- [x] Implement Core reasoning timing contracts and compatibility tests.
+- [x] Implement Runtime strict parsing, diagnostics, timing-aware reconciliation, pending/stale preservation, and focused tests.
+- [x] Implement Controls display projection, duration grammar, cleanup, fingerprints, volatile/nested state retention, and focus restoration.
+- [x] Implement the sibling-action CLI-like reasoning AXAML/resource/accessibility surface without spinner/card/sample-shell changes.
+- [x] Add focused Controls structure/interaction/resource/narrow/copy/selection/order/state tests and update affected density/order assertions.
+- [x] Add the selected-artifact fake-provider reasoning timing smoke source with required tags and no credentials/product shim.
+- [x] Add and inspect the dedicated normal/narrow `control-reasoning-lines` snapshot target.
+- [x] Update the four required current docs and this implementation record.
+- [x] Run focused, risk, fast, snapshot, and diff-check validation and record exact results.
+- [x] Record the selected-artifact provisioning blocker without bypassing frozen-lockfile or upstream scope.
+- [x] Reconcile completion-review documentation, validation chronology, DevTools checklist safety exception, and current handoff/blocker wording.
+- [x] Complete independent final Runtime, Avalonia/UI, completion/docs, and blocker-triage review lanes; record their session IDs and no-high/medium-finding verdicts.
+- [x] Complete independent source/headless validation and record exact focused, risk, fast-suite, sample-build, snapshot, DevTools, Git, and upstream-alignment evidence.
+- [x] Classify the exact selected-artifact smoke as blocked before execution with no bypass or artifact-proof claim.
+- [x] Finalize the intended staged file set for the repo-required local task-branch handoff commit; report the resulting commit hash externally without push or merge.
 
 ## Manual Blocker And Bypass Ledger
 
-Manual blocker/bypass ledger: clear for this planning handoff; later manual desktop/provider and formal-accessibility evidence is explicitly out of scope and remains unclaimed.
+Manual blocker/bypass ledger: current-scope implementation, independent reviews, source/headless validation, and local-commit preparation are complete; selected-artifact execution is blocked with no artifact proof and no accepted bypass; manual desktop/provider/formal-accessibility evidence is out of scope and remains unclaimed.
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Interactive desktop visual acceptance | Pixel/density/focus acceptance in the real Windows host | Exact future UI-launch authorization and operator acceptance checkpoint | Repo policy forbids agent-run GUI launch without exact authorization | Deterministic headless tests plus inspected sanitized PNGs are supplemental only, not manual acceptance | Not requested for this planning task | Out of scope; unclaimed | After implementation, request the documented manual QA checkpoint only if the user wants desktop visual acceptance recorded |
-| Real external-provider reasoning trace | Real-provider visual parity claim | Provider/account plus operator-run reasoning session | Planning has no provider requirement and must not read/use credentials | Selected-current-RID sidecar plus local fake provider proves artifact timing intake; no real-provider claim | Not requested for this planning task | Out of scope; unclaimed | Keep final wording bounded; record real-provider evidence only through a later explicit checkpoint |
+| Interactive desktop visual acceptance | Pixel/density/focus acceptance in the real Windows host | Exact future UI-launch authorization and operator acceptance checkpoint | Repo policy forbids agent-run GUI launch without exact authorization | Deterministic headless tests plus inspected sanitized PNGs are supplemental only, not manual acceptance | Not requested in the current implementation/handoff scope | Out of scope; unclaimed | Request the documented manual QA checkpoint only if the user later wants desktop visual acceptance recorded |
+| Real external-provider reasoning trace | Real-provider visual parity claim | Provider/account plus operator-run reasoning session | Current scope does not require a provider session and agents must not read/use credentials | No artifact or real-provider proof exists; parser/fake-server tests remain supplemental and no fallback is accepted as provider proof | Not requested in the current implementation/handoff scope | Out of scope; unclaimed | Keep handoff wording bounded; record real-provider evidence only through a later explicit checkpoint |
 | Formal accessibility validation | Formal accessibility/conformance claim | Post-RC specialist/manual assistive-technology validation | Current repo posture defers formal validation | Automated keyboard, automation metadata, focus, selection, and contrast checks only | Not needed for current scope | Out of scope; unclaimed | Preserve the post-RC formal-validation route |
-| Selected current-RID sidecar artifact | Artifact-backed reasoning timing intake | Repo-selected artifact provisioned by the implementation validation helper | Not available as planning evidence because builds/tests are prohibited during max-confidence review | No bypass accepted; implementation must run the exact selected-artifact smoke or report blocked | Not needed as a human decision | Planned automated requirement | Run the sidecar-aware exact smoke during implementation; record any provisioning/emission blocker honestly |
+| Selected current-RID sidecar artifact | Artifact-backed reasoning timing intake | Repo-selected artifact provisioned by the implementation validation helper | The helper reached Bun `1.3.14` and selected commit `45d95016ce5b96c172b43a531d32415015ba94dd`, but `bun install --frozen-lockfile --ignore-scripts` found mutable `github:anomalyco/ghostty-web#main` drift from locked `20bd361...` to remote `513463a...` and reported that the selected upstream lockfile would change; upstream edits/gitlink changes are prohibited in this task | No bypass accepted; parser/fake-server tests and smoke source are supplemental only and supply no artifact proof | Artifact/provisioning owner action is required; no product decision is pending | Blocked before execution; exact planned smoke did not run and no artifact proof exists | Needs user promotion as a separate authorized upstream/provenance task; after repair, independently rerun `CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider` through the helper |
+| DevTools migration checklist conflict | Debug sample startup safety and migration-policy integrity | Durable safety exception from the initial checklist requirement to retain both `.WithDeveloperTools()` and `AttachDeveloperTools()` | DiagnosticsSupport 2.2.3 runtime inspection/review found dual attachment throws; current official docs present the APIs as alternatives | Keep one DEBUG-only `.WithDeveloperTools()` route and intentionally omit the unsafe second attachment; do not claim simultaneous checklist wiring | Resolved by `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md` | Resolved for current scope; Debug/Release source builds passed with provisioning disabled | Preserve the single-route decision unless a later package/API change supplies contrary validated evidence |
 | Credentials/secrets or upstream mutation | None | None | None required | None | Not needed | Clear | Continue without credentials or upstream changes |
