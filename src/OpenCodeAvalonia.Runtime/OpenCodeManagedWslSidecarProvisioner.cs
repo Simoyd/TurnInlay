@@ -26,7 +26,13 @@ internal sealed record OpenCodeManagedWslCommandResult(int ExitCode, string Outp
 internal sealed record OpenCodeProvisionedManagedWslSidecar(
     string Distro,
     string LinuxExecutablePath,
-    string Description);
+    string Description,
+    OpenCodeManagedWslBuildProvenance BuildProvenance);
+
+internal sealed record OpenCodeManagedWslBuildProvenance(
+    string Kind,
+    string CanonicalJson,
+    string Digest);
 
 internal sealed record OpenCodeManagedWslPackageAsset(
     OpenCodeRuntimeSidecarAsset Asset,
@@ -37,7 +43,8 @@ internal sealed record OpenCodeManagedWslPackageAsset(
     string ArchiveSha256,
     string ExecutableRelativePath,
     string ExecutableSha256,
-    string StampJson);
+    string StampJson,
+    OpenCodeManagedWslBuildProvenance BuildProvenance);
 
 internal static class OpenCodeManagedWslProbeIsolation
 {
@@ -171,7 +178,7 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
 
 internal static class OpenCodeManagedWslSidecarProvisioner
 {
-    private const int ManifestSchemaVersion = 1;
+    private const int ManifestSchemaVersion = 2;
     private const int MaxArchiveEntryCount = 32;
     private const long MaxArchiveUncompressedBytes = 512L * 1024L * 1024L;
     private const string ManifestEnvironmentOverride = "OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT";
@@ -209,7 +216,8 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         return new OpenCodeProvisionedManagedWslSidecar(
             distro,
             linuxExecutablePath,
-            $"managed WSL packaged custom sidecar '{linuxExecutablePath}' in Ubuntu distro '{distro}' from package asset '{Path.GetFileName(packageAsset.ArchivePath)}'");
+            $"managed WSL packaged custom sidecar '{linuxExecutablePath}' in Ubuntu distro '{distro}' from package asset '{Path.GetFileName(packageAsset.ArchivePath)}'",
+            packageAsset.BuildProvenance);
     }
 
     internal static async Task<string> SelectAndPreflightUbuntuDistroAsync(
@@ -283,6 +291,11 @@ internal static class OpenCodeManagedWslSidecarProvisioner
 
         using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
         var root = document.RootElement;
+        if (HasIntProperty(root, "schemaVersion", 1))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' uses legacy schemaVersion 1 without build provenance. Repackage the selected sidecar with the current SidecarEnsure tool.");
+        }
+
         if (!HasIntProperty(root, "schemaVersion", ManifestSchemaVersion))
         {
             throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has an unsupported or missing schemaVersion.");
@@ -320,7 +333,8 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         var expectedExecutableHash = GetRequiredString(executable, "sha256", manifestPath);
         ValidateArchiveEntries(archivePath, executableRelativePath, expectedExecutableHash);
 
-        var stampJson = CreateStampJson(asset, version, expectedExecutableHash);
+        var buildProvenance = ValidateBuildProvenance(root, manifestPath);
+        var stampJson = CreateStampJson(asset, version, expectedExecutableHash, buildProvenance);
         return new OpenCodeManagedWslPackageAsset(
             asset,
             Path.GetFullPath(manifestPath),
@@ -330,7 +344,8 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             actualArchiveHash,
             executableRelativePath,
             expectedExecutableHash,
-            stampJson);
+            stampJson,
+            buildProvenance);
     }
 
     internal static void ValidateArchiveEntries(string archivePath, string executableRelativePath, string expectedExecutableSha256)
@@ -402,7 +417,8 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             ShellPathSegment(packageAsset.Version),
             ShellPathSegment(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
             ShellPathSegment(packageAsset.Asset.RuntimeIdentifier),
-            ShellPathSegment(packageAsset.ArchiveSha256.ToLowerInvariant()));
+            ShellPathSegment(packageAsset.ArchiveSha256.ToLowerInvariant()),
+            ShellPathSegment(packageAsset.BuildProvenance.Digest));
         var stamp = packageAsset.StampJson.Replace("'", "'\\''", StringComparison.Ordinal);
         return string.Join(
             "\n",
@@ -435,7 +451,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "check_no_symlink_prefix \"$target\"",
             "check_no_symlink_prefix \"$exe\"",
             "check_no_symlink_prefix \"$stamp\"",
-            "if [ -x \"$exe\" ] && [ -f \"$stamp\" ]; then actual_hash=$(sha256sum -- \"$exe\" | cut -d ' ' -f 1); if [ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToLowerInvariant() + "' ] || [ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToUpperInvariant() + "' ]; then printf '%s\\n%s\\n' '__OCA_EXECUTABLE_PATH__' \"$exe\"; exit 0; fi; fi",
+            "if [ -x \"$exe\" ] && [ -f \"$stamp\" ] && [ \"$(cat -- \"$stamp\")\" = '" + stamp + "' ]; then actual_hash=$(sha256sum -- \"$exe\" | cut -d ' ' -f 1); if [ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToLowerInvariant() + "' ] || [ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToUpperInvariant() + "' ]; then printf '%s\\n%s\\n' '__OCA_EXECUTABLE_PATH__' \"$exe\"; exit 0; fi; fi",
             "stage=$target.staging.$$",
             "old=$target.old.$$",
             "check_no_symlink_prefix \"$stage\"",
@@ -710,7 +726,11 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static string CreateStampJson(OpenCodeRuntimeSidecarAsset asset, string version, string executableHash)
+    private static string CreateStampJson(
+        OpenCodeRuntimeSidecarAsset asset,
+        string version,
+        string executableHash,
+        OpenCodeManagedWslBuildProvenance buildProvenance)
     {
         var stamp = new Dictionary<string, object?>
         {
@@ -726,9 +746,118 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             {
                 ["executableSha256"] = executableHash,
             },
+            ["buildProvenance"] = JsonSerializer.Deserialize<JsonElement>(buildProvenance.CanonicalJson),
         };
 
         return JsonSerializer.Serialize(stamp);
+    }
+
+    private static OpenCodeManagedWslBuildProvenance ValidateBuildProvenance(JsonElement root, string manifestPath)
+    {
+        if (!root.TryGetProperty("buildProvenance", out var provenance) || provenance.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' is missing required buildProvenance.");
+        }
+
+        var kind = GetRequiredString(provenance, "kind", manifestPath);
+        if (string.Equals(kind, "explicit-prebuilt", StringComparison.Ordinal))
+        {
+            RequireExactProperties(provenance, manifestPath, "buildProvenance", "kind");
+        }
+        else if (string.Equals(kind, "normalized-selected-source", StringComparison.Ordinal))
+        {
+            RequireExactProperties(provenance, manifestPath, "buildProvenance", "kind", "sidecarIdentityHash", "normalization");
+            RequireSha256(GetRequiredString(provenance, "sidecarIdentityHash", manifestPath), manifestPath, "sidecarIdentityHash");
+            if (!provenance.TryGetProperty("normalization", out var normalization) || normalization.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has malformed normalized build provenance.");
+            }
+
+            ValidateNormalizationIdentity(normalization, manifestPath);
+        }
+        else
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has an unknown build provenance kind.");
+        }
+
+        var canonicalJson = JsonSerializer.Serialize(provenance);
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
+        return new OpenCodeManagedWslBuildProvenance(kind, canonicalJson, digest);
+    }
+
+    private static void ValidateNormalizationIdentity(JsonElement normalization, string manifestPath)
+    {
+        RequireExactProperties(
+            normalization,
+            manifestPath,
+            "normalization",
+            "schemaVersion",
+            "sourceLockSha256",
+            "planFingerprint",
+            "pins",
+            "sourceManifests",
+            "changedFiles",
+            "normalizerSourceSha256");
+        if (!HasIntProperty(normalization, "schemaVersion", 1))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has unsupported normalization schemaVersion.");
+        }
+
+        RequireSha256(GetRequiredString(normalization, "sourceLockSha256", manifestPath), manifestPath, "sourceLockSha256");
+        RequireSha256(GetRequiredString(normalization, "planFingerprint", manifestPath), manifestPath, "planFingerprint");
+        RequireSha256(GetRequiredString(normalization, "normalizerSourceSha256", manifestPath), manifestPath, "normalizerSourceSha256");
+        ValidateObjectArray(normalization, "pins", manifestPath, ["workspacePath", "workspaceName", "dependencyGroup", "dependencyKey", "selectedPackageKey", "sourceRequest", "lockSelectedRequest"], hashes: false);
+        ValidateObjectArray(normalization, "sourceManifests", manifestPath, ["relativePath", "sourceSha256"], hashes: true);
+        ValidateObjectArray(normalization, "changedFiles", manifestPath, ["relativePath", "sourceSha256", "normalizedSha256"], hashes: true);
+    }
+
+    private static void ValidateObjectArray(
+        JsonElement parent,
+        string propertyName,
+        string manifestPath,
+        string[] properties,
+        bool hashes)
+    {
+        if (!parent.TryGetProperty(propertyName, out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has malformed build provenance array '{propertyName}'.");
+        }
+
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has malformed build provenance array '{propertyName}'.");
+            }
+
+            RequireExactProperties(item, manifestPath, propertyName, properties);
+            foreach (var property in properties)
+            {
+                var value = GetRequiredString(item, property, manifestPath, allowEmpty: property == "workspacePath");
+                if (hashes && property.EndsWith("Sha256", StringComparison.Ordinal))
+                {
+                    RequireSha256(value, manifestPath, property);
+                }
+            }
+        }
+    }
+
+    private static void RequireExactProperties(JsonElement element, string manifestPath, string description, params string[] expected)
+    {
+        var actual = element.EnumerateObject().Select(static property => property.Name).OrderBy(static name => name, StringComparer.Ordinal).ToArray();
+        var orderedExpected = expected.OrderBy(static name => name, StringComparer.Ordinal).ToArray();
+        if (!actual.SequenceEqual(orderedExpected, StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has malformed {description} fields.");
+        }
+    }
+
+    private static void RequireSha256(string value, string manifestPath, string propertyName)
+    {
+        if (value.Length != 64 || value.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has malformed build provenance hash '{propertyName}'.");
+        }
     }
 
     private static string ParseMarkerValue(string output, string marker)
@@ -754,11 +883,12 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         }
     }
 
-    private static string GetRequiredString(JsonElement element, string propertyName, string manifestPath)
+    private static string GetRequiredString(JsonElement element, string propertyName, string manifestPath, bool allowEmpty = false)
     {
         if (!element.TryGetProperty(propertyName, out var property)
             || property.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(property.GetString()))
+            || (!allowEmpty && string.IsNullOrWhiteSpace(property.GetString()))
+            || property.GetString() is null)
         {
             throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' is missing required string '{propertyName}'.");
         }

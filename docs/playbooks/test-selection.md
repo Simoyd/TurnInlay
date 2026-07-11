@@ -70,6 +70,14 @@ The helper builds DebugHost without launching it, verifies the app-local current
 
 First provisioning can initialize or update `upstream/opencode`, require Git and Bun, run `bun install`/sidecar build work, write normal `bin/`/`obj/` outputs, and populate `artifacts/opencode-sidecars/...` plus the DebugHost app-local `runtimes/<portable-artifact-rid>/native` output. The helper honors `bun` on `PATH`; when non-interactive WSL shells omit the user's profile PATH, it also probes `$BUN_INSTALL/bin/bun`, `$HOME/.bun/bin/bun`, `$HOME/.local/share/bun/bin/bun`, `/usr/local/bin/bun`, and `/opt/bun/bin/bun`, then prepends the discovered Bun directory to `PATH` for SidecarEnsure. Missing Bun after those checks, unavailable package/cache dependencies, submodule checkout failures, mismatched parent gitlinks, unsupported current RID, or a missing/non-executable app-local sidecar are blockers; do not substitute fake sidecars or source-only proof for `Risk=RuntimeSidecar` validation.
 
+For lock-authoritative SidecarEnsure changes, run the focused source/identity/route tests before broad validation:
+
+```powershell
+dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1
+```
+
+Also force one real selected-source build so a new disposable exact-gitlink workspace is materialized and frozen Bun install actually runs. Verify the selected checkout remains unchanged and the disposable manifest/lock workspace requests use the commit selected by the original lock. Report this as **source-workspace-cold** when package downloads may use an existing Bun cache; dependency-cache-cold proof requires a separately isolated empty dependency cache and must not be inferred from `--force`.
+
 | Changed area | Command |
 | --- | --- |
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` |

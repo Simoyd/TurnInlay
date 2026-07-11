@@ -21,6 +21,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Sidecar tool environment isolation | `plans/2026-06-09-sidecar-tool-environment-isolation-plan.md` |
 | Packaged SampleHost Windows skill registry mismatch | `plans/2026-06-12-samplehost-skill-registry-investigation.md` |
 | Windows Bun build workspace clean install | `plans/2026-06-11-windows-bun-workspace-clean-install-plan.md` records the SidecarEnsure fix for stale/corrupt `%TEMP%\oca-b` `node_modules` reuse during Windows-local dev sidecar builds. |
+| Lock-authoritative selected-source sidecar builds | Current behavior lives in `docs/architecture/current-state.md` and the sidecar sections of `docs/playbooks/agent-workflow-scripts.md` and `docs/playbooks/test-selection.md`; `plans/2026-07-11-frozen-sidecar-lock-drift-plan.md` records implementation and validation evidence without replacing those current authorities. |
 | Avalonia MCP RC/main hardening sequence | `plans/2026-05-21-avalonia-mcp-audit-improvement-plan.md`; public customization, broad architecture, and power-user follow-up lives in `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` |
 | Parallel control startup coordinator gap | `plans/2026-05-19-parallel-control-startup-coordinator-plan.md` |
 | Desktop parity seam posture and first-release scope | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `plans/2026-05-03-desktop-parity-seams-capture-plan.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md` |

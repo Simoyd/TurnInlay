@@ -1,0 +1,410 @@
+# Lock-Authoritative Sidecar Build Plan
+
+## Status
+
+- Phase: implementation and automated validation complete; local commit handoff pending
+- Last updated: 2026-07-11
+- Current confidence: validated for the automated Linux/current-RID scope; manual platform checkpoints remain not run
+- Worktree: `/home/operator/source/repos/worktrees/fix-frozen-sidecar`
+- Branch: `ai/fix-frozen-sidecar`
+- Integration authority: `origin/dev`
+- Next action: create the local implementation handoff commit, then reconcile this plan with that implementation SHA in the required final ledger commit
+
+## Goal
+
+Make historical and future selected OpenCode commits build reproducibly when their checked-in `package.json` files name mutable GitHub refs such as `#main` but their checked-in `bun.lock` records the exact resolved commit and integrity.
+
+The build must treat the selected OpenCode `bun.lock` as authority, normalize only disposable build inputs, keep `bun install --frozen-lockfile`, leave the selected submodule checkout unchanged, and automatically follow the lock recorded by later selected OpenCode versions.
+
+## Verified Problem
+
+- OpenCodeAvalonia pins OpenCode source commit `45d95016ce5b96c172b43a531d32415015ba94dd` through the parent submodule gitlink.
+- That OpenCode commit uses Bun `1.3.14`.
+- `upstream/opencode/packages/app/package.json` requests `ghostty-web` as `github:anomalyco/ghostty-web#main`.
+- `upstream/opencode/bun.lock` records the workspace request as `#main`, but its resolved package entry records commit identifier `20bd361` and a content integrity hash.
+- After the external branch advanced to `513463a`, Bun `1.3.14` rejected a cold frozen install because resolving `#main` would change the lockfile.
+- A controlled diagnostic showed that a non-frozen lockfile-only install changed only the `ghostty-web` resolution from `20bd361` to `513463a`; the selected lockfile was then restored.
+- The parent checkout and submodule were clean and aligned. The failure was not caused by root-workspace dirtiness, the Windows UNC warning, or the operator's Bun version.
+- Existing built/deployed packages can continue working because they contain an already-built selected sidecar; the failure appears when a source-side cache miss or invalidation forces a cold dependency install.
+
+## Decided Product And Build Policy
+
+1. `bun.lock` is authoritative for the dependency graph used to build the selected custom sidecar.
+2. A mutable Git ref in an OpenCode manifest must never be resolved from the network to choose new source during an OpenCodeAvalonia sidecar build when the lock contains an unambiguous mapped resolution and valid integrity.
+3. OpenCodeAvalonia must not modify the checked-out submodule, regenerate its lockfile, disable frozen mode, or silently upgrade dependency content.
+4. Normalization applies only to disposable build inputs. It changes the mutable request to the commit already selected by the lock and leaves the lock's resolved package record and integrity unchanged.
+5. A later selected OpenCode version supplies its own new lock. The normalization plan and sidecar identity therefore update automatically from that lock; no Ghostty-specific maintenance commit should be required.
+6. If upstream eventually pins the manifest itself, normalization is a no-op.
+7. Unsupported, missing, repository-mismatched, ambiguous, or integrity-free lock evidence fails closed with a targeted error before Bun runs.
+8. `run-windows.cmd` remains an operator-owned Windows UI smoke route for this task. Agent validation uses normal WSL/Linux build, test, and sidecar-aware commands and must not attempt Windows UI launch through the WSL interoperability environment.
+
+## Scope
+
+- A narrow lock-to-manifest normalization planner in `tools/OpenCodeAvalonia.SidecarEnsure`.
+- Disposable build-input application for every cold selected-sidecar source build route currently supported:
+  - native/current-RID source builds used by WSL/Linux and other current hosts;
+  - Windows current-RID builds from WSL checkouts;
+  - managed Ubuntu WSL tracked-source archive builds.
+- Provenance/cache identity that records the original lock identity, normalization algorithm/version, selected pins, and normalized input hashes or fingerprint.
+- Focused source tests, route integration tests, real Bun cold-build proof, fast tests, and `Risk=RuntimeSidecar` proof.
+- Current-state and sidecar build/test playbook updates.
+- Targeted removal of all uncommitted experimental changes currently in this branch before implementation.
+
+## Out Of Scope
+
+- Updating OpenCode or Ghostty source versions.
+- Changing the OpenCode submodule gitlink or custom sidecar version.
+- Committing a maintenance patch to the OpenCode fork.
+- Disabling or relaxing `--frozen-lockfile`.
+- Running a non-frozen install in product build flow.
+- Rewriting the selected submodule checkout.
+- General package-manager abstraction, arbitrary Git protocol support, or speculative support for unknown future Bun lock formats.
+- UI changes, Avalonia diagnostics migration, provider/account work, release publication, or root-workspace mutation.
+- Agent-driven Windows GUI launch as automated validation.
+
+## Phase 0 — Remove The Experimental Branch Changes
+
+Implementation must begin by returning this task branch to its `HEAD` baseline while preserving this plan file. Do not reuse the experimental implementation as the new baseline.
+
+### Preflight
+
+1. Re-read `AGENTS.md` and `worktree-flow` after compaction.
+2. Verify the assigned worktree, branch, and status:
+   - `/home/operator/source/repos/worktrees/fix-frozen-sidecar`
+   - `ai/fix-frozen-sidecar`
+   - expected task branch `HEAD`: `3cf8bf6746c68843ffa2bbfbdaf977d0180e6ff5`
+   - expected parent gitlink/submodule commit: `45d95016ce5b96c172b43a531d32415015ba94dd`
+3. Compare current staged/unstaged status and diff against that exact branch `HEAD`. The review-time tracked-diff fingerprint was `fb9562b572a92ce9d801f8ae242b45e59611b11b821e95328797f54a75b7bd52`; treat it as drift detection evidence, not authority over current files.
+4. Confirm the only tracked experimental files are the inventory below and the only untracked task source files are the listed normalizer/test plus this plan. Confirm no staged changes exist.
+5. If `HEAD`, branch, submodule, staged state, path inventory, or content differs, stop and classify it before cleanup; do not overwrite possible user work.
+
+### Tracked Experimental Files To Restore To `HEAD`
+
+- `docs/architecture/current-state.md`
+- `docs/playbooks/agent-workflow-scripts.md`
+- `docs/playbooks/test-selection.md`
+- `plans/README.md`
+- `tests/OpenCodeAvalonia.Runtime.Tests/SidecarEnsureManagedWslPackageTests.cs`
+- `tests/OpenCodeAvalonia.Runtime.Tests/SidecarEnsureWindowsBunWorkspaceTests.cs`
+- `tools/OpenCodeAvalonia.SidecarEnsure/Program.cs`
+
+### Untracked Experimental Source Files To Remove
+
+- `tests/OpenCodeAvalonia.Runtime.Tests/SidecarEnsureBunBuildInputNormalizerTests.cs`
+- `tools/OpenCodeAvalonia.SidecarEnsure/BunBuildInputNormalizer.cs`
+
+### Preserve
+
+- `plans/2026-07-11-frozen-sidecar-lock-drift-plan.md`
+- The clean parent-recorded `upstream/opencode` gitlink and checkout.
+- Generic ignored `bin/`, `obj/`, and uncertain build/cache output unless separately classified. Never use broad `git clean`, broad cache deletion, reset, wildcard deletion, submodule mutation, or unrelated cleanup.
+
+### Positively Identified Experimental Generated State
+
+After rechecking ownership/stamps, remove only task artifacts that contain the discarded normalization or would defeat later cold proof:
+
+- `artifacts/frozen-sidecar-smoke/`
+- `artifacts/opencode-sidecars/dev/1.16.2-avalonia.dev/linux-x64/`
+- discarded-normalization workspaces under `artifacts/opencode-sidecars/dev/build-workspaces/` identified at review as `47702AE025EA9F11`, `64F77CBD5B9EB630`, and `A4FF9A32D27F4B42`
+- the DebugHost app-local Linux sidecar and stamp produced by the discarded implementation
+- `artifacts/opencode-sidecars/dev/.ensure.lock` only if it still records the dead review-time PID and is not held by a live process
+
+If identity or ownership no longer matches, preserve and report rather than delete. Do not remove global Bun caches or Windows/operator package artifacts.
+
+### Cleanup Acceptance
+
+- Staged and unstaged diffs are empty and `git status --short` contains exactly this untracked plan before fresh implementation begins.
+- The plan remains readable at the same path.
+- `upstream/opencode` remains clean at the parent-recorded commit.
+- The protected root remains clean on `dev` and untouched.
+- Only positively identified experimental generated state was removed; uncertain ignored output remains preserved.
+- After cleanup, fetch/integration drift may be reviewed, but any integration of newer `origin/dev` occurs only inside the task branch and only when required by current repo workflow.
+
+## Proposed Design
+
+### 1. Build A Pure Normalization Plan
+
+Create one narrow internal planner that reads original disposable-source inputs and returns data, not side effects.
+
+For supported Bun text lockfile version `1`:
+
+1. Parse strict UTF-8 JSONC with comments and trailing commas, while detecting duplicate security-relevant properties rather than accepting last-value-wins behavior.
+2. Read concrete workspace entries from `bun.lock.workspaces`. Accept only the empty root key or safe POSIX-relative paths; reject rooted paths, backslashes, `.`/`..` segments, and containment escapes.
+3. Inspect the four direct groups Bun installs by default: `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`. Preserve `peerDependenciesMeta`/`optionalPeers` as metadata rather than dependency declarations.
+4. Identify canonical explicit GitHub requests `github:<owner>/<repo>#<ref>`.
+   - Commit-pinned requests use lowercase hexadecimal refs of 7–40 characters and are validated against their mapped package tuple before becoming no-ops.
+   - Non-commit refs such as `main` or `master` are mutable candidates.
+   - Implicit-default GitHub requests, noncanonical Git/GitHub syntax, catalog-indirected Git requests, arbitrary Git protocols, and future lock formats are unsupported in the first slice and fail clearly only when they are mutable direct dependencies this build would otherwise resolve.
+5. Require the matching manifest declaration and lock workspace declaration to agree exactly before either normalization or pinned/no-op classification.
+6. Map a workspace declaration to Bun's package tree using verified Bun `1.3.14` precedence:
+   - root workspace: package key `<dependency-key>`;
+   - non-root workspace: first `<workspace-name>/<dependency-key>`, then root `<dependency-key>` fallback;
+   - workspace `name`, not workspace path, forms the nested package key;
+   - the dependency key is an install alias and need not equal the package name encoded in the tuple.
+7. Require the selected package value to use Bun's current four-item GitHub tuple: resolution descriptor, package-info object, resolved `.bun-tag`, and integrity string.
+8. Require repository agreement, a 7–40 lowercase hexadecimal resolved commit, agreement between descriptor and `.bun-tag`, and a syntactically valid Bun-supported SRI (`sha1`, `sha256`, `sha384`, or `sha512` with valid digest length). Preserve the complete tuple byte-for-byte.
+9. Same dependency keys in different workspaces are handled independently. If one GitHub candidate appears in multiple dependency groups within the same workspace, fail as unsupported rather than guessing group precedence.
+10. Produce a canonical sorted pin descriptor containing workspace path/name, group, dependency key, selected package key, source request, and lock-selected request.
+11. Produce deterministic source/normalized file hashes and one canonical plan fingerprint. Use fixed `\n` or hash canonical data so host line endings cannot change identity.
+12. Return an empty deterministic plan only when all relevant declarations are proven coherent and no supported mutable request remains.
+
+The implementation must not hard-code `ghostty-web`, `packages/app`, `main`, or commit `20bd361`; those are test fixtures and current evidence only.
+
+### 2. Apply Only To Disposable Inputs
+
+The selected submodule files remain byte-for-byte unchanged.
+
+For each planned pin, update both in the disposable input:
+
+- the matching workspace `package.json` dependency request; and
+- the matching `bun.lock.workspaces` dependency request.
+
+Use parser-derived JSON string-token spans and replace only those selected values. Do not use regex/global replacement or whole-document serialization. Require every target exactly once as a regular file/archive entry.
+
+Do not alter:
+
+- the lock's resolved package entry;
+- the lock's integrity hash;
+- the selected submodule checkout; or
+- any byte outside the selected string-token spans.
+
+After application, reparse and verify that:
+
+- every planned declaration now uses the lock-recorded commit request;
+- every resolved package entry and integrity remain the original lock values;
+- every expected normalized hash/fingerprint matches;
+- byte equality outside planned token spans holds; and
+- the source checkout hashes remain unchanged on success and failure.
+
+### 3. Use One Normalization Boundary Across Existing Build Routes
+
+Do not redesign the entire SidecarEnsure workspace lifecycle unless the baseline code proves a smaller shared boundary is impossible.
+
+- Windows current-RID: preserve baseline copied-workspace reuse, `node_modules` clearing, and one-refresh retry. Apply/verify the directory plan after an existing source-copy refresh and before frozen Bun install; include normalized-file proof in workspace-current checks. Do not replace this lifecycle with always-fresh workspaces merely to implement normalization.
+- Native/current-RID: baseline currently builds directly in the selected checkout, so add the smallest ignored repo-local disposable boundary. Materialize tracked source from the exact verified parent gitlink using the existing Git-archive precedent, apply the archive/directory plan, and run Bun there. Do not introduce a general cache framework.
+- Managed WSL: normalize the existing tracked Git archive before its established safe WSL-local extraction/materialized-symlink boundary, then verify before frozen Bun install. Reuse that path/symlink policy rather than adding a second archive sandbox.
+
+Export tracked source using the exact verified parent gitlink object, not an ambient branch and not merely an unchecked `HEAD`. The checkout is still required to be tracked-clean and aligned before planning. Derive each normalization plan from the same original selected-source bytes that are materialized.
+
+Where mutable workspace directories are shared outside a checkout, isolate them by a canonical checkout/worktree hash or equivalent exclusive lock so dynamic task worktrees cannot delete or rewrite each other's source workspace. Prove owned-root containment and reject linked/reparse-point path components before destructive refresh operations. Keep this narrow; do not redesign unrelated cache roots.
+
+Keep current warm app-local/cache fast paths unchanged when their stamped identity is current. A cold-build fix must not force every normal launch to rebuild.
+
+### 4. Provenance And Cache Identity
+
+The sidecar identity must include enough information that a cache built with one normalization cannot be accepted for another:
+
+- normalization algorithm/schema version;
+- original `bun.lock` hash already present in identity;
+- deterministic normalization-plan fingerprint;
+- canonical sorted pin descriptors, including workspace path/name, group, dependency key, selected package key, source request, and lock-selected request;
+- source and normalized hashes of every changed input; and
+- source hash of every product file that implements normalization if not already covered by existing tool-source identity.
+
+Add a dedicated normalization schema/version rather than changing unrelated runtime or package-manifest schemas unless their envelope actually becomes incompatible. Missing/old normalization fields in an artifact stamp make that artifact stale and rebuildable; malformed selected source/lock evidence is a hard pre-Bun failure.
+
+Compute normalization identity before route wiring so app-local cache, repo cache, Windows workspace, source archive, and managed WSL workspace all derive from the same proof. Cheap warm identity parsing remains best-effort: parse failure rejects the shortcut and falls through to strict gitlink/source validation, which owns the actionable failure.
+
+Do not print credential-bearing Git URLs. The initially supported canonical `github:` form contains no credentials.
+
+### 5. Fail-Closed Rules
+
+Fail before Bun when any current-scope invariant is not proven:
+
+- unsupported lockfile version or malformed JSONC;
+- unsafe/escaping workspace path;
+- missing matching workspace manifest;
+- manifest/lock request mismatch;
+- missing, multiple, repository-mismatched, or non-commit resolution;
+- missing or invalid Bun-supported SRI integrity;
+- duplicate/ambiguous relevant properties;
+- descriptor/`.bun-tag` mismatch;
+- unexpected source hash while applying a plan;
+- missing normalization target in an exported archive/workspace; or
+- post-normalization verification mismatch.
+
+When no supported mutable GitHub request exists, return a no-op plan rather than failing merely because unrelated non-Git dependency syntax exists. Already pinned canonical GitHub requests still require lock coherence. If an unsupported mutable direct Git form would otherwise be cold-resolved, fail clearly rather than imply determinism.
+
+New diagnostics may identify validated dependency keys and safe relative workspace/file/group locations, but must not echo arbitrary malformed specifications, credential-bearing URLs, integrity values, JSON bodies, environment values, or secrets into errors/stamps.
+
+## Test Plan
+
+### Pure Planner And Application Tests
+
+- Current Ghostty-shaped fixture: mutable request becomes lock-selected commit request.
+- Source manifest and source lock remain unchanged.
+- Lock resolved package entry and integrity remain unchanged.
+- Multiple workspaces and more than one supported mutable dependency normalize deterministically.
+- Root and non-root workspace package-key precedence, workspace-name nested keys, alias keys, and root fallback map to the intended tuple.
+- Each supported dependency group is covered; legal same-key use across workspaces remains independent, while unsupported same-workspace cross-group ambiguity fails.
+- Already commit-pinned dependency is a no-op.
+- No mutable Git dependency is a no-op.
+- Idempotent application to already normalized disposable inputs.
+- Manifest/lock request mismatch fails.
+- Missing, ambiguous, repository-mismatched, non-commit, descriptor/tag-mismatched, or invalid-SRI resolution fails.
+- Unsafe workspace path and duplicate relevant property fail.
+- Unsupported lockfile version and unsupported mutable Git form fail clearly.
+- Fixed `\n` output or canonical fingerprinting avoids host-dependent identity drift.
+- Exact byte preservation outside selected request tokens is asserted.
+- A secret sentinel embedded in malformed input is absent from diagnostics and provenance.
+
+### Build-Route Integration Tests
+
+- Windows WSL-checkout copied workspace is normalized before the exact still-frozen Bun invocation; baseline reuse/refresh behavior and selected checkout immutability remain proven. Add the narrow test seam needed to exercise WSL Git resolution rather than relying only on `IsWindowsHostForTesting`.
+- Native/current-RID disposable tracked workspace is normalized before frozen install, uses the exact gitlink object, excludes untracked/ignored sentinels, and leaves the checkout unchanged on success/failure.
+- Managed WSL cold fake route carries a non-empty normalization through tracked export/extraction before the fake WSL install accepts the exact frozen arguments; emitted package assets still pass runtime-provisioner validation.
+- Warm cache/app-local identity accepts only matching normalization provenance.
+- A change to selected commit, integrity, source request, algorithm version, normalizer source, or normalized output invalidates prior cache/workspace evidence.
+- Missing/malformed normalization evidence stops before any Bun install request.
+
+### Regression Tests
+
+- Existing Windows copied-workspace stale/corrupt install-state reuse, clear, one-refresh retry, and safe deletion behavior remain baseline requirements.
+- Existing managed WSL archive symlink/path safeguards remain intact.
+- Existing source-cleanliness and exact-parent-gitlink checks remain intact.
+- Shared mutable workspace paths are isolated/locked across task worktrees, and destructive refresh rejects containment or linked-ancestor violations.
+
+## Validation Strategy
+
+Run from the task worktree only after implementation:
+
+1. Focused SidecarEnsure tests:
+   - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1`
+2. Real Bun `1.3.14` forced source-workspace-cold current-RID build:
+   - bypass app-local/repo binary fast paths with SidecarEnsure's supported force route;
+   - materialize a fresh task-owned disposable source workspace;
+   - retain a task-local or existing Bun dependency cache without deleting the global cache;
+   - record that this is source-workspace cold unless a dedicated `--cache-dir` also proves dependency-cache cold;
+   - prove frozen Bun actually ran, the exact selected gitlink was exported, the disposable requests use the lock-selected commit, and selected source pre/post hashes plus status are unchanged.
+3. Fast suite:
+   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
+4. Live selected artifact/runtime proof:
+   - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`
+5. Rerun any failed test by exact fully qualified name after fixing in-scope causes.
+6. Source/diff checks:
+   - selected submodule clean and at parent gitlink;
+   - `git diff --check`;
+   - conflict-marker scan;
+   - targeted scans for stale workspace-reuse and launcher wording.
+7. Windows/managed-WSL platform claims:
+   - automated source/fake-route tests prove normalization ordering and frozen invocation;
+   - actual Windows Bun/current-RID, managed Ubuntu WSL artifact/runtime, and UI proof remain manual unless the operator explicitly supplies them;
+   - operator may run `run-windows.cmd` manually from a normal Windows PowerShell environment after the committed implementation is ready.
+   - the agent must not probe `run-windows.cmd` through stripped WSL-launched `cmd.exe`, `powershell.exe`, `wsl.exe`, Explorer, or Windows Terminal handoffs.
+
+Planning and review do not count as validation. Do not claim unrun Windows or managed-WSL GUI proof.
+
+## Documentation Plan
+
+After implementation, update only current affected truth:
+
+- `docs/architecture/current-state.md`
+- `docs/playbooks/agent-workflow-scripts.md`
+- `docs/playbooks/test-selection.md`
+- `plans/README.md` routing to this plan (required by current plan-index convention)
+- this plan's done and blocker ledgers
+
+Document that the lock-authoritative normalization is a build adapter for selected source reproducibility, not a dynamic dependency upgrade, OpenCode source mutation, official-sidecar fallback, or permission to weaken frozen mode.
+
+## Acceptance Criteria
+
+- All Phase 0 experimental tracked/untracked source changes are removed before fresh implementation, preserving only this plan.
+- The fresh diff is minimal and based on original `origin/dev`/branch `HEAD` code rather than the discarded experiment.
+- A cold build with the current selected OpenCode commit and Bun `1.3.14` succeeds without changing `upstream/opencode/bun.lock` or any selected source file.
+- The disposable manifest and lock workspace declarations use the commit selected by the original lock.
+- The original lock resolved package entry and integrity are preserved.
+- Bytes outside the selected manifest/lock request tokens are preserved.
+- A later fixture lock selecting a different commit produces a different normalization plan and cache identity without code changes.
+- No supported build path resolves the current external branch to choose dependency source when lock evidence is sufficient.
+- Frozen install remains enabled on every affected route.
+- Unsupported/ambiguous evidence fails before Bun with actionable text.
+- Focused tests, forced real Bun source-workspace-cold build, fast suite, and final `Risk=RuntimeSidecar` run pass at final task state.
+- Windows current-RID and managed-WSL routes have explicit source-test evidence and are not mislabeled as live platform proof.
+- Current docs and this ledger are accurate.
+- The implementation is committed locally on `ai/fix-frozen-sidecar`; it is not pushed or merged without later authorization.
+
+## Implementation Sequence
+
+1. Perform and verify Phase 0 targeted cleanup, preserving this plan only.
+2. Re-read baseline SidecarEnsure source/tests and identify the narrowest shared disposable-input seam.
+3. Add pure normalization-plan parsing and fail-closed tests.
+4. Add deterministic disposable file application and post-application verification.
+5. Add normalization provenance/cache identity and its invalidation tests before route wiring.
+6. Wire current-RID Windows, current-RID native, and managed WSL routes one at a time with focused tests after each slice.
+7. Run focused tests and a forced real source-workspace-cold Linux/current-RID build early; correct design issues before broad validation.
+8. Update current docs.
+9. Run final focused, fast, and live `Risk=RuntimeSidecar` validation.
+10. Inspect final diff/status/submodule state, update ledgers to pre-commit readiness, and create the implementation/docs/plan commit.
+11. Reconcile this plan with validation results and the implementation commit SHA, run docs-only diff checks for that ledger update, and create a final ledger-reconciliation commit so the committed plan does not claim an unrecorded commit.
+12. Hand off manual Windows `run-windows.cmd` validation to the operator; do not launch it from the agent's WSL environment.
+
+## Max-Confidence Review Ledger
+
+- Review state: complete; five read-only `investigate`/xhigh lanes
+- Architecture/minimal seam: `session-id-0303`
+- Bun lock semantics: `session-id-0302`
+- Security/provenance: `session-id-0301`
+- Platform/validation: `session-id-0300`
+- Cleanup/workflow/handoff: `session-id-0299`
+- Synthesis:
+  - preserve the existing Windows workspace lifecycle and managed-WSL safe extraction instead of retaining the discarded broad rewrite;
+  - add one pure Bun-v1 planner, surgical token applicators, and a minimal native disposable boundary;
+  - follow Bun's actual workspace-name/package-key mapping and validate the four-item GitHub tuple plus SRI;
+  - compute normalization identity before route integration and distinguish stale stamps from malformed selected source;
+  - perform exact targeted Phase 0 cleanup, including positively identified generated artifacts, and never launch Windows UI from the agent's WSL interoperability environment.
+
+## Human Decisions
+
+- None currently identified. The user has selected lock-authoritative disposable normalization rather than an OpenCode fork maintenance pin.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Windows GUI smoke | `not run` | Operator-owned checkpoint after committed implementation; `run-windows.cmd` was not launched through agent WSL interoperability. |
+| Live Windows current-RID Bun build | `not run` | Automated route tests passed, but live platform proof remains a manual checkpoint from a normal Windows environment. |
+| Live Windows-hosted managed Ubuntu WSL build/runtime | `not run` | Automated production-route/package tests passed, but live Windows-hosted WSL proof remains a manual checkpoint. |
+| Dependency-cache-cold Bun build | `not run` | The forced build used a fresh disposable source workspace but did not isolate or empty Bun's dependency cache. |
+| Frozen-lockfile enforcement | no bypass | Never disable frozen mode or run a non-frozen product fallback. |
+| Selected gitlink/source cleanliness/provenance | no bypass | Exact parent gitlink, tracked-clean selected source, unique mapped resolution, valid SRI, and matching normalization identity are required. |
+| Lock-selected external commit availability | no bypass used | Validation resolved the selected content; product behavior still fails without branch fallback when required immutable content is unavailable. |
+
+No bypass or fallback was used for the completed automated validation.
+
+## Validation Evidence Ledger
+
+| Evidence | Status | Result |
+| --- | --- | --- |
+| Max-confidence planning review | `passed` | Five read-only lanes synthesized in this plan. |
+| Phase 0 cleanup | `passed` | Discarded experimental source/docs changes and identified generated state were removed before the fresh implementation; this plan and the selected checkout were preserved. |
+| Fresh implementation | `completed` | One Bun-v1 lock-authoritative planner/application boundary now covers native, Windows copied-workspace, and managed WSL archive routes with fail-closed provenance. |
+| Consolidated implementation review | `passed` | Final review `session-id-0298` validated the implementation after fix lane `session-id-0297`. |
+| Focused SidecarEnsure tests | `passed` | 242 passed, 0 failed, 1 Windows-only skipped. |
+| Forced source-workspace-cold Bun `1.3.14` build | `passed` | `--force` materialized exact-gitlink tracked source and ran real `bun install --frozen-lockfile --ignore-scripts` for 4,533 packages. The disposable Ghostty request used the lock-selected `#20bd361`; selected source remained on `#main` and its hashes/status were unchanged. Dependency-cache-cold proof was not run. |
+| Fast suite | `passed` | 1,706 passed, 0 failed, 1 skipped. |
+| `Risk=RuntimeSidecar` | `passed` | 52 passed, 0 failed, 0 skipped against the selected current-RID artifact path. |
+| Windows/managed-WSL source-route tests | `passed` | Focused automated tests cover normalization ordering, frozen invocation, package provenance, cache invalidation, and selected-source immutability; this is not live platform proof. |
+| Diff/conflict/stale/source checks | `passed` | Final validation lane `session-id-0296` passed diff, conflict-marker, targeted stale-wording, selected-source hash, and selected-source status checks. |
+| Current docs and plan reconciliation | `passed` | Current truth, operator guidance, test guidance, plan routing, validation evidence, and manual checkpoints are reconciled for pre-commit handoff. |
+| Live Windows current-RID | `not run` | Manual platform checkpoint. |
+| Live Windows-hosted managed Ubuntu WSL | `not run` | Manual platform checkpoint. |
+| Windows UI smoke | `not run` | Manual/operator-owned checkpoint; no agent interoperability launch was attempted. |
+
+## Flat Done Ledger
+
+- [x] Diagnosed the mutable-ref/lock drift and restored the diagnostic lockfile change.
+- [x] Confirmed the protected root and selected submodule were not modified by the diagnosis.
+- [x] Recorded the exact experimental branch cleanup inventory.
+- [x] Completed five max-confidence read-only review lanes and synthesis.
+- [x] Phase 0 targeted cleanup completed after compaction.
+- [x] Fresh minimal implementation completed from branch baseline.
+- [x] Consolidated review validated after the final implementation fix.
+- [x] Focused tests passed.
+- [x] Real Bun source-workspace-cold selected-sidecar build passed with source checkout unchanged; dependency-cache-cold proof was not claimed.
+- [x] Fast suite passed.
+- [x] Final `Risk=RuntimeSidecar` validation passed.
+- [x] Current docs and plan routing updated.
+- [x] Manual Windows current-RID, Windows-hosted managed WSL, and UI checkpoints handed off honestly as `not run`.
+- [x] Final implementation/docs diff and selected-source state reviewed for pre-commit readiness.
+- [ ] Local implementation handoff commit created and reported.
+- [ ] Final ledger-reconciliation commit records the implementation SHA.
