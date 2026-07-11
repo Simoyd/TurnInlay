@@ -211,6 +211,106 @@ public sealed partial class OpenCodeControlTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletedTurnArrivingWhilePendingInteractionBecomesUnreadOperatorInputAfterResolution(bool useQuestion)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("user-pending-completion", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("hello")]);
+            var assistant = CreateCompletedAssistantMessage("assistant-pending-completion", "done");
+            var session = FakeSession.CreateReady("session-pending-completion");
+            session.Messages = [user];
+            if (useQuestion)
+            {
+                session.ReplacePendingQuestion("question-pending-completion");
+            }
+            else
+            {
+                session.ReplacePendingApproval("approval-pending-completion");
+            }
+
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            control.Session = session;
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            session.Messages = [user, assistant];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+
+            if (useQuestion)
+            {
+                await session.RejectQuestionAsync("question-pending-completion");
+            }
+            else
+            {
+                await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("approval-pending-completion", OpenCodeApprovalReply.Once));
+            }
+
+            await WaitUntilAsync(
+                () => control.HasUnreadOperatorInput && IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!),
+                TimeSpan.FromSeconds(2));
+            Assert.Equal([true], events);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox")!;
+            composer.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.Equal([true, false], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompletedTurnObservedBeforePendingInteractionDoesNotResurrectUnreadOperatorInputAfterResolution()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("user-completion-first", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("hello")]);
+            var assistant = CreateCompletedAssistantMessage("assistant-completion-first", "done");
+            var session = FakeSession.CreateReady("session-completion-first");
+            session.Messages = [user];
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            session.Messages = [user, assistant];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            session.ReplacePendingApproval("approval-completion-first");
+            await WaitUntilAsync(
+                () => IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!),
+                TimeSpan.FromSeconds(2));
+
+            var approvalOnce = control.FindControl<Button>("ApprovalOnceButton")!;
+            approvalOnce.Focus();
+            await WaitUntilAsync(() => approvalOnce.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("approval-completion-first", OpenCodeApprovalReply.Once));
+            await Task.Delay(180);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Equal([true, false], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task PendingQuestionSetsUnreadOperatorInputAndResolutionClearsImmediately()
     {
@@ -425,6 +525,282 @@ public sealed partial class OpenCodeControlTests
 
             Assert.False(control.HasUnreadOperatorInput);
             Assert.Equal([true, false], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RoutedPendingApprovalAndQuestionSetUnreadOperatorInputAndClearOnExactResolution()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalSession = FakeSession.CreateWithRoutedChildApproval("parent-routed-approval", "child-routed-approval", "routed-approval");
+            var approvalEvents = new List<bool>();
+            var approvalControl = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            approvalControl.UnreadOperatorInputStateChanged += (_, args) => approvalEvents.Add(args.HasUnreadOperatorInput);
+            approvalControl.Session = approvalSession;
+            var approvalWindow = new Window { Width = 900, Height = 700, Content = approvalControl };
+            approvalWindow.Show();
+
+            await WaitUntilAsync(() => approvalControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
+            Assert.True(approvalControl.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+
+            await approvalSession.RespondToRoutedApprovalAsync(
+                approvalSession.RoutedPendingApproval!,
+                new OpenCodeApprovalDecision("routed-approval", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => !approvalControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.Equal([true, false], approvalEvents);
+            approvalWindow.Close();
+
+            var questionSession = FakeSession.CreateWithRoutedChildQuestion("parent-routed-question", "child-routed-question", "routed-question");
+            var questionEvents = new List<bool>();
+            var questionControl = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            questionControl.UnreadOperatorInputStateChanged += (_, args) => questionEvents.Add(args.HasUnreadOperatorInput);
+            questionControl.Session = questionSession;
+            var questionWindow = new Window { Width = 900, Height = 700, Content = questionControl };
+            questionWindow.Show();
+
+            await WaitUntilAsync(() => questionControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
+
+            await questionSession.RejectRoutedQuestionAsync(questionSession.RoutedPendingQuestion!);
+            await WaitUntilAsync(() => !questionControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.Equal([true, false], questionEvents);
+            questionWindow.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MonitorChildApprovalOptInSetsUnreadOperatorInputWithoutBroadeningMonitorPendingKinds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithApproval("monitor-child", "direct-approval");
+            session.ReplacePendingQuestion("direct-question");
+            session.ReplaceRoutedPendingApproval("routed-child", "routed-approval");
+            var control = new OpenCodeControl
+            {
+                StartupMode = OpenCodeControlStartupMode.HostManaged,
+                InteractionMode = OpenCodeControlInteractionMode.Monitor,
+                AllowUserInput = false,
+                Session = session,
+            };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+
+            control.AllowMonitorChildSessionApprovalActions = true;
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("direct-approval", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+            Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SimultaneousApprovalAndQuestionUnreadOperatorInputUsesExactTypedIdentity()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("active-session");
+            session.ReplacePendingApproval("shared-id", "approval-session");
+            session.ReplacePendingQuestion("shared-id", "question-session");
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            control.Session = session;
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            var approvalOnce = control.FindControl<Button>("ApprovalOnceButton")!;
+            approvalOnce.Focus();
+            await WaitUntilAsync(() => approvalOnce.IsFocused, TimeSpan.FromSeconds(2));
+            await Task.Delay(180);
+            await WaitForLayoutAsync(1);
+
+            Assert.True(control.HasUnreadOperatorInput);
+            Assert.Equal([true], events);
+
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("shared-id", OpenCodeApprovalReply.Once));
+            await WaitForLayoutAsync(2);
+            Assert.True(control.HasUnreadOperatorInput);
+
+            var questionSubmit = control.FindControl<Button>("QuestionSubmitButton")!;
+            questionSubmit.Focus();
+            await WaitUntilAsync(() => questionSubmit.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            session.ReplacePendingQuestion("shared-id", "different-question-session");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.Equal([true, false, true], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RoutedUnreadOperatorInputPrecedencePreservesReadAndNeverExposedIdentityState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithRoutedChildApproval("parent-precedence", "child-precedence", "routed-read");
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            var approvalOnce = control.FindControl<Button>("ApprovalOnceButton")!;
+            approvalOnce.Focus();
+            await WaitUntilAsync(() => approvalOnce.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            session.ReplacePendingQuestion("direct-question");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            await session.RejectQuestionAsync("direct-question");
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
+
+            session.ReplaceRoutedPendingQuestion("child-precedence", "routed-never-exposed");
+            session.ReplacePendingApproval("direct-approval");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("direct-approval", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(
+                () => IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!)
+                    && IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!),
+                TimeSpan.FromSeconds(2));
+
+            Assert.True(control.HasUnreadOperatorInput);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnreadOperatorInputModeAndMonitorOptInTransitionsDoNotResurrectObservedIdentity()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithApproval("transition-session", "approval-1");
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            control.Session = session;
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            control.AllowMonitorChildSessionApprovalActions = true;
+            await WaitForLayoutAsync(2);
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.ReplacePendingApproval("approval-2");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            control.AllowMonitorChildSessionApprovalActions = false;
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            control.AllowMonitorChildSessionApprovalActions = true;
+            await WaitForLayoutAsync(2);
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.ReplacePendingApproval("approval-3");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+            Assert.Equal([true, false, true, false, true], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnreadOperatorInputReplacementDetachAndResetCancelStaleDwell()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithApproval("stale-dwell-session", "approval-1");
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(120);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            var approvalOnce = control.FindControl<Button>("ApprovalOnceButton")!;
+            approvalOnce.Focus();
+            await WaitUntilAsync(() => approvalOnce.IsFocused, TimeSpan.FromSeconds(2));
+            await Task.Delay(80);
+            session.ReplacePendingApproval("approval-2");
+            await Task.Delay(80);
+            Assert.True(control.HasUnreadOperatorInput);
+            window.Content = null;
+            await Task.Delay(180);
+
+            Assert.True(control.HasUnreadOperatorInput);
+            await control.ResetAsync();
+            Assert.False(control.HasUnreadOperatorInput);
+            await Task.Delay(180);
+            Assert.False(control.HasUnreadOperatorInput);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DuplicateParentChildUnreadOperatorInputAcknowledgementStaysControlLocal()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var parentSession = FakeSession.CreateWithRoutedChildApproval("duplicate-parent", "duplicate-child", "duplicate-approval");
+            var childSession = FakeSession.CreateWithApproval("duplicate-child", "duplicate-approval");
+            var parentControl = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = parentSession };
+            var childControl = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = childSession };
+            ReadNonPublicField<DispatcherTimer>(parentControl, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            ReadNonPublicField<DispatcherTimer>(childControl, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = new Grid
+                {
+                    RowDefinitions = new RowDefinitions("*,*"),
+                    Children =
+                    {
+                        parentControl,
+                        childControl,
+                    },
+                },
+            };
+            Grid.SetRow(childControl, 1);
+            window.Show();
+            await WaitUntilAsync(() => parentControl.HasUnreadOperatorInput && childControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            var parentApprovalOnce = parentControl.FindControl<Button>("ApprovalOnceButton")!;
+            parentApprovalOnce.Focus();
+            await WaitUntilAsync(() => parentApprovalOnce.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !parentControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            Assert.True(childControl.HasUnreadOperatorInput);
+
+            await parentSession.RespondToRoutedApprovalAsync(
+                parentSession.RoutedPendingApproval!,
+                new OpenCodeApprovalDecision("duplicate-approval", OpenCodeApprovalReply.Once));
+            await childSession.RespondToApprovalAsync(new OpenCodeApprovalDecision("duplicate-approval", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(() => !parentControl.HasUnreadOperatorInput && !childControl.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
             window.Close();
             return true;
         }, CancellationToken.None);

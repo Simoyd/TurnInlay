@@ -194,10 +194,13 @@ public partial class OpenCodeControl : UserControl
     private readonly ObservableCollection<ComposerSuggestionViewItem> _composerSuggestions = new();
     private readonly ObservableCollection<CommandPaletteItemViewItem> _commandPaletteItems = new();
     private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
-    private string? _lastObservedUnreadOperatorInputKey;
-    private string? _lastObservedPendingOperatorInputKey;
+    private readonly HashSet<OpenCodePendingInteractionIdentity> _observedPendingOperatorInputIdentities = new();
+    private readonly HashSet<OpenCodePendingInteractionIdentity> _unreadPendingOperatorInputIdentities = new();
+    private readonly HashSet<OpenCodePendingInteractionIdentity> _visibleUnreadPendingOperatorInputIdentities = new();
     private string? _lastObservedCompletedTurnOperatorInputKey;
-    private string? _activeUnreadOperatorInputKey;
+    private string? _unreadCompletedTurnOperatorInputKey;
+    private string? _visibleUnreadCompletedTurnOperatorInputKey;
+    private UnreadOperatorInputIdentity? _unreadOperatorInputClearIdentity;
     private bool _hasObservedUnreadOperatorInputBaseline;
     private long _unreadOperatorInputGeneration;
     private long _unreadOperatorInputClearGeneration;

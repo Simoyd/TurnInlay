@@ -3494,6 +3494,46 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task StaleRenderedQuestionDismissDoesNotRejectReplacementQuestion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithQuestion("session-stale-question", "question-1");
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var dismissButton = control.FindControl<Button>("QuestionRejectButton")!;
+            var staleRenderedQuestion = Assert.IsType<OpenCodeQuestionRequestViewItem>(dismissButton.CommandParameter);
+            Assert.Equal("question-1", staleRenderedQuestion.RequestId);
+
+            session.ReplacePendingQuestion("question-2");
+            await WaitUntilAsync(
+                () => control.FindControl<Button>("QuestionRejectButton")!.CommandParameter is OpenCodeQuestionRequestViewItem { RequestId: "question-2" },
+                TimeSpan.FromSeconds(2));
+
+            InvokeNonPublicHandler(
+                control,
+                "OnQuestionRejectClick",
+                new Button { CommandParameter = staleRenderedQuestion },
+                new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal("question-2", session.PendingQuestion?.RequestId);
+            Assert.Null(session.LastQuestionRejectRequestId);
+
+            dismissButton = control.FindControl<Button>("QuestionRejectButton")!;
+            InvokeNonPublicHandler(control, "OnQuestionRejectClick", dismissButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => session.LastQuestionRejectRequestId == "question-2", TimeSpan.FromSeconds(2));
+            Assert.Null(session.PendingQuestion);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ApprovalManagerDoesNotRecordQuestionSubmitOrDismiss()
     {
         await _session.Dispatch(async () =>

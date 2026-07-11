@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.Common.props" />
+
+  <PropertyGroup>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <OpenCodeAvaloniaEnsureDevSidecar>false</OpenCodeAvaloniaEnsureDevSidecar>
+    <OpenCodeAvaloniaPackageManagedWslSidecar>false</OpenCodeAvaloniaPackageManagedWslSidecar>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\*.cs">
+      <Link>%(Filename)%(Extension)</Link>
+    </Compile>
+    <AvaloniaXaml Include="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\*.axaml">
+      <Link>%(Filename)%(Extension)</Link>
+    </AvaloniaXaml>
+  </ItemGroup>
+
+</Project>

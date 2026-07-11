@@ -4,6 +4,12 @@
     <OpenCodeAvaloniaPackageVersion>0.1.0-preview.1</OpenCodeAvaloniaPackageVersion>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.DebugHost' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.ZellijSampleHost'">
+    <_OpenCodeAvaloniaSampleEffectiveConfiguration Condition="'$(Configuration)' == ''">Debug</_OpenCodeAvaloniaSampleEffectiveConfiguration>
+    <_OpenCodeAvaloniaSampleEffectiveConfiguration Condition="'$(Configuration)' != ''">$(Configuration)</_OpenCodeAvaloniaSampleEffectiveConfiguration>
+    <MSBuildProjectExtensionsPath>obj/$(_OpenCodeAvaloniaSampleEffectiveConfiguration)/</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
     <IsPackable>true</IsPackable>
     <PackageVersion>$(OpenCodeAvaloniaPackageVersion)</PackageVersion>

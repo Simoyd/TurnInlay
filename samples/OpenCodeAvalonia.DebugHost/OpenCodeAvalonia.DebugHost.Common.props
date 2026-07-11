@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>OpenCodeAvalonia.DebugHost</AssemblyName>
+    <RootNamespace>OpenCodeAvalonia.DebugHost</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.0.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\OpenCodeAvalonia.SampleHostCommon\OpenCodeAvalonia.SampleHostCommon.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\src\OpenCodeAvalonia.Controls\OpenCodeAvalonia.Controls.csproj" />
+  </ItemGroup>
+</Project>

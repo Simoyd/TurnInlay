@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence review complete; ready for a separate implementation prompt
+- Phase: implementation, independent re-review, and final automated validation complete; local task-branch commit is the remaining handoff action
 - Last updated: 2026-07-10
-- Current confidence: high from four independent read-only reviews that the existing dot chrome and SampleHost aggregation are sound and the missing behavior is a Controls-layer projection/lifecycle gap
-- Next action: stop before implementation; under a separate explicit prompt, add focused failing regressions and apply the smallest Controls-owned correction
+- Current confidence: high; independent lifecycle and Avalonia/build reviews accepted the repaired implementation, and the final validation lane passed the full required automated matrix
+- Next action: commit the classified task files locally on `ai/approval-workspace-dot-plan`; do not push
 
 ## Goal
 
@@ -227,31 +227,98 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 
 ## Gaps, Concerns, And Blockers
 
-- The user's exact live path is not yet instrumented in this planning turn; current source supports two concrete missing paths, and the implementation regressions should cover both instead of guessing which one was observed.
+- Historical planning uncertainty about the user's exact live path was resolved by focused direct/routed/controlled-child implementation regressions; it is not a current implementation blocker.
 - Parent/child duplicate-surface behavior is resolved by default: acknowledgement is per control, the workspace remains unread while either pane copy is unread, and request resolution is the convergence event. No global read-state API is planned.
 - Manual desktop visual validation is not authorized and remains unclaimed. Automated headless proof can verify the existing dot is present but cannot replace subjective/operator visual confirmation.
 - No implementation blocker is currently known.
 
 ## Implementation Handoff
 
-- Stop after this max-confidence review; implementation requires a separate explicit prompt.
-- Start future implementation from latest `origin/dev` in an exclusive task worktree, or continue this task worktree only if repo workflow ownership remains valid and the user explicitly requests implementation in this thread.
-- Add focused failing regressions first, then make the smallest Controls-layer correction.
-- Do not broaden monitor interaction, runtime routing, or SampleHost status semantics to make the test pass.
-- Update `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and this plan's implementation/validation ledgers when implementation begins.
+- Implementation used the already assigned exclusive worktree and retained the existing task branch without fetching, rebasing, creating another worktree, or touching the protected root.
+- Runtime routing, passive pending status, generic monitor interaction, and SampleHost unread aggregation were not broadened.
+- The coordinator-requested handoff lane accepted the independent review/validation evidence and owns final classification, staging, and the local commit; it must not push.
+
+## Implementation Evidence
+
+- The control now resolves one internal mode-aware actionable pending snapshot for view-model projection, unread observation, focus acknowledgement, and approval/question stale-action checks.
+- Pending identities are exact ordinal typed values `{ Kind, SessionId, RequestId }`. Observed, currently unread, and currently visible unread state are separate so simultaneous approval/question requests, direct-over-routed precedence, mode suppression, and re-exposure retain the planned semantics.
+- Completed-turn detection and composer dwell remain on their existing path. A completion first observed from a `Transcript` change while actionable pending state remains is retained as latent unread and appears after that pending identity resolves. A completion already observed before pending appears is suppressed and cannot resurrect after pending acknowledgement/resolution; initial/restored and acknowledged completion baselines remain suppressed.
+- Zellij SampleHost production aggregation remains unchanged. A built-in-session-factory regression proves a controlled child approval raised while its owner workspace is unmounted sets control/pane/workspace unread, creates exactly one owner-workspace dot/help state, and clears through the child approval UI.
+- Existing dot chrome is unchanged. The aggregate regression now verifies the same six-pixel `#7AA2F7` non-focusable/non-hit-testable dot, owner help/tooltip, narrow width, and top/left workspace-header placements.
+- The safe Avalonia diagnostics configuration is applied to both executable samples: private Debug-only `AvaloniaUI.DiagnosticsSupport` 2.2.3 and exactly one DEBUG-only `AttachDeveloperTools()` after XAML load. Distinct test-reference projects under `tests/` import narrow sample-owned common props and explicitly link the original C#/AXAML without DevTools or sidecar staging. Their separate directories naturally isolate restore/intermediate/output state while leaving one csproj in each sample directory for canonical directory-form commands. `.WithDeveloperTools()` is absent because 2.2.3 implements it as an alternative attachment wrapper; combining both deterministically throws and unguarded use attaches in Release. No legacy package/using/API remains, and the external global tool 2.2.3 was verified without an out-of-worktree install.
+
+## Independent Review Repair Evidence
+
+- Late controlled-child reclassification now enables the narrow direct-approval opt-in before entering monitor mode. Empty placeholder slots clear the opt-in, and controlled navigation panes clear it when downgraded to interactive. A realistic regression proves unread/workspace-dot continuity, then proves an acknowledged same identity does not resurrect after terminal downgrade and a later safe reclassification.
+- Question dismiss now receives the rendered `OpenCodeQuestionRequestViewItem` through `CommandParameter` and compares exact `{SessionId, RequestId}` with the current actionable snapshot before rejecting. A stale rendered Q1 dismiss cannot reject replacement Q2 and instead queues resynchronization.
+- Completed turns that arrive via `Transcript` while approval or question remains pending are retained independently and become the unread identity after pending resolution; both approval and question cases are covered.
+- Completion-first ordering no longer inherits that latent behavior: when an already-observed unread completion is superseded by a newly actionable pending identity, pending acknowledgement/resolution cannot resurrect the completion.
+- `docs/architecture/current-state.md` now distinguishes fail-closed generic monitor behavior from the opted-in controlled-child direct-approval unread exception.
+- The prior no-DevTools decision is superseded only for the two executable samples by `docs/decisions/2026-07-10-debug-only-sample-avalonia-devtools-support.md`; all other projects retain the prohibition.
+- Both direct sample diagnostics package references remain Debug-only and `PrivateAssets="all"`. DebugHost.Tests and ZellijSampleHost.Tests reference relocated linked-source `tests/OpenCodeAvalonia.<Host>.TestReference` projects with permanent diagnostics/sidecar omission and natural directory isolation. Direct sample restore extensions use an early effective configuration that falls back to `Debug` before `Configuration` is defaulted, preventing `obj//`; explicit Release maps to `obj/Release/`.
+
+## Final Independent Review And Validation Evidence
+
+- The final lifecycle review accepted routed-parent pending behavior, opted-in monitor-child direct approval, exact typed identities, simultaneous approval/question handling, stale-question dismiss, late reclassification, pending-first latent completion, completion-first non-resurrection, timer/reset/detach behavior, and completed-turn behavior.
+- The final Avalonia/build reviews accepted exactly one DEBUG attachment per executable sample, Release omission, relocated TestReference identities, shared sample props, the early default-Debug restore path, canonical directory-form commands, solution/test routing, accessibility/UI precedent, and the corrected durable wording.
+- Independent final validation lane `session-id-0304` passed configuration evaluation; 13 listed builds with 0 warnings/errors; Controls unread 21/21; stale-question dismiss/related 3/3; SampleHost workspace-dot/monitor-child 5/5; `Risk=ControlRichSurface` 37/37; and `Speed!=Slow` 1,524/1,524 (Core 16, Runtime 613, Controls 479, DebugHost 84, ZellijSampleHost 319, LSP Broker 13).
+- The same lane passed final DevTools/TestReference package, runtime-flag, attachment, DLL presence/absence, byte-match, one-csproj-per-sample-directory, solution-path, diff/whitespace, unresolved-path, conflict-marker, and stale-wording classifications.
+- Manual desktop visual validation was not run. Runtime sidecar slow tests were not run by scope. No bypass was used, and no blocker remains for the automated implementation handoff.
+
+## Implementation Validation Ledger
+
+| Check | Status | Notes |
+| --- | --- | --- |
+| Repair edit-loop initial runs | failed, then corrected | A mistakenly parallel Controls/SampleHost invocation hit a shared Controls PDB lock; the first late-reclassification fixtures also used a mismatched child session id and then a transient-removal path that intentionally does not downgrade. Validation was rerun serially with exact child identity and explicit terminal/restarted task facts. |
+| New Controls regressions before product change | passed | The initial six-test focused run failed five routed/monitor/multi-identity cases and passed only stale detach/reset, proving the planned gaps before product edits. |
+| Controls unread subset after correction | passed | Final `FullyQualifiedName~UnreadOperatorInput` rerun: 18/18, including duplicate parent/child per-control acknowledgement. |
+| Exact stale-question replacement regression | passed | 1/1 after the repair. |
+| Existing question submit/dismiss regressions | passed | 2/2 relevant composer/approval-manager tests. |
+| Controls unread subset after independent repair | passed | 20/20, including approval/question pending-completion coexistence. |
+| SampleHost unread/late-reclassification subset | passed | 6/6, including hidden child approval, late reclassification, All Active monitor-child approval, and empty-placeholder opt-in suppression. |
+| Sample app diagnostics builds after repair | passed | Both samples built in Debug and Release with sidecar provisioning disabled; Release `.deps.json` files omit `AvaloniaUI.DiagnosticsSupport`, while Debug includes 2.2.3. No GUI/app launch occurred. |
+| Exact completion-first no-resurrection regression | passed | 1/1; an already-observed completion stays suppressed after pending focus acknowledgement and resolution. |
+| Pending-first latent-completion regressions after ordering repair | passed | 2/2 approval/question theory cases; completions first observed while pending still surface after resolution. |
+| Controls unread subset after ordering repair | passed | 21/21 under `FullyQualifiedName~UnreadOperatorInput`. |
+| Historical `PrivateAssets`-only test dependency inspection | failed, then corrected by later designs | NuGet assets/props were private, but the Debug sample assembly's attachment dependency still appeared as an orphan runtime entry in both test `.deps.json` files. This disproved `PrivateAssets`-only isolation and led first to the superseded same-project/same-directory variants, then to the final relocated project identities. |
+| Historical Debug host-test project builds after first transitivity correction | passed | DebugHost.Tests and ZellijSampleHost.Tests both built in Debug with sidecar staging disabled, 0 warnings/errors; final relocated proof appears below. |
+| Historical diagnostics dependency/output inspection | passed | The then-current direct sample Debug `.deps.json` files included 2.2.3 while Release/test files omitted it; final relocated proof appears below. |
+| Superseded same-directory test-reference edit loop | failed, then corrected, then replaced | The initial same-directory design needed explicit sibling `obj/**`/`bin/**` exclusions after duplicate assembly attributes, but it was replaced because a second sample-directory csproj broke directory-form project selection and duplicated metadata. |
+| Relocated linked-source test-reference initial build | failed, then corrected | Explicit AXAML files were first classified as `AvaloniaResource`, so generated `InitializeComponent` was absent and DebugHost failed with CS0103. Reclassifying linked files as `AvaloniaXaml` fixed compilation; both relocated projects then built with 0 warnings/errors without cleaning. |
+| Relocated test-reference direct builds | passed | DebugHost and Zellij test-reference projects built directly in Debug to natural `tests/...TestReference/bin/Debug/net10.0` roots with 0 warnings/errors. |
+| Superseded same-directory adversarial project order | passed | The earlier same-directory design passed its serial order, but was replaced for canonical directory selection and metadata-drift reasons. |
+| Superseded same-directory solution incremental stability | passed | Historical solution passes were 12.52s and 2.38s; they do not substitute for the relocated evidence below. |
+| Superseded same-directory diagnostics classification | passed | The earlier artifact classification passed, but final relocated classification is recorded below. |
+| Unread operator-input subset after project routing change | passed | 21/21 under `FullyQualifiedName~UnreadOperatorInput`. |
+| Early configuration property evaluation | passed | Both direct projects map no-configuration and explicit Debug to `obj/Debug/`, explicit Release to `obj/Release/`; relocated test-reference projects use their own natural `tests/.../obj/` and configuration-specific output/intermediate paths while preserving original assembly/root namespaces. |
+| Canonical directory-form sample builds | passed | Both sample directory paths built without `-c` and with sidecar staging disabled, then rebuilt with `--no-restore`; all four builds passed with 0 warnings/errors, proving one-csproj directory selection and reusable `obj/Debug/` restore state. |
+| Relocated adversarial build order | passed | Direct Debug, host tests, direct Release, full Debug solution, host tests, and second full Debug solution all passed serially without cleaning; solution passes were 12.28s and 2.77s. |
+| Focused SampleHost routing regressions | passed | Workspace-dot/monitor-child filter passed 5/5 after test-reference relocation. |
+| Relocated final artifact classification | passed | Direct Debug retains 2.2.3, runtime enable flag, diagnostics DLL, and one attachment reference per assembly; Release/TestReference/test assets and outputs omit all four. Test-output sample DLL/deps/runtimeconfig byte-match relocated TestReference artifacts. |
+| Final independent validation lane `session-id-0304` | passed | Configuration evaluation; 13 builds with 0 warnings/errors, including canonical directory, `--no-restore`, direct Debug/Release, TestReference, host tests, and solution; Controls unread 21/21; stale-question dismiss/related 3/3; SampleHost workspace-dot/monitor-child 5/5; `Risk=ControlRichSurface` 37/37; `Speed!=Slow` 1,524/1,524; final DevTools/TestReference artifact and project/solution routing classification; and diff/whitespace/unresolved/conflict/stale scans all passed. |
+| Pre-repair complete Controls project | passed before independent review | Historical 494/494 result; not rerun after these repairs in this lane. |
+| Pre-repair `Risk=ControlRichSurface` | passed before independent review | Historical 37/37 result; not rerun after these repairs in this lane. |
+| Pre-repair broad fast suite | passed before independent review | Historical Core 16, Runtime 613, Controls 475, DebugHost 84, Zellij SampleHost 319, LSP Broker 13; superseded by the final independent 1,524-test lane above. |
+| Repair-lane diff integrity | passed | `git diff --check`, unresolved-file check, and changed-file conflict-marker scan produced no findings. |
+| Final handoff plan-only integrity | passed | After reconciling this ledger, `git diff --check`, changed/untracked text conflict-marker and secret-signature scans, unresolved-path inspection, and targeted stale-status wording scans passed. Product tests were not rerun for this final plan-only evidence edit because the accepted final validation lane covered the unchanged product/build/test implementation. |
+| Manual desktop visual validation | not run | No GUI authorization; automated headless assertions are not a substitute. |
+| Runtime sidecar slow validation | not run | Out of scope for this Controls/SampleHost/build correction; no runtime/sidecar behavior changed and no live-sidecar proof is claimed. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Manual desktop visual confirmation | Subjective confirmation that the existing six-pixel dot is visible in the user's real SampleHost flow | Explicit authorization for an agent GUI launch or later operator checkpoint | Repo policy prohibits agent-launched GUI/app smoke by default | Automated headless visibility/accessibility tests only; not a substitute for manual proof | Not requested | Not run; does not block planning | Keep manual proof unclaimed and request a checkpoint only if later needed for completion wording |
+| Manual desktop visual confirmation | Subjective confirmation that the existing six-pixel dot is visible in the user's real SampleHost flow | Explicit authorization for an agent GUI launch or later operator checkpoint | Repo policy prohibits agent-launched GUI/app smoke by default | Automated headless visibility/accessibility tests only; not a substitute for manual proof | Not requested | Not run; does not block this automated implementation handoff | Keep manual proof unclaimed and request a checkpoint only if later needed for release/visual completion wording |
+| Runtime sidecar slow validation | Live custom-sidecar behavior | None for this task | The task does not change runtime/sidecar behavior, and rerunning slow sidecar tests is explicitly out of scope | None; focused and broad non-slow automated proof only | Not needed | Not run by scope; no live-sidecar proof claimed | Revisit only if a later change touches runtime/sidecar behavior or makes a live-runtime claim |
 | Runtime/provider credentials | None for the planned Controls/SampleHost source correction | None | Not applicable | None | Not needed | Clear | Keep runtime code out of scope unless evidence changes |
-| Human product decision | Direct/routed/monitor-child unread boundary and duplicate-surface acknowledgement | None under the synthesized current-contract default | Four review lanes found a safe per-control default | None | Not needed | Clear | Implement the recorded default if later authorized |
-| Bypasses/fallbacks | Correct approval unread semantics | None | Not applicable | No SampleHost pending-status workaround accepted | Not needed | Clear | Implement at the reusable control projection if later authorized |
+| Human product decision | Direct/routed/monitor-child unread boundary and duplicate-surface acknowledgement | None under the synthesized current-contract default | Four review lanes found a safe per-control default | None | Not needed | Clear; recorded default implemented | Keep the contract/tests aligned during handoff review |
+| Bypasses/fallbacks | Correct approval unread semantics | None | Not applicable | No SampleHost pending-status workaround accepted | Not needed | Clear; reusable control projection implemented | Reject any handoff change that reintroduces shell-owned pending inference |
 
 Manual blocker/bypass ledger: 1 unclaimed manual-validation item; no bypass is accepted as visual proof.
 
-## Planning Validation Ledger
+## Historical Planning-Only Validation Ledger
+
+The following checks describe the original planning-only turn before implementation began. They are historical evidence, not current implementation validation; current proof is recorded in the implementation ledger above.
 
 | Check | Status | Notes |
 | --- | --- | --- |
@@ -261,7 +328,7 @@ Manual blocker/bypass ledger: 1 unclaimed manual-validation item; no bypass is a
 | Placeholder/stale-status scan | passed | Targeted `python3` scan found no unresolved implementation placeholders or stale review/synthesis status wording. |
 | Required plan sections and review ids | passed | Status, scope, review lanes, UI precedent, human decisions, validation, ledgers, and all four task/session ids are present. |
 | Plan routing index | passed | `plans/README.md` routes the unread-dot area to this current follow-up while retaining the base implementation record. |
-| Product build/tests | not applicable | This turn changes planning Markdown only and intentionally stops before implementation. |
+| Product build/tests | not applicable (historical planning turn) | The original planning-only turn changed Markdown and intentionally stopped before implementation; this does not describe the current implementation state. |
 | Manual desktop visual validation | not run | No GUI launch was authorized; this remains an implementation/manual-proof concern, not planning validation. |
 
 ## Flat Done Ledger
@@ -274,4 +341,21 @@ Manual blocker/bypass ledger: 1 unclaimed manual-validation item; no bypass is a
 - [x] 2026-07-10: Ran four read-only investigate/xhigh max-confidence review lanes covering control lifecycle, SampleHost routes, validation/failure modes, and UX/accessibility precedent.
 - [x] 2026-07-10: Synthesized review findings, resolved duplicate-surface and multi-identity defaults, strengthened the precedent/validation plan, and confirmed human decisions are none.
 - [x] 2026-07-10: Passed docs-only planning validation and prepared the plan/index changes for the required local task-branch handoff commit.
-- [ ] Future implementation: add failing regressions, correct control-visible unread projection, update behavior docs, validate, and commit under a separate explicit implementation prompt.
+- [x] 2026-07-10: Added focused failing routed, monitor-child, simultaneous typed-identity, precedence/re-exposure, mode/opt-in, focus/resolution, and stale-lifecycle Controls regressions before product edits.
+- [x] 2026-07-10: Implemented the mode-aware actionable pending snapshot and exact per-identity unread lifecycle while preserving passive pending-event and completed-turn boundaries.
+- [x] 2026-07-10: Added the hidden-workspace built-in monitor-child approval-to-dot-to-resolution SampleHost regression and strengthened existing narrow/top/left/accessibility dot assertions without changing chrome.
+- [x] 2026-07-10: Applied and build-checked all repo-local Avalonia Developer Tools migration steps for DebugHost and Zellij SampleHost; verified the already-installed external tool version without writing outside the task worktree.
+- [x] 2026-07-10: Updated current behavior docs and this implementation evidence/validation ledger.
+- [x] 2026-07-10: Repaired late controlled-monitor reclassification ordering and controlled-state opt-in removal, with focused workspace-dot/no-resurrection coverage.
+- [x] 2026-07-10: Added exact rendered-question dismiss identity checking and a stale Q1-to-Q2 replacement regression.
+- [x] 2026-07-10: Preserved completion unread first observed while approval/question remains pending and covered both pending kinds.
+- [x] 2026-07-10: Resolved the DevTools 2.2.3 duplicate-attachment conflict with one DEBUG attachment path, Debug-only packages, Release dependency proof, and a narrowly superseding decision record.
+- [x] 2026-07-10: Repaired completion-first ordering so only completions first observed while pending remain latent, with exact no-resurrection coverage.
+- [x] 2026-07-10: Made both sample diagnostics references private/non-transitive and clarified the executable-samples-only decision/current-state boundary.
+- [x] 2026-07-10: Passed the exact completion-first regression (1/1), pending-first theory (2/2), full unread subset (21/21), four direct sample builds, two Debug test-project builds, and final sample/test diagnostics-output inspection.
+- [x] 2026-07-10: Replaced the unreliable same-project property variants with two source-sharing test-reference project identities, isolated direct/test restore and output roots, solution entries, and adversarial no-clean build/output classification proof.
+- [x] 2026-07-10: Relocated test-reference projects under `tests/`, factored per-sample common props, linked original C#/AXAML explicitly, restored one-csproj sample directories, and added the early Debug fallback for direct restore-extension paths.
+- [x] 2026-07-10: Independent lifecycle and Avalonia/build re-reviews accepted the repaired behavior, build isolation, accessibility precedent, and final documentation wording.
+- [x] 2026-07-10: Final independent validation lane `session-id-0304` passed 13 builds, focused regressions, `Risk=ControlRichSurface` 37/37, `Speed!=Slow` 1,524/1,524, artifact classification, and source-integrity scans.
+- [x] 2026-07-10: Reconciled final status/review/validation/manual ledgers and passed the plan-only whitespace, conflict, secret-signature, unresolved-path, and stale-status checks without rerunning product tests against unchanged implementation files.
+- [ ] Handoff lane: stage only the classified task files and create one local task-branch commit; do not push.

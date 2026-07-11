@@ -4470,6 +4470,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
+            window.Width = 420;
             window.SelectLayout("stacked");
             window.Show();
             await WaitForRenderHydrationAsync(window);
@@ -4485,10 +4486,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.DoesNotContain(unreadPane.Id, GetMountedPaneIds(window));
             var workspaceAUnreadDot = Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
             Assert.Contains("zellijUnreadDot", workspaceAUnreadDot.Classes);
+            Assert.Equal(6, workspaceAUnreadDot.Width);
+            Assert.Equal(6, workspaceAUnreadDot.Height);
+            Assert.False(workspaceAUnreadDot.Focusable);
+            Assert.False(workspaceAUnreadDot.IsHitTestVisible);
+            AssertBrushColor(workspaceAUnreadDot.Background, "#7AA2F7", "Workspace unread dot background");
+            Assert.Equal("Contains unread operator input pane.", AutomationProperties.GetHelpText(workspaceAUnreadDot));
+            Assert.Equal("Contains unread operator input pane", ToolTip.GetTip(workspaceAUnreadDot));
             Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace B"));
             Assert.Contains("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
             Assert.DoesNotContain("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace B")) ?? string.Empty, StringComparison.Ordinal);
             Assert.DoesNotContain("Unread", JsonSerializer.Serialize(window.ExportShellStateForTesting(), new JsonSerializerOptions(JsonSerializerDefaults.Web)), StringComparison.OrdinalIgnoreCase);
+
+            FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForRenderHydrationAsync(window);
+            Assert.True(window.WorkspaceHeadersOnLeft);
+            var leftUnreadDot = Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
+            Assert.Equal(6, leftUnreadDot.Width);
+            Assert.Equal(6, leftUnreadDot.Height);
+            AssertBrushColor(leftUnreadDot.Background, "#7AA2F7", "Left workspace unread dot background");
+            Assert.Contains("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
 
             unreadPane.HasUnreadOperatorInput = false;
             window.SelectTab(1);
@@ -6430,7 +6447,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task ExistingChildNavigationPaneReclassifiesWhenSafeTaskTruthArrivesLate()
+    public async Task WorkspaceHeaderUnreadDotLateControlledChildReclassificationPreservesUnreadWithoutResurrection()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -6443,13 +6460,26 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var source = window.ActiveTab.Panes[0];
             var parentSessionId = "parent-late-controlled";
             var child = new OpenCodeSessionReference("child-late-controlled", parentSessionId, "Child Late", null, "agent", null, "msg-1", "tool-1");
+            var childSession = new ZellijTestSession(child.SessionId);
 
             RaiseSessionNavigationRequested(source.Control, child);
             var childPane = window.ActiveTab.Panes.Single(pane => string.Equals(pane.RestoredSessionId, child.SessionId, StringComparison.Ordinal));
-            StubPaneLifecycle(childPane);
+            StubPaneLifecycle(
+                childPane,
+                startOverride: (_, control, _) =>
+                {
+                    control.Session = childSession;
+                    return Task.CompletedTask;
+                });
             await WaitUntilAsync(() => childPane.IsStarted);
             Assert.False(childPane.IsControlledSubagentNavigationPane);
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, childPane.Control.InteractionMode);
+            Assert.Same(childSession, childPane.Control.Session);
+            SetControlUnreadDwellIntervalForTesting(childPane.Control, TimeSpan.FromMilliseconds(80));
+            childSession.SetPendingApproval("approval-late-controlled");
+            await WaitUntilAsync(() => childPane.Control.HasUnreadOperatorInput && childPane.HasUnreadOperatorInput);
+            await WaitForRenderHydrationAsync(window);
+            Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
 
             var sourceSession = new ZellijTestSession(parentSessionId);
             source.Control.Session = sourceSession;
@@ -6463,6 +6493,36 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(source.Id, childPane.ControlledSubagentSourcePaneId);
             Assert.Equal(OpenCodeControlInteractionMode.Monitor, childPane.Control.InteractionMode);
             Assert.False(childPane.Control.AllowUserInput);
+            Assert.True(childPane.Control.AllowMonitorChildSessionApprovalActions);
+            Assert.True(childPane.Control.HasUnreadOperatorInput);
+            Assert.True(childPane.HasUnreadOperatorInput);
+            Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
+
+            var approvalOnce = childPane.Control.FindControl<Button>("ApprovalOnceButton")!;
+            approvalOnce.Focus();
+            await WaitUntilAsync(() => approvalOnce.IsFocused);
+            await WaitUntilAsync(() => !childPane.Control.HasUnreadOperatorInput && !childPane.HasUnreadOperatorInput);
+            await WaitForRenderHydrationAsync(window);
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace A"));
+
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Completed));
+            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow)];
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitUntilAsync(() => !childPane.IsControlledSubagentNavigationPane);
+            Assert.Equal(OpenCodeControlInteractionMode.Interactive, childPane.Control.InteractionMode);
+            Assert.False(childPane.Control.AllowMonitorChildSessionApprovalActions);
+            Assert.False(childPane.Control.HasUnreadOperatorInput);
+
+            var restartedChild = child with { SourceMessageId = "msg-2", SourceToolCallId = "tool-2" };
+            sourceSession.SetMessages(CreateAssistantTaskMessage("msg-2", "tool-2", OpenCodeToolStatus.Running));
+            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(restartedChild, parentSessionId, "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitUntilAsync(() => childPane.IsControlledSubagentNavigationPane);
+            Assert.Equal(OpenCodeControlInteractionMode.Monitor, childPane.Control.InteractionMode);
+            Assert.True(childPane.Control.AllowMonitorChildSessionApprovalActions);
+            Assert.False(childPane.Control.HasUnreadOperatorInput);
+            Assert.False(childPane.HasUnreadOperatorInput);
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace A"));
 
             window.Close();
             return true;
@@ -6594,7 +6654,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 StubPaneLifecycle(slot);
                 Assert.Null(slot.SubagentSessionReference);
                 Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
-                Assert.True(slot.Control.AllowMonitorChildSessionApprovalActions);
+                Assert.False(slot.Control.AllowMonitorChildSessionApprovalActions);
             });
             await WaitForRenderHydrationAsync(window);
             Assert.Contains(slots[0].Id, window.PlaceholderPaneIdsForTesting);
@@ -8006,6 +8066,90 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
 
             Assert.Equal(1, shutdowns);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceHeaderUnreadDotTracksHiddenBuiltInMonitorChildApprovalThroughResolution()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var childSession = new ZellijTestSession("child-unread");
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(
+                slot,
+                startOverride: (_, control, cancellationToken) =>
+                {
+                    SetControlStartSessionFactoryForTesting(
+                        control,
+                        (_, _, _, _) => Task.FromResult<IOpenCodeSession>(childSession));
+                    return control.StartAsync(cancellationToken);
+                });
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-unread";
+            source.Control.Session = new ZellijTestSession("parent-unread");
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+            var child = new OpenCodeSessionReference(
+                "child-unread",
+                "parent-unread",
+                "Child Unread",
+                null,
+                "agent-a",
+                new OpenCodeModelSelection("provider", "model-a"),
+                "msg-unread",
+                "tool-unread");
+            var running = new OpenCodeChildTaskLifecycle(
+                child,
+                "parent-unread",
+                "msg-unread",
+                "tool-unread",
+                OpenCodeToolStatus.Running,
+                DateTimeOffset.UtcNow);
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
+            await WaitUntilAsync(() => window.Tabs[0].Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-unread", StringComparison.Ordinal)));
+            var slot = window.Tabs[0].Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-unread", StringComparison.Ordinal));
+            await WaitUntilAsync(() => slot.IsStarted);
+            Assert.Null(slot.Control.Session);
+            Assert.Equal(OpenCodeControlInteractionMode.Monitor, slot.Control.InteractionMode);
+            Assert.True(slot.Control.AllowMonitorChildSessionApprovalActions);
+
+            window.SelectTab(1);
+            await WaitForRenderHydrationAsync(window);
+            Assert.DoesNotContain(slot.Id, GetMountedPaneIds(window));
+
+            childSession.SetPendingApproval("approval-hidden-child");
+            await WaitUntilAsync(() => slot.Control.HasUnreadOperatorInput && slot.HasUnreadOperatorInput);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.True(slot.HasPendingApprovalRequest);
+            Assert.Single(FindControls<Border>(window, "Unread operator input in Workspace A"));
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace B"));
+            Assert.Contains("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace B")) ?? string.Empty, StringComparison.Ordinal);
+
+            window.SelectTab(0);
+            await WaitForRenderHydrationAsync(window);
+            var reject = slot.Control.FindControl<Button>("ApprovalRejectButton");
+            Assert.NotNull(reject);
+            Assert.True(IsEffectivelyVisible(reject!));
+            reject!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => childSession.LastApprovalDecision is not null);
+            await WaitUntilAsync(() => !slot.Control.HasUnreadOperatorInput && !slot.HasUnreadOperatorInput);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.Equal("approval-hidden-child", childSession.LastApprovalDecision!.RequestId);
+            Assert.Equal(OpenCodeApprovalReply.Reject, childSession.LastApprovalDecision.Reply);
+            Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace A"));
+            Assert.DoesNotContain("Contains unread operator input pane", AutomationProperties.GetHelpText(FindButton(window, "Select workspace Workspace A")) ?? string.Empty, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -12947,6 +13091,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         var field = typeof(OpenCodeControl).GetField("_startBuiltInSessionAsync", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(field);
         field.SetValue(control, factory);
+    }
+
+    private static void SetControlUnreadDwellIntervalForTesting(OpenCodeControl control, TimeSpan interval)
+    {
+        var field = typeof(OpenCodeControl).GetField("_unreadOperatorInputClearTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        Assert.IsType<DispatcherTimer>(field!.GetValue(control)).Interval = interval;
     }
 
     private static void SetClipboardTextSetterForTesting(

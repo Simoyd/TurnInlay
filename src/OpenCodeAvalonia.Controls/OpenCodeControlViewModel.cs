@@ -23,6 +23,42 @@ internal enum OpenCodeControlSyncScope
     TaskProgress = 256,
     All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities | Title | TaskProgress,
 }
+
+internal enum OpenCodePendingInteractionKind
+{
+    Approval,
+    Question,
+}
+
+internal readonly record struct OpenCodePendingInteractionIdentity(
+    OpenCodePendingInteractionKind Kind,
+    string SessionId,
+    string RequestId);
+
+internal readonly record struct OpenCodeActionablePendingSnapshot(
+    OpenCodeApprovalRequest? Approval,
+    OpenCodeQuestionRequest? Question)
+{
+    public IReadOnlyList<OpenCodePendingInteractionIdentity> Identities
+    {
+        get
+        {
+            var identities = new List<OpenCodePendingInteractionIdentity>(2);
+            if (Approval is not null)
+            {
+                identities.Add(OpenCodeControlSubmissionRules.CreatePendingIdentity(Approval));
+            }
+
+            if (Question is not null)
+            {
+                identities.Add(OpenCodeControlSubmissionRules.CreatePendingIdentity(Question));
+            }
+
+            return identities;
+        }
+    }
+}
+
 internal static class OpenCodeControlSubmissionRules
 {
     public static bool CanSubmitPrompt(OpenCodeSessionState state)
@@ -42,26 +78,79 @@ internal static class OpenCodeControlSubmissionRules
 
     public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)
     {
-        if (session.PendingApproval is not null)
-        {
-            return session.PendingApproval;
-        }
-
-        return session.PendingQuestion is null
-            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingApproval
-            : null;
+        return ResolveActionablePendingSnapshot(session, allowMutationAffordances: true, allowMonitorChildSessionApprovalActions: false).Approval;
     }
 
     public static OpenCodeQuestionRequest? ResolvePendingQuestion(IOpenCodeSession session)
     {
-        if (session.PendingQuestion is not null)
+        return ResolveActionablePendingSnapshot(session, allowMutationAffordances: true, allowMonitorChildSessionApprovalActions: false).Question;
+    }
+
+    public static OpenCodeActionablePendingSnapshot ResolveActionablePendingSnapshot(
+        IOpenCodeSession session,
+        bool allowMutationAffordances,
+        bool allowMonitorChildSessionApprovalActions)
+    {
+        if (allowMutationAffordances)
         {
-            return session.PendingQuestion;
+            if (session.PendingApproval is not null || session.PendingQuestion is not null)
+            {
+                return new OpenCodeActionablePendingSnapshot(session.PendingApproval, session.PendingQuestion);
+            }
+
+            return session is IOpenCodeRoutedPendingInteractionSession routedSession
+                ? new OpenCodeActionablePendingSnapshot(routedSession.RoutedPendingApproval, routedSession.RoutedPendingQuestion)
+                : default;
         }
 
-        return session.PendingApproval is null
-            ? (session as IOpenCodeRoutedPendingInteractionSession)?.RoutedPendingQuestion
-            : null;
+        return allowMonitorChildSessionApprovalActions
+            ? new OpenCodeActionablePendingSnapshot(session.PendingApproval, null)
+            : default;
+    }
+
+    public static HashSet<OpenCodePendingInteractionIdentity> ResolvePresentPendingIdentities(IOpenCodeSession session)
+    {
+        var identities = new HashSet<OpenCodePendingInteractionIdentity>();
+        if (session.PendingApproval is not null)
+        {
+            identities.Add(CreatePendingIdentity(session.PendingApproval));
+        }
+
+        if (session.PendingQuestion is not null)
+        {
+            identities.Add(CreatePendingIdentity(session.PendingQuestion));
+        }
+
+        if (session is IOpenCodeRoutedPendingInteractionSession routedSession)
+        {
+            if (routedSession.RoutedPendingApproval is not null)
+            {
+                identities.Add(CreatePendingIdentity(routedSession.RoutedPendingApproval));
+            }
+
+            if (routedSession.RoutedPendingQuestion is not null)
+            {
+                identities.Add(CreatePendingIdentity(routedSession.RoutedPendingQuestion));
+            }
+        }
+
+        return identities;
+    }
+
+    public static OpenCodePendingInteractionIdentity CreatePendingIdentity(OpenCodeApprovalRequest request)
+    {
+        return new OpenCodePendingInteractionIdentity(
+            OpenCodePendingInteractionKind.Approval,
+            request.SessionId,
+            request.RequestId);
+    }
+
+    public static OpenCodePendingInteractionIdentity CreatePendingIdentity(OpenCodeQuestionRequest request)
+    {
+        return new OpenCodePendingInteractionIdentity(
+            OpenCodePendingInteractionKind.Question,
+            request.SessionId,
+            request.RequestId);
     }
 
     public static bool IsRoutedPendingApproval(IOpenCodeSession session, OpenCodeApprovalRequest request)
@@ -697,9 +786,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval) || scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
-            PendingApproval = ResolveVisiblePendingApproval(session, allowMutationAffordances, allowMonitorChildSessionApprovalActions);
+            var actionablePending = OpenCodeControlSubmissionRules.ResolveActionablePendingSnapshot(
+                session,
+                allowMutationAffordances,
+                allowMonitorChildSessionApprovalActions);
+            PendingApproval = actionablePending.Approval;
             ShowPendingApprovalDebugCopy = allowMonitorChildSessionApprovalActions && OpenCodeControlSubmissionRules.SamePendingApproval(session.PendingApproval, PendingApproval);
-            PendingQuestion = allowMutationAffordances ? BuildQuestionViewItem(OpenCodeControlSubmissionRules.ResolvePendingQuestion(session), PendingQuestion) : null;
+            PendingQuestion = BuildQuestionViewItem(actionablePending.Question, PendingQuestion);
         }
 
         var requiresFullMessageSync = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -749,19 +842,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             SyncInlineThinkingIndicator(scope.HasFlag(OpenCodeControlSyncScope.Transcript));
         }
-    }
-
-    private static OpenCodeApprovalRequest? ResolveVisiblePendingApproval(
-        IOpenCodeSession session,
-        bool allowMutationAffordances,
-        bool allowMonitorChildSessionApprovalActions)
-    {
-        if (allowMutationAffordances)
-        {
-            return OpenCodeControlSubmissionRules.ResolvePendingApproval(session);
-        }
-
-        return allowMonitorChildSessionApprovalActions ? session.PendingApproval : null;
     }
 
     private static string ResolveTitleText(string? sessionTitle, string? fixedHeaderTitle)
@@ -1373,7 +1453,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return null;
         }
 
-        if (current is not null && string.Equals(current.RequestId, request.RequestId, StringComparison.Ordinal))
+        if (current is not null
+            && string.Equals(current.SessionId, request.SessionId, StringComparison.Ordinal)
+            && string.Equals(current.RequestId, request.RequestId, StringComparison.Ordinal))
         {
             return current;
         }
