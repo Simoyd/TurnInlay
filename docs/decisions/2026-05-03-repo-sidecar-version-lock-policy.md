@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: parent commit `dd659cf844d71f2b6a37bdee602b9dc3736bf77a` records the current source/gitlink lineage at published, buildable upstream commit `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; its parent `1057d1e051942c572d5c329af5eeb1aa1a86ba02` remains the historical GPT-5.6 behavior commit. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-gitlink local current-RID dev-artifact/runtime proof passed against `737a16a012f4c08a5234e00b2d77ac1fd883fccf`. No release artifact built from that source has been built, published, or proven; release-artifact availability is not claimed.
+Accepted. Supersession note: exact validated product/alignment commit `dd659cf844d71f2b6a37bdee602b9dc3736bf77a` records the source/gitlink lineage at published, buildable upstream commit `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; subsequent task-branch commits are docs-only handoff evidence and do not alter that validated product state. Its parent `1057d1e051942c572d5c329af5eeb1aa1a86ba02` remains the historical GPT-5.6 behavior commit. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-gitlink local current-RID dev-artifact/runtime proof passed against `737a16a012f4c08a5234e00b2d77ac1fd883fccf`. No release artifact built from that source has been built, published, or proven; release-artifact availability is not claimed.
 
 ## Current Evidence
 
