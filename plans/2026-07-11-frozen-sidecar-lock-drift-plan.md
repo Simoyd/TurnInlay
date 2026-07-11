@@ -2,13 +2,15 @@
 
 ## Status
 
-- Phase: implementation and automated validation complete; local commit handoff pending
+- Phase: implementation, automated validation, and local two-commit handoff complete; manual platform checkpoints remain
 - Last updated: 2026-07-11
 - Current confidence: validated for the automated Linux/current-RID scope; manual platform checkpoints remain not run
 - Worktree: `/home/operator/source/repos/worktrees/fix-frozen-sidecar`
 - Branch: `ai/fix-frozen-sidecar`
 - Integration authority: `origin/dev`
-- Next action: create the local implementation handoff commit, then reconcile this plan with that implementation SHA in the required final ledger commit
+- Implementation handoff commit: `547a96021030029cd633691eb28e146cdb082bdb` (`Make sidecar builds lock authoritative`)
+- Ledger reconciliation: the commit containing this plan update is the final local ledger-reconciliation commit; no self-referential SHA is fabricated here
+- Next action: retain the branch/worktree for operator review and optional manual Windows checkpoints; push or merge only after later explicit authorization
 
 ## Goal
 
@@ -385,7 +387,9 @@ No bypass or fallback was used for the completed automated validation.
 | `Risk=RuntimeSidecar` | `passed` | 52 passed, 0 failed, 0 skipped against the selected current-RID artifact path. |
 | Windows/managed-WSL source-route tests | `passed` | Focused automated tests cover normalization ordering, frozen invocation, package provenance, cache invalidation, and selected-source immutability; this is not live platform proof. |
 | Diff/conflict/stale/source checks | `passed` | Final validation lane `session-id-0296` passed diff, conflict-marker, targeted stale-wording, selected-source hash, and selected-source status checks. |
-| Current docs and plan reconciliation | `passed` | Current truth, operator guidance, test guidance, plan routing, validation evidence, and manual checkpoints are reconciled for pre-commit handoff. |
+| Current docs and plan reconciliation | `passed` | Current truth, operator guidance, test guidance, plan routing, validation evidence, and manual checkpoints are reconciled for local handoff. |
+| Local implementation handoff | `passed` | Commit `547a96021030029cd633691eb28e146cdb082bdb` (`Make sidecar builds lock authoritative`) records the complete implementation, tests, docs, and pre-commit plan state on `ai/fix-frozen-sidecar`. |
+| Final ledger reconciliation | `passed` | The commit containing this update records the implementation SHA and final local handoff state without fabricating its own SHA. |
 | Live Windows current-RID | `not run` | Manual platform checkpoint. |
 | Live Windows-hosted managed Ubuntu WSL | `not run` | Manual platform checkpoint. |
 | Windows UI smoke | `not run` | Manual/operator-owned checkpoint; no agent interoperability launch was attempted. |
@@ -406,5 +410,5 @@ No bypass or fallback was used for the completed automated validation.
 - [x] Current docs and plan routing updated.
 - [x] Manual Windows current-RID, Windows-hosted managed WSL, and UI checkpoints handed off honestly as `not run`.
 - [x] Final implementation/docs diff and selected-source state reviewed for pre-commit readiness.
-- [ ] Local implementation handoff commit created and reported.
-- [ ] Final ledger-reconciliation commit records the implementation SHA.
+- [x] Local implementation handoff commit `547a96021030029cd633691eb28e146cdb082bdb` created on `ai/fix-frozen-sidecar` with no push or merge.
+- [x] Final ledger-reconciliation update records the implementation SHA and is committed by the commit containing this statement.
