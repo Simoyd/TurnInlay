@@ -4,7 +4,14 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the current source lineage selects published, buildable upstream commit `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; its parent `1057d1e051942c572d5c329af5eeb1aa1a86ba02` remains the historical GPT-5.6 behavior commit. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. No release artifact built from `737a16a012f4c08a5234e00b2d77ac1fd883fccf` has been built, published, or proven; release-artifact availability is not claimed. Parent-authoritative local current-RID dev-artifact/runtime proof remains pending after the prerequisite parent commit and does not depend on release publication.
+Accepted. Supersession note: parent commit `dd659cf844d71f2b6a37bdee602b9dc3736bf77a` records the current source/gitlink lineage at published, buildable upstream commit `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; its parent `1057d1e051942c572d5c329af5eeb1aa1a86ba02` remains the historical GPT-5.6 behavior commit. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-gitlink local current-RID dev-artifact/runtime proof passed against `737a16a012f4c08a5234e00b2d77ac1fd883fccf`. No release artifact built from that source has been built, published, or proven; release-artifact availability is not claimed.
+
+## Current Evidence
+
+- The app-local `linux-x64` dev sidecar reported `1.16.2-avalonia.dev`; its provenance stamp recorded source/gitlink `737a16a012f4c08a5234e00b2d77ac1fd883fccf`, and the executable had SHA-256 `4766f910c153198f1b691bec12c9f373083fa02925b45b0dbf5a0c5a7f77d99d`, mode `0755`, and size `150366336` bytes.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed 1,512 tests across six assemblies with 0 failed and 0 skipped.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` passed all 45 matching `Runtime.Tests` tests with 0 failed and 0 skipped. Its live selected-binary fake-provider coverage included process/readiness/version/authenticated health, session/event routes, stream/cancel/fork/follow-up, leasing/isolation, catalog/context/turn boundaries, shutdown, and clean task-owned process hygiene.
+- This evidence satisfies the local dev-artifact/runtime gate for this exact parent/source lineage. It is not real OAuth/provider, GUI, immutable release-artifact, or release-publication proof.
 
 ## Decision
 
