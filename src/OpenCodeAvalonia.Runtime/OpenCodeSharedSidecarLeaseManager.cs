@@ -652,10 +652,19 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
     internal static OpenCodeSidecarTargetLeaseBucket CreateTargetBucket(OpenCodeSidecarLeaseRequest request)
     {
+        if (request.TargetKind == OpenCodeRuntimeTargetKind.WslDistro
+            && ((request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                 && !OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(request.TargetAuthority))
+                || (request.TargetAuthority is not null
+                    && !OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(request.TargetAuthority))))
+        {
+            throw new InvalidOperationException("WSL target authority must be exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.");
+        }
+
         return new OpenCodeSidecarTargetLeaseBucket(
             request.AcquisitionKind,
             request.TargetKind,
-            string.IsNullOrWhiteSpace(request.TargetAuthority) ? string.Empty : request.TargetAuthority.Trim(),
+            request.TargetAuthority ?? string.Empty,
             request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
                 ? NormalizeManagedWslStateScope(request.ManagedWslStateScope)
                 : string.Empty);

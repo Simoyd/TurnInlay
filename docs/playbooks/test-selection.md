@@ -70,6 +70,38 @@ The helper builds DebugHost without launching it, verifies the app-local current
 
 First provisioning can initialize or update `upstream/opencode`, require Git and Bun, run `bun install`/sidecar build work, write normal `bin/`/`obj/` outputs, and populate `artifacts/opencode-sidecars/...` plus the DebugHost app-local `runtimes/<portable-artifact-rid>/native` output. The helper honors `bun` on `PATH`; when non-interactive WSL shells omit the user's profile PATH, it also probes `$BUN_INSTALL/bin/bun`, `$HOME/.bun/bin/bun`, `$HOME/.local/share/bun/bin/bun`, `/usr/local/bin/bun`, and `/opt/bun/bin/bun`, then prepends the discovered Bun directory to `PATH` for SidecarEnsure. Missing Bun after those checks, unavailable package/cache dependencies, submodule checkout failures, mismatched parent gitlinks, unsupported current RID, or a missing/non-executable app-local sidecar are blockers; do not substitute fake sidecars or source-only proof for `Risk=RuntimeSidecar` validation.
 
+For lock-authoritative SidecarEnsure changes, run the focused source/identity/route tests before broad validation:
+
+```powershell
+dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1
+```
+
+Also force one real selected-source build so a new disposable exact-gitlink workspace is materialized and frozen Bun install actually runs. Verify the selected checkout remains unchanged and the disposable manifest/lock workspace requests use the commit selected by the original lock. Report this as **source-workspace-cold** when package downloads may use an existing Bun cache; dependency-cache-cold proof requires a separately isolated empty dependency cache and must not be inferred from `--force`.
+
+The executable task-worktree route for that forced exact-selected-source build is:
+
+```bash
+repo_root="$(git rev-parse --show-toplevel)"
+dotnet run --project "$repo_root/tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj" -c Debug -- --target-dir "$repo_root/artifacts/sidecar-ensure-cumulative/app" --configuration Debug --repo-root "$repo_root" --force
+```
+
+### Historical One-Off Cumulative Merge Route
+
+The one-off cumulative route below was consumed for exact parent content `d524aa5140a016e7a8c43c96723145271b2adee0` plus `77fa9bc6c8dadc01eb052cbf9a40d04f080c4e29` before local merge `b49bd35920761a1d119f7e431086ef772521c75e`. The merge tree is content-preserving relative to that accepted and validated content, so this historical evidence applies to the merge; it is not a reusable extra gate for later work:
+
+1. `dotnet build OpenCodeAvalonia.sln -m:1`
+2. `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1`
+3. the forced exact-selected-source command above, recorded as source-workspace-cold unless the dependency cache is separately isolated and proven empty;
+4. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
+5. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`
+6. verify `HEAD:upstream/opencode`, the runtime resolver pin, and the SidecarEnsure source pin all remain `737a16a012f4c08a5234e00b2d77ac1fd883fccf`, the selected release identity remains `1.16.2-avalonia.20260608.1`, the selected submodule is clean/aligned, and final diff/conflict/stale-wording/path-scope hygiene passes.
+
+The initial exact solution build failed only because existing Bun `1.3.14` was absent from `PATH`; the candidate was unchanged. With Bun on `PATH`, build, boundary 119/119, SidecarEnsure 323 passed/1 Windows-only skip, and the forced source build passed; the fast suite then found one deterministic message-contract failure after 1,985 passes/1 skip, so `Risk=RuntimeSidecar` was not run and the candidate was remediated. The final candidate passed full `-t:Rebuild` with 0 warnings/errors in 33.02s; the exact prior failure 1/1 in 4.37s; boundary 119/119 in 14.49s; SidecarEnsure 323 passed/1 Windows-only skip in 16.22s; forced exact-source build in 24.67s; fast 1,986 passed/1 skipped/0 failed in 180.54s; and `Risk=RuntimeSidecar` 52/52 in 54.30s. Final source, process, path, pin, release-identity, and submodule checks passed. This is local dev-artifact/runtime proof, not release, OAuth/provider, UI, or live Windows/managed-WSL proof.
+
+The pre-merge evidence/docs reconciliation completed before `b49bd35920761a1d119f7e431086ef772521c75e`. The subsequent reconciliation edits are docs-only: they do not mutate product code, contracts, build/test files, runtime behavior, or sidecar expectations and therefore do not stale the product evidence. Product test reruns are `not applicable` to this docs-only mutation.
+
+This section is retained only as historical evidence for `b49bd35920761a1d119f7e431086ef772521c75e`, not as reusable test policy. Current reusable guidance remains the focused SidecarEnsure command, forced exact-selected-source build, fast suite, and matching `Risk=RuntimeSidecar` route above and below.
+
 | Changed area | Command |
 | --- | --- |
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` |
