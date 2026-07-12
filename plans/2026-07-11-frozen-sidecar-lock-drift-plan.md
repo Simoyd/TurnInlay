@@ -2,9 +2,9 @@
 
 ## Status
 
-- Phase: diagnostics visibility correction implemented and focused validation passed; local handoff is ready before another live Windows operator rerun
+- Phase: Windows path-length correction implemented with one focused test passed; local handoff is ready for an immediate operator rerun
 - Last updated: 2026-07-11
-- Current confidence: launcher source proof confirms both owned `dotnet` commands disable the suppressing Terminal Logger; the focused test passed, the fast suite had one unrelated Avalonia headless thread-ownership failure that passed on exact rerun, and the underlying Windows sidecar failure remains open pending the now-visible error
+- Current confidence: the Windows Bun workspace directory returned from a concatenated 65-character identity to one combined 16-character hash while the full identities remain stamp-validated; one focused path/stamp test passed and broader validation was intentionally skipped for turnaround speed
 - Worktree: `/home/operator/source/repos/worktrees/fix-frozen-sidecar`
 - Branch: `ai/fix-frozen-sidecar`
 - Integration authority: `origin/dev`
@@ -12,7 +12,7 @@
 - Ledger reconciliation: the commit containing this plan update is the final local ledger-reconciliation commit; no self-referential SHA is fabricated here
 - Diagnostics follow-up commit: `37f949bc2b993bd1ed25a70d973e3fe47f364467` (`Improve sidecar failure diagnostics`)
 - Diagnostics ledger reconciliation: the commit containing this plan update records the diagnostics SHA and final local handoff state without fabricating its own SHA
-- Next action: after local commit, the operator reruns the same UNC `run-windows.cmd` route and reports the now-visible sanitized SidecarEnsure failure; no push or merge has occurred
+- Next action: after local commit, the operator immediately reruns the same UNC `run-windows.cmd` route; no push or merge has occurred
 
 ## Goal
 

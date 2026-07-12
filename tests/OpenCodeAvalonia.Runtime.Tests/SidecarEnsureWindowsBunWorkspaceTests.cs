@@ -285,7 +285,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         Assert.Null(stamp["sourceRoot"]);
         Assert.Equal(64, stamp["checkoutDiscriminator"]!.GetValue<string>().Length);
-        Assert.Equal(32, Path.GetFileName(workspaceRoot).Split('-')[0].Length);
+        Assert.Equal(16, Path.GetFileName(workspaceRoot).Length);
     }
 
     [Theory]

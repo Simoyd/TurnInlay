@@ -3405,10 +3405,9 @@ internal static class Program
 
     private static WindowsBuildWorkspacePaths GetWindowsBunBuildWorkspacePaths(string checkoutDiscriminator, string identityHash)
     {
-        var checkoutHash = checkoutDiscriminator[..Math.Min(32, checkoutDiscriminator.Length)];
-        var shortHash = identityHash[..Math.Min(32, identityHash.Length)];
+        var workspaceKey = GetStringSha256(LengthDelimited("windows-bun-workspace-path-v1", checkoutDiscriminator, identityHash));
         var ownedRoot = Path.Combine(GetTempPath(), "oca-b");
-        var workspaceRoot = Path.Combine(ownedRoot, $"{checkoutHash}-{shortHash}");
+        var workspaceRoot = Path.Combine(ownedRoot, workspaceKey[..16]);
         var buildRoot = Path.Combine(workspaceRoot, "s");
         var workspaceStampPath = Path.Combine(workspaceRoot, "workspace.stamp.json");
         return new WindowsBuildWorkspacePaths(ownedRoot, workspaceRoot, buildRoot, workspaceStampPath);
