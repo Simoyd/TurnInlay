@@ -586,11 +586,12 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         const string sentinel = "OCA_HOSTILE_PATH_SENTINEL";
         const string hashSentinel = "A0A1A2A3A4A5A6A7";
+        const string credentialSentinel = "OCA_CREDENTIAL_SENTINEL";
         using var repo = FakeSidecarEnsureRepo.Create(root, "redaction");
         var runner = new RecordingSidecarEnsureProcessRunner(repo)
         {
             CacheHome = $"/home/{sentinel}/.cache",
-            FailPathProofOutput = $"{sentinel} {hashSentinel} github:owner/repo#main sha256-secret {{\"secret\":true}}",
+            FailPathProofOutput = $"error: canonical path validation failed{Environment.NewLine}{sentinel} {hashSentinel} github:owner/repo#main sha256-sentinel {{\"value\":true}}{Environment.NewLine}error: token {credentialSentinel}",
         };
         var output = new StringWriter();
         var error = new StringWriter();
@@ -614,11 +615,319 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var displayed = output.ToString() + error.ToString();
         Assert.DoesNotContain(sentinel, displayed, StringComparison.Ordinal);
         Assert.DoesNotContain(hashSentinel, displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentialSentinel, displayed, StringComparison.Ordinal);
         Assert.DoesNotContain("github:owner/repo#main", displayed, StringComparison.Ordinal);
-        Assert.DoesNotContain("sha256-secret", displayed, StringComparison.Ordinal);
-        Assert.DoesNotContain("{\"secret\":true}", displayed, StringComparison.Ordinal);
-        Assert.Contains("Sensitive managed WSL command and output were redacted", displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain("sha256-sentinel", displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain("{\"value\":true}", displayed, StringComparison.Ordinal);
+        Assert.Contains("stage=managed-wsl-path-validation", displayed, StringComparison.Ordinal);
+        Assert.Contains("category=child-process-failure", displayed, StringComparison.Ordinal);
+        Assert.Contains("exitCode=7", displayed, StringComparison.Ordinal);
+        Assert.Contains("error: canonical path validation failed", displayed, StringComparison.Ordinal);
         Assert.All(runner.WslRequests.Where(static request => request.Arguments.Contains("oca-managed-wsl-path-proof", StringComparer.Ordinal)), static request => Assert.True(request.RedactDisplay));
+    }
+
+    [Fact]
+    public void SanitizedManagedProcessFailurePrefersErrorsAndTruncatesDeterministically()
+    {
+        var stdout = string.Join(Environment.NewLine, Enumerable.Range(0, 300).Select(index => $"status item {index:D3}"));
+        var stderr = string.Join(Environment.NewLine, Enumerable.Range(0, 300).Select(index => $"error item {index:D3} failed"));
+        var result = new ProcessResult(23, stdout, stderr);
+
+        var first = Program.CreateSanitizedProcessFailureDetail(result);
+        var second = Program.CreateSanitizedProcessFailureDetail(result);
+
+        Assert.Equal(first, second);
+        Assert.StartsWith("error item 000 failed", first, StringComparison.Ordinal);
+        Assert.Contains("[output truncated]", first, StringComparison.Ordinal);
+        Assert.True(first.Length <= 4096);
+    }
+
+    public static TheoryData<string, string> ProhibitedDiagnosticValues => new()
+    {
+        { "\"C:\\Users\\private-user\\secret.txt\"", "private-user" },
+        { "\"C:\\Users\\name with private-spaced-path\\secret.txt\"", "private-spaced-path" },
+        { "../private-relative/file.txt", "private-relative" },
+        { "github:private-owner/private-repo#private-ref", "private-owner" },
+        { "https://private-host.example/repository", "private-host" },
+        { "token=lowercaseprivatevalue", "lowercaseprivatevalue" },
+        { "Authorization: Bearer short-private-bearer", "short-private-bearer" },
+        { "Authorization: Basic abc123", "abc123" },
+        { "sha256-lowercaseintegrityvalue", "lowercaseintegrityvalue" },
+        { "PRIVATE_ENV=privateenvironmentvalue", "privateenvironmentvalue" },
+        { "{\"name\":\"privatejsonscalar\"}", "privatejsonscalar" },
+        { "response body [\"privatejsonarray\",17,true] after request failed", "privatejsonarray" },
+        { "QWxhZGRpbjpPcGVuU2VzYW1lUHJpdmF0ZUJhc2U2NEJvZHk=", "UHJpdmF0" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ProhibitedDiagnosticValues))]
+    public void SanitizedProcessFailureRedactsEachProhibitedValueClassIndependently(string unsafeValue, string sentinel)
+    {
+        var detail = Program.CreateSanitizedProcessFailureDetail(
+            new ProcessResult(17, string.Empty, $"[ERROR] ETIMEDOUT request failed: {unsafeValue}"));
+
+        Assert.Contains("[ERROR]", detail, StringComparison.Ordinal);
+        Assert.Contains("ETIMEDOUT", detail, StringComparison.Ordinal);
+        Assert.Contains("request failed", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinel, detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains('<', detail);
+    }
+
+    [Theory]
+    [InlineData("\"private-json-string-body\"")]
+    [InlineData("92847")]
+    [InlineData("true")]
+    [InlineData("null")]
+    public void SanitizedProcessFailureRedactsValidJsonScalarBodies(string jsonBody)
+    {
+        var detail = Program.CreateSanitizedProcessFailureDetail(new ProcessResult(17, string.Empty, jsonBody));
+
+        Assert.DoesNotContain(jsonBody, detail, StringComparison.Ordinal);
+        Assert.Contains("no safely reportable text", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SanitizedProcessFailureUsesExactRequestValuesWithoutDroppingSafeCausalText()
+    {
+        const string exactValue = "opaque-known-process-value";
+        var detail = Program.CreateSanitizedProcessFailureDetail(
+            new ProcessResult(19, string.Empty, $"[ERROR] ECONNRESET child failed while reading {exactValue}"),
+            [exactValue]);
+
+        Assert.Contains("[ERROR] ECONNRESET child failed while reading", detail, StringComparison.Ordinal);
+        Assert.Contains("<sensitive>", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(exactValue, detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AllUnsafeTruncatedProcessOutputStillReportsCategoryExitAndTruncation()
+    {
+        const string exactValue = "only-private-process-value";
+        var detail = Program.CreateSanitizedProcessFailureDetail(
+            new ProcessResult(31, exactValue, exactValue, StandardOutputTruncated: true, StandardErrorTruncated: true),
+            [exactValue]);
+
+        Assert.Contains("Child process failed with exit code 31", detail, StringComparison.Ordinal);
+        Assert.Contains("no safely reportable text", detail, StringComparison.Ordinal);
+        Assert.Contains("[output truncated]", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(exactValue, detail, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessDiagnosticReaderBoundsGiantNewlineFreeStreams(bool exactObjectStderr)
+    {
+        var giant = new string(exactObjectStderr ? 'E' : 'O', 1024 * 1024);
+
+        var captured = await Program.CaptureProcessOutputAsync(new StringReader(giant));
+
+        Assert.True(captured.WasTruncated);
+        Assert.True(captured.Text.Length <= 32 * 1024);
+        Assert.EndsWith("[output truncated]", captured.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ProcessDiagnosticReadersEnforceDeterministicCombinedRetentionCap()
+    {
+        var stdout = await Program.CaptureProcessOutputAsync(new StringReader(new string('O', 1024 * 1024)));
+        var stderr = await Program.CaptureProcessOutputAsync(new StringReader(new string('E', 1024 * 1024)));
+
+        Assert.True(stdout.WasTruncated);
+        Assert.True(stderr.WasTruncated);
+        Assert.True(stdout.Text.Length + stderr.Text.Length <= 64 * 1024);
+    }
+
+    [Fact]
+    public void ExactObjectStderrAndTextStreamsUseChunkedBoundedCapture()
+    {
+        var source = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"));
+
+        Assert.Contains("var errorTask = CaptureProcessOutputAsync(process.StandardError);", source, StringComparison.Ordinal);
+        Assert.Contains("ReadAsync(buffer.AsMemory())", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ReadLineAsync", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ReadToEndAsync", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GenericTopLevelToolFailureRedactsUnknownArgumentValue()
+    {
+        const string sentinel = "private-unknown-token-value";
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main([$"--token={sentinel}"]));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+
+        Assert.Contains("stage=sidecar-ensure", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("category=tool-failure", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinel, error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TopLevelProcessFailurePreservesExactlyOneTruncationMarkerForAllSensitiveOutput()
+    {
+        const string credential = "short-private-bearer";
+        using var repo = FakeSidecarEnsureRepo.Create(root, "truncated-sensitive");
+        var runner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            FailPathProofOutput = $"Authorization: Bearer {credential}",
+            FailPathProofOutputTruncated = true,
+        };
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        InstallProgramTestHooks(runner);
+        try
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(
+                ["--target-dir", Path.Combine(repo.Root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]));
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        var displayed = output.ToString() + error.ToString();
+        Assert.Equal(1, CountOccurrences(displayed, "[output truncated]"));
+        Assert.Contains("no safely reportable text", displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain(credential, displayed, StringComparison.Ordinal);
+        AssertPersistedFilesExclude(repo.Root, credential);
+    }
+
+    [Fact]
+    public async Task TopLevelProcessFailureRedactsAuthorizationAndJsonArrayWhilePreservingCause()
+    {
+        const string credential = "tiny-credential";
+        const string jsonSentinel = "private-json-array-value";
+        using var repo = FakeSidecarEnsureRepo.Create(root, "credential-json");
+        var runner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            FailPathProofOutput = $"error: request rejected Authorization: Bearer {credential}; response body [\"{jsonSentinel}\",true] after validation failed",
+        };
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        InstallProgramTestHooks(runner);
+        try
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(
+                ["--target-dir", Path.Combine(repo.Root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]));
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        var displayed = output.ToString() + error.ToString();
+        Assert.Contains("error: request rejected", displayed, StringComparison.Ordinal);
+        Assert.Contains("after validation failed", displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain(credential, displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain(jsonSentinel, displayed, StringComparison.Ordinal);
+        AssertPersistedFilesExclude(repo.Root, credential, jsonSentinel);
+    }
+
+    [Fact]
+    public async Task TopLevelProcessFailureRedactsBareExtensionlessRelativePath()
+    {
+        const string relativePath = "private-root/secret-directory";
+        using var repo = FakeSidecarEnsureRepo.Create(root, "extensionless-relative-path");
+        var runner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            FailPathProofOutput = $"error: unable to inspect {relativePath}",
+        };
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        InstallProgramTestHooks(runner);
+        try
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(
+                ["--target-dir", Path.Combine(repo.Root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]));
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        var displayed = output.ToString() + error.ToString();
+        Assert.Contains("error: unable to inspect <path>", displayed, StringComparison.Ordinal);
+        Assert.DoesNotContain(relativePath, displayed, StringComparison.Ordinal);
+        AssertPersistedFilesExclude(repo.Root, relativePath);
+    }
+
+    [Theory]
+    [InlineData("[ERR_MODULE_NOT_FOUND]")]
+    [InlineData("Wsl/Service/WSL_E_DISTRO_NOT_FOUND")]
+    public async Task TopLevelProcessFailurePreservesActionableDiagnosticCodes(string diagnosticCode)
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root, "diagnostic-code-" + Guid.NewGuid().ToString("N"));
+        var runner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            FailPathProofOutput = diagnosticCode,
+        };
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        InstallProgramTestHooks(runner);
+        try
+        {
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(
+                ["--target-dir", Path.Combine(repo.Root, "app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains(diagnosticCode, error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TopLevelSidecarEnsureFailureAlwaysReachesStandardError()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(["--unknown-option"]));
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+        }
+
+        Assert.Equal(string.Empty, output.ToString());
+        Assert.Contains("[OpenCode dev sidecar]", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("stage=sidecar-ensure", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("category=tool-failure", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -747,7 +1056,10 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         Assert.Equal(3, fakeRunner.BuildCommandCount);
         Assert.Equal(0, fakeRunner.BuildCopyCount);
-        Assert.Contains("failed after retrying transient package/network failures", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("failed after retrying transient package or network failures", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("stage=managed-wsl-bun-build", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("category=child-process-failure", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("exitCode=1", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -920,7 +1232,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         Assert.Contains(strictRunner.Requests, IsGitSubmoduleOrStatusCommand);
-        Assert.Contains("upstream/opencode checkout is missing package.json or bun.lock after submodule initialization", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("checkout is missing package.json or bun.lock after submodule initialization", error.ToString(), StringComparison.Ordinal);
         Assert.Equal(0, strictRunner.BuildCopyCount);
     }
 
@@ -989,7 +1301,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         var message = error.ToString();
         Assert.Contains("requires Bun", message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("does not download/bootstrap", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("does not download or bootstrap", message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
         Assert.False(File.Exists(Path.Combine(root, "app", "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
@@ -1053,7 +1365,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         var message = error.ToString();
-        Assert.Contains("/etc/os-release reports ID 'debian'", message, StringComparison.Ordinal);
+        Assert.Contains("reports ID 'debian'", message, StringComparison.Ordinal);
         Assert.Equal(0, fakeRunner.InstallCommandCount);
         Assert.Equal(0, fakeRunner.BuildCommandCount);
         Assert.Equal(0, fakeRunner.BuildCopyCount);
@@ -1105,9 +1417,39 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ResetProgramTestHooks();
         }
 
-        Assert.Contains("WSL checkout distro 'Ubuntu-24.04'", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("WSL checkout distro cannot be used", failure.Message, StringComparison.Ordinal);
         Assert.Contains("WSL 1; WSL 2 is required", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("sidecar-ensure", failure.DiagnosticStage);
+        Assert.Equal("tool-failure", failure.Category);
         Assert.Empty(fakeRunner.WslRequests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManagedWslBuildSelectionPreservesProbeMetadataForCheckoutAndDefaultFailures(bool useCheckoutDistro)
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        var fakeRunner = new RecordingSidecarEnsureProcessRunner(repo) { FailOsReleaseOutput = "[ERROR] EACCES identity probe failed" };
+        InstallProgramTestHooks(fakeRunner);
+        ToolFailureException failure;
+        try
+        {
+            failure = await Assert.ThrowsAsync<ToolFailureException>(() => Program.SelectManagedWslBuildDistroAsync(
+                repo.WslPath,
+                [new SidecarWslDistroInfo("Ubuntu", IsDefault: true, Version: 2)],
+                explicitDistro: null,
+                checkoutDistro: useCheckoutDistro ? "Ubuntu" : null)).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal("managed-wsl-process", failure.DiagnosticStage);
+        Assert.Equal("child-process-failure", failure.Category);
+        Assert.Equal(29, failure.ExitCode);
+        Assert.Contains("identity probe failed", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1284,7 +1626,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", originalDistro);
         }
 
-        Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO must be Ubuntu or Ubuntu-*", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("must be Ubuntu or Ubuntu-*", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1343,6 +1685,32 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
         Assert.Contains("dotnet publish \"tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj\"", runScript, StringComparison.Ordinal);
         Assert.Contains("--artifacts-path \"%ARTIFACT_ROOT%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("diagnostics\\%DIAGNOSTIC_TIMESTAMP%", runScript, StringComparison.Ordinal);
+        Assert.Contains("set \"DIAGNOSTIC_TIMESTAMP=\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("set \"DIAGNOSTIC_TIMESTAMP=timestamp-unavailable\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("launcher.log", runScript, StringComparison.Ordinal);
+        Assert.Contains("samplehost-build.log", runScript, StringComparison.Ordinal);
+        Assert.Contains("samplehost-build.binlog", runScript, StringComparison.Ordinal);
+        Assert.Contains("launcher-publish.log", runScript, StringComparison.Ordinal);
+        Assert.Contains("launcher-publish.binlog", runScript, StringComparison.Ordinal);
+        Assert.Contains("Verbosity=detailed", runScript, StringComparison.Ordinal);
+        Assert.Contains("-bl:%BUILD_BIN_LOG%", runScript, StringComparison.Ordinal);
+        Assert.Contains("-bl:%PUBLISH_BIN_LOG%", runScript, StringComparison.Ordinal);
+        Assert.Contains("Launcher diagnostics:", runScript, StringComparison.Ordinal);
+        Assert.Contains("set \"EXIT_CODE=!ERRORLEVEL!\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("exit /b !EXIT_CODE!", runScript, StringComparison.Ordinal);
+        Assert.Contains("pushd \"%~dp0\"", runScript, StringComparison.Ordinal);
+        AssertScriptOrder(runScript, "set \"DIAGNOSTIC_TIMESTAMP=\"", "powershell -NoProfile -Command \"Get-Date -Format yyyyMMdd-HHmmss-fff\"");
+        AssertScriptOrder(runScript, "> \"%LAUNCHER_TEXT_LOG%\" echo run-windows launcher diagnostics started.", "pushd \"%~dp0\"");
+        AssertScriptOrder(runScript, "START stage=samplehost-build", "dotnet build");
+        AssertScriptOrder(runScript, "START stage=launcher-publish", "dotnet publish");
+        Assert.Contains("if not \"!EXIT_CODE!\"==\"0\"", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("if errorlevel", runScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("> \"%BUILD_TEXT_LOG%\"", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("cd /d", runScript, StringComparison.OrdinalIgnoreCase);
+        var preBuild = runScript[..runScript.IndexOf("dotnet build", StringComparison.Ordinal)];
+        Assert.DoesNotContain("Build text log:", preBuild, StringComparison.Ordinal);
+        Assert.DoesNotContain("Publish text log:", preBuild, StringComparison.Ordinal);
         Assert.Contains("-r win-x64", runScript, StringComparison.Ordinal);
         Assert.Contains("--self-contained false", runScript, StringComparison.Ordinal);
         Assert.Contains("-o \"%SIDECAR_TARGET_DIR%\"", runScript, StringComparison.Ordinal);
@@ -1829,6 +2197,28 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(buildIndex > exportIndex, script);
     }
 
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var offset = 0;
+        while ((offset = text.IndexOf(value, offset, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            offset += value.Length;
+        }
+
+        return count;
+    }
+
+    private static void AssertPersistedFilesExclude(string directory, params string[] sentinels)
+    {
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(file);
+            Assert.All(sentinels, sentinel => Assert.DoesNotContain(sentinel, content, StringComparison.Ordinal));
+        }
+    }
+
     private static string ResolveRepoRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -1930,11 +2320,15 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         public string OsReleaseId { get; init; } = "ubuntu";
 
+        public string? FailOsReleaseOutput { get; init; }
+
         public string CacheHome { get; init; } = "/home/test/.cache";
 
         public string PathFileSystemType { get; init; } = "ext2";
 
         public string? FailPathProofOutput { get; init; }
+
+        public bool FailPathProofOutputTruncated { get; init; }
 
         public List<ProcessRequest> Requests { get; } = [];
 
@@ -2045,6 +2439,10 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             var script = ExtractShellScripts(request.Arguments).FirstOrDefault() ?? string.Empty;
             if (script.Contains("/etc/os-release", StringComparison.Ordinal))
             {
+                if (FailOsReleaseOutput is not null)
+                {
+                    return new ProcessResult(29, string.Empty, FailOsReleaseOutput);
+                }
                 return Success(OsReleaseId + "\n");
             }
 
@@ -2057,7 +2455,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             {
                 if (FailPathProofOutput is not null)
                 {
-                    return new ProcessResult(7, string.Empty, FailPathProofOutput);
+                    return new ProcessResult(7, string.Empty, FailPathProofOutput, StandardErrorTruncated: FailPathProofOutputTruncated);
                 }
 
                 var marker = Array.IndexOf(request.Arguments.ToArray(), "oca-managed-wsl-path-proof");

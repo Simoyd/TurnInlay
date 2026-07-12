@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace OpenCodeAvalonia.SidecarEnsure;
 
@@ -20,7 +21,11 @@ internal static class Program
     private const string ManagedWslRuntimeIdentifier = "linux-x64";
     private const int ManagedWslPackageManifestSchemaVersion = 2;
     private const int StampSchemaVersion = 1;
-    private const int CapturedProcessOutputLimit = 64 * 1024;
+    private const int CapturedProcessStreamOutputLimit = 32 * 1024;
+    private const int CapturedProcessTotalOutputLimit = 64 * 1024;
+    private const int DiagnosticProcessOutputLimit = 4 * 1024;
+    private const int DiagnosticProcessLineLimit = 512;
+    private const string TruncatedOutputMarker = "[output truncated]";
     private const int EnsureLockTimeoutSeconds = 300;
     private const int MaxManagedWslArchiveEntryCount = 32;
     private const long MaxManagedWslArchiveUncompressedBytes = 512L * 1024L * 1024L;
@@ -74,15 +79,32 @@ internal static class Program
         }
         catch (ToolFailureException exception)
         {
-            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            WriteTopLevelFailure(
+                exception.DiagnosticStage,
+                exception.Category,
+                exception.GetType().Name,
+                exception.ExitCode,
+                SanitizeDiagnosticText(exception.Message, exception.SensitiveValues));
             return 1;
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            var safeMessage = SanitizeDiagnosticText(exception.Message);
+            WriteTopLevelFailure("sidecar-ensure", "unexpected-failure", exception.GetType().Name, null, safeMessage);
             return 1;
         }
     }
+
+    private static void WriteTopLevelFailure(string stage, string category, string type, int? exitCode, string message)
+    {
+        var exitCodeText = exitCode is null ? string.Empty : $" exitCode={exitCode.Value}";
+        Console.Error.WriteLine($"[OpenCode dev sidecar] stage={SanitizeMetadata(stage, "sidecar-ensure")} category={SanitizeMetadata(category, "failure")} type={SanitizeMetadata(type, "Exception")}{exitCodeText}: {message}");
+    }
+
+    private static string SanitizeMetadata(string value, string fallback) =>
+        !string.IsNullOrWhiteSpace(value) && value.All(static character => char.IsAsciiLetterOrDigit(character) || character is '-' or '.' or '_')
+            ? value
+            : fallback;
 
     private static async Task EnsureAsync(CommandLineOptions options)
     {
@@ -237,7 +259,7 @@ internal static class Program
         catch (ToolFailureException failure) when (bunWorkspace.WasReusedWindowsLocalWorkspace)
         {
             WriteStep($"Reused Windows-local Bun build workspace may be stale or corrupt after Bun install/build failed; refreshing once and retrying: {bunBuildRoot}");
-            var firstFailureMessage = failure.Message;
+            var firstFailure = failure;
             bunWorkspace = await RefreshWindowsBunBuildWorkspaceAsync(
                 repoRoot,
                 upstreamRoot,
@@ -254,8 +276,12 @@ internal static class Program
             catch (ToolFailureException retryFailure)
             {
                 throw new ToolFailureException(
-                    $"Bun install/build failed after refreshing reused Windows-local Bun build workspace '{bunBuildRoot}'. The refresh was attempted once. First failure: {firstFailureMessage} Retry failure: {retryFailure.Message}",
-                    retryFailure);
+                    $"Bun install or build failed after refreshing the reused Windows-local Bun build workspace. The refresh was attempted once. First failure: {firstFailure.Message} Retry failure: {retryFailure.Message}",
+                    retryFailure.DiagnosticStage,
+                    retryFailure.Category,
+                    retryFailure.ExitCode,
+                    retryFailure,
+                    firstFailure.SensitiveValues.Concat(retryFailure.SensitiveValues));
             }
         }
 
@@ -338,7 +364,19 @@ internal static class Program
 
         Directory.CreateDirectory(packageDirectory);
 
-        var executableSha256 = PackageManagedWslArchive(packageSource.ExecutablePath, archivePath, layout);
+        string executableSha256;
+        try
+        {
+            executableSha256 = PackageManagedWslArchive(packageSource.ExecutablePath, archivePath, layout);
+        }
+        catch (Exception exception) when (exception is not ToolFailureException)
+        {
+            throw new ToolFailureException(
+                "Unable to create the managed WSL sidecar package archive.",
+                "managed-wsl-package-creation",
+                "package-creation-failure",
+                innerException: exception);
+        }
         var archiveSha256 = GetFileSha256(archivePath);
         WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256, packageSource.Provenance);
         WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
@@ -586,7 +624,8 @@ internal static class Program
             ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--frozen-lockfile", "--ignore-scripts"],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "Bun dependency install failed inside the managed WSL build workspace.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-bun-install").ConfigureAwait(false);
         await InvokeManagedWslBuildWithTransientRetryAsync(
             wslPath,
             selectedDistro,
@@ -599,7 +638,8 @@ internal static class Program
             ["--exec", builtExecutable, "--version"],
             TimeSpan.FromSeconds(WslValidationTimeoutSeconds),
             "Unable to run the built managed WSL sidecar for version validation.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-build-verification").ConfigureAwait(false);
         if (!string.Equals(builtVersion, identity.Identity.DevVersion, StringComparison.Ordinal))
         {
             Fail($"The managed WSL sidecar build reported version '{builtVersion}', but the custom sidecar workflow requires '{identity.Identity.DevVersion}'.");
@@ -645,19 +685,24 @@ internal static class Program
                     arguments,
                     timeout,
                     "OpenCode managed WSL linux-x64 sidecar build failed.",
-                    redactDisplay: true).ConfigureAwait(false);
+                    redactDisplay: true,
+                    diagnosticStage: "managed-wsl-bun-build").ConfigureAwait(false);
                 return;
             }
             catch (ToolFailureException exception) when (IsTransientManagedWslBuildFailure(exception.Message) && attempt < ManagedWslBuildTransientRetryCount)
             {
                 firstTransientFailure ??= exception;
-                WriteStep($"OpenCode managed WSL sidecar build hit a transient package/network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
+                WriteStep($"OpenCode managed WSL sidecar build hit a transient package or network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
             }
             catch (ToolFailureException exception) when (firstTransientFailure is not null)
             {
                 throw new ToolFailureException(
-                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package/network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
-                    exception);
+                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package or network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
+                    exception.DiagnosticStage,
+                    exception.Category,
+                    exception.ExitCode,
+                    exception,
+                    firstTransientFailure.SensitiveValues.Concat(exception.SensitiveValues));
             }
         }
     }
@@ -740,24 +785,39 @@ internal static class Program
             }
             catch (ToolFailureException exception)
             {
-                Fail($"WSL checkout distro '{normalizedCheckoutDistro}' cannot be used for managed WSL sidecar auto-build. {exception.Message}");
+                throw new ToolFailureException(
+                    $"The WSL checkout distro cannot be used for managed WSL sidecar auto-build. {exception.Message}",
+                    exception.DiagnosticStage,
+                    exception.Category,
+                    exception.ExitCode,
+                    exception,
+                    exception.SensitiveValues.Append(normalizedCheckoutDistro));
             }
         }
 
+        ToolFailureException? finalValidationFailure = null;
         var defaultDistro = distros.SingleOrDefault(static distro => distro.IsDefault);
-        if (defaultDistro is not null
-            && await TryValidateManagedWslBuildDistroAsync(wslPath, defaultDistro.Name, distros).ConfigureAwait(false) is { } validDefaultDistro)
+        var defaultValidation = defaultDistro is null
+            ? new WslDistroValidation(null, null)
+            : await TryValidateManagedWslBuildDistroAsync(wslPath, defaultDistro.Name, distros).ConfigureAwait(false);
+        if (defaultValidation.DistroName is { } validDefaultDistro)
         {
             WriteStep($"Using default Ubuntu WSL distro for managed WSL build: {validDefaultDistro}");
             return validDefaultDistro;
         }
+        finalValidationFailure = defaultValidation.Failure;
 
         var installedUbuntu = new List<string>();
         foreach (var distro in distros.Where(static distro => IsUbuntuDistroName(distro.Name) && distro.Version == 2))
         {
-            if (await TryValidateManagedWslBuildDistroAsync(wslPath, distro.Name, distros).ConfigureAwait(false) is { } validDistro)
+            var validation = await TryValidateManagedWslBuildDistroAsync(wslPath, distro.Name, distros).ConfigureAwait(false);
+            if (validation.DistroName is { } validDistro)
             {
                 installedUbuntu.Add(validDistro);
+            }
+            else if (validation.Failure is not null)
+            {
+                finalValidationFailure = validation.Failure;
             }
         }
 
@@ -767,19 +827,33 @@ internal static class Program
             return installedUbuntu[0];
         }
 
-        Fail("Unable to select a managed WSL build distro. Provide --managed-wsl-build-distro <UbuntuName>, or configure one existing Ubuntu WSL 2 distro with a non-root default user. Debian/non-Ubuntu, WSL 1, root-default, and ambiguous multiple-Ubuntu selections are rejected.");
+        const string selectionFailure = "Unable to select a managed WSL build distro. Provide --managed-wsl-build-distro <UbuntuName>, or configure one existing Ubuntu WSL 2 distro with a non-root default user. Debian/non-Ubuntu, WSL 1, root-default, and ambiguous multiple-Ubuntu selections are rejected.";
+        if (finalValidationFailure is not null)
+        {
+            throw new ToolFailureException(
+                $"{selectionFailure} Final validation failure: {finalValidationFailure.Message}",
+                finalValidationFailure.DiagnosticStage,
+                finalValidationFailure.Category,
+                finalValidationFailure.ExitCode,
+                finalValidationFailure,
+                finalValidationFailure.SensitiveValues);
+        }
+
+        Fail(selectionFailure);
         return string.Empty;
     }
 
-    private static async Task<string?> TryValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros)
+    private static async Task<WslDistroValidation> TryValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros)
     {
         try
         {
-            return await ValidateManagedWslBuildDistroAsync(wslPath, distroName, distros, requireInstalled: false).ConfigureAwait(false);
+            return new WslDistroValidation(
+                await ValidateManagedWslBuildDistroAsync(wslPath, distroName, distros, requireInstalled: false).ConfigureAwait(false),
+                null);
         }
-        catch
+        catch (ToolFailureException exception)
         {
-            return null;
+            return new WslDistroValidation(null, exception);
         }
     }
 
@@ -869,7 +943,8 @@ internal static class Program
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
             $"Unable to resolve WSL-local cache home in distro '{distro}'.",
             redactDisplay: true,
-            trimOuterWhitespace: false).ConfigureAwait(false);
+            trimOuterWhitespace: false,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
         return await ValidateCanonicalWslLinuxPathAsync(wslPath, distro, cacheHome).ConfigureAwait(false);
     }
 
@@ -887,7 +962,8 @@ internal static class Program
             ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-path-proof", path],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
             "Unable to prove that the managed WSL build path is canonical and backed by a Linux filesystem.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
         var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != 2 || !string.Equals(lines[0], path, StringComparison.Ordinal) || !IsCanonicalAbsolutePosixPath(lines[0]))
         {
@@ -921,8 +997,9 @@ internal static class Program
             distro,
             ["--exec", "/bin/sh", "-lc", script],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
-            $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download/bootstrap Bun.",
-            redactDisplay: true).ConfigureAwait(false);
+            $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download or bootstrap Bun.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-bun-discovery").ConfigureAwait(false);
         var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var bunPath = lines.FirstOrDefault() ?? string.Empty;
         var actualBunVersion = lines.LastOrDefault() ?? string.Empty;
@@ -982,7 +1059,8 @@ internal static class Program
                 ["archive", "--format=tar", "--output", gitArchivePath, proof.ParentGitlink],
                 upstreamRoot,
                 "Unable to export exact parent-gitlink tracked upstream/opencode source for managed WSL sidecar auto-build.",
-                redactDisplay: true).ConfigureAwait(false);
+                redactDisplay: true,
+                diagnosticStage: "managed-wsl-archive-preparation").ConfigureAwait(false);
             if (!File.Exists(sourceArchivePath))
             {
                 Fail("Git archive did not produce the exact parent-gitlink tracked-source export for managed WSL sidecar auto-build.");
@@ -1308,7 +1386,8 @@ internal static class Program
             ["--exec", "wslpath", "-u", path],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
             $"Unable to map a Windows archive/cache path into managed WSL build distro '{distro}'.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
     }
 
     private static async Task PrepareWslBuildWorkspaceAsync(
@@ -1383,7 +1462,8 @@ internal static class Program
             arguments,
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
             "Unable to prepare WSL-local managed sidecar build workspace from tracked source.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-extraction-verification").ConfigureAwait(false);
     }
 
     private static void ValidatePosixRelativeProofPath(string relativePath)
@@ -1431,7 +1511,8 @@ internal static class Program
             ["--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-cache", builtExecutable, linuxCacheExecutable],
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
             "Unable to copy managed WSL built sidecar into the repo-local default Linux cache.",
-            redactDisplay: true).ConfigureAwait(false);
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-package-preparation").ConfigureAwait(false);
     }
 
     private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
@@ -2019,7 +2100,8 @@ internal static class Program
             Timeout: TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
             ClearEnvironment: git.WslDistroName is not null,
             RedirectStandardInput: git.WslDistroName is not null,
-            RedactDisplay: git.WslDistroName is not null);
+            RedactDisplay: git.WslDistroName is not null,
+            DiagnosticStage: "exact-object-preparation");
         var bytes = ExactGitObjectReaderForTesting is not null
             ? await ExactGitObjectReaderForTesting(request, relativePath).ConfigureAwait(false)
             : await RunBinaryProcessAsync(request, relativePath).ConfigureAwait(false);
@@ -2069,14 +2151,17 @@ internal static class Program
         }
         catch (Exception exception)
         {
-            throw new ToolFailureException(request.RedactDisplay
-                ? "Unable to read an exact selected Git object through managed WSL."
-                : $"Unable to read exact selected Git object for '{relativePath}'.", exception);
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Unable to read an exact selected Git object through managed WSL." : $"Unable to read exact selected Git object for '{relativePath}'.",
+                request.DiagnosticStage,
+                "process-start-failure",
+                innerException: exception,
+                sensitiveValues: request.GetSensitiveValues());
         }
 
         using var output = new MemoryStream();
         var outputTask = process.StandardOutput.BaseStream.CopyToAsync(output);
-        var errorTask = process.StandardError.ReadToEndAsync();
+        var errorTask = CaptureProcessOutputAsync(process.StandardError);
         using var cancellation = new CancellationTokenSource(request.Timeout ?? TimeSpan.FromSeconds(ToolProbeTimeoutSeconds));
         try
         {
@@ -2086,17 +2171,25 @@ internal static class Program
         catch (OperationCanceledException)
         {
             TryKillProcess(process);
-            throw new ToolFailureException(request.RedactDisplay
-                ? "Timed out reading an exact selected Git object through managed WSL."
-                : $"Timed out reading exact selected Git object for '{relativePath}'.");
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Timed out reading an exact selected Git object through managed WSL." : $"Timed out reading exact selected Git object for '{relativePath}'.",
+                request.DiagnosticStage,
+                "process-timeout",
+                sensitiveValues: request.GetSensitiveValues());
         }
 
         var error = await errorTask.ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
-            throw new ToolFailureException(request.RedactDisplay
-                ? $"Unable to read an exact selected Git object through managed WSL. Git exited with code {process.ExitCode}; output was redacted."
-                : $"Unable to read exact selected Git object for '{relativePath}'. Git exited with code {process.ExitCode}. {error.Trim()}");
+            var message = request.RedactDisplay
+                ? $"Unable to read an exact selected Git object through managed WSL. Child output (sanitized): {CreateSanitizedProcessFailureDetail(new ProcessResult(process.ExitCode, string.Empty, error.Text, StandardErrorTruncated: error.WasTruncated), request.GetSensitiveValues())}"
+                : $"Unable to read exact selected Git object for '{relativePath}'. {error.Text.Trim()}";
+            throw new ToolFailureException(
+                message,
+                request.DiagnosticStage,
+                "child-process-failure",
+                process.ExitCode,
+                sensitiveValues: request.GetSensitiveValues().Append(relativePath));
         }
 
         return output.ToArray();
@@ -3664,7 +3757,7 @@ internal static class Program
         {
             var wslPath = ResolveWslExecutablePath();
             var displayPath = $"{wslPath} --distribution {distroName} --exec git";
-            WriteStep($"Using WSL git for WSL checkout checks: {distroName}:{linuxRepoRoot}");
+            WriteStep("Using WSL git for WSL checkout checks.");
             return new GitTool(wslPath, displayPath, distroName, Path.GetFullPath(repoRoot), linuxRepoRoot);
         }
 
@@ -3737,12 +3830,14 @@ internal static class Program
         TimeSpan? timeout = null,
         bool clearEnvironment = false,
         bool redirectStandardInput = false,
-        bool redactDisplay = false)
+        bool redactDisplay = false,
+        string diagnosticStage = "child-process")
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: !redactDisplay, timeout, clearEnvironment, redirectStandardInput, redactDisplay).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput, redactDisplay, diagnosticStage);
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            FailTool(failureMessage, filePath, arguments, workingDirectory, result, redactDisplay);
+            FailTool(failureMessage, request, result);
         }
     }
 
@@ -3756,12 +3851,14 @@ internal static class Program
         bool clearEnvironment = false,
         bool redirectStandardInput = false,
         bool redactDisplay = false,
-        bool trimOuterWhitespace = true)
+        bool trimOuterWhitespace = true,
+        string diagnosticStage = "child-process")
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput, redactDisplay).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput, redactDisplay, diagnosticStage);
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            FailTool(failureMessage, filePath, arguments, workingDirectory, result, redactDisplay);
+            FailTool(failureMessage, request, result);
         }
 
         return trimOuterWhitespace
@@ -3777,7 +3874,8 @@ internal static class Program
         bool clearEnvironment = false,
         bool redirectStandardInput = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout: null, clearEnvironment: clearEnvironment, redirectStandardInput: redirectStandardInput, redactDisplay: false).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout: null, clearEnvironment, redirectStandardInput, redactDisplay: clearEnvironment, diagnosticStage: "child-process-probe");
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         return result.ExitCode == 0 ? result.CombinedOutput.Trim() : null;
     }
 
@@ -3787,10 +3885,11 @@ internal static class Program
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         string failureMessage,
-        bool redactDisplay = false)
+        bool redactDisplay = false,
+        string diagnosticStage = "managed-wsl-process")
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: redactDisplay);
+        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeWslTextAsync(
@@ -3800,10 +3899,11 @@ internal static class Program
         TimeSpan timeout,
         string failureMessage,
         bool redactDisplay = false,
-        bool trimOuterWhitespace = true)
+        bool trimOuterWhitespace = true,
+        string diagnosticStage = "managed-wsl-process")
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: redactDisplay, trimOuterWhitespace: trimOuterWhitespace);
+        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, trimOuterWhitespace: trimOuterWhitespace, diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeWslHostTextAsync(
@@ -3812,7 +3912,7 @@ internal static class Program
         TimeSpan timeout,
         string failureMessage)
     {
-        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true);
+        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, diagnosticStage: "managed-wsl-distro-discovery");
     }
 
     private static ToolInvocation CreateWslInvocation(string wslPath, string distro, IReadOnlyList<string> arguments)
@@ -3847,7 +3947,8 @@ internal static class Program
         IReadOnlyList<string> arguments,
         string workingDirectory,
         string failureMessage = "Git command failed.",
-        bool redactDisplay = false)
+        bool redactDisplay = false,
+        string diagnosticStage = "git-process")
     {
         var invocation = CreateGitInvocation(git, arguments, workingDirectory);
         return InvokeToolAsync(
@@ -3859,7 +3960,8 @@ internal static class Program
             timeout: null,
             clearEnvironment: git.WslDistroName is not null,
             redirectStandardInput: git.WslDistroName is not null,
-            redactDisplay: redactDisplay);
+            redactDisplay: redactDisplay || git.WslDistroName is not null,
+            diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeGitTextAsync(
@@ -3876,7 +3978,9 @@ internal static class Program
             failureMessage,
             GetWslGitHostEnvironment(git),
             clearEnvironment: git.WslDistroName is not null,
-            redirectStandardInput: git.WslDistroName is not null);
+            redirectStandardInput: git.WslDistroName is not null,
+            redactDisplay: git.WslDistroName is not null,
+            diagnosticStage: git.WslDistroName is null ? "git-process" : "wsl-git-process");
     }
 
     private static async Task<string?> TryInvokeGitTextAsync(
@@ -3987,7 +4091,7 @@ internal static class Program
         return Path.GetTempPath();
     }
 
-    private static async Task<ProcessResult> RunProcessAsync(
+    private static ProcessRequest CreateProcessRequest(
         string filePath,
         IReadOnlyList<string> arguments,
         string workingDirectory,
@@ -3996,9 +4100,22 @@ internal static class Program
         TimeSpan? timeout,
         bool clearEnvironment,
         bool redirectStandardInput,
-        bool redactDisplay)
+        bool redactDisplay,
+        string diagnosticStage) =>
+        new(
+            filePath,
+            arguments.ToArray(),
+            workingDirectory,
+            environment is null ? null : new Dictionary<string, string>(environment),
+            streamOutput,
+            timeout,
+            clearEnvironment,
+            redirectStandardInput,
+            redactDisplay,
+            diagnosticStage);
+
+    private static async Task<ProcessResult> RunProcessAsync(ProcessRequest request)
     {
-        var request = new ProcessRequest(filePath, arguments.ToArray(), workingDirectory, environment is null ? null : new Dictionary<string, string>(environment), streamOutput, timeout, clearEnvironment, redirectStandardInput, redactDisplay);
         if (ProcessRunnerForTesting is not null)
         {
             return await ProcessRunnerForTesting(request).ConfigureAwait(false);
@@ -4006,28 +4123,28 @@ internal static class Program
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = filePath,
-            WorkingDirectory = workingDirectory,
+            FileName = request.FilePath,
+            WorkingDirectory = request.WorkingDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = redirectStandardInput,
+            RedirectStandardInput = request.RedirectStandardInput,
             CreateNoWindow = true,
         };
 
-        foreach (var argument in arguments)
+        foreach (var argument in request.Arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        if (clearEnvironment)
+        if (request.ClearEnvironment)
         {
             startInfo.Environment.Clear();
         }
 
-        if (environment is not null)
+        if (request.Environment is not null)
         {
-            foreach (var pair in environment)
+            foreach (var pair in request.Environment)
             {
                 startInfo.Environment[pair.Key] = pair.Value;
             }
@@ -4037,21 +4154,24 @@ internal static class Program
         try
         {
             process.Start();
-            if (redirectStandardInput)
+            if (request.RedirectStandardInput)
             {
                 process.StandardInput.Close();
             }
         }
         catch (Exception exception)
         {
-            throw new ToolFailureException(redactDisplay
-                ? "Unable to start sensitive managed WSL command."
-                : $"Unable to start command: {FormatCommand(filePath, arguments)}", exception);
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Unable to start the redacted child process." : $"Unable to start command: {FormatCommand(request.FilePath, request.Arguments)}",
+                request.DiagnosticStage,
+                "process-start-failure",
+                innerException: exception,
+                sensitiveValues: request.GetSensitiveValues());
         }
 
-        var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, streamOutput ? Console.Out : null);
-        var stderrTask = CaptureProcessOutputAsync(process.StandardError, streamOutput ? Console.Error : null);
-        using var cancellation = timeout is null ? null : new CancellationTokenSource(timeout.Value);
+        var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, request.StreamOutput ? Console.Out : null);
+        var stderrTask = CaptureProcessOutputAsync(process.StandardError, request.StreamOutput ? Console.Error : null);
+        using var cancellation = request.Timeout is null ? null : new CancellationTokenSource(request.Timeout.Value);
         try
         {
             await process.WaitForExitAsync(cancellation?.Token ?? CancellationToken.None).ConfigureAwait(false);
@@ -4059,30 +4179,44 @@ internal static class Program
         catch (OperationCanceledException)
         {
             TryKillProcess(process);
-            throw new ToolFailureException(redactDisplay
-                ? $"Timed out after {timeout} waiting for sensitive managed WSL command."
-                : $"Timed out after {timeout} waiting for command: {FormatCommand(filePath, arguments)}");
+            throw new ToolFailureException(
+                request.RedactDisplay ? $"Timed out after {request.Timeout} waiting for the redacted child process." : $"Timed out after {request.Timeout} waiting for command: {FormatCommand(request.FilePath, request.Arguments)}",
+                request.DiagnosticStage,
+                "process-timeout",
+                sensitiveValues: request.GetSensitiveValues());
         }
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
-        return new ProcessResult(process.ExitCode, stdout, stderr);
+        return BoundProcessResult(process.ExitCode, stdout, stderr);
     }
 
-    private static async Task<string> CaptureProcessOutputAsync(StreamReader reader, TextWriter? streamTo)
+    internal static async Task<CapturedProcessOutput> CaptureProcessOutputAsync(TextReader reader, TextWriter? streamTo = null)
     {
         var builder = new StringBuilder();
-        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        var wasTruncated = false;
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
         {
             if (streamTo is not null)
             {
-                await streamTo.WriteLineAsync(line).ConfigureAwait(false);
+                await streamTo.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
             }
 
-            AppendLimited(builder, line);
-            AppendLimited(builder, Environment.NewLine);
+            if (!AppendLimited(builder, buffer.AsSpan(0, read), CapturedProcessStreamOutputLimit))
+            {
+                wasTruncated = true;
+            }
         }
 
-        return builder.ToString();
+        if (wasTruncated)
+        {
+            var retainedLength = Math.Max(0, CapturedProcessStreamOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length);
+            builder.Length = Math.Min(builder.Length, retainedLength);
+            builder.Append(Environment.NewLine).Append(TruncatedOutputMarker);
+        }
+
+        return new CapturedProcessOutput(builder.ToString(), wasTruncated);
     }
 
     private static void TryKillProcess(Process process)
@@ -4099,38 +4233,360 @@ internal static class Program
         }
     }
 
-    private static void AppendLimited(StringBuilder builder, string value)
+    private static bool AppendLimited(StringBuilder builder, ReadOnlySpan<char> value, int limit)
     {
-        if (builder.Length >= CapturedProcessOutputLimit)
+        if (builder.Length >= limit)
         {
-            return;
+            return false;
         }
 
-        var remaining = CapturedProcessOutputLimit - builder.Length;
-        builder.Append(value.AsSpan(0, Math.Min(value.Length, remaining)));
+        var remaining = limit - builder.Length;
+        builder.Append(value[..Math.Min(value.Length, remaining)]);
+        return value.Length <= remaining;
+    }
+
+    private static ProcessResult BoundProcessResult(int exitCode, CapturedProcessOutput stdout, CapturedProcessOutput stderr)
+    {
+        var stdoutText = stdout.Text;
+        var stderrText = stderr.Text;
+        var stdoutTruncated = stdout.WasTruncated;
+        var stderrTruncated = stderr.WasTruncated;
+        var totalLength = stdoutText.Length + stderrText.Length;
+        if (totalLength > CapturedProcessTotalOutputLimit)
+        {
+            var stderrBudget = Math.Min(stderrText.Length, CapturedProcessTotalOutputLimit / 2);
+            var stdoutBudget = CapturedProcessTotalOutputLimit - stderrBudget;
+            stdoutTruncated |= stdoutText.Length > stdoutBudget;
+            stderrTruncated |= stderrText.Length > stderrBudget;
+            stdoutText = TruncateCapturedText(stdoutText, stdoutBudget);
+            stderrText = TruncateCapturedText(stderrText, stderrBudget);
+        }
+
+        return new ProcessResult(exitCode, stdoutText, stderrText, stdoutTruncated, stderrTruncated);
+    }
+
+    private static string TruncateCapturedText(string text, int limit)
+    {
+        if (text.Length <= limit)
+        {
+            return text;
+        }
+
+        var retainedLength = Math.Max(0, limit - TruncatedOutputMarker.Length - Environment.NewLine.Length);
+        return string.Concat(text.AsSpan(0, retainedLength), Environment.NewLine, TruncatedOutputMarker);
     }
 
     private static void FailTool(
         string failureMessage,
-        string filePath,
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
-        ProcessResult result,
-        bool redactDisplay)
+        ProcessRequest request,
+        ProcessResult result)
     {
-        if (redactDisplay)
+        if (request.RedactDisplay)
         {
             var transient = IsTransientManagedWslBuildFailure(result.CombinedOutput)
-                ? " Classified as a transient package/network failure."
+                ? " Classified as a transient package or network failure."
                 : string.Empty;
-            Fail($"{failureMessage} Exit code: {result.ExitCode}. Sensitive managed WSL command and output were redacted.{transient}");
-            return;
+            throw new ToolFailureException(
+                $"{failureMessage} Child output (sanitized): {CreateSanitizedProcessFailureDetail(result, request.GetSensitiveValues())}{transient}",
+                request.DiagnosticStage,
+                "child-process-failure",
+                result.ExitCode,
+                sensitiveValues: request.GetSensitiveValues());
         }
 
-        var hint = string.Equals(Path.GetFileNameWithoutExtension(filePath), "git", StringComparison.OrdinalIgnoreCase)
-            ? GetGitFailureHint(result.CombinedOutput, workingDirectory)
+        var hint = string.Equals(Path.GetFileNameWithoutExtension(request.FilePath), "git", StringComparison.OrdinalIgnoreCase)
+            ? GetGitFailureHint(result.CombinedOutput, request.WorkingDirectory)
             : string.Empty;
-        Fail($"{failureMessage} Exit code: {result.ExitCode}. Command: {FormatCommand(filePath, arguments)}. Output: {result.CombinedOutput.Trim()}{hint}");
+        throw new ToolFailureException(
+            $"{failureMessage} Command: {FormatCommand(request.FilePath, request.Arguments)}. Output: {result.CombinedOutput.Trim()}{hint}",
+            request.DiagnosticStage,
+            "child-process-failure",
+            result.ExitCode,
+            sensitiveValues: request.GetSensitiveValues());
+    }
+
+    internal static string CreateSanitizedProcessFailureDetail(ProcessResult result, IEnumerable<string>? sensitiveValues = null)
+    {
+        var stderrLines = SplitDiagnosticLines(result.StandardError, out var stderrInputTruncated);
+        var stdoutLines = SplitDiagnosticLines(result.StandardOutput, out var stdoutInputTruncated);
+        var candidates = stderrLines.Where(IsLikelyErrorLine)
+            .Concat(stdoutLines.Where(IsLikelyErrorLine))
+            .Concat(stderrLines.Where(static line => !IsLikelyErrorLine(line)))
+            .Concat(stdoutLines.Where(static line => !IsLikelyErrorLine(line)));
+        var wasTruncated = result.StandardErrorTruncated
+            || result.StandardOutputTruncated
+            || stderrInputTruncated
+            || stdoutInputTruncated;
+        var safeLines = new List<string>();
+        foreach (var candidate in candidates)
+        {
+            var line = SanitizeDiagnosticLine(candidate, sensitiveValues, out var lineWasTruncated);
+            wasTruncated |= lineWasTruncated;
+            if (HasUsefulDiagnosticText(line) && !safeLines.Contains(line, StringComparer.Ordinal))
+            {
+                safeLines.Add(line);
+            }
+        }
+
+        if (safeLines.Count == 0)
+        {
+            return $"Child process failed with exit code {result.ExitCode}; output contained no safely reportable text."
+                + (wasTruncated ? $"{Environment.NewLine}{TruncatedOutputMarker}" : string.Empty);
+        }
+
+        var builder = new StringBuilder();
+        foreach (var line in safeLines)
+        {
+            var separatorLength = builder.Length == 0 ? 0 : Environment.NewLine.Length;
+            if (builder.Length + separatorLength + line.Length > DiagnosticProcessOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length)
+            {
+                wasTruncated = true;
+                break;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.AppendLine();
+            }
+            builder.Append(line);
+        }
+
+        if (wasTruncated)
+        {
+            builder.AppendLine().Append(TruncatedOutputMarker);
+        }
+
+        return builder.ToString();
+    }
+
+    private static string[] SplitDiagnosticLines(string output, out bool wasTruncated)
+    {
+        const int diagnosticInputLimit = CapturedProcessTotalOutputLimit;
+        wasTruncated = output.Length > diagnosticInputLimit;
+        var bounded = wasTruncated ? output[..diagnosticInputLimit] : output;
+        return bounded.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static bool IsLikelyErrorLine(string line) =>
+        Regex.IsMatch(line, @"\b(error|fail(?:ed|ure)?|fatal|invalid|missing|not found|denied|timeout|unable|exception)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string SanitizeDiagnosticLine(string line, IEnumerable<string>? sensitiveValues, out bool wasTruncated)
+    {
+        wasTruncated = false;
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return string.Empty;
+        }
+
+        var sanitized = new string(line.Select(static character => char.IsControl(character) && character != '\t' ? ' ' : character).ToArray());
+        if (sanitized.Contains(TruncatedOutputMarker, StringComparison.Ordinal))
+        {
+            wasTruncated = true;
+            sanitized = sanitized.Replace(TruncatedOutputMarker, string.Empty, StringComparison.Ordinal);
+        }
+
+        if (sensitiveValues is not null)
+        {
+            foreach (var value in sensitiveValues.Where(static value => !string.IsNullOrWhiteSpace(value) && value.Length >= 3).Distinct(StringComparer.Ordinal).OrderByDescending(static value => value.Length))
+            {
+                sanitized = sanitized.Replace(value, "<sensitive>", StringComparison.Ordinal);
+            }
+        }
+
+        var diagnosticCodes = new List<string>();
+        sanitized = Regex.Replace(
+            sanitized,
+            @"\[(?:ERR|E|WSL_E)_[A-Z0-9_]{2,60}\]|\bWsl/Service/WSL_E_[A-Z0-9_]{2,60}\b",
+            match => ProtectDiagnosticCode(diagnosticCodes, match.Value),
+            RegexOptions.CultureInvariant);
+        sanitized = RedactJsonBodies(sanitized);
+        sanitized = Regex.Replace(sanitized, """(?i)\b(?:https?|ssh|git)://[^\s"']+|\bgit@[^\s:]+:[^\s"']+|\bgithub:[^\s"']+""", "<url>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """(?:"|')(?:(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/]|\.{1,2}[\\/]))[^"']+(?:"|')""", "<path>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """(?<![A-Za-z0-9])(?:"|')?(?:(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/]|\.{1,2}[\\/])[^\s"']+|[A-Za-z0-9_.-]+[\\/](?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+)(?:"|')?""", "<path>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\bauthorization\s*:\s*[A-Za-z][A-Za-z0-9._~-]*\s+[^\s,;]+", "<credential>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)(?<!<)\b(?:password|passwd|token|secret|credential|authorization|cookie|api[-_]?key|bearer|basic)\b\s*[:=]?\s*[^\s,;]+", "<credential>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\b(?:sha1|sha256|sha384|sha512)[-:=][A-Za-z0-9+/=_-]+", "<integrity>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\b(?:[0-9a-f]{32,}|[A-Za-z0-9+/]{40,}={0,2})\b", "<hash>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"\b(?=[A-Z0-9_]{16,}\b)(?=[A-Z0-9_]*[_0-9])[A-Z][A-Z0-9_]+\b", "<token>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """\b[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)""", "<environment>", RegexOptions.CultureInvariant);
+        for (var index = 0; index < diagnosticCodes.Count; index++)
+        {
+            sanitized = sanitized.Replace($"\uE000{index}\uE001", diagnosticCodes[index], StringComparison.Ordinal);
+        }
+
+        var trimmed = Regex.Replace(sanitized, @"[ \t]+", " ", RegexOptions.CultureInvariant).Trim();
+        if (trimmed.Length <= DiagnosticProcessLineLimit)
+        {
+            return trimmed;
+        }
+
+        wasTruncated = true;
+        return trimmed[..DiagnosticProcessLineLimit];
+    }
+
+    private static string ProtectDiagnosticCode(List<string> diagnosticCodes, string value)
+    {
+        var placeholder = $"\uE000{diagnosticCodes.Count}\uE001";
+        diagnosticCodes.Add(value);
+        return placeholder;
+    }
+
+    private static string RedactJsonBodies(string text)
+    {
+        if (TryParseJson(text.Trim()))
+        {
+            return "<json>";
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (text[index] is not ('{' or '[') || !TryFindJsonContainerEnd(text, index, out var end))
+            {
+                builder.Append(text[index]);
+                continue;
+            }
+
+            var candidate = text[index..(end + 1)];
+            if (!TryParseJson(candidate))
+            {
+                builder.Append(text[index]);
+                continue;
+            }
+
+            builder.Append("<json>");
+            index = end;
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool TryParseJson(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var _ = JsonDocument.Parse(value);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryFindJsonContainerEnd(string text, int start, out int end)
+    {
+        var stack = new Stack<char>();
+        var inString = false;
+        var escaped = false;
+        for (var index = start; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (character == '\\')
+                {
+                    escaped = true;
+                }
+                else if (character == '"')
+                {
+                    inString = false;
+                }
+                continue;
+            }
+
+            if (character == '"')
+            {
+                inString = true;
+            }
+            else if (character is '{' or '[')
+            {
+                stack.Push(character);
+            }
+            else if (character is '}' or ']')
+            {
+                if (stack.Count == 0)
+                {
+                    break;
+                }
+
+                var opening = stack.Pop();
+                if ((opening == '{' && character != '}') || (opening == '[' && character != ']'))
+                {
+                    break;
+                }
+
+                if (stack.Count == 0)
+                {
+                    end = index;
+                    return true;
+                }
+            }
+        }
+
+        end = -1;
+        return false;
+    }
+
+    private static bool HasUsefulDiagnosticText(string line)
+    {
+        var withoutPlaceholders = Regex.Replace(line, @"<[^>]+>", string.Empty, RegexOptions.CultureInvariant);
+        return withoutPlaceholders.Any(char.IsLetterOrDigit);
+    }
+
+    private static string SanitizeDiagnosticText(string text, IEnumerable<string>? sensitiveValues = null)
+    {
+        const int sourceLimit = 16 * 1024;
+        var truncated = text.Length > sourceLimit || text.Contains(TruncatedOutputMarker, StringComparison.Ordinal);
+        var bounded = text.Length > sourceLimit ? text[..sourceLimit] : text;
+        var lines = new List<string>();
+        foreach (var sourceLine in bounded.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var line = SanitizeDiagnosticLine(sourceLine, sensitiveValues, out var lineWasTruncated);
+            truncated |= lineWasTruncated;
+            if (HasUsefulDiagnosticText(line))
+            {
+                lines.Add(line);
+            }
+        }
+
+        if (lines.Count == 0)
+        {
+            return "Failure details contained no safely reportable text."
+                + (truncated ? $"{Environment.NewLine}{TruncatedOutputMarker}" : string.Empty);
+        }
+
+        var builder = new StringBuilder();
+        foreach (var line in lines)
+        {
+            var separatorLength = builder.Length == 0 ? 0 : Environment.NewLine.Length;
+            if (builder.Length + separatorLength + line.Length > DiagnosticProcessOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length)
+            {
+                truncated = true;
+                break;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.AppendLine();
+            }
+            builder.Append(line);
+        }
+
+        if (truncated)
+        {
+            builder.AppendLine().Append(TruncatedOutputMarker);
+        }
+        return builder.ToString();
     }
 
     private static string GetGitFailureHint(string output, string workingDirectory)
@@ -4229,7 +4685,7 @@ internal static class Program
 
     private static void WriteStep(string message)
     {
-        Console.WriteLine($"[OpenCode dev sidecar] {message}");
+        Console.WriteLine($"[OpenCode dev sidecar] {SanitizeDiagnosticText(message)}");
     }
 
     private static void Fail(string message)
@@ -4560,6 +5016,8 @@ internal sealed record WindowsBuildWorkspacePaths(
 
 internal sealed record WslDistroInfo(string Name, bool IsDefault, int Version);
 
+internal sealed record WslDistroValidation(string? DistroName, ToolFailureException? Failure);
+
 internal sealed record GitTool(
     string FilePath,
     string DisplayPath,
@@ -4622,22 +5080,72 @@ internal sealed record ProcessRequest(
     TimeSpan? Timeout,
     bool ClearEnvironment,
     bool RedirectStandardInput,
-    bool RedactDisplay);
+    bool RedactDisplay,
+    string DiagnosticStage)
+{
+    internal IReadOnlyList<string> GetSensitiveValues()
+    {
+        var invocationValues = RedactDisplay
+            ? Arguments.Concat([FilePath, WorkingDirectory])
+            : [];
+        return invocationValues
+            .Concat(Environment?.Values ?? [])
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+}
 
-internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
+internal sealed record ProcessResult(
+    int ExitCode,
+    string StandardOutput,
+    string StandardError,
+    bool StandardOutputTruncated = false,
+    bool StandardErrorTruncated = false)
 {
     public string CombinedOutput => string.Concat(StandardOutput, StandardError);
 }
 
+internal sealed record CapturedProcessOutput(string Text, bool WasTruncated);
+
 internal sealed class ToolFailureException : Exception
 {
+    public string DiagnosticStage { get; }
+    public string Category { get; }
+    public int? ExitCode { get; }
+    public IReadOnlyList<string> SensitiveValues { get; }
+
     public ToolFailureException(string message)
         : base(message)
     {
+        DiagnosticStage = "sidecar-ensure";
+        Category = "tool-failure";
+        SensitiveValues = [];
     }
 
     public ToolFailureException(string message, Exception innerException)
         : base(message, innerException)
     {
+        DiagnosticStage = "sidecar-ensure";
+        Category = "tool-failure";
+        SensitiveValues = innerException is ToolFailureException failure ? failure.SensitiveValues : [];
+    }
+
+    public ToolFailureException(
+        string message,
+        string diagnosticStage,
+        string category,
+        int? exitCode = null,
+        Exception? innerException = null,
+        IEnumerable<string>? sensitiveValues = null)
+        : base(message, innerException)
+    {
+        DiagnosticStage = diagnosticStage;
+        Category = category;
+        ExitCode = exitCode;
+        SensitiveValues = (sensitiveValues ?? (innerException as ToolFailureException)?.SensitiveValues ?? [])
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
     }
 }

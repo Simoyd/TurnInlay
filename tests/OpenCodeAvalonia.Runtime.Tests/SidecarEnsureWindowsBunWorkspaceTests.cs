@@ -74,9 +74,12 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         var message = error.ToString();
         Assert.Equal(2, retryRunner.InstallCommandCount);
         Assert.Equal(2, retryRunner.BuildCommandCount);
-        Assert.Contains("Bun install/build failed after refreshing reused Windows-local Bun build workspace", message, StringComparison.Ordinal);
+        Assert.Contains("Bun install or build failed after refreshing the reused Windows-local Bun build workspace", message, StringComparison.Ordinal);
         Assert.Contains("The refresh was attempted once", message, StringComparison.Ordinal);
-        Assert.Contains("vite", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Error: <path> was not found", message, StringComparison.Ordinal);
+        Assert.Contains("stage=child-process", message, StringComparison.Ordinal);
+        Assert.Contains("category=child-process-failure", message, StringComparison.Ordinal);
+        Assert.Contains("exitCode=1", message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -103,7 +106,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         Assert.Equal(1, runner.InstallCommandCount);
         Assert.Equal(1, runner.BuildCommandCount);
-        Assert.DoesNotContain("after refreshing reused Windows-local Bun build workspace", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("after refreshing the reused Windows-local Bun build workspace", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -126,6 +129,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         Assert.Equal(1, runner.InstallCommandCount);
         Assert.Equal(0, runner.InvalidInstallWorkspaceCount);
         Assert.True(runner.ArchiveObserved);
+        Assert.All(runner.Requests.Where(static request => request.ClearEnvironment), static request => Assert.True(request.RedactDisplay));
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, runner.ArchiveObject);
         Assert.True(runner.MaterializedFileLinkObserved);
         Assert.True(runner.MaterializedDirectoryLinkObserved);
@@ -135,6 +139,38 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
             Assert.DoesNotContain("HEAD", request.Arguments);
         });
         Assert.Equal(before, repo.SnapshotSelectedCheckout());
+    }
+
+    [Fact]
+    public async Task WslGitFailureUsesUniversalSafeBoundaryWithoutCommandOrPathDisclosure()
+    {
+        const string sentinel = "PRIVATE_WSL_GIT_SENTINEL";
+        using var repo = FakeSidecarEnsureRepo.Create(root);
+        using var environment = TestEnvironment.Create(root);
+        var runner = new RecordingSidecarEnsureProcessRunner(repo)
+        {
+            FailWslGitOutput = $"[ERROR] EACCES git failed at /home/{sentinel}/repo",
+        };
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        InstallProgramTestHooks(runner, environment.TempRoot, useWslCheckout: true);
+        try
+        {
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(["--target-dir", Path.Combine(root, "app"), "--repo-root", repo.Root]));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            ResetProgramTestHooks();
+        }
+
+        Assert.Contains("stage=wsl-git-process", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("category=child-process-failure", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("exitCode=41", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[ERROR] EACCES <sensitive> failed at <path>", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinel, error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("--distribution", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -903,7 +939,11 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         public string? ArchiveObject { get; private set; }
 
+        public string? FailWslGitOutput { get; init; }
+
         public List<ProcessRequest> ExactObjectRequests { get; } = [];
+
+        public List<ProcessRequest> Requests { get; } = [];
 
         public bool MaterializedFileLinkObserved { get; private set; }
 
@@ -915,6 +955,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         public Task<ProcessResult> RunAsync(ProcessRequest request)
         {
+            Requests.Add(request);
             if (!buildFailureCounterInitialized)
             {
                 buildFailuresRemaining = BuildFailuresBeforeSuccess;
@@ -1023,6 +1064,11 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         private ProcessResult HandleWslGit(ProcessRequest request)
         {
+            if (FailWslGitOutput is not null)
+            {
+                return new ProcessResult(41, string.Empty, FailWslGitOutput);
+            }
+
             var gitIndex = request.Arguments.ToList().IndexOf("git");
             var arguments = request.Arguments.Skip(gitIndex + 1).ToArray();
             if (arguments.SequenceEqual(["rev-parse", "--show-toplevel"], StringComparer.Ordinal))
