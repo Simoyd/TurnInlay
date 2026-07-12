@@ -36,6 +36,8 @@ dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots -
 
 The runner initializes Avalonia.Headless with Skia rendering and writes artifacts under `.ui-snapshots/run-local/` by default.
 
+Snapshots compile and render the current source checkout, so they prove candidate AXAML shape but not the provenance of a separately staged Windows launcher executable. When operator live UI disagrees with an accepted snapshot, treat the live mismatch as failed evidence, verify the launcher's checkout-scoped artifact root/identity, and rerun the exact operator route; do not dismiss it as a visual-only discrepancy.
+
 ## Outputs
 
 Each run writes:

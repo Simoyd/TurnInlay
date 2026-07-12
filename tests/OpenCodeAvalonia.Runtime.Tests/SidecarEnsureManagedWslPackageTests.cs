@@ -1691,6 +1691,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
         Assert.Contains("dotnet publish \"tools\\OpenCodeAvalonia.OpenCodeLauncher\\OpenCodeAvalonia.OpenCodeLauncher.csproj\"", runScript, StringComparison.Ordinal);
         Assert.Contains("--artifacts-path \"%ARTIFACT_ROOT%\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", runScript, StringComparison.Ordinal);
+        Assert.Contains("-RepoSourceRoot \"%~dp0.\" -Route run-windows -Ensure", runScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("set \"ARTIFACT_ROOT=%ARTIFACT_BASE%\\OpenCodeAvalonia\\dotnet-artifacts\\run-windows\"", runScript, StringComparison.Ordinal);
         Assert.Contains("diagnostics\\%DIAGNOSTIC_TIMESTAMP%", runScript, StringComparison.Ordinal);
         Assert.Contains("set \"DIAGNOSTIC_TIMESTAMP=\"", runScript, StringComparison.Ordinal);
         Assert.Contains("set \"DIAGNOSTIC_TIMESTAMP=timestamp-unavailable-%RANDOM%-%RANDOM%-%RANDOM%-%RANDOM%\"", runScript, StringComparison.Ordinal);
@@ -1776,6 +1779,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd"));
         Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar=true", debugScript, StringComparison.Ordinal);
         Assert.Contains("--include-managed-wsl-package", debugScript, StringComparison.Ordinal);
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", debugScript, StringComparison.Ordinal);
+        Assert.Contains("-RepoSourceRoot \"%~dp0.\" -Route debug-windows -Ensure", debugScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("set \"ARTIFACT_ROOT=%ARTIFACT_BASE%\\OpenCodeAvalonia\\dotnet-artifacts\\debug-windows\"", debugScript, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", debugScript, StringComparison.Ordinal);
         Assert.Contains("must be Ubuntu or Ubuntu-*", debugScript, StringComparison.Ordinal);
         Assert.Contains("powershell -NoProfile", debugScript, StringComparison.Ordinal);
@@ -1805,6 +1811,48 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public void WindowsDevArtifactRootsAreCheckoutScopedAndSharedByConsumers()
+    {
+        var repoRoot = ResolveRepoRoot();
+        var resolver = File.ReadAllText(Path.Combine(repoRoot, "scripts", "resolve-windows-dev-artifact-root.ps1"));
+        var runScript = File.ReadAllText(Path.Combine(repoRoot, "run-windows.cmd"));
+        var debugScript = File.ReadAllText(Path.Combine(repoRoot, "debug-windows.cmd"));
+        var devWindows = File.ReadAllText(Path.Combine(repoRoot, "opencode-dev-windows.cmd"));
+        var devWsl = File.ReadAllText(Path.Combine(repoRoot, "opencode-dev-wsl.cmd"));
+        var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-opencode-dev.ps1"));
+
+        Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", resolver, StringComparison.Ordinal);
+        Assert.Contains("$checkoutIdentity = $resolvedRepoRoot.Replace('/', '\\').ToUpperInvariant()", resolver, StringComparison.Ordinal);
+        Assert.Contains("$sha256.ComputeHash($identityBytes)", resolver, StringComparison.Ordinal);
+        Assert.Contains("ToString($identityHash, 0, 8)", resolver, StringComparison.Ordinal);
+        Assert.Contains("dotnet-artifacts/$checkoutKey/$Route", resolver, StringComparison.Ordinal);
+        Assert.Contains(".checkout-root", resolver, StringComparison.Ordinal);
+        Assert.Contains("[System.IO.FileMode]::CreateNew", resolver, StringComparison.Ordinal);
+        Assert.Contains("[System.StringComparison]::OrdinalIgnoreCase", resolver, StringComparison.Ordinal);
+        Assert.Contains("Refusing to reuse", resolver, StringComparison.Ordinal);
+        Assert.Contains("$env:TEMP", resolver, StringComparison.Ordinal);
+        Assert.Contains("$env:TMP", resolver, StringComparison.Ordinal);
+        Assert.Contains("$env:USERPROFILE", resolver, StringComparison.Ordinal);
+
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", runScript, StringComparison.Ordinal);
+        Assert.Contains("-Route run-windows -Ensure", runScript, StringComparison.Ordinal);
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", debugScript, StringComparison.Ordinal);
+        Assert.Contains("-Route debug-windows -Ensure", debugScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet-artifacts\\run-windows", runScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("dotnet-artifacts\\debug-windows", debugScript, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var wrapper in new[] { devWindows, devWsl })
+        {
+            Assert.Contains("-RepoSourceRoot \"%~dp0.\"", wrapper, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("[Parameter(Mandatory = $true)]\n    [string]$RepoSourceRoot", devScript, StringComparison.Ordinal);
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", devScript, StringComparison.Ordinal);
+        Assert.Contains("-RepoSourceRoot $RepoSourceRoot -Route \"run-windows\" -Ensure", devScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvalonia/dotnet-artifacts/run-windows", devScript, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WindowsLaunchersPreserveLiteralBangArgumentsAndSignedNonzeroExitCodesByStructure()
     {
         foreach (var fileName in new[] { "run-windows.cmd", "debug-windows.cmd" })
@@ -1813,7 +1861,6 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
             Assert.Contains("setlocal EnableExtensions DisableDelayedExpansion", source, StringComparison.Ordinal);
             Assert.DoesNotContain("EnableDelayedExpansion", source, StringComparison.Ordinal);
-            Assert.Contains("%TEMP%", source, StringComparison.Ordinal);
             Assert.Contains("%USERPROFILE%", source, StringComparison.Ordinal);
             Assert.Contains("pushd \"%~dp0\"", source, StringComparison.Ordinal);
             Assert.Contains("%*", source, StringComparison.Ordinal);
@@ -2042,7 +2089,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("resolve-managed-wsl", devScript, StringComparison.Ordinal);
         Assert.Contains("run-windows.cmd", devScript, StringComparison.Ordinal);
         Assert.Contains("source-dev", devScript, StringComparison.Ordinal);
-        Assert.Contains("OpenCodeAvalonia/dotnet-artifacts/run-windows", devScript, StringComparison.Ordinal);
+        Assert.Contains("resolve-windows-dev-artifact-root.ps1", devScript, StringComparison.Ordinal);
+        Assert.Contains("-RepoSourceRoot $RepoSourceRoot -Route \"run-windows\" -Ensure", devScript, StringComparison.Ordinal);
         Assert.Contains("Assert-StagedLauncherHelper", devScript, StringComparison.Ordinal);
         Assert.Contains("$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory", devScript, StringComparison.Ordinal);
         Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher.exe", devScript, StringComparison.Ordinal);
