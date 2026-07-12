@@ -74,7 +74,7 @@ if defined OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO (
 
 >> "%LAUNCHER_TEXT_LOG%" echo START stage=samplehost-build
 echo Building Zellij SampleHost with OpenCode dev sidecar and managed WSL package asset...
-dotnet build "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=true -p:OpenCodeAvaloniaPackageManagedWslSidecar=true "-flp:LogFile=%BUILD_TEXT_LOG%;Verbosity=detailed" "-bl:%BUILD_BIN_LOG%"
+dotnet build "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=true -p:OpenCodeAvaloniaPackageManagedWslSidecar=true --tl:off "-flp:LogFile=%BUILD_TEXT_LOG%;Verbosity=detailed" "-bl:%BUILD_BIN_LOG%"
 set "EXIT_CODE=!ERRORLEVEL!"
 if not "!EXIT_CODE!"=="0" (
     >> "%LAUNCHER_TEXT_LOG%" echo FAILED stage=samplehost-build exitCode=!EXIT_CODE!
@@ -90,7 +90,7 @@ if not "!EXIT_CODE!"=="0" (
 
 >> "%LAUNCHER_TEXT_LOG%" echo START stage=launcher-publish
 echo Publishing OpenCode launcher helper into source-dev artifact directory...
-dotnet publish "tools\OpenCodeAvalonia.OpenCodeLauncher\OpenCodeAvalonia.OpenCodeLauncher.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -r win-x64 --self-contained false -p:DebugType=none -p:DebugSymbols=false -p:EmbedUntrackedSources=false -p:EnableSourceLink=false -p:PublishRepositoryUrl=false -o "%SIDECAR_TARGET_DIR%" "-flp:LogFile=%PUBLISH_TEXT_LOG%;Verbosity=detailed" "-bl:%PUBLISH_BIN_LOG%"
+dotnet publish "tools\OpenCodeAvalonia.OpenCodeLauncher\OpenCodeAvalonia.OpenCodeLauncher.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -r win-x64 --self-contained false -p:DebugType=none -p:DebugSymbols=false -p:EmbedUntrackedSources=false -p:EnableSourceLink=false -p:PublishRepositoryUrl=false -o "%SIDECAR_TARGET_DIR%" --tl:off "-flp:LogFile=%PUBLISH_TEXT_LOG%;Verbosity=detailed" "-bl:%PUBLISH_BIN_LOG%"
 set "EXIT_CODE=!ERRORLEVEL!"
 if not "!EXIT_CODE!"=="0" (
     >> "%LAUNCHER_TEXT_LOG%" echo FAILED stage=launcher-publish exitCode=!EXIT_CODE!

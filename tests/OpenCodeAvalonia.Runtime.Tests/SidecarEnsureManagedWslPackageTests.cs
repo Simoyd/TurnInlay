@@ -1694,6 +1694,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("launcher-publish.log", runScript, StringComparison.Ordinal);
         Assert.Contains("launcher-publish.binlog", runScript, StringComparison.Ordinal);
         Assert.Contains("Verbosity=detailed", runScript, StringComparison.Ordinal);
+        Assert.Equal(2, runScript.Split("--tl:off", StringSplitOptions.None).Length - 1);
         Assert.Contains("-bl:%BUILD_BIN_LOG%", runScript, StringComparison.Ordinal);
         Assert.Contains("-bl:%PUBLISH_BIN_LOG%", runScript, StringComparison.Ordinal);
         Assert.Contains("Launcher diagnostics:", runScript, StringComparison.Ordinal);
