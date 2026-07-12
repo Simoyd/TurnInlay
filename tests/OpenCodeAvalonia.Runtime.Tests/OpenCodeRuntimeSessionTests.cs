@@ -16,6 +16,27 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeRuntimeSessionTests
 {
+    [Theory]
+    [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
+    public void RuntimeSessionAppliesExactManagedWslDistroGrammarBeforeStartup(string distro, bool expected)
+    {
+        var configuration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, distro, "/home/test/workspace"),
+        };
+
+        if (expected)
+        {
+            var session = new OpenCodeRuntimeSession(configuration);
+            Assert.Equal(distro, session.ExecutionTarget.Authority);
+            return;
+        }
+
+        Assert.Throws<ArgumentException>(() => new OpenCodeRuntimeSession(configuration));
+    }
+
     [Fact]
     public void RuntimeSessionConstructorsAreAdvancedWhileStartFactoryRemainsMainline()
     {

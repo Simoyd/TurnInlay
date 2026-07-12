@@ -490,10 +490,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new ArgumentException("Managed WSL acquisition requires a WSL distro execution target.", nameof(configuration));
             }
 
-            var authority = target.Authority?.Trim() ?? string.Empty;
-            if (authority.Length == 0)
+            var authority = target.Authority ?? string.Empty;
+            if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(authority))
             {
-                throw new ArgumentException("Managed WSL acquisition requires an explicit WSL distro/authority.", nameof(configuration));
+                throw new ArgumentException("Managed WSL acquisition requires an explicit WSL distro/authority matching exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.", nameof(configuration));
             }
 
             var workspacePath = NormalizeExternalServerWorkspacePath(target.WorkspacePath ?? string.Empty);
@@ -512,7 +512,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new ArgumentException("WSL distro execution target requires managed WSL acquisition or an external ServerEndpoint.", nameof(configuration));
             }
 
-            var authority = string.IsNullOrWhiteSpace(explicitTarget.Authority) ? null : explicitTarget.Authority.Trim();
+            var authority = explicitTarget.Authority;
+            if (authority is not null && !OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(authority))
+            {
+                throw new ArgumentException("WSL distro authority must match exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.", nameof(configuration));
+            }
             var workspacePath = string.IsNullOrWhiteSpace(explicitTarget.WorkspacePath)
                 ? configuration.ServerWorkspacePath
                 : explicitTarget.WorkspacePath;

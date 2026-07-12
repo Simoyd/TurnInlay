@@ -5,10 +5,7 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeManagedWslWorkspaceSupportTests
 {
     [Theory]
-    [InlineData("Ubuntu", true)]
-    [InlineData("Ubuntu-24.04", true)]
-    [InlineData("Imported Ubuntu", false)]
-    [InlineData("\nUbuntu", false)]
+    [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
     public void ManagedWslDistroInputKeepsFirstSlicePolicy(string distro, bool expected)
     {
         Assert.Equal(expected, OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro));
