@@ -2,15 +2,17 @@
 
 ## Status
 
-- Phase: lock-authoritative implementation handoff complete; diagnostics IR-01 through IR-06 and final bounded CR-01 through CR-03 remediation implemented and non-GUI validated, awaiting coordinator review without staging or commit
+- Phase: diagnostics IR-01 through IR-06 and final bounded CR-01 through CR-03 remediation, automated validation, and local diagnostics handoff complete; live Windows operator rerun remains required
 - Last updated: 2026-07-11
-- Current confidence: final remediated diagnostics source, fast-suite, and selected current-RID runtime-sidecar proof passed; the live failing Windows/managed-WSL route remains not run and unresolved
+- Current confidence: final remediated diagnostics source, fast-suite, and selected current-RID runtime-sidecar proof passed; the live failing Windows/managed-WSL route remains not run and the underlying functional failure remains open pending that log
 - Worktree: `/home/operator/source/repos/worktrees/fix-frozen-sidecar`
 - Branch: `ai/fix-frozen-sidecar`
 - Integration authority: `origin/dev`
 - Implementation handoff commit: `547a96021030029cd633691eb28e146cdb082bdb` (`Make sidecar builds lock authoritative`)
 - Ledger reconciliation: the commit containing this plan update is the final local ledger-reconciliation commit; no self-referential SHA is fabricated here
-- Next action: coordinator reviews the unstaged/uncommitted diagnostics candidate; the operator reruns the same UNC `run-windows.cmd` route only after accepted handoff
+- Diagnostics follow-up commit: `37f949bc2b993bd1ed25a70d973e3fe47f364467` (`Improve sidecar failure diagnostics`)
+- Diagnostics ledger reconciliation: the commit containing this plan update records the diagnostics SHA and final local handoff state without fabricating its own SHA
+- Next action: the operator reruns the same UNC `run-windows.cmd` route and reports the printed `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\run-windows\diagnostics\<timestamp>\` location plus sanitized stderr; no push or merge has occurred
 
 ## Goal
 
@@ -366,7 +368,7 @@ Document that the lock-authoritative normalization is a build adapter for select
 | Windows GUI smoke | `not run` | Operator-owned checkpoint after committed implementation; `run-windows.cmd` was not launched through agent WSL interoperability. |
 | Live Windows current-RID Bun build | `not run` | Automated route tests passed, but live platform proof remains a manual checkpoint from a normal Windows environment. |
 | Live Windows-hosted managed Ubuntu WSL build/runtime | `not run` | Automated production-route/package tests passed, but live Windows-hosted WSL proof remains a manual checkpoint. |
-| Current operator-reported SidecarEnsure exit-1 failure | `blocked` | Underlying Windows/managed-WSL functional cause is intentionally not diagnosed or fixed in this follow-up. Operator must rerun the same UNC `run-windows.cmd` route after the diagnostics follow-up is committed and report the timestamped log location plus sanitized stderr. |
+| Current operator-reported SidecarEnsure exit-1 failure | `blocked` | Underlying Windows/managed-WSL functional cause is intentionally not diagnosed or fixed in this follow-up. Operator must rerun the same UNC `run-windows.cmd` route and report the printed `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\run-windows\diagnostics\<timestamp>\` location plus sanitized stderr. |
 | Dependency-cache-cold Bun build | `not run` | The forced build used a fresh disposable source workspace but did not isolate or empty Bun's dependency cache. |
 | Frozen-lockfile enforcement | no bypass | Never disable frozen mode or run a non-frozen product fallback. |
 | Selected gitlink/source cleanliness/provenance | no bypass | Exact parent gitlink, tracked-clean selected source, unique mapped resolution, valid SRI, and matching normalization identity are required. |
@@ -407,10 +409,11 @@ No bypass or fallback was used for the completed automated validation.
 | Consolidated IR-01..IR-06 focused tests | `passed` | `FullyQualifiedName~SidecarEnsure`: 264 passed, 0 failed, 1 Windows-only junction test skipped. |
 | Consolidated diagnostics fast suite | `passed` | `Speed!=Slow`: 1,728 passed, 0 failed, 1 Windows-only junction test skipped. |
 | Consolidated diagnostics `Risk=RuntimeSidecar` | `passed` | Non-GUI helper provisioned/verified the selected current-RID custom sidecar; 52 passed, 0 failed, 0 skipped. |
-| Live rerun after diagnostics follow-up | `not run` | The agent did not launch CMD, PowerShell, WSL, or a Windows GUI. The same UNC `run-windows.cmd` route still requires an operator rerun after coordinator review/commit. |
-| Final CR-01..CR-03 focused tests | `passed` | `FullyQualifiedName~SidecarEnsure`: 275 passed, 0 failed, 1 Windows-only junction test skipped. |
-| Final CR-01..CR-03 fast suite | `passed` | The first run had two unrelated transient failures; both exact reruns passed, then the complete rerun passed with 1,739 passed, 0 failed, and 1 Windows-only junction test skipped. |
+| Live rerun after diagnostics follow-up | `not run` | The agent did not launch CMD, PowerShell, WSL, or a Windows GUI. The committed diagnostics follow-up now requires an operator rerun of the same UNC `run-windows.cmd` route. |
+| Final CR-01..CR-03 focused tests | `passed` | Final post-mutation `FullyQualifiedName~SidecarEnsure`: 276 passed, 0 failed, 1 Windows-only junction test skipped. |
+| Final CR-01..CR-03 fast suite | `passed` | Final post-mutation `Speed!=Slow`: 1,740 passed, 0 failed, and 1 Windows-only junction test skipped. |
 | Final CR-01..CR-03 `Risk=RuntimeSidecar` | `passed` | Non-GUI helper provisioned/verified the selected current-RID custom sidecar; 52 passed, 0 failed, 0 skipped. |
+| Local diagnostics handoff | `passed` | Commit `37f949bc2b993bd1ed25a70d973e3fe47f364467` (`Improve sidecar failure diagnostics`) records the diagnostics implementation, launcher, focused tests, affected playbook, and pre-commit plan state on `ai/fix-frozen-sidecar`; it was not pushed or merged. |
 
 ## Final Bounded Diagnostics Remediation Ledger
 
@@ -450,5 +453,6 @@ No bypass or fallback was used for the completed automated validation.
 - [x] CR-02: redacted complete authorization credentials and JSON object/array/scalar bodies with independent and final process-path regression coverage.
 - [x] CR-03: preserved the required actionable diagnostic-code grammars while narrowing relative-path classification, with final `Program.Main` rendering coverage.
 - [x] Final bounded CR-01 through CR-03 focused, fast, and `Risk=RuntimeSidecar` validation passed; live Windows remained not run.
-- [ ] Coordinator review/validation and local commit of the diagnostics-only follow-up.
+- [x] Coordinator review/validation and local commit `37f949bc2b993bd1ed25a70d973e3fe47f364467` of the diagnostics-only follow-up completed without push or merge.
+- [x] Diagnostics ledger reconciliation records the diagnostics commit SHA, final post-mutation automated evidence, and unresolved manual blocker in the commit containing this statement.
 - [ ] Operator rerun of the same UNC `run-windows.cmd` route; underlying current Windows/managed-WSL failure remains unresolved until that evidence is supplied.
