@@ -85,9 +85,9 @@ repo_root="$(git rev-parse --show-toplevel)"
 dotnet run --project "$repo_root/tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj" -c Debug -- --target-dir "$repo_root/artifacts/sidecar-ensure-cumulative/app" --configuration Debug --repo-root "$repo_root" --force
 ```
 
-### One-Off Pre-Commit Cumulative Candidate Route
+### Historical One-Off Cumulative Merge Route
 
-For the pre-commit cumulative merge candidate with exact parents `HEAD` `d524aa5140a016e7a8c43c96723145271b2adee0` and `MERGE_HEAD` `77fa9bc6c8dadc01eb052cbf9a40d04f080c4e29`, this complete one-off route was consumed and passed after review/remediation and before the local merge commit:
+The one-off cumulative route below was consumed for exact parent content `d524aa5140a016e7a8c43c96723145271b2adee0` plus `77fa9bc6c8dadc01eb052cbf9a40d04f080c4e29` before local merge `b49bd35920761a1d119f7e431086ef772521c75e`. The merge tree is content-preserving relative to that accepted and validated content, so this historical evidence applies to the merge; it is not a reusable extra gate for later work:
 
 1. `dotnet build OpenCodeAvalonia.sln -m:1`
 2. `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1`
@@ -98,9 +98,9 @@ For the pre-commit cumulative merge candidate with exact parents `HEAD` `d524aa5
 
 The initial exact solution build failed only because existing Bun `1.3.14` was absent from `PATH`; the candidate was unchanged. With Bun on `PATH`, build, boundary 119/119, SidecarEnsure 323 passed/1 Windows-only skip, and the forced source build passed; the fast suite then found one deterministic message-contract failure after 1,985 passes/1 skip, so `Risk=RuntimeSidecar` was not run and the candidate was remediated. The final candidate passed full `-t:Rebuild` with 0 warnings/errors in 33.02s; the exact prior failure 1/1 in 4.37s; boundary 119/119 in 14.49s; SidecarEnsure 323 passed/1 Windows-only skip in 16.22s; forced exact-source build in 24.67s; fast 1,986 passed/1 skipped/0 failed in 180.54s; and `Risk=RuntimeSidecar` 52/52 in 54.30s. Final source, process, path, pin, release-identity, and submodule checks passed. This is local dev-artifact/runtime proof, not release, OAuth/provider, UI, or live Windows/managed-WSL proof.
 
-The mandatory pre-merge evidence/docs reconciliation is complete. These docs-only evidence edits did not mutate product code, contracts, build/test files, runtime behavior, or sidecar expectations, so product tests were not rerun after them and are `not applicable` to the docs-only mutation.
+The pre-merge evidence/docs reconciliation completed before `b49bd35920761a1d119f7e431086ef772521c75e`. The subsequent reconciliation edits are docs-only: they do not mutate product code, contracts, build/test files, runtime behavior, or sidecar expectations and therefore do not stale the product evidence. Product test reruns are `not applicable` to this docs-only mutation.
 
-This consumed exact-parent route remains here only until the mandatory post-merge docs-only reconciliation. It is transient pre-commit evidence, not reusable test policy. After the local merge commit, record its actual SHA and final local/unpushed state, then remove or historicalize this route from the current playbook while retaining the reusable focused SidecarEnsure, forced exact-selected-source, fast-suite, and `Risk=RuntimeSidecar` commands. Do not invent either future commit SHA.
+This section is retained only as historical evidence for `b49bd35920761a1d119f7e431086ef772521c75e`, not as reusable test policy. Current reusable guidance remains the focused SidecarEnsure command, forced exact-selected-source build, fast suite, and matching `Risk=RuntimeSidecar` route above and below.
 
 | Changed area | Command |
 | --- | --- |
