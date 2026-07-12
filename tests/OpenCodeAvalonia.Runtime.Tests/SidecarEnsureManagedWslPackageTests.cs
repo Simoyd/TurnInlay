@@ -1822,13 +1822,20 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-opencode-dev.ps1"));
 
         Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", resolver, StringComparison.Ordinal);
-        Assert.Contains("$checkoutIdentity = $resolvedRepoRoot.Replace('/', '\\').ToUpperInvariant()", resolver, StringComparison.Ordinal);
+        Assert.Contains("ConvertTo-CheckoutIdentity", resolver, StringComparison.Ordinal);
+        Assert.Contains("(?:wsl\\$|wsl\\.localhost)", resolver, StringComparison.Ordinal);
+        Assert.Contains("return \"wsl:${distro}:${linuxPath}\"", resolver, StringComparison.Ordinal);
+        Assert.Contains("Mapped-drive checkout paths are unsupported", resolver, StringComparison.Ordinal);
         Assert.Contains("$sha256.ComputeHash($identityBytes)", resolver, StringComparison.Ordinal);
         Assert.Contains("ToString($identityHash, 0, 8)", resolver, StringComparison.Ordinal);
         Assert.Contains("dotnet-artifacts/$checkoutKey/$Route", resolver, StringComparison.Ordinal);
         Assert.Contains(".checkout-root", resolver, StringComparison.Ordinal);
-        Assert.Contains("[System.IO.FileMode]::CreateNew", resolver, StringComparison.Ordinal);
-        Assert.Contains("[System.StringComparison]::OrdinalIgnoreCase", resolver, StringComparison.Ordinal);
+        Assert.Contains("$temporaryStamp", resolver, StringComparison.Ordinal);
+        Assert.Contains("[System.IO.File]::Move($temporaryStamp, $identityStamp)", resolver, StringComparison.Ordinal);
+        Assert.Contains("[System.StringComparison]::Ordinal", resolver, StringComparison.Ordinal);
+        Assert.DoesNotContain("[System.StringComparison]::OrdinalIgnoreCase", resolver, StringComparison.Ordinal);
+        Assert.Contains("$artifactRoot\n", resolver, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Console]::Out.WriteLine($artifactRoot)", resolver, StringComparison.Ordinal);
         Assert.Contains("Refusing to reuse", resolver, StringComparison.Ordinal);
         Assert.Contains("$env:TEMP", resolver, StringComparison.Ordinal);
         Assert.Contains("$env:TMP", resolver, StringComparison.Ordinal);
