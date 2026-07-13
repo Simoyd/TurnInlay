@@ -545,7 +545,7 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - [x] Run focused K01-K02 plus J01-J04 preservation proof.
 - [x] Run build, canonical fast suite, matching risk groups, all-slow, and selected-artifact proof.
 - [x] Complete snapshot applicability and final hygiene/outgoing review.
-- [ ] Commit product/tests/docs and final ledger; freeze clean without push/merge/rebase/cleanup.
+- [x] Commit product/tests/docs (`134f0fd48b5208d1f08ac79ecc2554f66fd29cd3`, product tree `b0f915d24ff036dc6635611e3839e07cc0abc79d`); commit this docs-only final ledger next, then freeze clean without push/merge/rebase/cleanup.
 
 ### K-Wave Manual Blocker And Bypass Ledger
 
@@ -565,3 +565,6 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Selected current-RID artifact Task proof: passed 1/1 for fresh exact foreground Task, child activity, 101 appended messages, complete pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
 - UI snapshots: not applicable. Normal-value visual output and the existing `control-tool-projection` fixture are unchanged; K01 preserves the prior 160-element rendering and K02 changes only whether semantically equivalent Runtime sources publish the already-covered canonical WebSearch presentation.
 - Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.
+
+- Final K-wave diff/outgoing review: passed. The 11-file product commit has 11 modifications, no additions/deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored build/sidecar outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
+- Additive K-wave repair commit: passed. Commit `134f0fd48b5208d1f08ac79ecc2554f66fd29cd3` has product tree `b0f915d24ff036dc6635611e3839e07cc0abc79d`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
