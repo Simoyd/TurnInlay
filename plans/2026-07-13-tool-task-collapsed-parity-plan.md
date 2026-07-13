@@ -3,8 +3,8 @@
 ## Status
 
 - Task ID: `TTC-PARITY-2026-07-13`
-- Packet intent: `EXECUTE`
-- Phase: implementation, owner proof, and provisional product commit complete; additive ledger closeout, final post-hook inspection, and freeze pending
+- Packet intent: original `EXECUTE`; current terminal wave `REVIEW-AND-REPAIR`.
+- Phase: implementation and G01-G22 additive repair are committed with owner proof complete; this final ledger records the frozen handoff while independent review and operator-owned GUI smoke remain external.
 - Last updated: 2026-07-13
 - Authoritative workspace: `/home/operator/source/repos/worktrees/tool-task-parity`
 - Branch: `ai/tool-task-parity`
@@ -13,7 +13,7 @@
 - Upstream change: none planned or authorized. If the selected artifact lacks required existing route/origin behavior, stop and report instead of changing `upstream/opencode`.
 - Human decisions: the supplied Plan v6 grammar, identity, security, layout, persistence, proof, and no-GUI boundaries are explicit current scope.
 - Implementation shape: Core owns ephemeral facts/structural identities, Runtime owns exact binding and private acquisition/receipts, Controls owns one canonical projection/presentation/focus path, and SampleHost consumes canonical v2 identities with legacy import-only promotion.
-- Next action: commit this docs-only ledger closeout additively, inspect the final post-hook state, and freeze without push.
+- Next action: return the frozen candidate receipt without push, merge, cleanup, or GUI launch.
 
 ## Outcome
 
@@ -363,7 +363,7 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at `204ff7188d206de5c72f897513cc336b72e7e1f3` before repair mutation.
 - Cumulative review sessions: `session-id-0282`, `session-id-0281`, `session-id-0280`.
 - Finding synthesis: G02 consolidates F-01/R1-06; G03 consolidates F-02/R2-01. G01 and G04-G22 remain materially distinct. All groups are accepted current P0/P1 scope; no human decision is pending. Selected TUI wording is exactly `1 toolcall` / `N toolcalls`.
-- Current phase: G01-G22 repaired, owner proof complete, and additive repair commit `b342e52446b49f6adfdf471c539c01440ca1a1a8` clean after hooks; ledger-only closeout/freeze pending.
+- Current phase: G01-G22 repaired, owner proof complete, and additive repair commit `b342e52446b49f6adfdf471c539c01440ca1a1a8` clean after hooks; this section is the final ledger closeout and freeze/receipt occurs outside the committed plan.
 
 | Group | Canonical finding | Initial disposition | Required proof |
 | --- | --- | --- | --- |
