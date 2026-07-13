@@ -193,7 +193,9 @@ function Remove-FastPathWorktree {
         [string]$CoordinatorRoot,
         [int]$RetryCount,
         [int]$RetryDelaySeconds,
-        [string]$ExpectedOriginDev
+        [string]$ExpectedOriginDev,
+        [string]$WorktreeParent,
+        [string]$ProtectedRoot
     )
 
     $script:FastPathState.cleanupAttempted = "yes"
@@ -243,13 +245,13 @@ function Remove-FastPathWorktree {
     }
 
     if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        $normalizedTaskRoot = (ConvertTo-FullPath $TaskRoot).Replace('/', '\')
-        $longPath = "\\?\$normalizedTaskRoot"
-        $removeResult = Invoke-WorkflowNativeResult "cmd" @("/c", "rmdir", "/s", "/q", $longPath) $CoordinatorRoot -StayInWorkingDirectory
-        if ($removeResult.ExitCode -ne 0) {
-            Stop-FastPath "cleanup-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." @{
-                command = $removeResult.Command
-                output = $removeResult.Output
+        $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
+        if ($null -eq $resolvedCleanupTarget) {
+            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; continuing with metadata pruning."
+        }
+        else {
+            Stop-FastPath "cleanup-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because path validation cannot bind a later path-based deletion to the same filesystem object." @{
+                resolvedTarget = $resolvedCleanupTarget
                 resume = "Close processes holding files under $TaskRoot, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
             }
         }
@@ -283,7 +285,7 @@ if (-not [string]::IsNullOrWhiteSpace($context.Status)) {
 }
 if ([string]::IsNullOrWhiteSpace($PriorValidationEvidence)) {
     Stop-FastPath "validation-evidence" "Fast-path closeout requires explicit prior validation evidence and never runs default validation." @{
-        resume = "Pass -PriorValidationEvidence with exact prior validation, or use scripts/agent-merge-to-dev.ps1 for full validation."
+        resume = "Pass -PriorValidationEvidence with exact prior validation, or use scripts/agent-merge-to-dev.ps1 for default build/fast validation."
     }
 }
 Assert-WorkflowNoUnmergedPaths $context.RepoRoot
@@ -313,24 +315,34 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
     }
 }
 
-if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "origin/dev", "HEAD") $context.RepoRoot)) {
-    Stop-FastPath "ancestor-gate" "origin/dev is not already an ancestor of the task branch; fastpath will not auto-integrate." @{
-        resume = "Run scripts/agent-merge-to-dev.ps1, or integrate origin/dev inside the task worktree, validate, commit, then rerun fastpath."
+$ancestry = Get-WorkflowAncestryRelationship $context.RepoRoot "HEAD" "origin/dev" "ancestry-classification"
+$closeoutDecision = Get-WorkflowCloseoutDecision $ancestry.Relationship
+if ($closeoutDecision.StopForDivergence) {
+    Stop-FastPath "ancestry-diverged" "Task branch and origin/dev have diverged; fastpath will not integrate or push." @{
+        taskCommit = $ancestry.TaskCommit
+        originDevCommit = $ancestry.IntegrationCommit
+        resume = "Review both sides' intent, integrate origin/dev inside the task worktree if appropriate, validate, commit, then rerun closeout."
     }
 }
 
-$sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
-
-Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
-$script:FastPathState.pushAttempted = "yes"
-Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
-$script:FastPathState.pushSucceeded = "yes"
-Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-after-push" "Unable to fetch origin after push." | Out-Null
+if ($closeoutDecision.ShouldPush) {
+    $sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
+    Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
+    $script:FastPathState.pushAttempted = "yes"
+    Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
+    $script:FastPathState.pushSucceeded = "yes"
+    Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-after-push" "Unable to fetch origin after push." | Out-Null
+    $integrationState = "pushed task-ahead tip to origin/dev"
+}
+else {
+    $sidecarProofSummary = "NotApplicable; task tip already contained by origin/dev"
+    $integrationState = "no push needed: $($ancestry.Relationship)"
+}
 $remoteCommit = Get-ShortWorkflowCommit $context.RepoRoot "origin/dev" "remote-commit"
 $script:FastPathState.originDev = $remoteCommit
 
 $rootSyncState = Sync-FastPathProtectedRoot $ProtectedRoot $remoteCommit
-$cleanupState = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit
+$cleanupState = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit $WorktreeParent $ProtectedRoot
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$($context.Branch)") $ProtectedRoot) {
     if (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $context.Branch, "origin/dev") $ProtectedRoot) {
         Invoke-WorkflowGit @("branch", "-d", $context.Branch) $ProtectedRoot "cleanup-branch-delete" "Unable to delete the local task branch after successful origin/dev update." | Out-Null
@@ -349,4 +361,5 @@ Write-WorkflowSummary @{
     sidecarProofState = $sidecarProofSummary
     rootSync = $rootSyncState
     cleanup = $cleanupState
+    integration = $integrationState
 }

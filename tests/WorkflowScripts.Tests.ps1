@@ -1,0 +1,250 @@
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $repoRoot "scripts/agent-workflow-common.ps1")
+
+function Assert-Equal {
+    param(
+        [object]$Expected,
+        [object]$Actual,
+        [string]$Message
+    )
+
+    if ($Expected -ne $Actual) {
+        throw "$Message Expected '$Expected', actual '$Actual'."
+    }
+}
+
+function Assert-True {
+    param(
+        [bool]$Condition,
+        [string]$Message
+    )
+
+    if (-not $Condition) {
+        throw $Message
+    }
+}
+
+function Assert-Throws {
+    param(
+        [scriptblock]$Action,
+        [string]$Message
+    )
+
+    try {
+        & $Action
+    }
+    catch {
+        return
+    }
+
+    throw $Message
+}
+
+function Invoke-TestGit {
+    param(
+        [string]$WorkingDirectory,
+        [string[]]$Arguments
+    )
+
+    $output = & git -C $WorkingDirectory @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "git $($Arguments -join ' ') failed in '$WorkingDirectory': $($output -join [Environment]::NewLine)"
+    }
+
+    return ($output -join [Environment]::NewLine).Trim()
+}
+
+function New-TestCommit {
+    param(
+        [string]$Repository,
+        [string]$Name,
+        [string]$Content
+    )
+
+    [System.IO.File]::WriteAllText((Join-Path $Repository $Name), $Content)
+    Invoke-TestGit $Repository @("add", "--", $Name) | Out-Null
+    Invoke-TestGit $Repository @("commit", "--quiet", "-m", $Content) | Out-Null
+    return Invoke-TestGit $Repository @("rev-parse", "HEAD")
+}
+
+$testRoot = Join-Path $repoRoot ("artifacts/workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
+$junctions = New-Object System.Collections.Generic.List[string]
+
+try {
+    New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+
+    $ancestryRepo = Join-Path $testRoot "ancestry"
+    New-Item -ItemType Directory -Path $ancestryRepo | Out-Null
+    & git init --quiet --initial-branch=task $ancestryRepo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize ancestry test repository."
+    }
+    Invoke-TestGit $ancestryRepo @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $ancestryRepo @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+
+    $base = New-TestCommit $ancestryRepo "state.txt" "base"
+    Invoke-TestGit $ancestryRepo @("update-ref", "refs/remotes/origin/dev", $base) | Out-Null
+    $relationship = Get-WorkflowAncestryRelationship $ancestryRepo
+    Assert-Equal "Equal" $relationship.Relationship "Equal tips were misclassified."
+
+    $taskAhead = New-TestCommit $ancestryRepo "state.txt" "task-ahead"
+    $relationship = Get-WorkflowAncestryRelationship $ancestryRepo
+    Assert-Equal "TaskAhead" $relationship.Relationship "Task-ahead history was misclassified."
+
+    $remoteAhead = New-TestCommit $ancestryRepo "state.txt" "remote-ahead"
+    Invoke-TestGit $ancestryRepo @("update-ref", "refs/remotes/origin/dev", $remoteAhead) | Out-Null
+    Invoke-TestGit $ancestryRepo @("reset", "--hard", $taskAhead) | Out-Null
+    $relationship = Get-WorkflowAncestryRelationship $ancestryRepo
+    Assert-Equal "TaskContained" $relationship.Relationship "Already-contained task history was misclassified."
+
+    New-TestCommit $ancestryRepo "task.txt" "task-diverged" | Out-Null
+    $relationship = Get-WorkflowAncestryRelationship $ancestryRepo
+    Assert-Equal "Diverged" $relationship.Relationship "Divergent history was misclassified."
+
+    Assert-Throws {
+        Get-WorkflowAncestryRelationship $ancestryRepo "missing-task-ref" "origin/dev" | Out-Null
+    } "Missing refs must fail closed."
+
+    $decisionCases = @(
+        @{ Relationship = "Equal"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $false },
+        @{ Relationship = "TaskContained"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $false },
+        @{ Relationship = "TaskAhead"; ShouldPush = $true; RequiresPublicationProof = $true; RequiresValidation = $true; StopForDivergence = $false },
+        @{ Relationship = "Diverged"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $true }
+    )
+    foreach ($case in $decisionCases) {
+        $decision = Get-WorkflowCloseoutDecision $case.Relationship
+        Assert-Equal $case.ShouldPush $decision.ShouldPush "$($case.Relationship) push decision was incorrect."
+        Assert-Equal $case.RequiresPublicationProof $decision.RequiresPublicationProof "$($case.Relationship) publication decision was incorrect."
+        Assert-Equal $case.RequiresValidation $decision.RequiresValidation "$($case.Relationship) validation decision was incorrect."
+        Assert-Equal $case.StopForDivergence $decision.StopForDivergence "$($case.Relationship) divergence decision was incorrect."
+    }
+
+    Assert-Throws {
+        Assert-WorkflowChangedGitlinkProofState $false "NotApplicable" "0123456789012345678901234567890123456789" | Out-Null
+    } "Changed gitlink with omitted proof posture must fail closed."
+    Assert-Equal "NotApplicable" (Assert-WorkflowChangedGitlinkProofState $true "NotApplicable" "0123456789012345678901234567890123456789") "Explicit non-runtime posture should be accepted."
+    Assert-Equal "Proven" (Assert-WorkflowChangedGitlinkProofState $true "Proven" "0123456789012345678901234567890123456789") "Explicit proven posture should be accepted."
+    Assert-Equal "CapabilityGated" (Assert-WorkflowChangedGitlinkProofState $true "CapabilityGated" "0123456789012345678901234567890123456789") "Explicit capability-gated posture should be accepted."
+    Assert-Throws {
+        Assert-WorkflowChangedGitlinkProofState $true "Blocked" "0123456789012345678901234567890123456789" | Out-Null
+    } "Blocked sidecar posture must fail closed."
+
+    $shallowSource = Join-Path $testRoot "shallow-source"
+    New-Item -ItemType Directory -Path $shallowSource | Out-Null
+    & git init --quiet --initial-branch=main $shallowSource
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize shallow-source test repository."
+    }
+    Invoke-TestGit $shallowSource @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $shallowSource @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    $shallowBase = New-TestCommit $shallowSource "base.txt" "shallow-base"
+    Invoke-TestGit $shallowSource @("switch", "--quiet", "-c", "dev") | Out-Null
+    New-TestCommit $shallowSource "dev.txt" "shallow-dev" | Out-Null
+    Invoke-TestGit $shallowSource @("switch", "--quiet", "-c", "task", $shallowBase) | Out-Null
+    New-TestCommit $shallowSource "task.txt" "shallow-task" | Out-Null
+
+    $shallowRepo = Join-Path $testRoot "shallow"
+    $sourceUri = "file:///" + $shallowSource.Replace('\', '/').TrimStart('/')
+    Invoke-TestGit $testRoot @("clone", "--quiet", "--depth", "1", "--branch", "task", $sourceUri, $shallowRepo) | Out-Null
+    Invoke-TestGit $shallowRepo @("fetch", "--quiet", "--depth", "1", "origin", "dev:refs/remotes/origin/dev") | Out-Null
+    Assert-Throws {
+        Get-WorkflowAncestryRelationship $shallowRepo | Out-Null
+    } "Shallow history with neither ancestry direction proven must fail closed."
+
+    $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($repoRoot))
+    }
+    else {
+        $null
+    }
+    $canRunNtfsPathTests = $null -ne $repoDrive -and $repoDrive.DriveType -eq [System.IO.DriveType]::Fixed
+    if ($canRunNtfsPathTests) {
+        $worktreeParent = Join-Path $testRoot "worktrees"
+        $protectedRoot = Join-Path $testRoot "protected"
+        New-Item -ItemType Directory -Path $worktreeParent, $protectedRoot | Out-Null
+
+        $ordinary = Join-Path $worktreeParent "ordinary"
+        New-Item -ItemType Directory -Path $ordinary | Out-Null
+        $resolvedOrdinary = Resolve-WorkflowWindowsCleanupTargetIdentity $ordinary $worktreeParent $protectedRoot
+        Assert-True ($resolvedOrdinary.StartsWith('\\?\')) "Ordinary Windows cleanup target did not return a resolved device path."
+
+        $missing = Join-Path $worktreeParent "missing"
+        Assert-Equal $null (Resolve-WorkflowWindowsCleanupTargetIdentity $missing $worktreeParent $protectedRoot) "Missing cleanup target should be an explicit no-op."
+
+        $nested = Join-Path $ordinary "nested"
+        New-Item -ItemType Directory -Path $nested | Out-Null
+        Assert-Throws {
+            Resolve-WorkflowWindowsCleanupTargetIdentity $nested $worktreeParent $protectedRoot | Out-Null
+        } "Nested cleanup target must fail the direct-child guard."
+
+        $longLeaf = "long-" + ("x" * 180)
+        $longTarget = Join-Path $worktreeParent $longLeaf
+        New-Item -ItemType Directory -Path $longTarget | Out-Null
+        $resolvedLongTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $longTarget $worktreeParent $protectedRoot
+        Assert-True ($resolvedLongTarget.StartsWith('\\?\')) "Long cleanup target did not resolve safely."
+
+        $junctionTarget = Join-Path $testRoot "junction-target"
+        $junction = Join-Path $worktreeParent "junction"
+        New-Item -ItemType Directory -Path $junctionTarget | Out-Null
+        & cmd /c mklink /J $junction $junctionTarget | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to create target-junction test fixture."
+        }
+        $junctions.Add($junction)
+        Assert-Throws {
+            Resolve-WorkflowWindowsCleanupTargetIdentity $junction $worktreeParent $protectedRoot | Out-Null
+        } "Reparse-point cleanup target must fail closed."
+
+        $symbolicLink = Join-Path $worktreeParent "symbolic-link"
+        $symbolicLinkCreated = $false
+        try {
+            New-Item -ItemType SymbolicLink -Path $symbolicLink -Target $junctionTarget -ErrorAction Stop | Out-Null
+            $symbolicLinkCreated = $true
+        }
+        catch {
+            Write-Host "Skipping symbolic-link path-identity test because this Windows runner cannot create symbolic links."
+        }
+        if ($symbolicLinkCreated) {
+            $junctions.Add($symbolicLink)
+            Assert-Throws {
+                Resolve-WorkflowWindowsCleanupTargetIdentity $symbolicLink $worktreeParent $protectedRoot | Out-Null
+            } "Symbolic-link cleanup target must fail closed."
+        }
+
+        $aliasedParent = Join-Path $testRoot "aliased-parent"
+        & cmd /c mklink /J $aliasedParent $protectedRoot | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to create parent-junction test fixture."
+        }
+        $junctions.Add($aliasedParent)
+        $protectedChild = Join-Path $protectedRoot "protected-child"
+        New-Item -ItemType Directory -Path $protectedChild | Out-Null
+        Assert-Throws {
+            Resolve-WorkflowWindowsCleanupTargetIdentity (Join-Path $aliasedParent "protected-child") $aliasedParent $protectedRoot | Out-Null
+        } "Parent alias into the protected root must fail closed."
+    }
+    elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        Write-Host "Skipping NTFS path-identity tests because the checkout is accessed through a UNC path."
+    }
+
+    Write-Host "Workflow script tests passed."
+}
+finally {
+    if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        foreach ($junction in $junctions) {
+            if (Test-Path -LiteralPath $junction) {
+                & cmd /c rmdir $junction | Out-Null
+            }
+        }
+    }
+
+    if (Test-Path -LiteralPath $testRoot) {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force
+    }
+}

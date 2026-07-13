@@ -60,6 +60,182 @@ function Test-PathUnder {
     return $childPath.StartsWith($parentPath, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+function Initialize-WorkflowWindowsPathIdentity {
+    if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        Stop-Workflow "windows-path-identity" "Resolved Windows path identity is available only on Windows."
+    }
+
+    $existingType = "OpenCodeAvalonia.Workflow.WindowsPathIdentity" -as [type]
+    if ($null -ne $existingType) {
+        return
+    }
+
+    $source = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace OpenCodeAvalonia.Workflow
+{
+    public static class WindowsPathIdentity
+    {
+        private const uint ShareReadWriteDelete = 0x00000001 | 0x00000002 | 0x00000004;
+        private const uint OpenExisting = 3;
+        private const uint FileFlagBackupSemantics = 0x02000000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(
+            string fileName,
+            uint desiredAccess,
+            uint shareMode,
+            IntPtr securityAttributes,
+            uint creationDisposition,
+            uint flagsAndAttributes,
+            IntPtr templateFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandleW(
+            SafeFileHandle file,
+            StringBuilder filePath,
+            uint filePathLength,
+            uint flags);
+
+        public static string GetFinalDirectoryPath(string path)
+        {
+            using (SafeFileHandle handle = CreateFileW(
+                path,
+                0,
+                ShareReadWriteDelete,
+                IntPtr.Zero,
+                OpenExisting,
+                FileFlagBackupSemantics,
+                IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to open directory for resolved-identity validation.");
+                }
+
+                uint capacity = 512;
+                while (true)
+                {
+                    StringBuilder result = new StringBuilder((int)capacity);
+                    uint length = GetFinalPathNameByHandleW(handle, result, capacity, 0);
+                    if (length == 0)
+                    {
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to resolve final directory path.");
+                    }
+
+                    if (length < capacity)
+                    {
+                        return result.ToString();
+                    }
+
+                    capacity = length + 1;
+                }
+            }
+        }
+    }
+}
+'@
+
+    Add-Type -TypeDefinition $source -Language CSharp | Out-Null
+}
+
+function ConvertFrom-WorkflowWindowsDevicePath {
+    param([string]$Path)
+
+    if ($Path.StartsWith('\\?\UNC\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return '\\' + $Path.Substring(8)
+    }
+    if ($Path.StartsWith('\\?\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $Path.Substring(4)
+    }
+
+    return $Path
+}
+
+function Resolve-WorkflowWindowsCleanupTargetIdentity {
+    param(
+        [string]$TaskRoot,
+        [string]$WorktreeParent,
+        [string]$ProtectedRoot,
+        [string]$Stage = "cleanup-path-identity"
+    )
+
+    if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        Stop-Workflow $Stage "Resolved Windows cleanup-target identity is available only on Windows."
+    }
+
+    $lexicalTaskRoot = (ConvertTo-FullPath $TaskRoot).TrimEnd('\')
+    $lexicalParent = (ConvertTo-FullPath $WorktreeParent).TrimEnd('\')
+    if (-not (Test-Path -LiteralPath $lexicalTaskRoot)) {
+        return $null
+    }
+    if (-not (Test-Path -LiteralPath $lexicalTaskRoot -PathType Container)) {
+        Stop-Workflow $Stage "Raw cleanup target is not a directory." @{
+            taskRoot = $lexicalTaskRoot
+        }
+    }
+
+    $actualLexicalParent = [System.IO.Path]::GetDirectoryName($lexicalTaskRoot)
+    if (-not [string]::Equals($actualLexicalParent, $lexicalParent, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "Raw cleanup target must be a direct child of the configured worktree parent." @{
+            taskRoot = $lexicalTaskRoot
+            worktreeParent = $lexicalParent
+        }
+    }
+
+    $attributes = [System.IO.File]::GetAttributes($lexicalTaskRoot)
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        Stop-Workflow $Stage "Raw cleanup target is a reparse point; refusing recursive deletion." @{
+            taskRoot = $lexicalTaskRoot
+            attributes = $attributes
+        }
+    }
+
+    Initialize-WorkflowWindowsPathIdentity
+    try {
+        $resolvedTaskDevicePath = [OpenCodeAvalonia.Workflow.WindowsPathIdentity]::GetFinalDirectoryPath($lexicalTaskRoot)
+        $resolvedParentDevicePath = [OpenCodeAvalonia.Workflow.WindowsPathIdentity]::GetFinalDirectoryPath($lexicalParent)
+        $resolvedProtectedDevicePath = [OpenCodeAvalonia.Workflow.WindowsPathIdentity]::GetFinalDirectoryPath((ConvertTo-FullPath $ProtectedRoot))
+    }
+    catch {
+        Stop-Workflow $Stage "Unable to prove resolved path identity before raw recursive deletion." @{
+            taskRoot = $lexicalTaskRoot
+            worktreeParent = $lexicalParent
+            protectedRoot = $ProtectedRoot
+            error = $_.Exception.Message
+        }
+    }
+
+    $resolvedTask = (ConvertFrom-WorkflowWindowsDevicePath $resolvedTaskDevicePath).TrimEnd('\')
+    $resolvedParent = (ConvertFrom-WorkflowWindowsDevicePath $resolvedParentDevicePath).TrimEnd('\')
+    $resolvedProtected = (ConvertFrom-WorkflowWindowsDevicePath $resolvedProtectedDevicePath).TrimEnd('\')
+    $actualResolvedParent = [System.IO.Path]::GetDirectoryName($resolvedTask)
+
+    if (-not [string]::Equals($actualResolvedParent, $resolvedParent, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "Resolved cleanup target is not a direct child of the resolved worktree parent." @{
+            taskRoot = $lexicalTaskRoot
+            resolvedTaskRoot = $resolvedTask
+            resolvedWorktreeParent = $resolvedParent
+        }
+    }
+
+    if ((Test-PathEqual $resolvedTask $resolvedProtected) -or
+        (Test-PathUnder $resolvedTask $resolvedProtected) -or
+        (Test-PathUnder $resolvedProtected $resolvedTask)) {
+        Stop-Workflow $Stage "Resolved cleanup target overlaps the protected root; refusing recursive deletion." @{
+            resolvedTaskRoot = $resolvedTask
+            resolvedProtectedRoot = $resolvedProtected
+        }
+    }
+
+    return $resolvedTaskDevicePath
+}
+
 function Resolve-WorkflowGit {
     $git = Get-Command git -ErrorAction SilentlyContinue
     if ($null -eq $git -or [string]::IsNullOrWhiteSpace($git.Source)) {
@@ -163,6 +339,145 @@ function Test-WorkflowGitSuccess {
         $ErrorActionPreference = $previousErrorActionPreference
         Set-Location $previousLocation
     }
+}
+
+function Get-WorkflowAncestryRelationship {
+    param(
+        [string]$RepoRoot,
+        [string]$TaskRef = "HEAD",
+        [string]$IntegrationRef = "origin/dev",
+        [string]$Stage = "ancestry-classification"
+    )
+
+    $taskCommit = Invoke-WorkflowGit @("rev-parse", $TaskRef) $RepoRoot $Stage "Unable to resolve task ref '$TaskRef'."
+    $integrationCommit = Invoke-WorkflowGit @("rev-parse", $IntegrationRef) $RepoRoot $Stage "Unable to resolve integration ref '$IntegrationRef'."
+    if ([string]::Equals($taskCommit, $integrationCommit, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return [pscustomobject]@{
+            Relationship = "Equal"
+            TaskCommit = $taskCommit
+            IntegrationCommit = $integrationCommit
+        }
+    }
+
+    $git = Resolve-WorkflowGit
+    $taskContainedResult = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "merge-base", "--is-ancestor", $TaskRef, $IntegrationRef) $RepoRoot
+    if ($taskContainedResult.ExitCode -ne 0 -and $taskContainedResult.ExitCode -ne 1) {
+        Stop-Workflow $Stage "Unable to determine whether the task ref is contained by the integration ref." @{
+            command = $taskContainedResult.Command
+            exitCode = $taskContainedResult.ExitCode
+            output = $taskContainedResult.Output
+        }
+    }
+
+    $taskAheadResult = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "merge-base", "--is-ancestor", $IntegrationRef, $TaskRef) $RepoRoot
+    if ($taskAheadResult.ExitCode -ne 0 -and $taskAheadResult.ExitCode -ne 1) {
+        Stop-Workflow $Stage "Unable to determine whether the integration ref is contained by the task ref." @{
+            command = $taskAheadResult.Command
+            exitCode = $taskAheadResult.ExitCode
+            output = $taskAheadResult.Output
+        }
+    }
+
+    if ($taskContainedResult.ExitCode -eq 0 -and $taskAheadResult.ExitCode -eq 1) {
+        $relationship = "TaskContained"
+    }
+    elseif ($taskContainedResult.ExitCode -eq 1 -and $taskAheadResult.ExitCode -eq 0) {
+        $relationship = "TaskAhead"
+    }
+    elseif ($taskContainedResult.ExitCode -eq 1 -and $taskAheadResult.ExitCode -eq 1) {
+        $isShallow = Invoke-WorkflowGit @("rev-parse", "--is-shallow-repository") $RepoRoot $Stage "Unable to determine whether repository history is shallow."
+        if ($isShallow -eq "true") {
+            Stop-Workflow $Stage "Repository history is shallow and neither ancestry direction can be proven; refusing to classify the refs as divergent." @{
+                taskRef = $TaskRef
+                taskCommit = $taskCommit
+                integrationRef = $IntegrationRef
+                integrationCommit = $integrationCommit
+            }
+        }
+        $relationship = "Diverged"
+    }
+    else {
+        Stop-Workflow $Stage "Ancestry checks returned an inconsistent relationship for different commits." @{
+            taskRef = $TaskRef
+            taskCommit = $taskCommit
+            integrationRef = $IntegrationRef
+            integrationCommit = $integrationCommit
+        }
+    }
+
+    return [pscustomobject]@{
+        Relationship = $relationship
+        TaskCommit = $taskCommit
+        IntegrationCommit = $integrationCommit
+    }
+}
+
+function Get-WorkflowCloseoutDecision {
+    param(
+        [ValidateSet("Equal", "TaskContained", "TaskAhead", "Diverged")]
+        [string]$Relationship
+    )
+
+    switch ($Relationship) {
+        "Equal" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $false
+            }
+        }
+        "TaskContained" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $false
+            }
+        }
+        "TaskAhead" {
+            return [pscustomobject]@{
+                ShouldPush = $true
+                RequiresPublicationProof = $true
+                RequiresValidation = $true
+                StopForDivergence = $false
+            }
+        }
+        "Diverged" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $true
+            }
+        }
+    }
+}
+
+function Assert-WorkflowChangedGitlinkProofState {
+    param(
+        [bool]$WasExplicitlySupplied,
+        [ValidateSet("NotApplicable", "Proven", "CapabilityGated", "Blocked")]
+        [string]$ProofState,
+        [string]$Gitlink,
+        [string]$Stage = "sidecar-proof"
+    )
+
+    if (-not $WasExplicitlySupplied) {
+        Stop-Workflow $Stage "Changed upstream/opencode gitlink requires an explicitly supplied -SidecarProofState; the default value is not evidence that applicability was assessed." @{
+            gitlink = $Gitlink
+            next = "Rerun with explicit Proven, CapabilityGated, NotApplicable for a verified non-runtime source change, or Blocked."
+        }
+    }
+    if ($ProofState -eq "Blocked") {
+        Stop-Workflow $Stage "Changed upstream/opencode gitlink has blocked sidecar proof; refusing merge-to-dev." @{
+            gitlink = $Gitlink
+            sidecarProofState = $ProofState
+            next = "Provide live current-RID custom sidecar proof, mark the feature CapabilityGated, or report the runtime artifact blocker."
+        }
+    }
+
+    return $ProofState
 }
 
 function Get-WorkflowRepoRoot {

@@ -2,6 +2,8 @@
 
 Date: 2026-04-30
 
+Supersession note, 2026-07-12: fixed workflow-review counts and shorthand-based `investigate` routing below are superseded by `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`. Read-only non-mutation and the remaining safety rules stay in force.
+
 ## Decision
 Read-only investigations and reviews are a separate operating mode from write work. They do not require a task worktree, plan file, docs update, commit, or mutation, and they must report stale docs or recommended edits instead of applying them unless the user explicitly asks for implementation.
 

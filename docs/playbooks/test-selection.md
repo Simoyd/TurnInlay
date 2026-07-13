@@ -58,15 +58,13 @@ dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ExactFailingTestNa
 
 ## Risk-Targeted Slow Tests
 
-Run only the slow risk group that matches the changed code.
-
-For the whole slow suite, use the sidecar-aware helper from a write-mode task worktree:
+Run only the slow risk group or exact slow test that matches the changed code. Use the sidecar-aware helper from a write-mode task worktree for all slow selection so the test environment fails closed with one verified current-RID sidecar setup:
 
 ```bash
 bash scripts/run-slow-tests-with-sidecar.sh
 ```
 
-The helper builds DebugHost without launching it, verifies the app-local current portable artifact-RID sidecar under `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`, and runs `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow" -m:1` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to that native directory and `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`. During the test step it passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` so the slow-suite build does not re-run sidecar provisioning unnecessarily.
+The helper builds DebugHost without launching it, verifies the app-local current portable artifact-RID sidecar under `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`, and runs `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow" -m:1` by default, or the supplied `--filter`, with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to that native directory and `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`. During the test step it passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` so the slow-suite build does not re-run sidecar provisioning unnecessarily. This provisions the sidecar even for slow UI/control risk groups that do not directly consume it; that cost is intentional so all slow WSL/Linux routes share one supported environment.
 
 First provisioning can initialize or update `upstream/opencode`, require Git and Bun, run `bun install`/sidecar build work, write normal `bin/`/`obj/` outputs, and populate `artifacts/opencode-sidecars/...` plus the DebugHost app-local `runtimes/<portable-artifact-rid>/native` output. The helper honors `bun` on `PATH`; when non-interactive WSL shells omit the user's profile PATH, it also probes `$BUN_INSTALL/bin/bun`, `$HOME/.bun/bin/bun`, `$HOME/.local/share/bun/bin/bun`, `/usr/local/bin/bun`, and `/opt/bun/bin/bun`, then prepends the discovered Bun directory to `PATH` for SidecarEnsure. Missing Bun after those checks, unavailable package/cache dependencies, submodule checkout failures, mismatched parent gitlinks, unsupported current RID, or a missing/non-executable app-local sidecar are blockers; do not substitute fake sidecars or source-only proof for `Risk=RuntimeSidecar` validation.
 
@@ -104,21 +102,21 @@ This section is retained only as historical evidence for `b49bd35920761a1d119f7e
 
 | Changed area | Command |
 | --- | --- |
-| Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` |
-| Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` |
+| Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"` |
+| Long transcript item realization or transcript panel selection | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"` |
 | Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` |
 | Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` plus `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input |
-| Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` |
-| Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` |
+| Runtime SSE disconnect handling, polling fallback, active run status settling | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimePolling"` |
+| Rich control capability/toggle display surfaces | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=ControlRichSurface"` |
 
-`Risk=RuntimeSidecar` is strict live artifact proof. Prefer `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` from WSL/Linux task worktrees. The manual equivalent is to build DebugHost so the .NET sidecar ensure tool stages the current portable artifact-RID custom sidecar, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` to the resulting app-local `runtimes/<portable-artifact-rid>/native` directory or exact executable path, set `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, and set `OpenCodeAvaloniaEnsureDevSidecar=false` for later test/build commands. Use a fresh test-owned `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` for OpenCode-owned state isolation and do not set generic `HOME`/XDG roots or legacy `OPENCODE_CONFIG_DIR`, `OPENCODE_DB`, or `OPENCODE_PLUGIN_META_FILE` paths to sidecar state; inherited generic roots are no longer part of launch-environment lease identity. The default project output path is `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`. Windows-from-WSL launcher runs that use `--artifacts-path` place app-local output under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`; locate the DebugHost build output under that checkout's artifact tree, then use its `runtimes/<portable-artifact-rid>/native` subdirectory or exact `opencode.exe` path. Missing or invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is a test failure, not a skipped proof.
+`Risk=RuntimeSidecar` is strict live artifact proof. Use `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` from WSL/Linux task worktrees. The manual equivalent is to build DebugHost so the .NET sidecar ensure tool stages the current portable artifact-RID custom sidecar, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` to the resulting app-local `runtimes/<portable-artifact-rid>/native` directory or exact executable path, set `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, and set `OpenCodeAvaloniaEnsureDevSidecar=false` for later test/build commands. Use a fresh test-owned `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` for OpenCode-owned state isolation and do not set generic `HOME`/XDG roots or legacy `OPENCODE_CONFIG_DIR`, `OPENCODE_DB`, or `OPENCODE_PLUGIN_META_FILE` paths to sidecar state; inherited generic roots are no longer part of launch-environment lease identity. The default project output path is `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`. Windows-from-WSL launcher runs that use `--artifacts-path` place app-local output under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`; locate the DebugHost build output under that checkout's artifact tree, then use its `runtimes/<portable-artifact-rid>/native` subdirectory or exact `opencode.exe` path. Missing or invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is a test failure, not a skipped proof.
 
 Current Windows launcher output includes the checkout identity before the route: `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`. Use the path printed/resolved by that checkout's launcher; never reuse an unkeyed or different checkout's artifact tree as validation evidence.
 
 When the risk is narrower than the group, run the exact at-risk slow test instead of the whole group:
 
-```powershell
-dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~HugeMixedTranscriptHostResizePreservesCorrectScrollMode" -m:1
+```bash
+bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~HugeMixedTranscriptHostResizePreservesCorrectScrollMode"
 ```
 
 ## Current Timing Snapshot
@@ -129,13 +127,6 @@ Last measured: 2026-04-26 on a Windows task worktree after the working-block ori
 | --- | ---: | ---: |
 | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | `71.8s` | at least `600s` |
 | `bash scripts/run-slow-tests-with-sidecar.sh` | `283.4s` plus sidecar provisioning when cold | at least `1800s`; use `3600000ms` for first/cold provisioning |
-| `dotnet test OpenCodeAvalonia.sln -m:1` | `322.6s` | at least `1800s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -m:1` | `263.9s` | at least `1800s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering" -m:1` | `37.6s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1` | `14.9s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` | `30.8s` | at least `600s` |
-| `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` | `19.6s` | at least `600s` |
-| `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering\|Risk=TranscriptScroll\|Risk=ControlRichSurface" -m:1` | `297.9s` | at least `1800s` |
 
 These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local custom sidecar artifact state, network conditions, and display/layout timing.
 
@@ -179,8 +170,8 @@ dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 Also run:
 
 - Every test that failed at any point in the session, by exact test name after the fix.
-- Every slow risk group or exact slow test that matches the changed code.
-- The full suite only when the change spans multiple slow risk groups, changes shared test/product infrastructure, or the user explicitly asks for full validation.
+- Every slow risk group or exact slow test that matches the changed code, through `scripts/run-slow-tests-with-sidecar.sh` except the documented Windows lifecycle route.
+- Full validation means the canonical fast suite plus helper-driven all-slow coverage. Run it when the change spans multiple slow risk groups, changes shared test/product infrastructure, supports release evidence, or the user explicitly asks for full validation.
 
 Do not use `Speed!=Slow` as the only validation when the touched code can affect one of the tagged slow risk groups.
 

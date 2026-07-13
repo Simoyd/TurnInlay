@@ -34,7 +34,7 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 5. Verify location inside the task worktree:
    `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
 6. Create/update a dated plan with a flat done ledger and `Manual Blocker And Bypass Ledger` when required by `AGENTS.md`.
-7. For semantic foundational workflow-policy edits, run the 2-3 read-only `gpt-5.5`/`xhigh` review gate from `AGENTS.md` before editing and record the evidence in the active plan.
+7. For workflow-policy edits, apply the risk-triggered review rule from `AGENTS.md`: use one read-only lane per distinct hard-risk/evidence seam, honor explicit user-requested counts, and record triggered review evidence in the required active plan.
 8. Edit only inside the assigned task worktree, update durable docs with behavior changes, validate honestly, and commit completed work to the local task branch.
 
 ## Validation Quick Reference
