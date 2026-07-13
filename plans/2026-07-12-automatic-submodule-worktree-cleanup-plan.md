@@ -27,7 +27,7 @@ Repair the closeout regression that replaced unsafe raw recursive deletion with 
 | Add lifecycle regression coverage | Done | PowerShell harness creates disposable local submodule/superproject/worktrees, proves guarded force cleanup and root alignment, and proves a locked force-ineligible worktree remains untouched. |
 | Reconcile current workflow documentation | Done | Decision, helper playbook, current state, and `AGENTS.md` now grant the narrow standing authorization while preserving raw-delete and repeated-force bans. |
 | Validate final candidate | Done with platform blocker | Five edited PowerShell files parsed successfully; `git diff --check` passed; serialized fast suite passed 1,986 tests with 1 Windows-only skip. Windows PowerShell harness launch was attempted but blocked because Windows Git is unavailable on `PATH`. |
-| Complete required independent review | Pending | Filesystem/protected-root cleanup is a hard-risk boundary; review committed candidate and repair accepted findings. |
+| Complete required independent review | In progress | Comprehensive review `session-id-0283` inspected provisional commit `6a2183a2675408977e8e033688b5a547b7805005` and found three P1 mechanisms: missing physical/registration postconditions, root verification skipped on removal failure, and documented root verification after branch deletion. All three repairs are implemented; targeted re-review is pending. |
 | Commit final task-branch handoff | Pending | Commit only task files after final validation/review reconciliation. |
 
 ## Manual Blocker And Bypass Ledger
@@ -37,3 +37,9 @@ Repair the closeout regression that replaced unsafe raw recursive deletion with 
 | Windows fixed-drive lifecycle proof | Execute destructive lifecycle fixture with Windows Git/PowerShell on a supported fixed drive | Manual CI or supported operator environment | Blocked: Windows PowerShell is available, but the harness stopped immediately because Windows Git is unavailable on `PATH`; this WSL checkout is not a supported fixed-drive Windows workspace | None; parser and product-suite proof do not claim lifecycle execution | Run the committed manual CI workflow or the harness from a supported fixed-drive Windows checkout. |
 
 Manual blocker/bypass ledger: 1 anticipated platform-proof item; no bypass accepted for this task.
+
+## Independent Review Repair Synthesis
+
+- **P1-01:** removal success now requires both physical task-path absence and registration absence; stale metadata is pruned/rechecked, while any physical residual blocks branch deletion. The fixture includes a deterministic successful-Git-result/physical-residual case.
+- **P1-02:** every actual removal attempt now performs protected-root verification before removal failure handling. Combined removal/root failures retain command, exit, output, path, registration, and root-error evidence. The fixture includes an initialized locked worktree that receives one force attempt, remains intact, and still runs root verification.
+- **P1-03:** the Windows sequence now places complete path/registration and protected-root status/submodule proof before local branch deletion.

@@ -51,19 +51,16 @@ git worktree prune
 git -C <protected-root> submodule status upstream/opencode
 # Restore only when deinitialization disturbed protected-root registration:
 git -C <protected-root> submodule update --init upstream/opencode
+# Before branch deletion, prove the task path and registration are absent and the root is clean/aligned:
+git worktree list --porcelain
+git -C <protected-root> status --short
+git -C <protected-root> submodule status upstream/opencode
 git branch -d <task-branch>
 ```
 
-If the single guarded Git force retry fails or leaves a physical residual directory, keep it in place and report the validated path plus blocker for explicit operator-owned cleanup. Agent helpers do not issue raw recursive deletion commands.
+If the single guarded Git force retry fails or leaves a physical residual directory, keep it and the local task branch in place and report the validated path plus blocker for explicit operator-owned cleanup. Agent helpers do not issue raw recursive deletion commands.
 
 ```powershell
 # Operator-owned cleanup occurs outside the agent helper after reviewing the path and blocker.
 git worktree prune
-```
-
-Then verify the protected root checkout:
-
-```powershell
-git -C C:\Users\operator\source\repos\OpenCodeAvalonia status --short
-git -C C:\Users\operator\source\repos\OpenCodeAvalonia submodule status upstream/opencode
 ```

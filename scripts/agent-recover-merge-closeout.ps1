@@ -155,7 +155,10 @@ function Remove-RecoveryResidualDirectory {
         }
     }
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-    return "residual task directory already absent; pruned metadata"
+    return [pscustomobject]@{
+        Cleanup = "residual task directory already absent; pruned metadata"
+        RootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot
+    }
 }
 
 function Remove-RecoveryWorktree {
@@ -170,7 +173,10 @@ function Remove-RecoveryWorktree {
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
         Write-WorkflowStep "Task worktree path is already absent; pruning metadata only."
         Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-        return "already absent; pruned metadata"
+        return [pscustomobject]@{
+            Cleanup = "already absent; pruned metadata"
+            RootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot
+        }
     }
 
     Assert-RecoveryTaskPathShape $Root $Branch $WorktreeParent $ProtectedRoot
@@ -229,6 +235,7 @@ function Remove-RecoveryWorktree {
     }
 
     $removal = Remove-WorkflowTaskWorktree $Root $CoordinatorRoot $hadInitializedSubmodule
+    $rootCleanupVerification = Confirm-WorkflowProtectedRootAfterRemovalAttempt $ProtectedRoot $removal
     if (-not $removal.Removed) {
         if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
             $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $Root $WorktreeParent $ProtectedRoot "recovery-path-identity"
@@ -249,7 +256,10 @@ function Remove-RecoveryWorktree {
     }
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-    return $(if ($removal.UsedForce) { "removed with guarded Git force; pruned metadata" } else { "removed normally; pruned metadata" })
+    return [pscustomobject]@{
+        Cleanup = $(if ($removal.UsedForce) { "removed with guarded Git force; pruned metadata" } else { "removed normally; pruned metadata" })
+        RootVerification = $rootCleanupVerification
+    }
 }
 
 Assert-WorkflowBranchName $TaskBranch "ai/"
@@ -267,8 +277,9 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
 }
 
 $rootSync = Sync-RecoveryRoot $ProtectedRoot
-$cleanup = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot
-$rootCleanupVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot
+$cleanupResult = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot
+$cleanup = $cleanupResult.Cleanup
+$rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$TaskBranch") $ProtectedRoot) {
     if (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $TaskBranch, "origin/dev") $ProtectedRoot) {
         Invoke-WorkflowGit @("branch", "-d", $TaskBranch) $ProtectedRoot "recovery-branch-delete" "Unable to delete local task branch after recovery cleanup." | Out-Null

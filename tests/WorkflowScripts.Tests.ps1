@@ -199,6 +199,35 @@ try {
     $rootSubmoduleStatus = Invoke-TestGit $cleanupSuperproject @("submodule", "status", "--", "upstream/opencode")
     Assert-True ($rootSubmoduleStatus.StartsWith(" ")) "Protected-root submodule was not initialized and aligned after cleanup verification."
 
+    $residualRoot = Join-Path $cleanupWorktreeParent "physical-residual"
+    New-Item -ItemType Directory -Path $residualRoot | Out-Null
+    $successfulGitResult = [pscustomobject]@{
+        ExitCode = 0
+        Output = ""
+        Command = "git worktree remove --force physical-residual"
+        WorkingDirectory = $cleanupSuperproject
+    }
+    $residualOutcome = Get-WorkflowWorktreeRemovalOutcome $successfulGitResult $residualRoot $cleanupSuperproject $true
+    Assert-True (-not $residualOutcome.Removed) "A physical residual was incorrectly classified as a removed worktree."
+    Assert-True $residualOutcome.PathStillExists "Physical residual outcome did not report the remaining directory."
+    Assert-True (-not $residualOutcome.StillRegistered) "Unregistered physical residual was incorrectly reported as registered."
+    Remove-Item -LiteralPath $residualRoot
+
+    $initializedLockedRoot = Join-Path $cleanupWorktreeParent "initialized-locked"
+    Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/initialized-locked", $initializedLockedRoot) | Out-Null
+    Invoke-TestGit $initializedLockedRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "lock", "--reason", "workflow-test", $initializedLockedRoot) | Out-Null
+    Invoke-TestGit $initializedLockedRoot @("submodule", "deinit", "-f", "--", "upstream/opencode") | Out-Null
+    $initializedLockedResult = Remove-WorkflowTaskWorktree $initializedLockedRoot $cleanupSuperproject $true
+    Assert-True (-not $initializedLockedResult.Removed) "A locked initialized-submodule worktree was unexpectedly removed."
+    Assert-True $initializedLockedResult.UsedForce "Locked initialized-submodule cleanup did not make its single eligible force attempt."
+    Assert-True $initializedLockedResult.PathStillExists "Locked initialized-submodule cleanup removed the physical path."
+    Assert-True $initializedLockedResult.StillRegistered "Locked initialized-submodule cleanup removed worktree registration."
+    $failedRemovalRootVerification = Confirm-WorkflowProtectedRootAfterRemovalAttempt $cleanupSuperproject $initializedLockedResult
+    Assert-Equal "clean; upstream/opencode aligned" $failedRemovalRootVerification "Protected-root verification did not run after a failed removal attempt."
+    Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $initializedLockedRoot) | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $initializedLockedRoot) | Out-Null
+
     $forceIneligibleRoot = Join-Path $cleanupWorktreeParent "force-ineligible"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/force-ineligible", $forceIneligibleRoot) | Out-Null
     Invoke-TestGit $cleanupSuperproject @("worktree", "lock", "--reason", "workflow-test", $forceIneligibleRoot) | Out-Null
