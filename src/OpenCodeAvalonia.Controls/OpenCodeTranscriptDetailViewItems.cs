@@ -1014,12 +1014,12 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             return false;
         }
 
-        return string.Equals(toolName.Trim(), "todowrite", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolName, "todowrite");
     }
 
     private static bool IsTaskToolName(string? toolName)
     {
-        return string.Equals(toolName, "task", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolName, "task");
     }
 
     private static OpenCodeDiagnosticViewItem CreateDetailViewItem(OpenCodeToolDisplayDetailDescriptor detail, bool isDisplayDescriptor)
@@ -1199,7 +1199,7 @@ internal sealed record OpenCodePatchProgressViewItem(
             return CreateFromDescriptor(descriptor, phase);
         }
 
-        if (!string.Equals(part.ToolName, "apply_patch", StringComparison.OrdinalIgnoreCase)
+        if (!OpenCodeToolIdentity.Is(part.ToolName, "apply_patch")
             && !string.Equals(part.ToolName, "patch", StringComparison.OrdinalIgnoreCase))
         {
             return null;

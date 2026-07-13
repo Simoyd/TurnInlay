@@ -7,9 +7,10 @@ internal static class OpenCodeTaskActivitySummaryProjection
 {
     public static OpenCodeTaskActivitySummary? SelectForTask(
         OpenCodeChildTaskLifecycle lifecycle,
+        OpenCodeTaskInputClassification effectiveInputClassification,
         IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> activitySummariesByTaskKey)
     {
-        if (lifecycle.InputClassification != OpenCodeTaskInputClassification.Fresh)
+        if (effectiveInputClassification != OpenCodeTaskInputClassification.Fresh)
         {
             return null;
         }

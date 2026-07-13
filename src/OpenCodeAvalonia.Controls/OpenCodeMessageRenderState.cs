@@ -767,11 +767,13 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(facts.Command, StringComparer.Ordinal);
                         hash.Add(facts.Pattern, StringComparer.Ordinal);
                         hash.Add(facts.Path, StringComparer.Ordinal);
+                        hash.Add(facts.FilePath, StringComparer.Ordinal);
                         hash.Add(facts.Url, StringComparer.Ordinal);
                         hash.Add(facts.Query, StringComparer.Ordinal);
                         hash.Add(facts.SearchProvider, StringComparer.Ordinal);
                         hash.Add(facts.Name, StringComparer.Ordinal);
                         hash.Add(facts.SubagentType, StringComparer.Ordinal);
+                        hash.Add((int)facts.InputAgentProvenance);
                         hash.Add(facts.Offset);
                         hash.Add(facts.Limit);
                         hash.Add(facts.MatchCount);
@@ -779,6 +781,16 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(facts.ReplaceAll);
                         hash.Add(facts.Background);
                         hash.Add(facts.BackgroundMalformed);
+                        hash.Add(facts.TaskChildSessionId, StringComparer.Ordinal);
+                        hash.Add(facts.TaskParentSessionId, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataTitle, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataDescription, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataAgent, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataModel?.ProviderId, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataModel?.ModelId, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataModel?.Variant, StringComparer.Ordinal);
+                        hash.Add(facts.TaskMetadataBackground);
+                        hash.Add(facts.TaskMetadataMalformed);
                         hash.Add((int)facts.TaskInputClassification);
                     }
                     else
@@ -802,6 +814,7 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(childOrigin.ToolCallId, StringComparer.Ordinal);
                         hash.Add(childOrigin.ChildSessionId, StringComparer.Ordinal);
                         hash.Add(childOrigin.Agent, StringComparer.Ordinal);
+                        hash.Add((int)childOrigin.AgentProvenance);
                         hash.Add(childOrigin.Background);
                     }
                     break;

@@ -889,6 +889,8 @@ public partial class OpenCodeControl
             AppendFingerprintValue(builder, ((int)activity.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
             AppendFingerprintValue(builder, activity.Title);
             AppendFingerprintValue(builder, activity.Summary);
+            AppendFingerprintValue(builder, activity.SourceMessageId);
+            AppendFingerprintValue(builder, activity.Timestamp.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         AppendFingerprintValue(builder, "child-lifecycles");
@@ -902,6 +904,8 @@ public partial class OpenCodeControl
                 AppendFingerprintValue(builder, ((int)lifecycle.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, ((int)lifecycle.Authority).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.OriginAgent);
+                AppendFingerprintValue(builder, ((int)lifecycle.OriginAgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, ((int)lifecycle.InputAgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.OriginBackground?.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.VerifiedDescription);
                 AppendFingerprintValue(builder, ((int)lifecycle.InputClassification).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -923,6 +927,7 @@ public partial class OpenCodeControl
                     AppendFingerprintValue(builder, origin.ToolCallId);
                     AppendFingerprintValue(builder, origin.ChildSessionId);
                     AppendFingerprintValue(builder, origin.Agent);
+                    AppendFingerprintValue(builder, ((int)origin.AgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     AppendFingerprintValue(builder, origin.Background.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
             }
@@ -1011,10 +1016,26 @@ public partial class OpenCodeControl
     private void PublishChildTaskLifecyclesIfChanged(IReadOnlyList<OpenCodeChildTaskLifecycle> childTaskLifecycles, bool force)
     {
         var normalized = childTaskLifecycles
-            .Where(static lifecycle => !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
-                && !string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
+            .Where(static lifecycle => !string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
                 && !string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
-                && !string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
+                && !string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
+                && (lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+                    ? lifecycle.Status == OpenCodeToolStatus.Completed && string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+                    : !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)))
+            .Select(static lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+                ? lifecycle with
+                {
+                    ChildSession = new OpenCodeSessionReference(
+                        string.Empty,
+                        lifecycle.ParentSessionId.Trim(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        lifecycle.SourceMessageId.Trim(),
+                        lifecycle.ToolCallId.Trim()),
+                }
+                : lifecycle)
             .GroupBy(static lifecycle => (
                 TaskKey: new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId.Trim(), lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()),
                 ChildSessionId: lifecycle.ChildSession.SessionId.Trim()))
@@ -1045,6 +1066,7 @@ public partial class OpenCodeControl
             && left.Authority == right.Authority
             && string.Equals(left.OriginAgent, right.OriginAgent, StringComparison.Ordinal)
             && left.OriginAgentProvenance == right.OriginAgentProvenance
+            && left.InputAgentProvenance == right.InputAgentProvenance
             && left.OriginBackground == right.OriginBackground
             && string.Equals(left.VerifiedDescription, right.VerifiedDescription, StringComparison.Ordinal)
             && left.InputClassification == right.InputClassification;
@@ -1116,7 +1138,7 @@ public partial class OpenCodeControl
 
             foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
             {
-                if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                if (!OpenCodeToolIdentity.Is(toolPart.ToolName, "task")
                     || string.IsNullOrWhiteSpace(toolPart.CallId))
                 {
                     continue;
@@ -1215,19 +1237,35 @@ public partial class OpenCodeControl
         var normalizedInputAgent = OpenCodeToolPresentation.BoundText(
             facts.SubagentType,
             OpenCodeToolPresentation.MaxFieldTextElements);
+        var sourceInputAgentProvenance = facts.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Absent
+            && !string.IsNullOrEmpty(normalizedInputAgent)
+                ? OpenCodeTaskInputAgentProvenance.Valid
+                : facts.InputAgentProvenance;
+        var inputAgentProvenance = lifecycle.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Absent
+            ? sourceInputAgentProvenance
+            : lifecycle.InputAgentProvenance;
         if (string.IsNullOrEmpty(normalizedOriginAgent)
+            || lifecycle.OriginAgentProvenance == OpenCodeTaskOriginAgentProvenance.Malformed
+            || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Malformed
+            || lifecycle.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid
+                && sourceInputAgentProvenance != OpenCodeTaskInputAgentProvenance.Valid
             || !isVerifiedReceipt
                 && (facts.BackgroundMalformed
                     || facts.Background == true
-                    || !string.IsNullOrEmpty(normalizedInputAgent)
-                        && !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase)))
+                    || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid
+                        && (string.IsNullOrEmpty(normalizedInputAgent)
+                            || !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase))))
         {
             return false;
         }
 
-        var inputClassification = lifecycle.InputClassification != OpenCodeTaskInputClassification.Unknown
-            ? lifecycle.InputClassification
-            : facts.TaskInputClassification;
+        if (!TryResolveEffectiveTaskInputClassification(
+                lifecycle.InputClassification,
+                facts.TaskInputClassification,
+                out var inputClassification))
+        {
+            return false;
+        }
         var taskKey = new OpenCodeSessionBoundTaskKey(
             lifecycle.ParentSessionId.Trim(),
             lifecycle.SourceMessageId.Trim(),
@@ -1258,15 +1296,33 @@ public partial class OpenCodeControl
             source.ToolPart.Summary,
             source.ToolPart.ErrorText,
             lifecycle.Timestamp,
-            OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, activitySummariesByTaskKey))
+            OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, inputClassification, activitySummariesByTaskKey))
         {
             Authority = lifecycle.Authority,
             OriginAgent = lifecycle.OriginAgent,
+            OriginAgentProvenance = lifecycle.OriginAgentProvenance,
+            InputAgentProvenance = inputAgentProvenance,
             OriginBackground = lifecycle.OriginBackground,
             VerifiedDescription = lifecycle.VerifiedDescription,
             InputClassification = inputClassification,
         };
         return true;
+    }
+
+    private static bool TryResolveEffectiveTaskInputClassification(
+        OpenCodeTaskInputClassification lifecycleClassification,
+        OpenCodeTaskInputClassification sourceClassification,
+        out OpenCodeTaskInputClassification effectiveClassification)
+    {
+        if (lifecycleClassification == OpenCodeTaskInputClassification.Unknown)
+        {
+            effectiveClassification = sourceClassification;
+            return sourceClassification != OpenCodeTaskInputClassification.Unknown;
+        }
+
+        effectiveClassification = lifecycleClassification;
+        return sourceClassification == OpenCodeTaskInputClassification.Unknown
+            || sourceClassification == lifecycleClassification;
     }
 
     private static bool IsValidSessionBoundTask(OpenCodeSessionBoundTask task)

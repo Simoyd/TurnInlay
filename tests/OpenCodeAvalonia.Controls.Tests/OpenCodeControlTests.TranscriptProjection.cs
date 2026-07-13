@@ -873,6 +873,60 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task FilePathOnlyFactChangesInvalidateTopLevelAndNestedToolRows()
+    {
+        await _session.Dispatch(async () =>
+        {
+            static OpenCodeToolMessagePart FileTool(string callId, string path) =>
+                new(callId, callId == "call-read" ? "read" : "edit", OpenCodeToolStatus.Completed, null, null, null)
+                {
+                    Input = "{\"unchanged\":true}",
+                    PresentationFacts = new OpenCodeToolPresentationFacts { FilePath = path, ReplaceAll = false },
+                };
+
+            var nested = CreateTestMessage("msg-nested-file", OpenCodeMessageRole.Assistant, [FileTool("call-edit", "nested/one.cs")]);
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-top-file", OpenCodeMessageRole.Assistant, [FileTool("call-read", "top/one.cs")]),
+                CreateTestMessage("msg-start-file", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("start")]),
+                nested,
+                CreateTestMessage("msg-final-file", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("done")]),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-file", "msg-start-file", ["msg-nested-file"], [], "msg-final-file", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Any(row => ReadProperty<string>(row, "Id").StartsWith("oca-working:", StringComparison.Ordinal)), TimeSpan.FromSeconds(2));
+            var rows = ReadViewModelMessages(control).ToArray();
+            var workingId = Assert.Single(rows.Select(row => ReadProperty<string>(row, "Id")), id => id.StartsWith("oca-working:", StringComparison.Ordinal));
+            var topBefore = ReadRenderFingerprint(control, "msg-top-file");
+            var nestedBefore = ReadRenderFingerprint(control, workingId);
+
+            var changedNested = nested with { Parts = [FileTool("call-edit", "nested/two.cs")] };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-top-file", OpenCodeMessageRole.Assistant, [FileTool("call-read", "top/two.cs")]),
+                CreateTestMessage("msg-start-file", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("start")]),
+                changedNested,
+                CreateTestMessage("msg-final-file", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("done")]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => ReadRenderFingerprint(control, "msg-top-file") != topBefore
+                    && ReadRenderFingerprint(control, workingId) != nestedBefore,
+                TimeSpan.FromSeconds(2));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TaskActivitySummaryChangeUpdatesOnlyOwningTranscriptTaskRowAfterInputYield()
     {
         await _session.Dispatch(async () =>

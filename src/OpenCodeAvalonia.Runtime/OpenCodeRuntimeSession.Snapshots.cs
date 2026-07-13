@@ -135,7 +135,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         var displayDescriptor = tool.DisplayDescriptor;
         if (displayDescriptor is null
-            && string.Equals(tool.ToolName?.Trim(), "apply_patch", StringComparison.OrdinalIgnoreCase))
+            && OpenCodeToolIdentity.Is(tool.ToolName, "apply_patch"))
         {
             displayDescriptor = CreatePatchProgressDisplayDescriptor(tool.Status, ReadImportedPatchText(tool.Input));
         }
@@ -180,7 +180,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static OpenCodeToolPresentationFacts ParseImportedToolPresentationFacts(OpenCodeToolMessagePart tool)
     {
-        var canonicalId = string.IsNullOrWhiteSpace(tool.ToolName) ? string.Empty : tool.ToolName.Trim().ToLowerInvariant();
+        var canonicalId = OpenCodeToolIdentity.Canonicalize(tool.ToolName);
         if (string.IsNullOrWhiteSpace(tool.Input) || Encoding.UTF8.GetByteCount(tool.Input) > 64 * 1024)
         {
             return new OpenCodeToolPresentationFacts
@@ -210,20 +210,25 @@ public sealed partial class OpenCodeRuntimeSession
             }
 
             var root = document.RootElement;
+            var filePath = canonicalId is "read" or "write" or "edit" ? ReadImportedFilePath(root) : null;
+            var query = canonicalId == "websearch" ? ReadImportedSingleString(root, "query") : null;
+            var inputAgent = canonicalId == "task" ? ReadImportedTaskInputAgent(root) : (null, OpenCodeTaskInputAgentProvenance.Absent);
             return new OpenCodeToolPresentationFacts
             {
                 Description = ReadImportedSingleString(root, "description"),
                 Command = ReadImportedSingleString(root, "command"),
                 Pattern = ReadImportedSingleString(root, "pattern"),
                 Path = canonicalId is "glob" or "grep" ? ReadImportedSingleString(root, "path") : null,
-                FilePath = canonicalId is "read" or "write" or "edit" ? ReadImportedFilePath(root) : null,
+                FilePath = filePath,
                 Url = ReadImportedSingleString(root, "url"),
-                Query = ReadImportedSingleString(root, "query"),
+                Query = query,
+                SearchProvider = query is null ? null : NormalizeWebSearchProvider(ReadImportedSingleString(root, "provider")),
                 Name = ReadImportedSingleString(root, "name"),
-                SubagentType = ReadImportedSingleString(root, "subagent_type"),
-                Offset = ReadImportedSingleInt64(root, "offset"),
-                Limit = ReadImportedSingleInt64(root, "limit"),
-                ReplaceAll = ReadImportedSingleBoolean(root, "replaceAll"),
+                SubagentType = inputAgent.Item1,
+                InputAgentProvenance = inputAgent.Item2,
+                Offset = canonicalId == "read" && filePath is not null ? ReadImportedSingleInt64(root, "offset") : null,
+                Limit = canonicalId == "read" && filePath is not null ? ReadImportedSingleInt64(root, "limit") : null,
+                ReplaceAll = canonicalId == "edit" && filePath is not null ? ReadImportedSingleBoolean(root, "replaceAll") : null,
                 Background = ReadImportedSingleBoolean(root, "background"),
                 BackgroundMalformed = ImportedBooleanMalformed(root, "background"),
                 QuestionCount = canonicalId == "question" ? ReadImportedArrayLength(root, "questions") : null,
@@ -241,6 +246,44 @@ public sealed partial class OpenCodeRuntimeSession
                     : OpenCodeTaskInputClassification.Unknown,
             };
         }
+    }
+
+
+    private static (string? Agent, OpenCodeTaskInputAgentProvenance Provenance) ReadImportedTaskInputAgent(JsonElement root)
+    {
+        var values = new List<string>();
+        foreach (var name in new[] { "subagent_type", "subagentType", "agent" })
+        {
+            if (!TryGetSingleProperty(root, name, out var value, out var duplicate))
+            {
+                continue;
+            }
+
+            if (duplicate || value.ValueKind != JsonValueKind.String)
+            {
+                return (null, OpenCodeTaskInputAgentProvenance.Malformed);
+            }
+
+            var normalized = NormalizeTaskAgent(value.GetString());
+            if (normalized.Length == 0)
+            {
+                return (null, OpenCodeTaskInputAgentProvenance.Malformed);
+            }
+
+            values.Add(normalized);
+        }
+
+        if (values.Count == 0)
+        {
+            return (null, OpenCodeTaskInputAgentProvenance.Absent);
+        }
+
+        if (values.Skip(1).Any(value => !string.Equals(value, values[0], StringComparison.OrdinalIgnoreCase)))
+        {
+            return (null, OpenCodeTaskInputAgentProvenance.Malformed);
+        }
+
+        return (values[0], OpenCodeTaskInputAgentProvenance.Valid);
     }
 
     private static string? ReadImportedSingleString(JsonElement root, string name)

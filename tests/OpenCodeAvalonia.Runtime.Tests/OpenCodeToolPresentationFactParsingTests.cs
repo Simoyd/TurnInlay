@@ -92,6 +92,72 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     }
 
     [Fact]
+    public void InputAgentProvenanceDistinguishesAbsentValidAndMalformedOrConflicting()
+    {
+        var absent = ParseTool("""
+            {"type":"tool","callID":"call","tool":" task ","state":{"status":"running","input":{}}}
+            """);
+        var equivalent = ParseTool("""
+            {"type":"tool","callID":"call","tool":"task","input":{"subagent_type":"  ExPlOrE  "},"state":{"status":"running","input":{"agent":"explore"}}}
+            """);
+        var conflicting = ParseTool("""
+            {"type":"tool","callID":"call","tool":"task","input":{"subagent_type":"explore"},"state":{"status":"running","input":{"agent":"general"}}}
+            """);
+        var duplicate = ParseTool("""
+            {"type":"tool","callID":"call","tool":"task","state":{"status":"running","input":{"subagent_type":"explore","agent":"explore"}}}
+            """);
+        var wrongType = ParseTool("""
+            {"type":"tool","callID":"call","tool":"task","state":{"status":"running","input":{"subagent_type":42}}}
+            """);
+
+        Assert.Equal(OpenCodeTaskInputAgentProvenance.Absent, absent.PresentationFacts?.InputAgentProvenance);
+        Assert.Equal(OpenCodeTaskInputAgentProvenance.Valid, equivalent.PresentationFacts?.InputAgentProvenance);
+        Assert.Equal("ExPlOrE", equivalent.PresentationFacts?.SubagentType);
+        Assert.All(
+            new[] { conflicting, duplicate, wrongType },
+            tool =>
+            {
+                Assert.Equal(OpenCodeTaskInputAgentProvenance.Malformed, tool.PresentationFacts?.InputAgentProvenance);
+                Assert.Null(tool.PresentationFacts?.SubagentType);
+            });
+    }
+
+    [Fact]
+    public void DependentFactsAreOmittedWhenPrimaryFactIsMissingMalformedOrConflicting()
+    {
+        var read = ParseTool("""
+            {"type":"tool","callID":"read","tool":"read","state":{"status":"completed","input":{"offset":4,"limit":20,"filePath":42}}}
+            """);
+        var edit = ParseTool("""
+            {"type":"tool","callID":"edit","tool":"edit","input":{"filePath":"one.cs","replaceAll":true},"state":{"status":"completed","input":{"filePath":"two.cs","replaceAll":true}}}
+            """);
+        var search = ParseTool("""
+            {"type":"tool","callID":"search","tool":"websearch","state":{"status":"completed","input":{"query":42},"metadata":{"provider":"exa"}}}
+            """);
+        var importedRead = ParseImportedFacts(new OpenCodeToolMessagePart("read", "read", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"offset\":4,\"limit\":20}",
+        });
+        var importedEdit = ParseImportedFacts(new OpenCodeToolMessagePart("edit", "edit", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"replaceAll\":true}",
+        });
+        var importedSearch = ParseImportedFacts(new OpenCodeToolMessagePart("search", "websearch", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"provider\":\"exa\"}",
+        });
+
+        Assert.Null(read.PresentationFacts?.Offset);
+        Assert.Null(read.PresentationFacts?.Limit);
+        Assert.Null(edit.PresentationFacts?.ReplaceAll);
+        Assert.Null(search.PresentationFacts?.SearchProvider);
+        Assert.Null(importedRead.Offset);
+        Assert.Null(importedRead.Limit);
+        Assert.Null(importedEdit.ReplaceAll);
+        Assert.Null(importedSearch.SearchProvider);
+    }
+
+    [Fact]
     public void TypedProviderQuestionAndCountClaimsAreAllowlisted()
     {
         var search = ParseTool("""

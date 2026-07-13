@@ -439,12 +439,60 @@ public sealed class OpenCodeChildTaskAcquisitionTests
     }
 
     [Fact]
+    public async Task ExactOriginPreflightRejectsDistinctChildrenClaimingSameStructuralTaskKey()
+    {
+        var handler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(new[]
+        {
+            BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
+            BuildExactOriginChild("agent", "child-other", "message-0", "call-0"),
+        })));
+        await using var session = CreateSession(handler);
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => FetchExactOriginAsync(session));
+
+        AssertAcquisitionFailure(exception, "origin-unavailable");
+    }
+
+    [Fact]
+    public async Task ExactOriginPostflightDuplicatePreventsVerifiedReceipt()
+    {
+        var childrenRequests = 0;
+        var handler = new DelegateHandler((request, _) =>
+        {
+            if (request.RequestUri?.AbsolutePath.EndsWith("/children", StringComparison.Ordinal) == true)
+            {
+                var duplicate = Interlocked.Increment(ref childrenRequests) > 1;
+                return Task.FromResult(JsonResponse(duplicate
+                    ? new[]
+                    {
+                        BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
+                        BuildExactOriginChild("agent", "child-other", "message-0", "call-0"),
+                    }
+                    : new[] { BuildExactOriginChild("agent", "child-0", "message-0", "call-0") }));
+            }
+
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        });
+        await using var session = CreateSession(handler);
+        var acquire = typeof(OpenCodeRuntimeSession).GetMethod(
+            "AcquireCompletedTaskReceiptAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var task = (Task)acquire.Invoke(session, [CreateSchedulerRequest(0), CancellationToken.None])!;
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => task);
+
+        AssertAcquisitionFailure(exception, "origin-unavailable");
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_verifiedCompletedTaskReceipts")));
+    }
+
+    [Fact]
     public async Task SchedulerCoalescesIdenticalRevisionAndRunsOnlyLatestChangedTrailingRevision()
     {
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var childMessagePaths = new List<string>();
         var requestOrdinal = 0;
+        var childrenRequestOrdinal = 0;
         var handler = new DelegateHandler(async (request, cancellationToken) =>
         {
             if (Interlocked.Increment(ref requestOrdinal) == 1)
@@ -458,9 +506,9 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             {
                 return JsonResponse(new[]
                 {
-                    BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
-                    BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
-                    BuildExactOriginChild("agent", "child-2", "message-0", "call-0"),
+                    Interlocked.Increment(ref childrenRequestOrdinal) <= 2
+                        ? BuildExactOriginChild("agent", "child-0", "message-0", "call-0")
+                        : BuildExactOriginChild("agent", "child-2", "message-0", "call-0"),
                 });
             }
 
@@ -766,7 +814,6 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 return JsonResponse(new[]
                 {
                     BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
-                    BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
                 });
             }
 
@@ -806,6 +853,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         var firstAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var childrenRequestOrdinal = 0;
         var handler = new DelegateHandler(async (request, cancellationToken) =>
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
@@ -813,8 +861,9 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             {
                 return JsonResponse(new[]
                 {
-                    BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
-                    BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
+                    Interlocked.Increment(ref childrenRequestOrdinal) <= 1
+                        ? BuildExactOriginChild("agent", "child-0", "message-0", "call-0")
+                        : BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
                 });
             }
 
@@ -844,13 +893,187 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
         enqueue.Invoke(session, new[]
         {
-            CreateSchedulerRequest(0, keyIndex: 0, enqueuedAtUtc: DateTimeOffset.UtcNow - TimeSpan.FromSeconds(9.5)),
+            CreateSchedulerRequest(0, keyIndex: 0, enqueuedTimestamp: Stopwatch.GetTimestamp() - (long)(Stopwatch.Frequency * 9.5)),
         });
         await firstAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         enqueue.Invoke(session, new[] { CreateSchedulerRequest(1, keyIndex: 0) });
 
         await firstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await secondAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task SchedulerCancellationRemovesQueuedTokensAndSameKeyReaddRunsBehindExistingKey()
+    {
+        var entered = 0;
+        var workersBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWorkers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aggregatePaths = new List<string>();
+        var children = Enumerable.Range(0, 64)
+            .Select(index => BuildExactOriginChild("agent", $"child-{index}", $"message-{index}", $"call-{index}"))
+            .ToArray();
+        var handler = new DelegateHandler(async (request, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref entered) <= 2)
+            {
+                if (Volatile.Read(ref entered) == 2)
+                {
+                    workersBlocked.TrySetResult();
+                }
+
+                await releaseWorkers.Task.WaitAsync(cancellationToken);
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path.EndsWith("/children", StringComparison.Ordinal))
+            {
+                return JsonResponse(children);
+            }
+
+            lock (aggregatePaths)
+            {
+                aggregatePaths.Add(path);
+            }
+
+            return JsonResponse(Array.Empty<object>());
+        });
+        await using var session = CreateSession(handler);
+        var enqueue = GetEnqueueMethod();
+        enqueue.Invoke(session, [CreateSchedulerRequest(0)]);
+        enqueue.Invoke(session, [CreateSchedulerRequest(1)]);
+        await workersBlocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var cancelExcept = typeof(OpenCodeRuntimeSession).GetMethod(
+            "CancelChildTaskAcquisitionExcept",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        for (var index = 0; index < 128; index++)
+        {
+            enqueue.Invoke(session, [CreateSchedulerRequest(2)]);
+            cancelExcept.Invoke(session, [new[]
+            {
+                new OpenCodeSessionBoundTaskKey("parent", "message-0", "call-0"),
+                new OpenCodeSessionBoundTaskKey("parent", "message-1", "call-1"),
+            }]);
+        }
+
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_childTaskSchedulerQueue")));
+        Assert.Equal(0, GetPrivateField<SemaphoreSlim>(session, "_childTaskSchedulerSignal").CurrentCount);
+
+        enqueue.Invoke(session, [CreateSchedulerRequest(2)]);
+        cancelExcept.Invoke(session, [new[]
+        {
+            new OpenCodeSessionBoundTaskKey("parent", "message-0", "call-0"),
+            new OpenCodeSessionBoundTaskKey("parent", "message-1", "call-1"),
+        }]);
+        enqueue.Invoke(session, [CreateSchedulerRequest(3)]);
+        enqueue.Invoke(session, [CreateSchedulerRequest(2)]);
+        Assert.True(GetCollectionCount(GetPrivateField(session, "_childTaskSchedulerQueue")) <= 62);
+        Assert.True(GetPrivateField<SemaphoreSlim>(session, "_childTaskSchedulerSignal").CurrentCount <= 62);
+
+        releaseWorkers.TrySetResult();
+        await WaitUntilAsync(() =>
+        {
+            lock (aggregatePaths)
+            {
+                return aggregatePaths.Contains("/session/child-3/message", StringComparer.Ordinal)
+                    && aggregatePaths.Contains("/session/child-2/message", StringComparer.Ordinal);
+            }
+        }, TimeSpan.FromSeconds(5));
+
+        lock (aggregatePaths)
+        {
+            Assert.True(
+                aggregatePaths.IndexOf("/session/child-3/message") < aggregatePaths.IndexOf("/session/child-2/message"),
+                string.Join(",", aggregatePaths));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SchedulerDeadlineUsesMonotonicQueueBudgetDespiteWallClockMovement(bool moveWallForward)
+    {
+        var clock = new AdjustableTimeProvider();
+        var entered = 0;
+        var workersBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWorkers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aggregatePaths = new List<string>();
+        var handler = new DelegateHandler(async (request, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref entered) <= 2)
+            {
+                if (Volatile.Read(ref entered) == 2)
+                {
+                    workersBlocked.TrySetResult();
+                }
+
+                await releaseWorkers.Task.WaitAsync(cancellationToken);
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path.EndsWith("/children", StringComparison.Ordinal))
+            {
+                return JsonResponse(Enumerable.Range(0, 3)
+                    .Select(index => BuildExactOriginChild("agent", $"child-{index}", $"message-{index}", $"call-{index}"))
+                    .ToArray());
+            }
+
+            lock (aggregatePaths)
+            {
+                aggregatePaths.Add(path);
+            }
+
+            return JsonResponse(Array.Empty<object>());
+        });
+        await using var session = CreateSession(handler, timeProvider: clock);
+        var enqueue = GetEnqueueMethod();
+        enqueue.Invoke(session, [CreateSchedulerRequest(0, enqueuedTimestamp: clock.GetTimestamp())]);
+        enqueue.Invoke(session, [CreateSchedulerRequest(1, enqueuedTimestamp: clock.GetTimestamp())]);
+        enqueue.Invoke(session, [CreateSchedulerRequest(2, enqueuedTimestamp: clock.GetTimestamp())]);
+        await workersBlocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        clock.ShiftWallClock(moveWallForward ? TimeSpan.FromDays(30) : TimeSpan.FromDays(-30));
+        clock.AdvanceMonotonic(moveWallForward ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(11));
+        releaseWorkers.TrySetResult();
+        await WaitUntilAsync(
+            () => GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")) == 0,
+            TimeSpan.FromSeconds(5));
+
+        lock (aggregatePaths)
+        {
+            Assert.Equal(moveWallForward, aggregatePaths.Contains("/session/child-2/message", StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task SchedulerDeadlineIncludesSlowLaneWait()
+    {
+        var clock = new AdjustableTimeProvider();
+        var limiter = new OpenCodeSlowLaneLimiter();
+        var firstLease = await limiter.AcquireAsync(CancellationToken.None);
+        var secondLease = await limiter.AcquireAsync(CancellationToken.None);
+        var sends = 0;
+        var handler = new DelegateHandler((_, _) =>
+        {
+            Interlocked.Increment(ref sends);
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        });
+        await using var session = CreateSession(handler, timeProvider: clock);
+        SetPrivateField(
+            session,
+            "_serverLease",
+            new OpenCodeSidecarLease(Endpoint, static () => ValueTask.CompletedTask, slowLaneLimiter: limiter));
+        GetEnqueueMethod().Invoke(session, [CreateSchedulerRequest(0, enqueuedTimestamp: clock.GetTimestamp())]);
+        await WaitUntilAsync(() => GetPrivateField<int>(limiter, "_queuedCount") == 1, TimeSpan.FromSeconds(5));
+
+        clock.AdvanceMonotonic(TimeSpan.FromSeconds(11));
+        await WaitUntilAsync(
+            () => GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")) == 0,
+            TimeSpan.FromSeconds(5));
+        firstLease.Dispose();
+        secondLease.Dispose();
+
+        Assert.Equal(0, Volatile.Read(ref sends));
     }
 
     [Fact]
@@ -877,6 +1100,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 GetProperty<OpenCodeSessionBoundTaskKey>(request, "TaskKey"),
                 "agent",
                 OpenCodeTaskOriginAgentProvenance.Valid,
+                OpenCodeTaskInputAgentProvenance.Valid,
                 "description",
                 null,
                 DateTimeOffset.UnixEpoch,
@@ -893,7 +1117,13 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
         Assert.True((bool)store.Invoke(session, new[] { receipt })!);
         Assert.True((bool)hasCurrent.Invoke(session, new[] { request })!);
+        var lifecycleReceipt = Assert.Single(session.ChildTaskLifecycles);
+        Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, lifecycleReceipt.Authority);
+        Assert.Equal(string.Empty, lifecycleReceipt.ChildSession.SessionId);
+        Assert.Equal("message-0", lifecycleReceipt.SourceMessageId);
+        Assert.Equal("call-0", lifecycleReceipt.ToolCallId);
         Assert.DoesNotContain("child-0", JsonSerializer.Serialize(receipt), StringComparison.Ordinal);
+        Assert.DoesNotContain("child-0", JsonSerializer.Serialize(lifecycleReceipt), StringComparison.Ordinal);
 
         var changedChild = CreateSchedulerRequest(1, keyIndex: 0);
         Assert.False((bool)hasCurrent.Invoke(session, new[] { changedChild })!);
@@ -909,6 +1139,47 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             keyIndex: 0,
             sourceCreatedAt: DateTimeOffset.UnixEpoch.AddSeconds(1));
         Assert.False((bool)hasCurrent.Invoke(session, new[] { changedSource })!);
+    }
+
+    [Fact]
+    public async Task MalformedInputAgentProvenanceNeverIssuesChildHttpRequest()
+    {
+        var sends = 0;
+        var handler = new DelegateHandler((_, _) =>
+        {
+            Interlocked.Increment(ref sends);
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        });
+        await using var session = CreateSession(handler);
+        SetProperty(session, nameof(OpenCodeRuntimeSession.SessionId), "parent");
+        var reference = new OpenCodeSessionReference("child", "parent", "Child", null, "agent", null, "message", "call")
+        {
+            TaskOrigin = new OpenCodeTaskOrigin("parent", "message", "call", "child", "agent", false),
+        };
+        SetProperty(session, nameof(OpenCodeRuntimeSession.Capabilities), new OpenCodeSessionCapabilities { ChildSessions = [reference] });
+        var tool = new OpenCodeToolMessagePart("call", " task ", OpenCodeToolStatus.Completed, "Task", "done", null)
+        {
+            PresentationFacts = new OpenCodeToolPresentationFacts
+            {
+                Description = "description",
+                InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed,
+                Background = false,
+                TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
+            },
+        };
+        SetPrivateField(session, "_liveMessages", new[]
+        {
+            new OpenCodeMessage("message", OpenCodeMessageRole.Assistant, DateTimeOffset.UnixEpoch, [tool], new OpenCodeMessageMetadata(null, null), [], OpenCodeMessageActionAvailability.None),
+        });
+        var reconcile = typeof(OpenCodeRuntimeSession).GetMethod(
+            "ReconcileChildTaskAcquisitionQueue",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        reconcile.Invoke(session, null);
+        await Task.Delay(50);
+
+        Assert.Equal(0, Volatile.Read(ref sends));
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")));
     }
 
     [Fact]
@@ -1140,7 +1411,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
     private static OpenCodeRuntimeSession CreateSession(
         HttpMessageHandler handler,
-        Func<Uri, HttpClient>? childHttpClientFactory = null)
+        Func<Uri, HttpClient>? childHttpClientFactory = null,
+        TimeProvider? timeProvider = null)
     {
         var primary = new HttpClient(handler, disposeHandler: false)
         {
@@ -1160,7 +1432,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             {
                 BaseAddress = endpoint,
                 Timeout = Timeout.InfiniteTimeSpan,
-            }));
+            }),
+            timeProvider: timeProvider);
     }
 
     private static async Task<object> FetchAggregateAsync(OpenCodeRuntimeSession session)
@@ -1186,9 +1459,10 @@ public sealed class OpenCodeChildTaskAcquisitionTests
     private static object CreateSchedulerRequest(
         int index,
         int? keyIndex = null,
-        DateTimeOffset? enqueuedAtUtc = null,
+        long? enqueuedTimestamp = null,
         string agent = "agent",
         OpenCodeTaskOriginAgentProvenance agentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+        OpenCodeTaskInputAgentProvenance inputAgentProvenance = OpenCodeTaskInputAgentProvenance.Valid,
         DateTimeOffset? sourceCreatedAt = null)
     {
         var structuralIndex = keyIndex ?? index;
@@ -1203,6 +1477,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 $"child-{index}",
                 agent,
                 agentProvenance,
+                inputAgentProvenance,
                 false,
                 OpenCodeTaskInputClassification.Fresh,
                 OpenCodeToolStatus.Completed,
@@ -1226,7 +1501,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 Path.GetTempPath(),
                 0L,
                 revision,
-                enqueuedAtUtc ?? DateTimeOffset.UtcNow,
+                enqueuedTimestamp ?? Stopwatch.GetTimestamp(),
             },
             culture: null)!;
     }
@@ -1304,6 +1579,144 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         Assert.Equal(code, GetProperty<string>(exception, "Code"));
         Assert.Equal(status, GetProperty<int?>(exception, "StatusCode"));
         Assert.Empty(exception.Data);
+    }
+
+    private sealed class AdjustableTimeProvider : TimeProvider
+    {
+        private readonly object _gate = new();
+        private readonly List<AdjustableTimer> _timers = [];
+        private DateTimeOffset _utcNow = DateTimeOffset.UnixEpoch;
+        private long _timestamp;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate)
+            {
+                return _utcNow;
+            }
+        }
+
+        public override long GetTimestamp()
+        {
+            lock (_gate)
+            {
+                return _timestamp;
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new AdjustableTimer(this, callback, state, dueTime, period);
+            lock (_gate)
+            {
+                _timers.Add(timer);
+            }
+
+            return timer;
+        }
+
+        public void ShiftWallClock(TimeSpan delta)
+        {
+            lock (_gate)
+            {
+                _utcNow += delta;
+            }
+        }
+
+        public void AdvanceMonotonic(TimeSpan delta)
+        {
+            AdjustableTimer[] due;
+            lock (_gate)
+            {
+                _timestamp += delta.Ticks;
+                due = _timers.Where(timer => timer.IsDue(_timestamp)).ToArray();
+            }
+
+            foreach (var timer in due)
+            {
+                timer.Fire();
+            }
+        }
+
+        private void Remove(AdjustableTimer timer)
+        {
+            lock (_gate)
+            {
+                _timers.Remove(timer);
+            }
+        }
+
+        private sealed class AdjustableTimer : ITimer
+        {
+            private readonly AdjustableTimeProvider _owner;
+            private readonly TimerCallback _callback;
+            private readonly object? _state;
+            private long _dueTimestamp;
+            private TimeSpan _period;
+            private bool _disposed;
+
+            public AdjustableTimer(AdjustableTimeProvider owner, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                _owner = owner;
+                _callback = callback;
+                _state = state;
+                Change(dueTime, period);
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                if (_disposed)
+                {
+                    return false;
+                }
+
+                _period = period;
+                _dueTimestamp = dueTime == Timeout.InfiniteTimeSpan
+                    ? long.MaxValue
+                    : checked(_owner.GetTimestamp() + dueTime.Ticks);
+                return true;
+            }
+
+            public bool IsDue(long timestamp) => !_disposed && timestamp >= _dueTimestamp;
+
+            public void Fire()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (_period == Timeout.InfiniteTimeSpan)
+                {
+                    _dueTimestamp = long.MaxValue;
+                }
+                else
+                {
+                    _dueTimestamp = checked(_dueTimestamp + _period.Ticks);
+                }
+
+                _callback(_state);
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _owner.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class DelegateHandler(

@@ -273,6 +273,8 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         AppendFingerprintValue(builder, ((int)task.Status).ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, ((int)task.Authority).ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, task.OriginAgent);
+        AppendFingerprintValue(builder, ((int)task.OriginAgentProvenance).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, ((int)task.InputAgentProvenance).ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, task.OriginBackground?.ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, task.VerifiedDescription);
         AppendFingerprintValue(builder, ((int)task.InputClassification).ToString(CultureInfo.InvariantCulture));
@@ -318,13 +320,11 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             return false;
         }
 
-        var normalized = new string(toolName.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-        return string.Equals(normalized, "todowrite", StringComparison.Ordinal)
-               || string.Equals(normalized, "todo", StringComparison.Ordinal);
+        return OpenCodeToolIdentity.Is(toolName, "todowrite");
     }
 
     private static bool IsTaskToolName(string? toolName)
     {
-        return string.Equals(toolName, "task", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolName, "task");
     }
 }

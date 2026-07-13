@@ -221,6 +221,32 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
     }
 
     [Fact]
+    public void TaskTruthDiagnosticsTreatBlankChildVerifiedReceiptAsValidAndDoNotInventChildToken()
+    {
+        var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
+        var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", 100, tokens);
+        var session = new TaskTruthDiagnosticTestSession(verifiedReceiptOnly: true);
+        var view = new OpenCodeTaskTruthViewProjectionFacts([], []);
+
+        var snapshot = OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
+            session,
+            session.ChildTaskLifecycles,
+            Array.Empty<OpenCodeSessionBoundTask>(),
+            view,
+            context,
+            1);
+
+        var lifecycle = Assert.Single(snapshot.RuntimeLifecycle.LifecycleCandidates);
+        Assert.True(lifecycle.Accepted);
+        Assert.Equal("lifecycle.accepted-verified-receipt", lifecycle.TerminalReason);
+        Assert.Null(lifecycle.ChildSessionToken);
+        var decision = Assert.Single(snapshot.ControlProjection.ProjectSessionBoundTaskDecisions);
+        Assert.True(decision.Accepted);
+        Assert.Equal("control.published", decision.TerminalReason);
+        Assert.DoesNotContain("raw.child-reference-missing-id", JsonSerializer.Serialize(snapshot), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TaskTruthCaptureAppliesHistoryLimitToDiagnosticRowCollectionsWithoutLimitingWatermarks()
     {
         var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
@@ -410,6 +436,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
     {
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
         private readonly bool _includeAmbiguousAcceptedChild;
+        private readonly bool _verifiedReceiptOnly;
         private readonly OpenCodeSessionReference _acceptedChild = new(
             "raw-child-task-truth-secret",
             "raw-session-task-truth-secret",
@@ -447,9 +474,10 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             "raw-message-task-truth-secret",
             "raw-call-task-truth-secret");
 
-        public TaskTruthDiagnosticTestSession(bool includeAmbiguousAcceptedChild = false)
+        public TaskTruthDiagnosticTestSession(bool includeAmbiguousAcceptedChild = false, bool verifiedReceiptOnly = false)
         {
             _includeAmbiguousAcceptedChild = includeAmbiguousAcceptedChild;
+            _verifiedReceiptOnly = verifiedReceiptOnly;
         }
 
         public string SessionId => "raw-session-task-truth-secret";
@@ -480,7 +508,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
                 "raw-message-task-truth-secret",
                 OpenCodeMessageRole.Assistant,
                 Now.AddSeconds(1),
-                [new OpenCodeToolMessagePart("raw-call-task-truth-secret", "task", OpenCodeToolStatus.Running, "SECRET_TITLE_TASK_TRUTH_CANARY", "SECRET_OUTPUT_TASK_TRUTH_CANARY", null) { Input = "SECRET_TOOL_INPUT_TASK_TRUTH_CANARY" }],
+                [new OpenCodeToolMessagePart("raw-call-task-truth-secret", "task", _verifiedReceiptOnly ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Running, "SECRET_TITLE_TASK_TRUTH_CANARY", "SECRET_OUTPUT_TASK_TRUTH_CANARY", null) { Input = "SECRET_TOOL_INPUT_TASK_TRUTH_CANARY" }],
                 new OpenCodeMessageMetadata(null, "SECRET_AGENT_TASK_TRUTH_CANARY"),
                 Array.Empty<OpenCodeDiagnosticItem>(),
                 OpenCodeMessageActionAvailability.None),
@@ -510,13 +538,33 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             SupportsTaskProgress = true,
             CurrentModel = new OpenCodeModelSelection("SECRET_PROVIDER_TASK_TRUTH_CANARY", "SECRET_MODEL_TASK_TRUTH_CANARY", "low"),
             CurrentAgent = "SECRET_AGENT_TASK_TRUTH_CANARY",
-            ChildSessions = _includeAmbiguousAcceptedChild
-                ? [_acceptedChild, _statusMismatchChild, _orphanChild, _ambiguousAcceptedChild]
-                : [_acceptedChild, _statusMismatchChild, _orphanChild],
+            ChildSessions = _verifiedReceiptOnly
+                ? []
+                : _includeAmbiguousAcceptedChild
+                    ? [_acceptedChild, _statusMismatchChild, _orphanChild, _ambiguousAcceptedChild]
+                    : [_acceptedChild, _statusMismatchChild, _orphanChild],
         };
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles =>
-            _includeAmbiguousAcceptedChild
+            _verifiedReceiptOnly
+                ?
+                [
+                    new OpenCodeChildTaskLifecycle(
+                        new OpenCodeSessionReference(string.Empty, SessionId, null, null, null, null, "raw-message-task-truth-secret", "raw-call-task-truth-secret"),
+                        SessionId,
+                        "raw-message-task-truth-secret",
+                        "raw-call-task-truth-secret",
+                        OpenCodeToolStatus.Completed,
+                        Now.AddSeconds(1))
+                    {
+                        Authority = OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt,
+                        OriginAgent = "general",
+                        OriginAgentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+                        OriginBackground = false,
+                        InputClassification = OpenCodeTaskInputClassification.Fresh,
+                    },
+                ]
+                : _includeAmbiguousAcceptedChild
                 ? [
                     CreateExactLifecycle(_acceptedChild, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(1)),
                     CreateExactLifecycle(_ambiguousAcceptedChild, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(2)),

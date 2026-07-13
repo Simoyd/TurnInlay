@@ -315,6 +315,13 @@ public enum OpenCodeTaskOriginAgentProvenance
     Malformed,
 }
 
+public enum OpenCodeTaskInputAgentProvenance
+{
+    Absent,
+    Valid,
+    Malformed,
+}
+
 public sealed record OpenCodeTaskOrigin(
     string ParentSessionId,
     string SourceMessageId,
@@ -347,6 +354,8 @@ public sealed record OpenCodeChildTaskLifecycle(
     public string? VerifiedDescription { get; init; }
 
     public OpenCodeTaskInputClassification InputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
+
+    public OpenCodeTaskInputAgentProvenance InputAgentProvenance { get; init; } = OpenCodeTaskInputAgentProvenance.Absent;
 
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
@@ -557,6 +566,10 @@ public sealed record OpenCodeSessionBoundTask(
     public OpenCodeTaskBindingAuthority Authority { get; init; } = OpenCodeTaskBindingAuthority.Inferred;
 
     public string? OriginAgent { get; init; }
+
+    public OpenCodeTaskOriginAgentProvenance OriginAgentProvenance { get; init; } = OpenCodeTaskOriginAgentProvenance.Absent;
+
+    public OpenCodeTaskInputAgentProvenance InputAgentProvenance { get; init; } = OpenCodeTaskInputAgentProvenance.Absent;
 
     public bool? OriginBackground { get; init; }
 
@@ -1055,6 +1068,8 @@ public sealed record OpenCodeToolPresentationFacts
     public string? Name { get; init; }
 
     public string? SubagentType { get; init; }
+
+    public OpenCodeTaskInputAgentProvenance InputAgentProvenance { get; init; } = OpenCodeTaskInputAgentProvenance.Absent;
 
     public long? Offset { get; init; }
 

@@ -490,9 +490,23 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             .Select(button => button.CommandParameter?.GetType().GetProperty("StatusText")?.GetValue(button.CommandParameter) as string)
             .Where(static status => status is not null)
             .ToHashSet(StringComparer.Ordinal);
-        if (toolButtons.Length < 12 || expectedStatuses.Any(status => !observedStatuses.Contains(status)))
+        if (toolButtons.Length < 13 || expectedStatuses.Any(status => !observedStatuses.Contains(status)))
         {
-            return PopupProof.Failed($"Expected at least 12 realized tool rows and all literal statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
+            return PopupProof.Failed($"Expected at least 13 realized tool rows and all literal statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
+        }
+
+        var bodies = toolButtons
+            .Select(button => button.CommandParameter?.GetType().GetProperty("BodyText")?.GetValue(button.CommandParameter) as string)
+            .Where(static body => body is not null)
+            .Cast<string>()
+            .ToArray();
+        if (!bodies.Contains("Read fixture/README.md [offset=4, limit=20]", StringComparer.Ordinal)
+            || !bodies.Contains("Write fixture/generated-output.txt", StringComparer.Ordinal)
+            || !bodies.Any(body => body.StartsWith("Edit fixture/", StringComparison.Ordinal)
+                && body.Contains("…", StringComparison.Ordinal)
+                && body.EndsWith("[replaceAll=false]", StringComparison.Ordinal)))
+        {
+            return PopupProof.Failed("Read/Edit/Write fixture paths and the bounded long-path marker were not present before capture.");
         }
 
         var bash = toolButtons.FirstOrDefault(button =>
@@ -974,10 +988,11 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                     Tool("tool-glob-zero", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "**/*.axaml", Path = "fixture", MatchCount = 0 }),
                     Tool("tool-glob-one", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "*.cs", Path = "fixture", MatchCount = 1 }),
                     Tool("tool-grep-many", "grep", OpenCodeToolStatus.Completed, facts: new() { Pattern = "TODO", Path = "fixture", MatchCount = 12 }),
-                    Tool("tool-read", "read", OpenCodeToolStatus.Pending, facts: new() { Path = "fixture/README.md", Offset = 4, Limit = 20 }),
+                    Tool("tool-read", "read", OpenCodeToolStatus.Pending, facts: new() { FilePath = "fixture/README.md", Offset = 4, Limit = 20 }),
                     Tool("tool-webfetch", "webfetch", OpenCodeToolStatus.Completed, facts: new() { Url = "https://example.test/fixture" }),
                     Tool("tool-websearch", "websearch", OpenCodeToolStatus.Completed, facts: new() { Query = "sanitized fixture query", SearchProvider = "Parallel Web Search" }),
-                    Tool("tool-edit", "edit", OpenCodeToolStatus.Completed, facts: new() { Path = longPath, ReplaceAll = false }),
+                    Tool("tool-write", "write", OpenCodeToolStatus.Completed, facts: new() { FilePath = "fixture/generated-output.txt" }),
+                    Tool("tool-edit", "edit", OpenCodeToolStatus.Completed, facts: new() { FilePath = longPath, ReplaceAll = false }),
                     Tool("tool-patch", "apply_patch", OpenCodeToolStatus.Completed),
                     Tool("tool-todos", "todowrite", OpenCodeToolStatus.Running),
                     Tool("tool-question", "question", OpenCodeToolStatus.Completed, facts: new() { QuestionCount = 3 }),

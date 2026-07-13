@@ -1187,7 +1187,7 @@ public sealed partial class OpenCodeRuntimeSession
         string toolName,
         OpenCodeToolStatus status)
     {
-        if (!string.Equals(toolName.Trim(), "apply_patch", StringComparison.OrdinalIgnoreCase))
+        if (!OpenCodeToolIdentity.Is(toolName, "apply_patch"))
         {
             return null;
         }
@@ -1332,16 +1332,21 @@ public sealed partial class OpenCodeRuntimeSession
     {
         var inputSources = GetStructuredFactSources(part, state, "input");
         var metadataSources = GetStructuredFactSources(part, state, "metadata");
-        var toolName = (GetOptionalString(part, "tool") ?? string.Empty).Trim().ToLowerInvariant();
+        var toolName = OpenCodeToolIdentity.Canonicalize(GetOptionalString(part, "tool"));
         var matchCount = toolName is "glob" or "grep"
             ? ReadMergedInt32(metadataSources, "count", "matches", "matchCount", "match_count")
             : null;
-        var provider = toolName == "websearch"
+        var filePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null;
+        var query = toolName == "websearch" ? ReadMergedString(inputSources, "query") : null;
+        var provider = toolName == "websearch" && query is not null
             ? NormalizeWebSearchProvider(ReadMergedString(metadataSources, "provider", "engine", "service"))
             : null;
         var taskMetadata = toolName == "task"
             ? ParseTaskMetadataPresentationFacts(metadataSources)
             : TaskMetadataPresentationFacts.Empty;
+        var inputAgent = toolName == "task"
+            ? ParseTaskInputAgent(inputSources)
+            : TaskInputAgentFacts.Absent;
 
         return new OpenCodeToolPresentationFacts
         {
@@ -1349,17 +1354,18 @@ public sealed partial class OpenCodeRuntimeSession
             Command = ReadMergedString(inputSources, "command"),
             Pattern = ReadMergedString(inputSources, "pattern"),
             Path = toolName is "glob" or "grep" ? ReadMergedString(inputSources, "path") : null,
-            FilePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null,
+            FilePath = filePath,
             Url = ReadMergedString(inputSources, "url"),
-            Query = ReadMergedString(inputSources, "query"),
+            Query = query,
             SearchProvider = provider,
             Name = ReadMergedString(inputSources, "name"),
-            SubagentType = ReadMergedString(inputSources, "subagent_type", "subagentType", "agent"),
-            Offset = ReadMergedInt64(inputSources, "offset"),
-            Limit = ReadMergedInt64(inputSources, "limit"),
+            SubagentType = inputAgent.Agent,
+            InputAgentProvenance = inputAgent.Provenance,
+            Offset = toolName == "read" && filePath is not null ? ReadMergedInt64(inputSources, "offset") : null,
+            Limit = toolName == "read" && filePath is not null ? ReadMergedInt64(inputSources, "limit") : null,
             MatchCount = matchCount is >= 0 ? matchCount : null,
             QuestionCount = toolName == "question" ? ReadMergedArrayLength(inputSources, "questions") : null,
-            ReplaceAll = ReadMergedBoolean(inputSources, "replaceAll", "replace_all"),
+            ReplaceAll = toolName == "edit" && filePath is not null ? ReadMergedBoolean(inputSources, "replaceAll", "replace_all") : null,
             Background = ReadMergedBoolean(inputSources, "background"),
             BackgroundMalformed = IsMergedBooleanMalformed(inputSources, "background"),
             TaskChildSessionId = taskMetadata.ChildSessionId,
@@ -1374,6 +1380,46 @@ public sealed partial class OpenCodeRuntimeSession
                 ? ClassifyTaskInput(inputSources)
                 : OpenCodeTaskInputClassification.Unknown,
         };
+    }
+
+
+    private readonly record struct TaskInputAgentFacts(
+        string? Agent,
+        OpenCodeTaskInputAgentProvenance Provenance)
+    {
+        public static TaskInputAgentFacts Absent { get; } = new(null, OpenCodeTaskInputAgentProvenance.Absent);
+    }
+
+    private static TaskInputAgentFacts ParseTaskInputAgent(StructuredFactSources sources)
+    {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return new TaskInputAgentFacts(null, OpenCodeTaskInputAgentProvenance.Malformed);
+        }
+
+        static string? ReadAgent(JsonElement value) => value.ValueKind == JsonValueKind.String
+            ? NormalizeTaskAgent(value.GetString()) is { Length: > 0 } normalized ? normalized : null
+            : null;
+
+        var names = new[] { "subagent_type", "subagentType", "agent" };
+        var part = ReadSingleSourceValue(sources.Part, names, ReadAgent, out var partPresent, out var partMalformed);
+        var state = ReadSingleSourceValue(sources.State, names, ReadAgent, out var statePresent, out var stateMalformed);
+        if (partMalformed || stateMalformed)
+        {
+            return new TaskInputAgentFacts(null, OpenCodeTaskInputAgentProvenance.Malformed);
+        }
+
+        if (!partPresent && !statePresent)
+        {
+            return TaskInputAgentFacts.Absent;
+        }
+
+        if (partPresent && statePresent && !string.Equals(part, state, StringComparison.OrdinalIgnoreCase))
+        {
+            return new TaskInputAgentFacts(null, OpenCodeTaskInputAgentProvenance.Malformed);
+        }
+
+        return new TaskInputAgentFacts(partPresent ? part : state, OpenCodeTaskInputAgentProvenance.Valid);
     }
 
     private readonly record struct TaskMetadataPresentationFacts(
@@ -1894,7 +1940,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static void AddToolMetadataDetail(Dictionary<string, string> details, JsonElement part, JsonElement state)
     {
-        if (string.Equals(GetOptionalString(part, "tool"), "task", StringComparison.OrdinalIgnoreCase))
+        if (OpenCodeToolIdentity.Is(GetOptionalString(part, "tool"), "task"))
         {
             var value = TryReadTaskMetadataToolDetail(part, state);
             if (!string.IsNullOrWhiteSpace(value))

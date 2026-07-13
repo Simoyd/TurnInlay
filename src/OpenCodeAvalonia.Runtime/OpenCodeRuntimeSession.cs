@@ -85,6 +85,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly OpenCodePersistenceOptions _persistenceOptions;
     private readonly IOpenCodeSidecarLeaseProvider _sidecarLeaseProvider;
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
+    private readonly TimeProvider _timeProvider;
     private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
@@ -309,7 +310,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodePersistenceOptions? persistenceOptions = null,
         IOpenCodeSidecarLeaseProvider? sidecarLeaseProvider = null,
         Func<Uri, HttpClient>? httpClientFactory = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -345,6 +347,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
         _sidecarLeaseProvider = sidecarLeaseProvider ?? OpenCodeSharedSidecarLeaseManager.Shared;
         _httpClientFactory = httpClientFactory;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _httpClient = httpClient;
         _preferredModel = configuration.PreferredModel;
         _hasExplicitPreferredModel = _preferredModel is not null;
@@ -9777,7 +9780,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsTaskToolPart(OpenCodeToolMessagePart toolPart)
     {
-        return string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolPart.ToolName, "task");
     }
 
     private bool ShouldQueueMissingTaskMetadataRepair(OpenCodeMessagePart part)
@@ -11803,18 +11806,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var normalizedInputAgent = NormalizeTaskAgent(presentationFacts.SubagentType);
+        var inputAgentProvenance = presentationFacts.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Absent
+            && !string.IsNullOrEmpty(normalizedInputAgent)
+                ? OpenCodeTaskInputAgentProvenance.Valid
+                : presentationFacts.InputAgentProvenance;
         var normalizedOriginAgent = NormalizeTaskAgent(origin.Agent);
-        if (origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
-            && (string.IsNullOrEmpty(normalizedOriginAgent)
-                || !string.IsNullOrEmpty(normalizedInputAgent)
-                    && !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase)))
+        if (inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Malformed
+            || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid && string.IsNullOrEmpty(normalizedInputAgent)
+            || origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
+                && (string.IsNullOrEmpty(normalizedOriginAgent)
+                    || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid
+                        && !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase)))
         {
             return false;
         }
 
         var resolvedAgent = origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
             ? normalizedOriginAgent
-            : string.IsNullOrEmpty(normalizedInputAgent) ? "general" : normalizedInputAgent;
+            : inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid ? normalizedInputAgent : "general";
 
         var reference = childSession with
         {
@@ -11834,6 +11843,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
             OriginAgent = resolvedAgent,
             OriginAgentProvenance = origin.AgentProvenance,
+            InputAgentProvenance = inputAgentProvenance,
             OriginBackground = false,
             InputClassification = presentationFacts.TaskInputClassification,
         };
@@ -11944,7 +11954,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         out OpenCodeChildTaskLifecycle lifecycle)
     {
         lifecycle = null!;
-        if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+        if (!OpenCodeToolIdentity.Is(toolPart.ToolName, "task")
             || !TryGetTaskToolMetadataIdentity(toolPart, expectedParentSessionId, out var sessionId, out var parentSessionId))
         {
             return false;

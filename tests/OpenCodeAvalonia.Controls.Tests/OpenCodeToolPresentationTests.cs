@@ -145,8 +145,11 @@ public sealed class OpenCodeToolPresentationTests
             "task",
             OpenCodeToolStatus.Running,
             fallbackTitle: "visible fallback",
-            facts: new() { Description = "private description", SubagentType = "scout" },
-            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "investigate", false));
+            facts: new() { Description = "private description", SubagentType = "scout", InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed },
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "investigate", false) with
+            {
+                InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed,
+            });
         var inferred = Create(
             "task",
             OpenCodeToolStatus.Completed,
@@ -230,6 +233,33 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal("Tool — task: safe fallback", presentation.BodyText);
         Assert.DoesNotContain("private description", presentation.BodyText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CanonicalToolIdentityTrimsWithoutFoldingAliases()
+    {
+        var task = Create(
+            "  TaSk  ",
+            OpenCodeToolStatus.Running,
+            facts: new() { Description = "work" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false));
+        var patch = Create("  APPLY_PATCH  ", OpenCodeToolStatus.Completed);
+        var todoAlias = Create("todo-write", OpenCodeToolStatus.Running, fallbackTitle: "Update todos");
+
+        Assert.Equal("General Task — work", task.BodyText);
+        Assert.Equal("Patch", patch.BodyText);
+        Assert.Equal("Tool — todo-write: Update todos", todoAlias.BodyText);
+    }
+
+    [Fact]
+    public void DependentAdjunctsRequireValidPrimaryFactsForEveryStatus()
+    {
+        foreach (var status in Enum.GetValues<OpenCodeToolStatus>())
+        {
+            Assert.Equal("Read", Create("read", status, facts: new() { Offset = 4, Limit = 20 }).BodyText);
+            Assert.Equal("Edit", Create("edit", status, facts: new() { ReplaceAll = true }).BodyText);
+            Assert.Equal("Web Search", Create("websearch", status, facts: new() { SearchProvider = "Exa Web Search" }).BodyText);
+        }
     }
 
     [Fact]

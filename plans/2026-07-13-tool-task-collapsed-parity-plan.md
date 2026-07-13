@@ -4,7 +4,7 @@
 
 - Task ID: `TTC-PARITY-2026-07-13`
 - Packet intent: original `EXECUTE`; current terminal wave `REVIEW-AND-REPAIR`.
-- Phase: implementation and G01-G22 additive repair are committed with owner proof complete; this final ledger records the frozen handoff while independent review and operator-owned GUI smoke remain external.
+- Phase: implementation plus G01-G22 remain locked; the authorized successor write owner is repairing accepted H01-H10 cumulative-review findings and rerunning final proof. Operator-owned GUI smoke remains external.
 - Last updated: 2026-07-13
 - Authoritative workspace: `/home/operator/source/repos/worktrees/tool-task-parity`
 - Branch: `ai/tool-task-parity`
@@ -13,7 +13,7 @@
 - Upstream change: none planned or authorized. If the selected artifact lacks required existing route/origin behavior, stop and report instead of changing `upstream/opencode`.
 - Human decisions: the supplied Plan v6 grammar, identity, security, layout, persistence, proof, and no-GUI boundaries are explicit current scope.
 - Implementation shape: Core owns ephemeral facts/structural identities, Runtime owns exact binding and private acquisition/receipts, Controls owns one canonical projection/presentation/focus path, and SampleHost consumes canonical v2 identities with legacy import-only promotion.
-- Next action: return the frozen candidate receipt without push, merge, cleanup, or GUI launch.
+- Next action: finish H01-H10 proof/ledger, commit the additive repair, then return a frozen candidate receipt without push, merge, cleanup, or GUI launch.
 
 ## Outcome
 
@@ -423,3 +423,52 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 | RR-M1 | Manual Windows pointer/keyboard/focus/tooltip/copy/open/navigation smoke | not run / operator-owned | none; automated/headless proof is separate | report `not run`; do not launch GUI |
 | RR-M2 | Current-RID selected sidecar and managed lease proof | resolved | none; fake transports remain supplemental | final `Risk=RuntimeSidecar` passed 54/54 and exact fresh/resumed/>100-message proof passed 1/1 |
 | RR-M3 | New cumulative independent review after architecture repairs | coordinator-owned after repair receipt | none | return frozen candidate suitable for fresh cumulative review |
+
+## Successor Review-And-Repair Wave — H01-H10
+
+- Authorized owner task ID: `TTC-PARITY-H-REPAIR-2026-07-13`.
+- Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at tip `d957ae52bb311af6e59c4a846d41449535179d64`, tree `bc8c6621356aafe90f0808f6d6ec09e70672b9fc`; no Git lock was present and the prior owner was user-declared terminal.
+- Accepted cumulative reviewers: comprehensive `session-id-0282`, runtime `session-id-0281`, UI `session-id-0280`.
+- Mapping: comprehensive F01-F06 → H01-H06; runtime RR01-RR03 → H07/H08/H04; UI RR2-01..05 → H02/H01/H09/H10/H02. No P0 finding and no human decision remains.
+
+| Group | Repair disposition | Focused owner proof |
+| --- | --- | --- |
+| H01 | verified by authorized owner proof | shared trim+invariant-lower canonical predicate; exact Todo-only fallback; whitespace Task/ApplyPatch paths |
+| H02 | verified by authorized owner proof | `FilePath` in recursive render fingerprints; Read/Write/Edit snapshot fixture and semantic preflight |
+| H03 | verified by authorized owner proof | activity source/order and lifecycle/provenance fingerprints; duplicate no-op; lifecycle observation timestamp exception retained |
+| H04 | verified by authorized owner proof | blank-child verified receipts retained in public lifecycle property/event, projected non-navigably, and diagnosed as valid receipts |
+| H05 | verified by authorized owner proof | removable FIFO queue nodes and bounded semaphore cancellation/re-add/reset behavior |
+| H06 | verified by authorized owner proof | injected `TimeProvider` monotonic timestamp/timer budget covering queue and slow-lane wait |
+| H07 | verified by authorized owner proof | absent/valid/malformed input-agent provenance from parser through Runtime/Controls; malformed rows issue no child request |
+| H08 | verified by authorized owner proof | exactly one structural-key origin candidate with requested-child equality at preflight and postflight |
+| H09 | verified by authorized owner proof | Read/Edit/WebSearch adjunct gating in Runtime/import fallback and Controls presentation |
+| H10 | verified by authorized owner proof | single classification reconciliation; lifecycle/source disagreement fails closed; effective result drives task projection/activity/events |
+
+### H-Wave Done Ledger
+
+- [x] Verify successor ownership, exact clean starting tip/tree, branch/worktree, and absence of Git locks before mutation.
+- [x] Re-read repository authority and load worktree/Avalonia/UI-precedent guidance; re-accept the existing current UI Affordance Precedent Brief.
+- [x] Repair H01-H10 mechanisms and audit coupled Runtime/Core/Controls/snapshot/diagnostic siblings.
+- [x] Add focused deterministic H01-H10 tests and repair every focused failure encountered so far.
+- [x] Update durable transcript/control/current-state truth.
+- [x] Run final build, canonical fast suite, five risk groups, all-slow, selected-artifact proof, and final snapshot proof.
+- [ ] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
+- [ ] Create additive task-scoped commit, inspect post-hook clean state, freeze, and return the original-base-to-final receipt.
+
+### H-Wave Manual Blocker And Bypass Ledger
+
+| Item | Requirement | Status | Bypass | Next honest action |
+| --- | --- | --- | --- | --- |
+| H-M1 | Manual Windows pointer/keyboard/focus/tooltip/copy/open/navigation/narrow smoke | not run / operator-owned | none | report `not run`; do not launch GUI |
+| H-M2 | Selected current-RID live route proof | resolved | none; fake transports remain supplemental | exact helper test passed fresh/resumed/>100 production pagination and receipt proof |
+| H-M3 | Independent finding authority | resolved for assigned H01-H10 input | none | preserve reviewer IDs and return repaired candidate for coordinator acceptance/re-review |
+### H-Wave Validation Evidence
+
+- Focused H01-H10 proof: passed. Runtime fact parsing passed 20/20; child acquisition/scheduler/origin passed 54/54; tool presentation passed 37/37; focused Controls/API/FilePath/receipt/provenance/classification tests passed; Task Truth blank-child receipt diagnostics passed 1/1. The changed trailing-deadline fixture initially timed out because its post-H08 fixture exposed the old duplicate-origin shape; the fixture was corrected to one structural origin per acquisition revision and its exact rerun plus the full 54-test class passed.
+- Solution build: passed with 0 warnings and 0 errors on the final product source tree.
+- Canonical fast suite: passed on final product source tree with Core 34, Runtime 1,171 plus 4 Windows-only skips, Controls 536, DebugHost 85, Zellij SampleHost 325, and LSP Broker 13; total 2,164 passed, 4 skipped, 0 failed. An earlier run observed the unrelated `WslProcessRunnerKillsSpawnedProcessOnCallerCancellation` empty-PID process flake; its exact rerun passed and the final cumulative run was clean.
+- Required risk groups: passed — TranscriptRendering 104/104, TranscriptScroll 18/18, ControlRichSurface 38/38, RuntimePolling 2/2, RuntimeSidecar 54/54.
+- Complete all-slow helper suite: passed — Runtime 16/16 and Controls 19/19.
+- Selected current-RID artifact proof: passed 1/1 through the helper for fresh foreground Task, child Glob, 101 appended messages, pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
+- Headless `control-tool-projection`: passed at 900x700 and 360x700. Semantic preflight proved Read/Write/Edit path text and bounded long Edit text before capture; manifest entries are captured/exact-size/open-state-observed and gallery paths are relative/sanitized. Owner inspection found complete literal statuses, narrow body trimming, active/final Task secondary lines, resumed no-summary behavior, expanded Bash raw input/output/actions, and visible representative Read/Write/Edit rows. Ignored outputs remain uncommitted.
+- Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.

@@ -144,17 +144,14 @@ internal sealed record OpenCodeToolPresentation(
         }
 
         var originAgent = NormalizeAgent(task.OriginAgent);
-        var inputAgent = task.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
-            ? NormalizeAgent(facts.SubagentType)
-            : null;
         if (string.IsNullOrEmpty(originAgent)
-            || !string.IsNullOrEmpty(inputAgent)
-                && !string.Equals(inputAgent, originAgent, StringComparison.OrdinalIgnoreCase))
+            || task.OriginAgentProvenance == OpenCodeTaskOriginAgentProvenance.Malformed
+            || task.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Malformed)
         {
             return false;
         }
 
-        var agent = BoundText(TitlecaseWordStarts(inputAgent ?? originAgent), MaxFieldTextElements) ?? "General";
+        var agent = BoundText(TitlecaseWordStarts(originAgent), MaxFieldTextElements) ?? "General";
         var description = task.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
             ? FirstNonBlank(task.VerifiedDescription, facts.Description, task.Title, "task")
             : FirstNonBlank(facts.Description, task.Title, "task");
@@ -190,7 +187,13 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateReadBody(OpenCodeToolPresentationFacts facts)
     {
-        var body = AppendSpace("Read", facts.FilePath);
+        var filePath = BoundText(facts.FilePath, MaxFieldTextElements);
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return "Read";
+        }
+
+        var body = $"Read {filePath}";
         var offsets = new List<string>(2);
         if (facts.Offset is { } offset and >= 0)
         {
@@ -207,19 +210,30 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateWebSearchBody(OpenCodeToolPresentationFacts facts)
     {
+        var query = BoundText(facts.Query, MaxFieldTextElements);
+        if (string.IsNullOrEmpty(query))
+        {
+            return "Web Search";
+        }
+
         var provider = facts.SearchProvider switch
         {
             "Exa Web Search" => "Exa Web Search",
             "Parallel Web Search" => "Parallel Web Search",
             _ => "Web Search",
         };
-        var query = BoundText(facts.Query, MaxFieldTextElements);
-        return string.IsNullOrEmpty(query) ? provider : $"{provider} \"{query}\"";
+        return $"{provider} \"{query}\"";
     }
 
     private static string CreateEditBody(OpenCodeToolPresentationFacts facts)
     {
-        var body = AppendSpace("Edit", facts.FilePath);
+        var filePath = BoundText(facts.FilePath, MaxFieldTextElements);
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return "Edit";
+        }
+
+        var body = $"Edit {filePath}";
         return facts.ReplaceAll is { } replaceAll
             ? $"{body} [replaceAll={replaceAll.ToString().ToLowerInvariant()}]"
             : body;
@@ -281,7 +295,7 @@ internal sealed record OpenCodeToolPresentation(
 
     internal static string NormalizeToolId(string? toolName)
     {
-        return string.IsNullOrWhiteSpace(toolName) ? string.Empty : toolName.Trim().ToLowerInvariant();
+        return OpenCodeToolIdentity.Canonicalize(toolName);
     }
 
     internal static string? BoundText(string? value, int maxTextElements)

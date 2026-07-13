@@ -488,6 +488,67 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void ToolActivityPresentationFingerprintCoversOrderingAndProvenanceFields()
+    {
+        var session = FakeSession.CreateReady("parent-1");
+        var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-1", "tool-1")
+        {
+            TaskOrigin = new OpenCodeTaskOrigin("parent-1", "msg-1", "tool-1", "child-1", "agent", false)
+            {
+                AgentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+            },
+        };
+        session.SetToolActivitiesForTest(
+        [
+            new OpenCodeToolActivity("tool-1", "task", OpenCodeToolStatus.Running, "title", "summary", DateTimeOffset.UnixEpoch)
+            {
+                SourceMessageId = "msg-1",
+            },
+        ]);
+        session.ChildTaskLifecycles =
+        [
+            new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UnixEpoch)
+            {
+                Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+                OriginAgent = "agent",
+                OriginAgentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+                InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Valid,
+                OriginBackground = false,
+                InputClassification = OpenCodeTaskInputClassification.Fresh,
+            },
+        ];
+        var method = typeof(OpenCodeControl).GetMethod(
+            "CreateToolActivityPresentationFingerprint",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        string Capture() => Assert.IsType<string>(method.Invoke(null, [session]));
+
+        var baseline = Capture();
+        Assert.Equal(baseline, Capture());
+        session.SetToolActivitiesForTest([session.ToolActivities[0] with { SourceMessageId = "msg-2" }]);
+        var sourceChanged = Capture();
+        session.SetToolActivitiesForTest([session.ToolActivities[0] with { Timestamp = DateTimeOffset.UnixEpoch.AddSeconds(1) }]);
+        var timestampChanged = Capture();
+        session.ChildTaskLifecycles = [session.ChildTaskLifecycles[0] with { OriginAgentProvenance = OpenCodeTaskOriginAgentProvenance.Absent }];
+        var provenanceChanged = Capture();
+        session.ChildTaskLifecycles =
+        [
+            session.ChildTaskLifecycles[0] with
+            {
+                ChildSession = child with
+                {
+                    TaskOrigin = child.TaskOrigin! with { AgentProvenance = OpenCodeTaskOriginAgentProvenance.Absent },
+                },
+            },
+        ];
+        var nestedProvenanceChanged = Capture();
+
+        Assert.NotEqual(baseline, sourceChanged);
+        Assert.NotEqual(sourceChanged, timestampChanged);
+        Assert.NotEqual(timestampChanged, provenanceChanged);
+        Assert.NotEqual(provenanceChanged, nestedProvenanceChanged);
+    }
+
+    [Fact]
     public async Task ChildTaskLifecyclesChangedPublishesGenericTaskFacts()
     {
         await _session.Dispatch(async () =>
@@ -672,6 +733,7 @@ public sealed partial class OpenCodeControlTests
                 {
                     Status = OpenCodeToolStatus.Completed,
                     Authority = OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt,
+                    ChildSession = new OpenCodeSessionReference(string.Empty, "parent-1", null, null, null, null, "msg-task", "tool-1"),
                     VerifiedDescription = "frozen work",
                 },
             ];
@@ -684,6 +746,10 @@ public sealed partial class OpenCodeControlTests
             Assert.False(completed.CanNavigate);
             Assert.Equal(string.Empty, completed.ChildSession.SessionId);
             Assert.Equal("frozen work", completed.VerifiedDescription);
+            var publishedReceipt = Assert.Single(control.ChildTaskLifecycles);
+            Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, publishedReceipt.Authority);
+            Assert.Equal(string.Empty, publishedReceipt.ChildSession.SessionId);
+            Assert.Equal("msg-task", publishedReceipt.SourceMessageId);
             Assert.Equal(completed, Assert.Single(control.SessionBoundTasks));
             return true;
         }, CancellationToken.None);
@@ -712,6 +778,78 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("child-session", childPart.Kind);
             Assert.StartsWith("childSession:", childPart.ChildSessionId, StringComparison.Ordinal);
             Assert.DoesNotContain(sentinel, System.Text.Json.JsonSerializer.Serialize(diagnostics), StringComparison.Ordinal);
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CanonicalWhitespaceTaskAndEffectiveClassificationDriveEventsNavigationAndMalformedProvenanceExclusion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "general", null, "msg-task", "tool-1");
+            var lifecycle = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow) with
+            {
+                OriginAgentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+                InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Valid,
+            };
+            var source = new OpenCodeToolMessagePart("tool-1", "  TaSk  ", OpenCodeToolStatus.Running, "Work", null, null)
+            {
+                PresentationFacts = new OpenCodeToolPresentationFacts
+                {
+                    Description = "work",
+                    SubagentType = " GENERAL ",
+                    InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Valid,
+                    Background = false,
+                    TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
+                },
+            };
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [source])];
+            session.ChildTaskLifecycles = [lifecycle];
+            var control = new OpenCodeControl();
+            var started = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            control.Session = session;
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var exact = Assert.Single(control.SessionBoundTasks);
+            Assert.True(exact.CanNavigate);
+            Assert.Equal(OpenCodeTaskInputClassification.Fresh, exact.InputClassification);
+            Assert.Single(started);
+
+            session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Supplied }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(control.SessionBoundTasks);
+
+            session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Unknown }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Equal(OpenCodeTaskInputClassification.Fresh, Assert.Single(control.SessionBoundTasks).InputClassification);
+
+            session.Messages =
+            [
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant,
+                [
+                    source with
+                    {
+                        PresentationFacts = source.PresentationFacts! with
+                        {
+                            SubagentType = null,
+                            InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed,
+                        },
+                    },
+                ]),
+            ];
+            session.ChildTaskLifecycles = [lifecycle with { InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(control.SessionBoundTasks);
+
+            await control.ResetAsync();
             await session.DisposeAsync();
             return true;
         }, CancellationToken.None);

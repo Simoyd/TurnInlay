@@ -435,7 +435,7 @@ public sealed partial class OpenCodeRuntimeSession
         JsonElement part)
     {
         if (!string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(GetOptionalString(part, "tool"), "task", StringComparison.OrdinalIgnoreCase))
+            || !OpenCodeToolIdentity.Is(GetOptionalString(part, "tool"), "task"))
         {
             return;
         }
@@ -509,7 +509,7 @@ public sealed partial class OpenCodeRuntimeSession
         string? partId,
         OpenCodeToolMessagePart toolPart)
     {
-        var isTask = string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase);
+        var isTask = OpenCodeToolIdentity.Is(toolPart.ToolName, "task");
         if (!isTask)
         {
             return;

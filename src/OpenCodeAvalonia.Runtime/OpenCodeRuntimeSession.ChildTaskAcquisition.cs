@@ -20,7 +20,7 @@ public sealed partial class OpenCodeRuntimeSession
     private static readonly TimeSpan ChildTaskAcquisitionDeadline = TimeSpan.FromSeconds(10);
 
     private readonly object _childTaskSchedulerSync = new();
-    private readonly Queue<OpenCodeSessionBoundTaskKey> _childTaskSchedulerQueue = new();
+    private readonly LinkedList<OpenCodeSessionBoundTaskKey> _childTaskSchedulerQueue = new();
     private readonly Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskScheduledState> _childTaskScheduledStates = [];
     private readonly Dictionary<OpenCodeSessionBoundTaskKey, VerifiedCompletedTaskReceipt> _verifiedCompletedTaskReceipts = [];
     private readonly SemaphoreSlim _childTaskSchedulerSignal = new(0);
@@ -76,6 +76,7 @@ public sealed partial class OpenCodeRuntimeSession
                 Authority = OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt,
                 OriginAgent = receipt.Agent,
                 OriginAgentProvenance = receipt.AgentProvenance,
+                InputAgentProvenance = receipt.InputAgentProvenance,
                 OriginBackground = false,
                 VerifiedDescription = receipt.Description,
                 InputClassification = OpenCodeTaskInputClassification.Fresh,
@@ -136,7 +137,7 @@ public sealed partial class OpenCodeRuntimeSession
                 _requestWorkspacePath,
                 _childTaskParentGeneration,
                 CreateTaskRevision(lifecycle, sourceMessage, sourceTool),
-                DateTimeOffset.UtcNow);
+                _timeProvider.GetTimestamp());
             if (HasCurrentVerifiedCompletedTaskReceipt(request))
             {
                 continue;
@@ -164,7 +165,7 @@ public sealed partial class OpenCodeRuntimeSession
             .SelectMany(candidate => candidate.Parts
                 .OfType<OpenCodeToolMessagePart>()
                 .Where(part => string.Equals(part.CallId, key.ToolCallId, StringComparison.Ordinal)
-                    && string.Equals(part.ToolName, "task", StringComparison.OrdinalIgnoreCase))
+                    && OpenCodeToolIdentity.Is(part.ToolName, "task"))
                 .Select(part => (Message: candidate, Tool: part)))
             .ToArray();
         if (matches.Length != 1)
@@ -185,6 +186,7 @@ public sealed partial class OpenCodeRuntimeSession
             lifecycle.ChildSession.SessionId.Trim(),
             lifecycle.OriginAgent?.Trim(),
             lifecycle.OriginAgentProvenance,
+            lifecycle.InputAgentProvenance,
             lifecycle.OriginBackground,
             lifecycle.InputClassification,
             tool.Status,
@@ -206,7 +208,7 @@ public sealed partial class OpenCodeRuntimeSession
             EnsureChildTaskSchedulerStartedUnderLock();
             if (_childTaskScheduledStates.TryGetValue(request.TaskKey, out var existing))
             {
-                var sameRevision = existing.Latest with { EnqueuedAtUtc = request.EnqueuedAtUtc }
+                var sameRevision = existing.Latest with { EnqueuedTimestamp = request.EnqueuedTimestamp }
                     == request;
                 if (sameRevision && !existing.Cancelled)
                 {
@@ -221,9 +223,7 @@ public sealed partial class OpenCodeRuntimeSession
                 }
                 else if (!existing.Queued)
                 {
-                    existing.Queued = true;
-                    _childTaskSchedulerQueue.Enqueue(request.TaskKey);
-                    _childTaskSchedulerSignal.Release();
+                    QueueChildTaskStateUnderLock(existing);
                 }
 
                 return;
@@ -234,9 +234,32 @@ public sealed partial class OpenCodeRuntimeSession
                 return;
             }
 
-            _childTaskScheduledStates.Add(request.TaskKey, new ChildTaskScheduledState(request) { Queued = true });
-            _childTaskSchedulerQueue.Enqueue(request.TaskKey);
-            _childTaskSchedulerSignal.Release();
+            var state = new ChildTaskScheduledState(request);
+            _childTaskScheduledStates.Add(request.TaskKey, state);
+            QueueChildTaskStateUnderLock(state);
+        }
+    }
+
+    private void QueueChildTaskStateUnderLock(ChildTaskScheduledState state)
+    {
+        if (state.Queued || state.QueueNode is not null)
+        {
+            return;
+        }
+
+        state.Queued = true;
+        state.QueueNode = _childTaskSchedulerQueue.AddLast(state.Latest.TaskKey);
+        _childTaskSchedulerSignal.Release();
+    }
+
+    private void RemoveQueuedChildTaskStateUnderLock(ChildTaskScheduledState state)
+    {
+        if (state.QueueNode is { } node)
+        {
+            _childTaskSchedulerQueue.Remove(node);
+            state.QueueNode = null;
+            state.Queued = false;
+            _childTaskSchedulerSignal.Wait(0);
         }
     }
 
@@ -278,15 +301,20 @@ public sealed partial class OpenCodeRuntimeSession
             long activeRevisionEpoch = 0;
             lock (_childTaskSchedulerSync)
             {
-                while (_childTaskSchedulerQueue.Count > 0)
+                while (_childTaskSchedulerQueue.First is { } node)
                 {
-                    var key = _childTaskSchedulerQueue.Dequeue();
-                    if (!_childTaskScheduledStates.TryGetValue(key, out state) || !state.Queued)
+                    _childTaskSchedulerQueue.RemoveFirst();
+                    var key = node.Value;
+                    if (!_childTaskScheduledStates.TryGetValue(key, out state)
+                        || !ReferenceEquals(state.QueueNode, node)
+                        || !state.Queued)
                     {
                         state = null;
                         continue;
                     }
 
+                    state.QueueNode = null;
+                    state.Queued = false;
                     if (state.Cancelled)
                     {
                         _childTaskScheduledStates.Remove(key);
@@ -294,7 +322,6 @@ public sealed partial class OpenCodeRuntimeSession
                         continue;
                     }
 
-                    state.Queued = false;
                     state.Running = true;
                     request = state.Latest;
                     activeRevisionEpoch = state.RevisionEpoch;
@@ -309,14 +336,19 @@ public sealed partial class OpenCodeRuntimeSession
                 continue;
             }
 
-            var remaining = ChildTaskAcquisitionDeadline - (DateTimeOffset.UtcNow - request.EnqueuedAtUtc);
+            var remaining = ChildTaskAcquisitionDeadline - _timeProvider.GetElapsedTime(request.EnqueuedTimestamp);
+            ITimer? deadlineTimer = null;
             if (remaining <= TimeSpan.Zero)
             {
                 activeCts.Cancel();
             }
             else
             {
-                activeCts.CancelAfter(remaining);
+                deadlineTimer = _timeProvider.CreateTimer(
+                    static state => ((CancellationTokenSource)state!).Cancel(),
+                    activeCts,
+                    remaining,
+                    Timeout.InfiniteTimeSpan);
             }
 
             try
@@ -348,9 +380,7 @@ public sealed partial class OpenCodeRuntimeSession
                         && !cancellationToken.IsCancellationRequested
                         && !_childTaskSchedulerDisposing)
                     {
-                        state.Queued = true;
-                        _childTaskSchedulerQueue.Enqueue(state.Latest.TaskKey);
-                        _childTaskSchedulerSignal.Release();
+                        QueueChildTaskStateUnderLock(state);
                     }
                     else
                     {
@@ -358,6 +388,7 @@ public sealed partial class OpenCodeRuntimeSession
                     }
                 }
 
+                deadlineTimer?.Dispose();
                 activeCts.Dispose();
             }
         }
@@ -381,6 +412,7 @@ public sealed partial class OpenCodeRuntimeSession
                 pair.Value.ActiveCts?.Cancel();
                 if (!pair.Value.Running)
                 {
+                    RemoveQueuedChildTaskStateUnderLock(pair.Value);
                     remove.Add(pair.Key);
                 }
             }
@@ -404,6 +436,7 @@ public sealed partial class OpenCodeRuntimeSession
                 pair.Value.ActiveCts?.Cancel();
                 if (!pair.Value.Running)
                 {
+                    RemoveQueuedChildTaskStateUnderLock(pair.Value);
                     remove.Add(pair.Key);
                 }
             }
@@ -616,6 +649,7 @@ public sealed partial class OpenCodeRuntimeSession
                 request.TaskKey,
                 request.Agent,
                 current[0].OriginAgentProvenance,
+                current[0].InputAgentProvenance,
                 request.Description,
                 summary,
                 DateTimeOffset.UtcNow,
@@ -655,9 +689,13 @@ public sealed partial class OpenCodeRuntimeSession
             _workspaceIdentityComparer,
             _usesExplicitServerWorkspacePath);
         var childRows = references
-            .Where(reference => string.Equals(reference.SessionId, request.ChildSessionId, StringComparison.Ordinal))
+            .Where(reference => reference.TaskOrigin is { } candidateOrigin
+                && string.Equals(candidateOrigin.ParentSessionId, request.TaskKey.ParentSessionId, StringComparison.Ordinal)
+                && string.Equals(candidateOrigin.SourceMessageId, request.TaskKey.SourceMessageId, StringComparison.Ordinal)
+                && string.Equals(candidateOrigin.ToolCallId, request.TaskKey.ToolCallId, StringComparison.Ordinal))
             .ToArray();
         if (childRows.Length != 1
+            || !string.Equals(childRows[0].SessionId, request.ChildSessionId, StringComparison.Ordinal)
             || childRows[0].TaskOrigin is not { } origin
             || !string.Equals(origin.ParentSessionId, request.TaskKey.ParentSessionId, StringComparison.Ordinal)
             || !string.Equals(origin.SourceMessageId, request.TaskKey.SourceMessageId, StringComparison.Ordinal)
@@ -1234,6 +1272,7 @@ public sealed partial class OpenCodeRuntimeSession
             revision.ChildSessionId,
             revision.Agent ?? string.Empty,
             revision.AgentProvenance.ToString(),
+            revision.InputAgentProvenance.ToString(),
             revision.OriginBackground?.ToString() ?? string.Empty,
             revision.OriginInputClassification.ToString(),
             revision.Status.ToString(),
@@ -1248,6 +1287,7 @@ public sealed partial class OpenCodeRuntimeSession
         public ChildTaskAcquisitionRequest Latest { get; set; } = latest;
         public long RevisionEpoch { get; set; } = 1;
         public bool Queued { get; set; }
+        public LinkedListNode<OpenCodeSessionBoundTaskKey>? QueueNode { get; set; }
         public bool Running { get; set; }
         public bool Cancelled { get; set; }
         public CancellationTokenSource? ActiveCts { get; set; }
@@ -1261,12 +1301,13 @@ public sealed partial class OpenCodeRuntimeSession
         string WorkspaceTarget,
         long ParentGeneration,
         ChildTaskRevision Revision,
-        DateTimeOffset EnqueuedAtUtc);
+        long EnqueuedTimestamp);
 
     private sealed record ChildTaskRevision(
         string ChildSessionId,
         string? Agent,
         OpenCodeTaskOriginAgentProvenance AgentProvenance,
+        OpenCodeTaskInputAgentProvenance InputAgentProvenance,
         bool? OriginBackground,
         OpenCodeTaskInputClassification OriginInputClassification,
         OpenCodeToolStatus Status,
@@ -1287,6 +1328,7 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSessionBoundTaskKey TaskKey,
         string Agent,
         OpenCodeTaskOriginAgentProvenance AgentProvenance,
+        OpenCodeTaskInputAgentProvenance InputAgentProvenance,
         string Description,
         OpenCodeTaskActivitySummary? Summary,
         DateTimeOffset Timestamp,

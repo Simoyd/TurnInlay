@@ -561,7 +561,12 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         return lifecycles.Select((lifecycle, index) =>
         {
             var taskKey = CreateTaskKeyToken(tokens, lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId);
-            var reason = string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId) ? "raw.child-reference-missing-id"
+            var reason = lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+                && lifecycle.Status == OpenCodeToolStatus.Completed
+                && string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+                && taskKey is not null
+                    ? "lifecycle.accepted-verified-receipt"
+                : string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId) ? "raw.child-reference-missing-id"
                 : string.IsNullOrWhiteSpace(lifecycle.ParentSessionId) ? "lifecycle.expected-parent-mismatch"
                 : string.IsNullOrWhiteSpace(lifecycle.SourceMessageId) ? "lifecycle.no-task-tool"
                 : string.IsNullOrWhiteSpace(lifecycle.ToolCallId) ? "raw.tool-missing-call-id"
@@ -635,16 +640,24 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             return "control.transcript-tool-not-found";
         }
 
-        if (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId) || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId))
+        var isVerifiedReceipt = lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
+        if (isVerifiedReceipt)
+        {
+            if (lifecycle.Status != OpenCodeToolStatus.Completed || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId))
+            {
+                return "control.invalid-verified-receipt";
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId) || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId))
         {
             return "control.invalid-session-bound-task";
         }
 
-        if (!string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
+        if (!isVerifiedReceipt && (!string.Equals(lifecycle.ChildSession.ParentSessionId!.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
                 && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
             || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
+                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal))))
         {
             return "control.child-parent-source-mismatch";
         }
@@ -870,7 +883,7 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             return "unknown";
         }
 
-        return string.Equals(toolName.Trim(), "task", StringComparison.OrdinalIgnoreCase) ? "task" : "non-task";
+        return OpenCodeToolIdentity.Is(toolName, "task") ? "task" : "non-task";
     }
 
     internal static string NormalizeToolStatusText(string? statusText)

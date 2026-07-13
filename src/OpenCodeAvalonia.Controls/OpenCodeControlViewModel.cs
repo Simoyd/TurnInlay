@@ -1798,7 +1798,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return false;
         }
 
-        return string.Equals(toolName.Trim(), "todowrite", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolName, "todowrite");
     }
 
     private static IReadOnlyList<OpenCodeTodoItem> GetTaskProgressItems(IOpenCodeSession session)
@@ -1864,7 +1864,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private static bool IsTaskToolName(string? toolName)
     {
-        return string.Equals(toolName, "task", StringComparison.OrdinalIgnoreCase);
+        return OpenCodeToolIdentity.Is(toolName, "task");
     }
 
     private static string FormatToolName(string? toolName)
@@ -2433,7 +2433,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
             OpenCodeSessionReference? childSession = null;
             if (showChildSessionNavigation
-                && string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && OpenCodeToolIdentity.Is(toolPart.ToolName, "task")
                 && !string.IsNullOrWhiteSpace(messageId)
                 && !string.IsNullOrWhiteSpace(toolCallId))
             {
@@ -2501,7 +2501,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             OpenCodeSessionReference? target = null;
             if (showChildSessionNavigation
-                && string.Equals(tool.ToolName, "task", StringComparison.OrdinalIgnoreCase)
+                && OpenCodeToolIdentity.Is(tool.ToolName, "task")
                 && !string.IsNullOrWhiteSpace(tool.MessageId)
                 && !string.IsNullOrWhiteSpace(tool.CallId))
             {
