@@ -211,7 +211,9 @@ public sealed partial class OpenCodeRuntimeSession
 
             var root = document.RootElement;
             var filePath = canonicalId is "read" or "write" or "edit" ? ReadImportedFilePath(root) : null;
-            var query = canonicalId == "websearch" ? ReadImportedSingleString(root, "query") : null;
+            var query = canonicalId == "websearch"
+                ? OpenCodeTextNormalization.NormalizeSingleLine(ReadImportedSingleString(root, "query"))
+                : null;
             var inputAgent = canonicalId == "task" ? ReadImportedTaskInputAgent(root) : (null, OpenCodeTaskInputAgentProvenance.Absent);
             return new OpenCodeToolPresentationFacts
             {

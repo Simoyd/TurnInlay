@@ -589,26 +589,10 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
 
     private static IReadOnlyList<OpenCodeTaskTruthProjectionDecision> BuildProjectionDecisions(IOpenCodeSession session, IReadOnlyList<OpenCodeChildTaskLifecycle> lifecycles, OpenCodeTaskTruthDiagnosticTokenMap tokens)
     {
-        var toolPartsByKey = new Dictionary<OpenCodeToolKey, OpenCodeToolMessagePart>();
-        foreach (var message in session.Messages)
-        {
-            if (string.IsNullOrWhiteSpace(message.Id))
-            {
-                continue;
-            }
-
-            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
-            {
-                if (ClassifyToolName(toolPart.ToolName) == "task" && !string.IsNullOrWhiteSpace(toolPart.CallId))
-                {
-                    toolPartsByKey[new OpenCodeToolKey(message.Id.Trim(), toolPart.CallId.Trim())] = toolPart;
-                }
-            }
-        }
-
+        var toolParts = OpenCodeTaskToolPartIndex.Create(session.Messages);
         return lifecycles.Select((lifecycle, index) =>
         {
-            var reason = GetProjectionTerminalReason(session.SessionId, lifecycle, toolPartsByKey);
+            var eligibility = OpenCodeSessionBoundTaskEligibilityEvaluator.Evaluate(session.SessionId, lifecycle, toolParts);
             return new OpenCodeTaskTruthProjectionDecision(
                 index,
                 CreateTaskKeyToken(tokens, lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
@@ -617,59 +601,9 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
                 tokens.Get("toolCall", lifecycle.ToolCallId),
                 tokens.Get("childSession", lifecycle.ChildSession.SessionId),
                 lifecycle.Status.ToString(),
-                string.Equals(reason, "control.published", StringComparison.Ordinal),
-                reason);
+                eligibility.IsEligible,
+                eligibility.Reason);
         }).ToArray();
-    }
-
-    private static string GetProjectionTerminalReason(string? activeSessionId, OpenCodeChildTaskLifecycle lifecycle, IReadOnlyDictionary<OpenCodeToolKey, OpenCodeToolMessagePart> toolPartsByKey)
-    {
-        if (string.IsNullOrWhiteSpace(activeSessionId))
-        {
-            return "control.no-active-session-id";
-        }
-
-        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
-            || !string.Equals(lifecycle.ParentSessionId.Trim(), activeSessionId.Trim(), StringComparison.Ordinal))
-        {
-            return "control.lifecycle-parent-not-active";
-        }
-
-        if (string.IsNullOrWhiteSpace(lifecycle.SourceMessageId) || string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
-        {
-            return "control.transcript-tool-not-found";
-        }
-
-        var isVerifiedReceipt = lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
-        if (isVerifiedReceipt)
-        {
-            if (lifecycle.Status != OpenCodeToolStatus.Completed || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId))
-            {
-                return "control.invalid-verified-receipt";
-            }
-        }
-        else if (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId) || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId))
-        {
-            return "control.invalid-session-bound-task";
-        }
-
-        if (!isVerifiedReceipt && (!string.Equals(lifecycle.ChildSession.ParentSessionId!.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
-                && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal))))
-        {
-            return "control.child-parent-source-mismatch";
-        }
-
-        if (!toolPartsByKey.TryGetValue(
-                new OpenCodeToolKey(lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()),
-                out var toolPart))
-        {
-            return "control.transcript-tool-not-found";
-        }
-
-        return toolPart.Status == lifecycle.Status ? "control.published" : "control.status-mismatch";
     }
 
     private static IReadOnlyList<OpenCodeTaskTruthCandidateGroup> BuildLifecycleGroups(IReadOnlyList<OpenCodeTaskTruthLifecycleCandidate> candidates)

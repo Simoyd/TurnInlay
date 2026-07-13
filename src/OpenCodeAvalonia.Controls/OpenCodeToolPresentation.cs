@@ -300,51 +300,7 @@ internal sealed record OpenCodeToolPresentation(
 
     internal static string? BoundText(string? value, int maxTextElements)
     {
-        if (string.IsNullOrWhiteSpace(value) || maxTextElements <= 0)
-        {
-            return null;
-        }
-
-        var builder = new StringBuilder(value.Length);
-        var pendingSpace = false;
-        foreach (var rune in value.EnumerateRunes())
-        {
-            if (Rune.IsWhiteSpace(rune))
-            {
-                pendingSpace = builder.Length > 0;
-                continue;
-            }
-
-            var category = Rune.GetUnicodeCategory(rune);
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format)
-            {
-                continue;
-            }
-
-            if (pendingSpace)
-            {
-                builder.Append(' ');
-                pendingSpace = false;
-            }
-
-            builder.Append(rune.ToString());
-        }
-
-        var normalized = builder.ToString().Trim();
-        if (normalized.Length == 0)
-        {
-            return null;
-        }
-
-        var indexes = StringInfo.ParseCombiningCharacters(normalized);
-        if (indexes.Length <= maxTextElements)
-        {
-            return normalized;
-        }
-
-        var contentCount = Math.Max(0, maxTextElements - 1);
-        var end = contentCount == 0 ? 0 : indexes[contentCount];
-        return normalized[..end].TrimEnd() + "…";
+        return OpenCodeTextNormalization.NormalizeSingleLine(value, maxTextElements);
     }
 
     internal static OpenCodeToolPresentationFacts ResolveFacts(OpenCodeToolMessagePart part)

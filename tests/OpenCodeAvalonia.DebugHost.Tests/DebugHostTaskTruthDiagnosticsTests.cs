@@ -221,6 +221,39 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
     }
 
     [Fact]
+    public void TaskTruthDiagnosticsUseCanonicalProductionEligibilityReasons()
+    {
+        var cases = new[]
+        {
+            (Mode: "inferred", Duplicate: false, Reason: "control.binding-authority-rejected"),
+            (Mode: "background", Duplicate: false, Reason: "control.background-task"),
+            (Mode: "origin-malformed", Duplicate: false, Reason: "control.origin-agent-provenance-malformed"),
+            (Mode: "input-malformed", Duplicate: false, Reason: "control.input-agent-provenance-malformed"),
+            (Mode: "input-provenance-mismatch", Duplicate: false, Reason: "control.input-agent-provenance-mismatch"),
+            (Mode: "classification-conflict", Duplicate: false, Reason: "control.input-classification-conflict"),
+            (Mode: "default", Duplicate: true, Reason: "control.transcript-task-tool-ambiguous"),
+        };
+
+        foreach (var item in cases)
+        {
+            var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
+            var context = new OpenCodeTaskTruthDiagnosticCaptureContext("latest", "test.task-truth", 100, tokens);
+            var session = new TaskTruthDiagnosticTestSession(projectionMode: item.Mode, duplicateTaskSource: item.Duplicate);
+            var snapshot = OpenCodeTaskTruthDiagnosticSnapshotBuilder.Build(
+                session,
+                session.ChildTaskLifecycles,
+                Array.Empty<OpenCodeSessionBoundTask>(),
+                new OpenCodeTaskTruthViewProjectionFacts([], []),
+                context,
+                1);
+
+            var decision = snapshot.ControlProjection.ProjectSessionBoundTaskDecisions[0];
+            Assert.False(decision.Accepted);
+            Assert.Equal(item.Reason, decision.TerminalReason);
+        }
+    }
+
+    [Fact]
     public void TaskTruthDiagnosticsTreatBlankChildVerifiedReceiptAsValidAndDoNotInventChildToken()
     {
         var tokens = new OpenCodeTaskTruthDiagnosticTokenMap();
@@ -437,6 +470,8 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
         private readonly bool _includeAmbiguousAcceptedChild;
         private readonly bool _verifiedReceiptOnly;
+        private readonly string _projectionMode;
+        private readonly bool _duplicateTaskSource;
         private readonly OpenCodeSessionReference _acceptedChild = new(
             "raw-child-task-truth-secret",
             "raw-session-task-truth-secret",
@@ -474,10 +509,16 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             "raw-message-task-truth-secret",
             "raw-call-task-truth-secret");
 
-        public TaskTruthDiagnosticTestSession(bool includeAmbiguousAcceptedChild = false, bool verifiedReceiptOnly = false)
+        public TaskTruthDiagnosticTestSession(
+            bool includeAmbiguousAcceptedChild = false,
+            bool verifiedReceiptOnly = false,
+            string projectionMode = "default",
+            bool duplicateTaskSource = false)
         {
             _includeAmbiguousAcceptedChild = includeAmbiguousAcceptedChild;
             _verifiedReceiptOnly = verifiedReceiptOnly;
+            _projectionMode = projectionMode;
+            _duplicateTaskSource = duplicateTaskSource;
         }
 
         public string SessionId => "raw-session-task-truth-secret";
@@ -508,7 +549,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
                 "raw-message-task-truth-secret",
                 OpenCodeMessageRole.Assistant,
                 Now.AddSeconds(1),
-                [new OpenCodeToolMessagePart("raw-call-task-truth-secret", "task", _verifiedReceiptOnly ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Running, "SECRET_TITLE_TASK_TRUTH_CANARY", "SECRET_OUTPUT_TASK_TRUTH_CANARY", null) { Input = "SECRET_TOOL_INPUT_TASK_TRUTH_CANARY" }],
+                CreatePrimaryTaskParts(),
                 new OpenCodeMessageMetadata(null, "SECRET_AGENT_TASK_TRUTH_CANARY"),
                 Array.Empty<OpenCodeDiagnosticItem>(),
                 OpenCodeMessageActionAvailability.None),
@@ -521,6 +562,27 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
                 Array.Empty<OpenCodeDiagnosticItem>(),
                 OpenCodeMessageActionAvailability.None),
         ];
+
+        private IReadOnlyList<OpenCodeMessagePart> CreatePrimaryTaskParts()
+        {
+            var part = new OpenCodeToolMessagePart(
+                "raw-call-task-truth-secret",
+                "task",
+                _verifiedReceiptOnly ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Running,
+                "SECRET_TITLE_TASK_TRUTH_CANARY",
+                "SECRET_OUTPUT_TASK_TRUTH_CANARY",
+                null)
+            {
+                Input = "SECRET_TOOL_INPUT_TASK_TRUTH_CANARY",
+                PresentationFacts = new OpenCodeToolPresentationFacts
+                {
+                    TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
+                },
+            };
+            return _duplicateTaskSource
+                ? [part, part with { Title = "duplicate" }]
+                : [part];
+        }
 
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities =>
         [
@@ -582,12 +644,22 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             OpenCodeToolStatus status,
             DateTimeOffset timestamp)
         {
-            return new OpenCodeChildTaskLifecycle(child, SessionId, sourceMessageId, toolCallId, status, timestamp)
+            var lifecycle = new OpenCodeChildTaskLifecycle(child, SessionId, sourceMessageId, toolCallId, status, timestamp)
             {
                 Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
                 OriginAgent = "general",
                 OriginBackground = false,
                 InputClassification = OpenCodeTaskInputClassification.Fresh,
+            };
+            return _projectionMode switch
+            {
+                "inferred" => lifecycle with { Authority = OpenCodeTaskBindingAuthority.Inferred },
+                "background" => lifecycle with { OriginBackground = true },
+                "origin-malformed" => lifecycle with { OriginAgentProvenance = OpenCodeTaskOriginAgentProvenance.Malformed },
+                "input-malformed" => lifecycle with { InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed },
+                "input-provenance-mismatch" => lifecycle with { InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Valid },
+                "classification-conflict" => lifecycle with { InputClassification = OpenCodeTaskInputClassification.Supplied },
+                _ => lifecycle,
             };
         }
 

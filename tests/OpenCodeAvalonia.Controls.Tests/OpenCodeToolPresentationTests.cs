@@ -252,6 +252,25 @@ public sealed class OpenCodeToolPresentationTests
     }
 
     [Fact]
+    public void DescriptorFreePatchAliasRemainsGenericWhileApplyPatchAndDescriptorsRemainAuthorized()
+    {
+        var alias = new OpenCodeToolMessagePart("alias", "patch", OpenCodeToolStatus.Running, null, null, null);
+        var canonical = alias with { CallId = "canonical", ToolName = "apply_patch" };
+        var describedAlias = alias with
+        {
+            CallId = "described",
+            DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, null)
+            {
+                PatchProgress = new OpenCodeToolPatchProgressDescriptor("Reviewing patch", "descriptor scope"),
+            },
+        };
+
+        Assert.Null(OpenCodePatchProgressViewItem.TryCreate(alias));
+        Assert.Equal("waiting for patch text", OpenCodePatchProgressViewItem.TryCreate(canonical)?.SummaryText);
+        Assert.Equal("descriptor scope", OpenCodePatchProgressViewItem.TryCreate(describedAlias)?.SummaryText);
+    }
+
+    [Fact]
     public void DependentAdjunctsRequireValidPrimaryFactsForEveryStatus()
     {
         foreach (var status in Enum.GetValues<OpenCodeToolStatus>())

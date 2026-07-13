@@ -1337,7 +1337,9 @@ public sealed partial class OpenCodeRuntimeSession
             ? ReadMergedInt32(metadataSources, "count", "matches", "matchCount", "match_count")
             : null;
         var filePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null;
-        var query = toolName == "websearch" ? ReadMergedString(inputSources, "query") : null;
+        var query = toolName == "websearch"
+            ? OpenCodeTextNormalization.NormalizeSingleLine(ReadMergedString(inputSources, "query"))
+            : null;
         var provider = toolName == "websearch" && query is not null
             ? NormalizeWebSearchProvider(ReadMergedString(metadataSources, "provider", "engine", "service"))
             : null;

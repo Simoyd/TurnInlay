@@ -476,3 +476,47 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 
 - Final repair diff/outgoing review: passed. The 27-file H-wave commit has 2 additions and 25 modifications, no deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored snapshot/build/artifact outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
 - Additive H-wave repair commit: passed. Commit `2525f29015269bda2d90486dd2dc98be92847533` has product tree `6f57f289541689b511d0597e4d70033fdafe296a`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
+
+## J-Wave Accepted Review Repair (2026-07-13)
+
+- Packet intent: REVIEW-AND-REPAIR for accepted J01-J04 findings.
+- Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at tip `2ac17358822760600cf7cb6577df26a4fc64f385`, tree `a13fcd2258bbacf4134d45d1adb8f237a44df2e8`; no Git lock or competing registered worktree was present.
+- Accepted reviewers: comprehensive `session-id-0282`, runtime `session-id-0281`, UI `session-id-0280`.
+
+| Finding | Repair disposition | Focused owner proof |
+| --- | --- | --- |
+| J01 | verified by authorized owner proof | deadline timer disposal now awaits queued callback drain before CTS disposal; deterministic late-callback fake proves no disposed-CTS cancellation and no worker fault |
+| J02 | verified by authorized owner proof | production `SessionBoundTasks` and Task Truth diagnostics consume one source index and eligibility evaluator; exact/receipt authority, duplicate source, provenance, background, status, child binding, and classification rejection reasons are covered |
+| J03 | verified by authorized owner proof | descriptor-free `patch` no longer receives patch-progress specialization; canonical `apply_patch` and explicit host descriptors remain authorized |
+| J04 | verified by authorized owner proof | shared Core single-line normalization drives Controls bounded text, task-agent normalization, and live/imported WebSearch queries; empty/whitespace/control/format-only queries omit provider facts |
+
+### J-Wave Done Ledger
+
+- [x] Verify exact clean starting tip/tree, branch/worktree, exclusive ownership, and absence of Git locks before mutation.
+- [x] Re-read repository authority and load worktree/Avalonia/UI-precedent guidance; no new visible affordance was introduced.
+- [x] Repair J01-J04 mechanisms and audit coupled Runtime/Core/Controls/import/diagnostic siblings.
+- [x] Add deterministic J01-J04 regression tests and repair encountered focused failures.
+- [x] Update current-state, control-contract, and transcript-projection truth.
+- [x] Run final build, focused proof, canonical fast suite, five risk groups, all-slow, and selected-artifact proof.
+- [x] Decide snapshot applicability: no visible fixture/output changed, so regeneration is not applicable.
+- [ ] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
+- [ ] Create additive task-scoped repair commit, inspect post-hook state, then record immutable final identities and freeze without push/merge/cleanup.
+
+### J-Wave Manual Blocker And Bypass Ledger
+
+| Item | Requirement | Status | Bypass | Next honest action |
+| --- | --- | --- | --- | --- |
+| J-M1 | Manual Windows pointer/keyboard/focus/tooltip/copy/open/navigation/narrow smoke | not run / operator-owned | none | report `not run`; no GUI launch was authorized |
+| J-M2 | Selected current-RID live Task route/pagination proof | resolved | none; fake transports remained supplemental | exact helper test passed 1/1 against the selected runnable artifact |
+| J-M3 | Independent acceptance/re-review | coordinator-owned | none | return committed candidate receipt for coordinator review |
+
+### J-Wave Validation Evidence
+
+- Focused J01-J04 proof: passed on the final product source tree. Runtime timer/query tests passed 5/5; Controls eligibility/patch/receipt/duplicate tests passed 4/4; Task Truth diagnostics passed 3/3. The streaming coordinator synchronization repair discovered during the fast suite passed its exact test 1/1 and complete coordinator group 8/8.
+- Solution build: passed with 0 warnings and 0 errors.
+- Canonical fast suite: passed on the final product source tree with Core 34, Runtime 1,176 plus 4 Windows-only skips, Controls 537, DebugHost 86, Zellij SampleHost 325, and LSP Broker 13; total 2,171 passed, 4 skipped, 0 failed. Earlier broad runs exposed two unrelated headless/sample timing flakes that passed exact reruns and a streaming coordinator test that waited for renderer idleness rather than notification completion; the latter exact rerun reproduced, its test synchronization was repaired without product behavior change, and the final cumulative run was clean.
+- Required risk groups: passed on the final tree — TranscriptRendering 104/104, TranscriptScroll 18/18, ControlRichSurface 38/38, RuntimePolling 2/2, RuntimeSidecar 54/54.
+- Complete all-slow helper suite: passed on the final tree — Runtime 16/16 and Controls 19/19.
+- Selected current-RID artifact Task proof: passed 1/1 on the final tree for fresh exact foreground Task, child activity, 101 appended messages, complete pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
+- UI snapshots: not applicable. The snapshot fixture uses canonical `apply_patch`, whose visible output remains unchanged; no fixture uses the removed descriptor-free `patch` alias and no AXAML/layout/chrome changed.
+- Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.

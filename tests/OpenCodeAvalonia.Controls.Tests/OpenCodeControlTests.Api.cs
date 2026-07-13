@@ -820,6 +820,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeTaskInputClassification.Fresh, exact.InputClassification);
             Assert.Single(started);
 
+            session.ChildTaskLifecycles = [lifecycle with { Authority = OpenCodeTaskBindingAuthority.Inferred }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(control.SessionBoundTasks);
+
+            session.ChildTaskLifecycles = [lifecycle with { OriginBackground = true }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(control.SessionBoundTasks);
+
             session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Supplied }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(50);

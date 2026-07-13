@@ -157,6 +157,37 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         Assert.Null(importedSearch.SearchProvider);
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("  \t\r\n  ", null)]
+    [InlineData("\u0001\u200D", null)]
+    [InlineData("  Avalonia\t\u200D controls  ", "Avalonia controls")]
+    public void WebSearchQueryMustNormalizeToVisibleSingleLineText(string query, string? expected)
+    {
+        var encodedQuery = JsonSerializer.Serialize(query);
+        var live = ParseTool($$"""
+            {
+              "type": "tool",
+              "callID": "search",
+              "tool": "websearch",
+              "state": {
+                "status": "completed",
+                "input": { "query": {{encodedQuery}} },
+                "metadata": { "provider": "exa" }
+              }
+            }
+            """);
+        var imported = ParseImportedFacts(new OpenCodeToolMessagePart("search", "websearch", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = JsonSerializer.Serialize(new { query, provider = "exa" }),
+        });
+
+        Assert.Equal(expected, live.PresentationFacts?.Query);
+        Assert.Equal(expected, imported.Query);
+        Assert.Equal(expected is null ? null : "Exa Web Search", live.PresentationFacts?.SearchProvider);
+        Assert.Equal(expected is null ? null : "Exa Web Search", imported.SearchProvider);
+    }
+
     [Fact]
     public void TypedProviderQuestionAndCountClaimsAreAllowlisted()
     {

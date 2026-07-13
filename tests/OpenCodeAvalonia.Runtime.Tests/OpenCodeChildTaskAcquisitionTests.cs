@@ -1046,6 +1046,40 @@ public sealed class OpenCodeChildTaskAcquisitionTests
     }
 
     [Fact]
+    public async Task SchedulerDrainsQueuedDeadlineCallbackBeforeDisposingCancellationSource()
+    {
+        var clock = new LateCallbackTimeProvider();
+        var aggregatePaths = new List<string>();
+        var handler = new DelegateHandler((request, _) =>
+        {
+            lock (aggregatePaths)
+            {
+                aggregatePaths.Add(request.RequestUri?.AbsolutePath ?? string.Empty);
+            }
+
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        });
+        await using var session = CreateSession(handler, timeProvider: clock);
+        var enqueue = GetEnqueueMethod();
+
+        enqueue.Invoke(session, [CreateSchedulerRequest(0, enqueuedTimestamp: clock.GetTimestamp())]);
+        await clock.CallbackQueued.WaitAsync(TimeSpan.FromSeconds(5));
+        await clock.DisposalStarted.WaitAsync(TimeSpan.FromSeconds(5));
+
+        clock.ReleaseCallback();
+        await clock.CallbackCompleted.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(
+            () => GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")) == 0,
+            TimeSpan.FromSeconds(5));
+
+        await clock.DisposalCompleted.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(clock.CallbackException);
+        Assert.All(
+            GetPrivateField<IEnumerable<Task>>(session, "_childTaskSchedulerWorkers"),
+            worker => Assert.False(worker.IsFaulted));
+    }
+
+    [Fact]
     public async Task SchedulerDeadlineIncludesSlowLaneWait()
     {
         var clock = new AdjustableTimeProvider();
@@ -1579,6 +1613,116 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         Assert.Equal(code, GetProperty<string>(exception, "Code"));
         Assert.Equal(status, GetProperty<int?>(exception, "StatusCode"));
         Assert.Empty(exception.Data);
+    }
+
+    private sealed class LateCallbackTimeProvider : TimeProvider
+    {
+        private readonly TaskCompletionSource _callbackQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _disposalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _callbackRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _callbackCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _disposalCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _timerCount;
+
+        public Task CallbackQueued => _callbackQueued.Task;
+
+        public Task DisposalStarted => _disposalStarted.Task;
+
+        public Task CallbackCompleted => _callbackCompleted.Task;
+
+        public Task DisposalCompleted => _disposalCompleted.Task;
+
+        public Exception? CallbackException { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (Interlocked.Increment(ref _timerCount) != 1)
+            {
+                return new PassiveTimer();
+            }
+
+            return new LateCallbackTimer(this, callback, state);
+        }
+
+        public void ReleaseCallback() => _callbackRelease.TrySetResult();
+
+        private sealed class LateCallbackTimer : ITimer
+        {
+            private readonly LateCallbackTimeProvider _owner;
+            private readonly object? _state;
+            private readonly Task _callbackTask;
+
+            public LateCallbackTimer(LateCallbackTimeProvider owner, TimerCallback callback, object? state)
+            {
+                _owner = owner;
+                _state = state;
+                _callbackTask = Task.Run(async () =>
+                {
+                    owner._callbackQueued.TrySetResult();
+                    await owner._callbackRelease.Task;
+                    try
+                    {
+                        callback(state);
+                    }
+                    catch (Exception ex)
+                    {
+                        owner.CallbackException = ex;
+                    }
+                    finally
+                    {
+                        owner._callbackCompleted.TrySetResult();
+                    }
+                });
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+                _ = SignalAfterCancellationSourceIsDisposedAsync();
+            }
+
+            private async Task SignalAfterCancellationSourceIsDisposedAsync()
+            {
+                while (true)
+                {
+                    try
+                    {
+                        _ = ((CancellationTokenSource)_state!).Token;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        _owner._disposalStarted.TrySetResult();
+                        return;
+                    }
+
+                    await Task.Delay(1);
+                }
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                _owner._disposalStarted.TrySetResult();
+                return new ValueTask(DrainCallbackAsync());
+            }
+
+            private async Task DrainCallbackAsync()
+            {
+                await _callbackTask;
+                _owner._disposalCompleted.TrySetResult();
+            }
+        }
+
+        private sealed class PassiveTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class AdjustableTimeProvider : TimeProvider

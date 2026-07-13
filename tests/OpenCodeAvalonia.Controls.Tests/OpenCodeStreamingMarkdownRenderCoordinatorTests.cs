@@ -247,7 +247,9 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
         Assert.Empty(Snapshot(completedMessages));
         fresh.Complete();
-        await renderer.WaitForActiveRenderCountAsync(0);
+        await WaitUntilAsync(
+            () => Snapshot(completedMessages).SequenceEqual(["msg"]),
+            TimeSpan.FromSeconds(5));
         Assert.Equal(["msg"], Snapshot(completedMessages));
     }
 

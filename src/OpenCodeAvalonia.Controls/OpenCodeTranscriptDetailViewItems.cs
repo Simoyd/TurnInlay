@@ -1199,8 +1199,7 @@ internal sealed record OpenCodePatchProgressViewItem(
             return CreateFromDescriptor(descriptor, phase);
         }
 
-        if (!OpenCodeToolIdentity.Is(part.ToolName, "apply_patch")
-            && !string.Equals(part.ToolName, "patch", StringComparison.OrdinalIgnoreCase))
+        if (!OpenCodeToolIdentity.Is(part.ToolName, "apply_patch"))
         {
             return null;
         }

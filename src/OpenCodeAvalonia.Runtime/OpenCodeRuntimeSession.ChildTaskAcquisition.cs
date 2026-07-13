@@ -388,7 +388,11 @@ public sealed partial class OpenCodeRuntimeSession
                     }
                 }
 
-                deadlineTimer?.Dispose();
+                if (deadlineTimer is not null)
+                {
+                    await deadlineTimer.DisposeAsync().ConfigureAwait(false);
+                }
+
                 activeCts.Dispose();
             }
         }
@@ -1219,37 +1223,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static string NormalizeTaskAgent(string? agent)
     {
-        if (string.IsNullOrWhiteSpace(agent))
-        {
-            return string.Empty;
-        }
-
-        var builder = new StringBuilder(agent.Length);
-        var pendingSpace = false;
-        foreach (var rune in agent.EnumerateRunes())
-        {
-            var category = Rune.GetUnicodeCategory(rune);
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format)
-            {
-                continue;
-            }
-
-            if (Rune.IsWhiteSpace(rune))
-            {
-                pendingSpace = builder.Length > 0;
-                continue;
-            }
-
-            if (pendingSpace)
-            {
-                builder.Append(' ');
-                pendingSpace = false;
-            }
-
-            builder.Append(rune.ToString());
-        }
-
-        return builder.ToString().Trim();
+        return OpenCodeTextNormalization.NormalizeSingleLine(agent) ?? string.Empty;
     }
 
     private static string HashStructuralIdentity(params string[] components)

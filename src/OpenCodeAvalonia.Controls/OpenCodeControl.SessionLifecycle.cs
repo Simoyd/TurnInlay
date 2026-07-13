@@ -1125,58 +1125,18 @@ public partial class OpenCodeControl
         var activitySummariesByTaskKey = session is IOpenCodeChildTaskActivitySession activitySession
             ? activitySession.ChildTaskActivitySummaries
             : new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
-        var toolPartsByKey = new Dictionary<OpenCodeToolKey, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)>();
-        var toolPartOrderByKey = new Dictionary<OpenCodeToolKey, int>();
-        var ambiguousToolKeys = new HashSet<OpenCodeToolKey>();
-        var toolPartOrder = 0;
-        foreach (var message in session.Messages)
-        {
-            if (string.IsNullOrWhiteSpace(message.Id))
-            {
-                continue;
-            }
-
-            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
-            {
-                if (!OpenCodeToolIdentity.Is(toolPart.ToolName, "task")
-                    || string.IsNullOrWhiteSpace(toolPart.CallId))
-                {
-                    continue;
-                }
-
-                var key = new OpenCodeToolKey(message.Id.Trim(), toolPart.CallId.Trim());
-                if (ambiguousToolKeys.Contains(key))
-                {
-                    toolPartOrder++;
-                    continue;
-                }
-
-                if (!toolPartsByKey.TryAdd(key, (message, toolPart)))
-                {
-                    toolPartsByKey.Remove(key);
-                    toolPartOrderByKey.Remove(key);
-                    ambiguousToolKeys.Add(key);
-                    toolPartOrder++;
-                    continue;
-                }
-
-                toolPartOrderByKey[key] = toolPartOrder++;
-            }
-        }
-
+        var toolParts = OpenCodeTaskToolPartIndex.Create(session.Messages);
         var projected = new List<OpenCodeSessionBoundTask>();
         foreach (var lifecycle in childTaskLifecycles)
         {
-            if (!TryCreateSessionBoundTask(session.SessionId, lifecycle, toolPartsByKey, activitySummariesByTaskKey, out var task))
+            if (TryCreateSessionBoundTask(session.SessionId, lifecycle, toolParts, activitySummariesByTaskKey, out var task))
             {
-                continue;
+                projected.Add(task);
             }
-
-            projected.Add(task);
         }
 
         return projected
-            .OrderBy(task => GetSessionBoundTaskSourceOrder(task, toolPartOrderByKey))
+            .OrderBy(task => GetSessionBoundTaskSourceOrder(task, toolParts.SourceOrder))
             .ToArray();
     }
 
@@ -1190,87 +1150,23 @@ public partial class OpenCodeControl
     private static bool TryCreateSessionBoundTask(
         string activeSessionId,
         OpenCodeChildTaskLifecycle lifecycle,
-        IReadOnlyDictionary<OpenCodeToolKey, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)> toolPartsByKey,
+        OpenCodeTaskToolPartIndex toolParts,
         IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> activitySummariesByTaskKey,
         out OpenCodeSessionBoundTask task)
     {
         task = null!;
-        if (lifecycle.Authority is not (OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
-            || string.IsNullOrWhiteSpace(lifecycle.OriginAgent)
-            || lifecycle.OriginBackground != false
-            || string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
-            || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
-            || !string.Equals(lifecycle.ParentSessionId.Trim(), activeSessionId.Trim(), StringComparison.Ordinal))
+        var eligibility = OpenCodeSessionBoundTaskEligibilityEvaluator.Evaluate(activeSessionId, lifecycle, toolParts);
+        if (!eligibility.IsEligible || eligibility.Source is null)
         {
             return false;
         }
 
-        var isVerifiedReceipt = lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
-        if (!isVerifiedReceipt
-            && (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
-                || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
-                || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
-                || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
-                    && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal)
-                || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                    && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
-        {
-            return false;
-        }
-
-        if (!toolPartsByKey.TryGetValue(new OpenCodeToolKey(lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()), out var source))
-        {
-            return false;
-        }
-
-        var sourceStatus = source.ToolPart.Status;
-        if (sourceStatus != lifecycle.Status || isVerifiedReceipt && sourceStatus != OpenCodeToolStatus.Completed)
-        {
-            return false;
-        }
-
-        var facts = OpenCodeToolPresentation.ResolveFacts(source.ToolPart);
-        var normalizedOriginAgent = OpenCodeToolPresentation.BoundText(
-            lifecycle.OriginAgent,
-            OpenCodeToolPresentation.MaxFieldTextElements);
-        var normalizedInputAgent = OpenCodeToolPresentation.BoundText(
-            facts.SubagentType,
-            OpenCodeToolPresentation.MaxFieldTextElements);
-        var sourceInputAgentProvenance = facts.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Absent
-            && !string.IsNullOrEmpty(normalizedInputAgent)
-                ? OpenCodeTaskInputAgentProvenance.Valid
-                : facts.InputAgentProvenance;
-        var inputAgentProvenance = lifecycle.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Absent
-            ? sourceInputAgentProvenance
-            : lifecycle.InputAgentProvenance;
-        if (string.IsNullOrEmpty(normalizedOriginAgent)
-            || lifecycle.OriginAgentProvenance == OpenCodeTaskOriginAgentProvenance.Malformed
-            || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Malformed
-            || lifecycle.InputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid
-                && sourceInputAgentProvenance != OpenCodeTaskInputAgentProvenance.Valid
-            || !isVerifiedReceipt
-                && (facts.BackgroundMalformed
-                    || facts.Background == true
-                    || inputAgentProvenance == OpenCodeTaskInputAgentProvenance.Valid
-                        && (string.IsNullOrEmpty(normalizedInputAgent)
-                            || !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase))))
-        {
-            return false;
-        }
-
-        if (!TryResolveEffectiveTaskInputClassification(
-                lifecycle.InputClassification,
-                facts.TaskInputClassification,
-                out var inputClassification))
-        {
-            return false;
-        }
+        var source = eligibility.Source;
         var taskKey = new OpenCodeSessionBoundTaskKey(
             lifecycle.ParentSessionId.Trim(),
             lifecycle.SourceMessageId.Trim(),
             lifecycle.ToolCallId.Trim());
-        var childSession = isVerifiedReceipt
+        var childSession = eligibility.IsVerifiedReceipt
             ? new OpenCodeSessionReference(
                 string.Empty,
                 taskKey.ParentSessionId,
@@ -1290,39 +1186,23 @@ public partial class OpenCodeControl
         task = new OpenCodeSessionBoundTask(
             taskKey,
             childSession,
-            sourceStatus,
+            source.ToolPart.Status,
             source.ToolPart.Title,
             source.ToolPart.Input,
             source.ToolPart.Summary,
             source.ToolPart.ErrorText,
             lifecycle.Timestamp,
-            OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, inputClassification, activitySummariesByTaskKey))
+            OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, eligibility.InputClassification, activitySummariesByTaskKey))
         {
             Authority = lifecycle.Authority,
             OriginAgent = lifecycle.OriginAgent,
             OriginAgentProvenance = lifecycle.OriginAgentProvenance,
-            InputAgentProvenance = inputAgentProvenance,
+            InputAgentProvenance = eligibility.InputAgentProvenance,
             OriginBackground = lifecycle.OriginBackground,
             VerifiedDescription = lifecycle.VerifiedDescription,
-            InputClassification = inputClassification,
+            InputClassification = eligibility.InputClassification,
         };
         return true;
-    }
-
-    private static bool TryResolveEffectiveTaskInputClassification(
-        OpenCodeTaskInputClassification lifecycleClassification,
-        OpenCodeTaskInputClassification sourceClassification,
-        out OpenCodeTaskInputClassification effectiveClassification)
-    {
-        if (lifecycleClassification == OpenCodeTaskInputClassification.Unknown)
-        {
-            effectiveClassification = sourceClassification;
-            return sourceClassification != OpenCodeTaskInputClassification.Unknown;
-        }
-
-        effectiveClassification = lifecycleClassification;
-        return sourceClassification == OpenCodeTaskInputClassification.Unknown
-            || sourceClassification == lifecycleClassification;
     }
 
     private static bool IsValidSessionBoundTask(OpenCodeSessionBoundTask task)
