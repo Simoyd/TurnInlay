@@ -1338,10 +1338,10 @@ public sealed partial class OpenCodeRuntimeSession
             : null;
         var filePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null;
         var query = toolName == "websearch"
-            ? OpenCodeTextNormalization.NormalizeSingleLine(ReadMergedString(inputSources, "query"))
+            ? ReadMergedNormalizedString(inputSources, OpenCodeToolPresentationFacts.NormalizeString, "query")
             : null;
         var provider = toolName == "websearch" && query is not null
-            ? NormalizeWebSearchProvider(ReadMergedString(metadataSources, "provider", "engine", "service"))
+            ? ReadMergedNormalizedString(metadataSources, NormalizeWebSearchProvider, "provider", "engine", "service")
             : null;
         var taskMetadata = toolName == "task"
             ? ParseTaskMetadataPresentationFacts(metadataSources)
@@ -1648,6 +1648,18 @@ public sealed partial class OpenCodeRuntimeSession
             StringComparer.Ordinal);
     }
 
+    private static string? ReadMergedNormalizedString(
+        StructuredFactSources sources,
+        Func<string?, string?> normalize,
+        params string[] propertyNames)
+    {
+        return ReadMergedValue(
+            sources,
+            propertyNames,
+            value => value.ValueKind == JsonValueKind.String ? normalize(value.GetString()) : null,
+            StringComparer.Ordinal);
+    }
+
     private static long? ReadMergedInt64(StructuredFactSources sources, params string[] propertyNames)
     {
         return ReadMergedNullableValue<long>(
@@ -1922,7 +1934,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static string? NormalizeWebSearchProvider(string? provider)
     {
-        return provider?.Trim().ToLowerInvariant() switch
+        return OpenCodeToolPresentationFacts.NormalizeString(provider)?.ToLowerInvariant() switch
         {
             "exa" or "exa web search" => "Exa Web Search",
             "parallel" or "parallel web search" => "Parallel Web Search",

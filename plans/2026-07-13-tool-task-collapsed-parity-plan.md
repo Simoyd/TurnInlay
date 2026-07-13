@@ -523,3 +523,45 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 
 - Final J-wave repair diff/outgoing review: passed. The 19-file product commit has 2 additions and 17 modifications, no deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored build/sidecar outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
 - Additive J-wave repair commit: passed. Commit `16aa4d9086be0ccc6523c1199afadd530ea6120d` has product tree `048e1d215fa537a7c1f89ff1cb7715c36b6b537e`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
+
+## K-Wave Final Runtime Review Repair (2026-07-13)
+
+- Packet intent: REVIEW-AND-REPAIR for accepted K01-K02 findings from runtime reviewer `session-id-0281`.
+- Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at tip `a7abea538f0b84b3296c6e1ab1ba00770bb028cd`, tree `5fe63a44ce599d33c78fb7213a242bbbc1e8bfb5`; no Git lock or competing registered worktree was present.
+- Preservation fence: independently verified J01 timer and J02/J03 projection/patch behavior remain constraints and receive focused regression reruns.
+
+| Finding | Repair target | Status |
+| --- | --- | --- |
+| K01 | bounded source work and normalized/capped typed presentation strings before Controls consumption | verified by authorized owner proof |
+| K02 | field-specific normalized-equivalent WebSearch query/provider duplicate merge | verified by authorized owner proof |
+
+### K-Wave Done Ledger
+
+- [x] Verify exact clean starting tip/tree, branch/worktree, exclusive ownership, and absence of Git locks.
+- [x] Re-read repository authority and preserve independently verified J01-J03 mechanisms.
+- [x] Repair K01-K02 across Core model boundary, live Runtime parsing, imported fallback, and defensive Controls consumption.
+- [x] Add oversized live/imported/host facts and normalized-equivalent duplicate tests.
+- [x] Update durable source-budget and field-normalization contract docs.
+- [x] Run focused K01-K02 plus J01-J04 preservation proof.
+- [x] Run build, canonical fast suite, matching risk groups, all-slow, and selected-artifact proof.
+- [x] Complete snapshot applicability and final hygiene/outgoing review.
+- [ ] Commit product/tests/docs and final ledger; freeze clean without push/merge/rebase/cleanup.
+
+### K-Wave Manual Blocker And Bypass Ledger
+
+| Item | Requirement | Status | Bypass | Next honest action |
+| --- | --- | --- | --- | --- |
+| K-M1 | Manual Windows UI smoke | not run / operator-owned | none | report `not run`; no GUI launch is authorized |
+| K-M2 | Selected current-RID live Runtime parsing proof | resolved | none; fake transports remained supplemental | exact selected-artifact Task proof passed 1/1 |
+| K-M3 | Coordinator acceptance/re-review | coordinator-owned | none | return committed frozen candidate receipt |
+
+### K-Wave Validation Evidence
+
+- Focused K01-K02 and J01-J04 preservation proof: passed. Core host-boundary proof passed 1/1; Runtime typed-fact/duplicate/timer proof passed 27/27 in the broad focused group and 7/7 in the final exact set; Controls presentation/eligibility/patch/receipt proof passed 43/43 in the broad focused group and 4/4 in the final exact set; Task Truth preservation passed 3/3. The first K02 fixture run failed because test JSON contained literal control characters; the fixture was corrected to JSON escapes and the implementation then passed without repair.
+- Solution build: passed with 0 warnings and 0 errors.
+- Canonical fast suite: passed on the final product/test tree with Core 35, Runtime 1,178 plus 4 Windows-only skips, Controls 539, DebugHost 86, Zellij SampleHost 325, and LSP Broker 13; total 2,176 passed, 4 skipped, 0 failed. Earlier broad runs observed unrelated headless SampleHost and autosave timeout flakes; both exact reruns passed and the final cumulative run was clean.
+- Matching risk groups: passed — TranscriptRendering 104/104, ControlRichSurface 38/38, RuntimeSidecar 54/54. The first RuntimeSidecar run had one unrelated provider-request timeout; its exact rerun passed 1/1 and the full group rerun passed cleanly.
+- Complete all-slow helper suite: passed — Runtime 16/16 and Controls 19/19.
+- Selected current-RID artifact Task proof: passed 1/1 for fresh exact foreground Task, child activity, 101 appended messages, complete pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
+- UI snapshots: not applicable. Normal-value visual output and the existing `control-tool-projection` fixture are unchanged; K01 preserves the prior 160-element rendering and K02 changes only whether semantically equivalent Runtime sources publish the already-covered canonical WebSearch presentation.
+- Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.

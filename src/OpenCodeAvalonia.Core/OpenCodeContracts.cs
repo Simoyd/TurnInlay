@@ -1049,25 +1049,88 @@ public sealed record OpenCodeToolPatchProgressFileDescriptor(string Path, string
 
 public sealed record OpenCodeToolPresentationFacts
 {
-    public string? Description { get; init; }
+    /// <summary>Maximum UTF-16 source code units inspected for each typed presentation string.</summary>
+    public const int MaxStringSourceCodeUnits = OpenCodeTextNormalization.DefaultMaxSourceCodeUnits;
 
-    public string? Command { get; init; }
+    /// <summary>Maximum normalized text elements retained for each typed presentation string.</summary>
+    public const int MaxStringTextElements = 160;
 
-    public string? Pattern { get; init; }
+    private string? _description;
+    private string? _command;
+    private string? _pattern;
+    private string? _path;
+    private string? _filePath;
+    private string? _url;
+    private string? _query;
+    private string? _searchProvider;
+    private string? _name;
+    private string? _subagentType;
+    private string? _taskChildSessionId;
+    private string? _taskParentSessionId;
+    private string? _taskMetadataTitle;
+    private string? _taskMetadataDescription;
+    private string? _taskMetadataAgent;
+    private OpenCodeModelSelection? _taskMetadataModel;
 
-    public string? Path { get; init; }
+    public string? Description
+    {
+        get => _description;
+        init => _description = NormalizeString(value);
+    }
 
-    public string? FilePath { get; init; }
+    public string? Command
+    {
+        get => _command;
+        init => _command = NormalizeString(value);
+    }
 
-    public string? Url { get; init; }
+    public string? Pattern
+    {
+        get => _pattern;
+        init => _pattern = NormalizeString(value);
+    }
 
-    public string? Query { get; init; }
+    public string? Path
+    {
+        get => _path;
+        init => _path = NormalizeString(value);
+    }
 
-    public string? SearchProvider { get; init; }
+    public string? FilePath
+    {
+        get => _filePath;
+        init => _filePath = NormalizeString(value);
+    }
 
-    public string? Name { get; init; }
+    public string? Url
+    {
+        get => _url;
+        init => _url = NormalizeString(value);
+    }
 
-    public string? SubagentType { get; init; }
+    public string? Query
+    {
+        get => _query;
+        init => _query = NormalizeString(value);
+    }
+
+    public string? SearchProvider
+    {
+        get => _searchProvider;
+        init => _searchProvider = NormalizeString(value);
+    }
+
+    public string? Name
+    {
+        get => _name;
+        init => _name = NormalizeString(value);
+    }
+
+    public string? SubagentType
+    {
+        get => _subagentType;
+        init => _subagentType = NormalizeString(value);
+    }
 
     public OpenCodeTaskInputAgentProvenance InputAgentProvenance { get; init; } = OpenCodeTaskInputAgentProvenance.Absent;
 
@@ -1085,23 +1148,65 @@ public sealed record OpenCodeToolPresentationFacts
 
     public bool BackgroundMalformed { get; init; }
 
-    public string? TaskChildSessionId { get; init; }
+    public string? TaskChildSessionId
+    {
+        get => _taskChildSessionId;
+        init => _taskChildSessionId = NormalizeString(value);
+    }
 
-    public string? TaskParentSessionId { get; init; }
+    public string? TaskParentSessionId
+    {
+        get => _taskParentSessionId;
+        init => _taskParentSessionId = NormalizeString(value);
+    }
 
-    public string? TaskMetadataTitle { get; init; }
+    public string? TaskMetadataTitle
+    {
+        get => _taskMetadataTitle;
+        init => _taskMetadataTitle = NormalizeString(value);
+    }
 
-    public string? TaskMetadataDescription { get; init; }
+    public string? TaskMetadataDescription
+    {
+        get => _taskMetadataDescription;
+        init => _taskMetadataDescription = NormalizeString(value);
+    }
 
-    public string? TaskMetadataAgent { get; init; }
+    public string? TaskMetadataAgent
+    {
+        get => _taskMetadataAgent;
+        init => _taskMetadataAgent = NormalizeString(value);
+    }
 
-    public OpenCodeModelSelection? TaskMetadataModel { get; init; }
+    public OpenCodeModelSelection? TaskMetadataModel
+    {
+        get => _taskMetadataModel;
+        init => _taskMetadataModel = NormalizeModel(value);
+    }
 
     public bool? TaskMetadataBackground { get; init; }
 
     public bool TaskMetadataMalformed { get; init; }
 
     public OpenCodeTaskInputClassification TaskInputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
+
+    internal static string? NormalizeString(string? value)
+    {
+        return OpenCodeTextNormalization.NormalizeSingleLine(
+            value,
+            MaxStringTextElements,
+            MaxStringSourceCodeUnits);
+    }
+
+    private static OpenCodeModelSelection? NormalizeModel(OpenCodeModelSelection? model)
+    {
+        return model is null
+            ? null
+            : new OpenCodeModelSelection(
+                NormalizeString(model.ProviderId) ?? string.Empty,
+                NormalizeString(model.ModelId) ?? string.Empty,
+                NormalizeString(model.Variant));
+    }
 }
 
 public sealed record OpenCodeToolMessagePart(

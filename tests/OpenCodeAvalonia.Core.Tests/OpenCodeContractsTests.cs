@@ -1,5 +1,6 @@
 using OpenCodeAvalonia.Core;
 using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 
@@ -15,6 +16,71 @@ public sealed class OpenCodeContractsTests
 
         Assert.Equal("openai/gpt-5.4-mini-fast", withoutVariant.ToString());
         Assert.Equal("nova/nova-2-pro-v1 (high)", withVariant.ToString());
+    }
+
+    [Fact]
+    public void ToolPresentationFactsNormalizeAndBoundEveryTypedStringAtConstruction()
+    {
+        var oversized = new string('x', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 1000) + "unreachable";
+        var facts = new OpenCodeToolPresentationFacts
+        {
+            Description = oversized,
+            Command = oversized,
+            Pattern = oversized,
+            Path = oversized,
+            FilePath = oversized,
+            Url = oversized,
+            Query = oversized,
+            SearchProvider = oversized,
+            Name = oversized,
+            SubagentType = oversized,
+            TaskChildSessionId = oversized,
+            TaskParentSessionId = oversized,
+            TaskMetadataTitle = oversized,
+            TaskMetadataDescription = oversized,
+            TaskMetadataAgent = oversized,
+            TaskMetadataModel = new OpenCodeModelSelection(oversized, oversized, oversized),
+        };
+        var expected = new string('x', OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…";
+        var values = new[]
+        {
+            facts.Description,
+            facts.Command,
+            facts.Pattern,
+            facts.Path,
+            facts.FilePath,
+            facts.Url,
+            facts.Query,
+            facts.SearchProvider,
+            facts.Name,
+            facts.SubagentType,
+            facts.TaskChildSessionId,
+            facts.TaskParentSessionId,
+            facts.TaskMetadataTitle,
+            facts.TaskMetadataDescription,
+            facts.TaskMetadataAgent,
+            facts.TaskMetadataModel?.ProviderId,
+            facts.TaskMetadataModel?.ModelId,
+            facts.TaskMetadataModel?.Variant,
+        };
+
+        Assert.All(values, value =>
+        {
+            Assert.NotNull(value);
+            Assert.True(value!.Length <= OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 1);
+            Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(value).LengthInTextElements);
+            Assert.Equal(expected, value);
+            Assert.EndsWith("…", value, StringComparison.Ordinal);
+            Assert.DoesNotContain("unreachable", value, StringComparison.Ordinal);
+        });
+
+        var beyondBudget = new OpenCodeToolPresentationFacts
+        {
+            Query = new string('\u200D', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits) + "not-scanned",
+            Description = "  visible\r\ntext  ",
+        };
+        Assert.Null(beyondBudget.Query);
+        Assert.Equal("visible text", beyondBudget.Description);
     }
 
     [Fact]

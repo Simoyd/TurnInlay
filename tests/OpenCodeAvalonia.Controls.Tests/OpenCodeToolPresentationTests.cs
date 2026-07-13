@@ -117,6 +117,47 @@ public sealed class OpenCodeToolPresentationTests
     }
 
     [Fact]
+    public void HostSuppliedTypedFactsAreBoundedBeforeControlsPresentation()
+    {
+        var oversized = new string('x', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 5000) + "unreachable";
+        var facts = new OpenCodeToolPresentationFacts
+        {
+            Query = oversized,
+            SearchProvider = "Exa Web Search",
+            Description = oversized,
+        };
+
+        var expected = new string('x', OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…";
+        Assert.NotNull(facts.Query);
+        Assert.NotNull(facts.Description);
+        Assert.Equal(expected, facts.Query);
+        Assert.Equal(expected, facts.Description);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(facts.Query!).LengthInTextElements);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(facts.Description!).LengthInTextElements);
+        Assert.DoesNotContain("unreachable", facts.Query, StringComparison.Ordinal);
+        Assert.Equal(facts.Query, OpenCodeToolPresentation.BoundText(facts.Query, OpenCodeToolPresentation.MaxFieldTextElements));
+
+        var search = Create("websearch", OpenCodeToolStatus.Completed, facts: facts);
+        var bash = Create("bash", OpenCodeToolStatus.Completed, facts: facts);
+
+        Assert.Equal($"Exa Web Search \"{facts.Query}\"", search.BodyText);
+        Assert.Equal($"Bash — {facts.Description}", bash.BodyText);
+    }
+
+    [Fact]
+    public void DefensiveBoundTextUsesFiniteSourceBudgetForUnboundedNonFactInputs()
+    {
+        var unbounded = new string('x', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 5000) + "unreachable";
+
+        var bounded = OpenCodeToolPresentation.BoundText(unbounded, OpenCodeToolPresentation.MaxFieldTextElements);
+
+        Assert.NotNull(bounded);
+        Assert.Equal(OpenCodeToolPresentation.MaxFieldTextElements, new StringInfo(bounded!).LengthInTextElements);
+        Assert.EndsWith("…", bounded, StringComparison.Ordinal);
+        Assert.DoesNotContain("unreachable", bounded, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ExactForegroundTaskUsesCanonicalAgentAndDescription()
     {
         var task = CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "code-reviewer", false) with

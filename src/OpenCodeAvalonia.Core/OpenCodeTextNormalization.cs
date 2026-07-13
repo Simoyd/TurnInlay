@@ -5,16 +5,31 @@ namespace OpenCodeAvalonia.Core;
 
 internal static class OpenCodeTextNormalization
 {
-    public static string? NormalizeSingleLine(string? value, int? maxTextElements = null)
+    internal const int DefaultMaxSourceCodeUnits = 4096;
+
+    public static string? NormalizeSingleLine(
+        string? value,
+        int? maxTextElements = null,
+        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits)
     {
-        if (string.IsNullOrWhiteSpace(value) || maxTextElements <= 0)
+        if (value is null || value.Length == 0 || maxTextElements <= 0 || maxSourceCodeUnits <= 0)
         {
             return null;
         }
 
-        var builder = new StringBuilder(value.Length);
+        var sourceLength = Math.Min(value.Length, maxSourceCodeUnits);
+        if (sourceLength < value.Length
+            && sourceLength > 0
+            && char.IsHighSurrogate(value[sourceLength - 1])
+            && char.IsLowSurrogate(value[sourceLength]))
+        {
+            sourceLength--;
+        }
+
+        var sourceWasTruncated = sourceLength < value.Length;
+        var builder = new StringBuilder(sourceLength);
         var pendingSpace = false;
-        foreach (var rune in value.EnumerateRunes())
+        foreach (var rune in value.AsSpan(0, sourceLength).EnumerateRunes())
         {
             if (Rune.IsWhiteSpace(rune))
             {
@@ -45,17 +60,22 @@ internal static class OpenCodeTextNormalization
 
         if (maxTextElements is not { } maximum)
         {
-            return normalized;
+            return sourceWasTruncated ? normalized + "…" : normalized;
         }
 
         var indexes = StringInfo.ParseCombiningCharacters(normalized);
-        if (indexes.Length <= maximum)
+        if (!sourceWasTruncated && indexes.Length <= maximum)
         {
             return normalized;
         }
 
-        var contentCount = Math.Max(0, maximum - 1);
-        var end = contentCount == 0 ? 0 : indexes[contentCount];
+        var contentCount = Math.Min(indexes.Length, Math.Max(0, maximum - 1));
+        var end = contentCount switch
+        {
+            0 => 0,
+            _ when contentCount < indexes.Length => indexes[contentCount],
+            _ => normalized.Length,
+        };
         return normalized[..end].TrimEnd() + "…";
     }
 }
