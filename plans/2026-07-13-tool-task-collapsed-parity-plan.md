@@ -499,8 +499,8 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - [x] Update current-state, control-contract, and transcript-projection truth.
 - [x] Run final build, focused proof, canonical fast suite, five risk groups, all-slow, and selected-artifact proof.
 - [x] Decide snapshot applicability: no visible fixture/output changed, so regeneration is not applicable.
-- [ ] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
-- [ ] Create additive task-scoped repair commit, inspect post-hook state, then record immutable final identities and freeze without push/merge/cleanup.
+- [x] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
+- [x] Create additive task-scoped repair commit and inspect post-hook state (`16aa4d9086be0ccc6523c1199afadd530ea6120d`, product tree `048e1d215fa537a7c1f89ff1cb7715c36b6b537e`); commit this docs-only closeout next, then freeze without push/merge/cleanup.
 
 ### J-Wave Manual Blocker And Bypass Ledger
 
@@ -520,3 +520,6 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Selected current-RID artifact Task proof: passed 1/1 on the final tree for fresh exact foreground Task, child activity, 101 appended messages, complete pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
 - UI snapshots: not applicable. The snapshot fixture uses canonical `apply_patch`, whose visible output remains unchanged; no fixture uses the removed descriptor-free `patch` alias and no AXAML/layout/chrome changed.
 - Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.
+
+- Final J-wave repair diff/outgoing review: passed. The 19-file product commit has 2 additions and 17 modifications, no deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored build/sidecar outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
+- Additive J-wave repair commit: passed. Commit `16aa4d9086be0ccc6523c1199afadd530ea6120d` has product tree `048e1d215fa537a7c1f89ff1cb7715c36b6b537e`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
