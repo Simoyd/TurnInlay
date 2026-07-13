@@ -35,32 +35,20 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - Commit resulting docs to the local task branch after validation in durable gap-ledger mode unless a safe commit is blocked.
 - Do not push or merge unless explicitly authorized.
 
-## Six-Agent Review Pattern
-Use six read-only `investigate` subagents when the implementation spans multiple product or proof surfaces. In this repo, `xhigh agent` shorthand means a read-only `investigate` subagent by default unless the user explicitly asks for write-capable implementation lanes or names a different agent type.
+## Risk-Scaled Review Pattern
 
-Agent 1: Runtime seam gap review.
+Use independent read-only lanes only for named evidence gaps or hard-risk seams. A bounded gap or light review uses `scout`; deep/comprehensive/root-cause/max-confidence or hard-risk review uses `investigate`. Multiple product surfaces, file count, or unfamiliarity alone do not require a fixed lane count.
 
-Focus on route-first reductions, upstream/runtime seams, fallback deletion safety, normalized contracts, and artifact gates.
+Useful lane scopes, selected only when applicable, include:
 
-Agent 2: Locked incomplete work review.
+- runtime seams, fallback safety, normalized contracts, and artifact gates;
+- locked incomplete work against original requirements;
+- documentation truth and authority routing;
+- validation evidence, skipped tests, CI/package/manual proof when in scope;
+- control/API/sample boundary behavior;
+- source, submodule, sidecar, and artifact provenance.
 
-Focus on the original incomplete-work plan categories and whether each is implemented, documented-only, validated, blocked, or still deferred.
-
-Agent 3: Docs truth review.
-
-Focus on stale or contradictory docs, historical plans that now need supersession banners, and front-door docs that route readers to outdated authority.
-
-Agent 4: Validation review.
-
-Focus on test-selection policy, commands actually run, live artifact proof, and skipped tests. Include CI evidence and package validation only when the active plan includes release/readiness scope. Include manual checks when the active plan or discussion queue makes them acceptance criteria.
-
-Agent 5: Control/API/sample review.
-
-Focus on public API impact, sample/reference boundary, debug chrome, sample defaults, direct control tests, and behavior drift. Treat public API minimization as current scope only when the active plan explicitly includes API stabilization.
-
-Agent 6: Artifact/provenance review.
-
-Focus on source-vs-artifact matrices, submodule state, custom sidecar proof, and unsupported artifact fail-closed behavior. Include release multi-RID proof and checksums/integrity only when the active plan explicitly includes release-sidecar scope.
+Use one lane per materially distinct risk/evidence seam, complete one initial wave, consolidate findings by mechanism, and target re-review after fixes. Use six lanes only when the user explicitly requests six or the coordinator identifies six genuinely distinct hard-risk/evidence seams and records why.
 
 ## Reusable Prompt
 
@@ -76,18 +64,11 @@ Before substantive work, read AGENTS.md in full, load `worktree-flow`, and follo
 
 Fetch latest origin/dev and integrate it into the assigned task branch before reviewing only in durable gap-ledger/write mode. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or dev. Do not mutate files outside the repo or assigned worktree. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 
-Dispatch 6 read-only `investigate` agents for the review, with `gpt-5.5` and `xhigh` reasoning when the tool exposes those controls:
-
-Agent 1: Review runtime seam completion against the target plans and current code/tests/docs.
-Agent 2: Review locked incomplete work categories against the target plans and current code/tests/docs.
-Agent 3: Review docs truth and stale/contradictory historical plan language.
-Agent 4: Review validation evidence, missing commands, skipped tests, live proof, CI, package, and manual checks.
-Agent 5: Review control/API/sample cleanup, public surface minimization, and sample starter boundary.
-Agent 6: Review source-vs-artifact, sidecar provenance, upstream submodule state, release artifact readiness, and unsupported-artifact fail-closed proof.
+Dispatch only the read-only review lanes justified by named evidence gaps or hard-risk seams. Use `scout` for one bounded question and `investigate` for deep/comprehensive/root-cause/max-confidence or hard-risk coverage. Include requested model/reasoning intent separately when the tool exposes those controls. Possible lane scopes are runtime seams, locked incomplete work, docs truth, validation evidence, control/API/sample boundaries, and artifact provenance; omit irrelevant lanes and do not impose a fixed count without explicit user direction or distinct recorded risks.
 
 Each agent must return evidence-backed findings with implemented items, major incomplete gaps, file references where possible, and specific reasoning for why each gap is not 100% complete.
 
-Synthesize the six reports into a new dated plan under plans/YYYY-MM-DD-implementation-gap-check-plan.md. The plan must include:
+Synthesize the review reports into a new dated plan under plans/YYYY-MM-DD-implementation-gap-check-plan.md. The plan must include:
 
 - review method
 - current completion judgment

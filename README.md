@@ -4,7 +4,7 @@
 
 > Active project. I plan to triage issues quickly, fix regressions fast, and keep the repo state transparent.
 
-OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
+OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current recorded runtime-sidecar proof includes the selected Linux/current-RID dev path, while Windows/WU11 and release-platform claims remain unmade unless a later evidence record says otherwise.
 
 Current product, sample, and test projects target `.NET 10` only; earlier target framework baselines are not retained.
 
@@ -141,7 +141,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
 From Windows PowerShell, when running the WSL checkout through its UNC path:
@@ -226,8 +226,11 @@ Use a `.NET 10` SDK.
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-slow-tests-with-sidecar.sh
 ```
+
+The first command is the canonical fast suite. Running both test commands is the supported full local validation route; the slow helper provisions and verifies the repo-selected current-RID sidecar without launching a GUI.
 
 ## Run The Sample Host
 

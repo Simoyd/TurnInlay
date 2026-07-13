@@ -1,0 +1,85 @@
+# Proportional Workflow Policy And Helper Hardening Plan
+
+Date: 2026-07-12
+Status: Active
+
+## Goal
+
+Implement the user-approved repository workflow updates as one coherent candidate:
+
+- make independent review risk-triggered rather than fixed-count;
+- reserve dated plans for broad, hard-risk, multi-owner, runtime/sidecar, release/publication, or genuinely blocked/manual work;
+- route write owners, `scout`, and `investigate` by purpose and reach rather than by `high`/`xhigh` wording alone;
+- classify equal, already-contained, task-ahead, and divergent Git histories explicitly in merge helpers;
+- add a narrow resolved-path/reparse-point guard before Windows raw-directory cleanup fallbacks;
+- make the upstream OpenCode `/commit` command commit-only while preserving explicit `PublishCurrent` publication before the parent gitlink commit;
+- standardize fast validation on `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` and route slow/full validation through `scripts/run-slow-tests-with-sidecar.sh`;
+- reconcile current authority, decisions, playbooks, README, CI, tests, and implementation records.
+
+## Scope Boundaries
+
+- Preserve protected-root, explicit parent-push, no-force, secret, publication-reachability, parallel-writer, completion-integrity, manual-evidence, and current-RID sidecar provenance constraints.
+- Do not modify the upstream Effect skill, package-specific upstream `AGENTS.md` files, or root LSP/broker configuration.
+- Treat Windows raw-deletion hardening as P1 defense in depth, per the user-reviewed audit conclusion; do not redesign normal `git worktree remove`.
+- The upstream command edit advances the `upstream/opencode` gitlink. The exact upstream commit must be published through the standing task-scoped `avalonia/...` authorization before the parent commit, and the runtime/SidecarEnsure source pins and affected provenance statements must remain aligned.
+- Parent task-branch publication or merge remains outside this task unless separately authorized.
+
+## Foundational Workflow-Policy Review Gate
+
+The pre-implementation gate ran three independent read-only `investigate` lanes against this worktree. The requested profile was `gpt-5.5`/`xhigh`; the available `investigate` route supplied the platform's max-reasoning read-only role.
+
+| Lane | Scope | Task/session identifier | Result |
+| --- | --- | --- | --- |
+| 1 | Proportional review/planning, purpose-based routing, authority reconciliation | `session-id-0290` | Conditional go for a coherent authority-wide update; no `AGENTS.md`-only patch. |
+| 2 | Cleanup path identity, ancestry truth table, submodule publication/pin coupling, helper tests | `session-id-0289` | Conditional go with narrow deletion guard, four-way ancestry behavior, upstream publication, pin alignment, and durable tests. |
+| 3 | Fast/slow validation entrypoints, CI/README drift, policy agreement scans | `session-id-0288` | Conditional go after command/document reconciliation and executable validation. |
+
+### Review Synthesis
+
+- Accept the need for one new durable proportional-coordination decision, partial-supersession notes on conflicting older decisions, and direct updates to current derivative docs.
+- Accept one initial risk-scoped review wave, direct owner remediation, targeted re-review after local fixes, and cumulative re-review only after a named material invalidation. Explicit user-requested review counts remain authoritative.
+- Accept purpose-first role routing and retain model/reasoning choice as a separate concern.
+- Accept proportional planning while retaining lightweight acceptance/done checks, honest blocker reporting, documentation, validation, completion audit, and local task commits for ordinary work.
+- Accept the four-way ancestry classifier and fail-closed shallow/error handling. Divergence must stop for intent review rather than being auto-merged.
+- Accept a shared fail-closed Windows raw-deletion guard, but retain the user-approved P1 classification because normal paths are already strongly guarded and the risky fallback has unusual preconditions.
+- Accept the upstream command change only with the existing explicit sequence: submodule commit, task-scoped `PublishCurrent`, parent pin/gitlink alignment and validation, parent local commit. Do not change the publication helper's standing authorization.
+- Accept fast-command serialization drift fixes. Define full validation as the canonical fast suite plus helper-driven slow coverage; retain the specialized Windows lifecycle exception.
+- Reject lane suggestions to change excluded Effect/package/LSP surfaces. Do not rewrite historical plan bodies merely to remove historical fixed-count evidence.
+
+## Flat Done Ledger
+
+| Item | Status | Evidence / next action |
+| --- | --- | --- |
+| Create exclusive task worktree from fetched `origin/dev` | Done | `/home/operator/source/repos/worktrees/workflow-policy-streamline`, branch `ai/workflow-policy-streamline`, baseline `49e12ee4d9136419b5532e91a7bce4bae7c44109`. |
+| Complete foundational review lanes | Done | Three lane identifiers and synthesis recorded above. |
+| Record active plan and blocker ledger | Done | This plan. |
+| Add proportional workflow coordination decision and supersede conflicting policy | Pending | Update current authority and derivative docs without weakening safety invariants. |
+| Implement four-way ancestry handling | Pending | Shared classifier plus full/fast helper behavior and focused tests. |
+| Harden Windows raw-deletion fallback | Pending | Shared resolved-identity guard immediately before the four raw `rmdir` sites. |
+| Standardize validation routes | Pending | README, CI, helpers, test-selection/current docs. |
+| Make upstream `/commit` commit-only | Done | Upstream commit `41d309a55549038fe99669670735ffda34584d79` published for fetchability on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`; generic command now stops after the local commit. |
+| Align parent gitlink and selected-source pins | In progress | Parent gitlink working tree plus both pin constants and current truth now select `41d309a55549038fe99669670735ffda34584d79`; parent commit and exact-source validation remain. |
+| Run static/parser/agreement validation | Pending | Diff check, conflict/stale-wording scans, PowerShell/YAML/Bash checks as available. |
+| Run focused helper tests | Pending | Four ancestry states, fail-closed errors, and supported path-guard source/behavior tests. |
+| Run required product validation | Pending | Canonical fast suite and matching sidecar/source-lock validation; record exact results. |
+| Review final tree, outgoing upstream state, and task diff | Pending | Confirm exclusions untouched, no secrets/conflicts/noise, upstream SHA reachable. |
+| Commit parent task branch | Pending | Local durable handoff after validation and publication checks. |
+
+## Validation Plan
+
+- `git diff --check` and conflict-marker/stale-wording scans across current authority.
+- Parse every edited PowerShell file without executing destructive helpers.
+- `bash -n scripts/run-slow-tests-with-sidecar.sh` if the helper changes; parse `.github/workflows/ci.yml` with `actionlint` when available.
+- Add and run dependency-free workflow-helper tests covering equal, task-contained, task-ahead, divergent, Git-error/shallow, ordinary/absent/reparse-path, and fail-closed cases that are executable on the current platform.
+- Verify exact equality among the parent gitlink, `OpenCodeRuntimeSidecarResolver` pin, and SidecarEnsure pin.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- Run matching `Risk=RuntimeSidecar`/source-lock validation through `bash scripts/run-slow-tests-with-sidecar.sh --filter ...` when the selected-source pin changes.
+- Do not launch GUI applications. Windows NTFS reparse behavior requires separate non-UI Windows proof and must be reported honestly if unavailable.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Windows reparse-path proof | Real NTFS proof that raw cleanup rejects junction/symlink/alias targets while accepting ordinary long paths | A sanctioned Windows NTFS checkout with Windows PowerShell 5.1/PowerShell 7 | Current agent workspace is WSL/Linux and repository policy does not authorize use of the obsolete Windows checkout | Implement fail-closed API checks, parser/source tests, and current-platform tests; do not claim Windows runtime proof | Not requested | Open | Complete implementation and report Windows proof as blocked unless a supported resource becomes available. |
+
+Manual blocker/bypass ledger: 1 open item.

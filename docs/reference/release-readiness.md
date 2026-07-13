@@ -56,7 +56,7 @@ This note records the current pre-release packaging and validation stance.
 - Successful local `dotnet build OpenCodeAvalonia.sln`.
 - Successful local `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - Successful local `dotnet pack OpenCodeAvalonia.sln -c Release` without sample packages.
-- Targeted slow/risk tests for touched runtime/control areas.
+- Targeted slow/risk tests for touched runtime/control areas through the sidecar-aware route in `docs/playbooks/test-selection.md`, except its documented Windows lifecycle route.
 - Live current-RID custom sidecar proof for any runtime route/event claim.
 - Published multi-RID custom sidecar artifacts and integrity policy before claiming automatic downstream multi-RID sidecar availability.
 
@@ -64,7 +64,7 @@ This note records the current pre-release packaging and validation stance.
 - Exact commit and CI result URL/status.
 - Pack output and package content inspection.
 - Current-RID custom sidecar provenance for any live runtime claim.
-- Full `Risk=RuntimeSidecar` result when sidecar behavior changes or release claims depend on it.
+- Full helper-driven `Risk=RuntimeSidecar` result when sidecar behavior changes or release claims depend on it.
 - Multi-control shared-sidecar proof before broader app/process-level sidecar sharing claims, including concurrent startup, same-workspace and cross-workspace sessions on one process, one-control reset/shutdown isolation, manager-owned global event fanout with directory filtering, coherent bootstrap capability facts, route-backed session lifecycle/catalog/navigation behavior, approval/question scoping, and no shell/file/tool execution leakage; Work Units 2-5 cover same-workspace leasing, global event demux, coherent bootstrap facts, and session catalog/navigation facts, while cross-workspace and broader safety scoping are pre-RC evidence.
 - Relevant transcript/rendering slow-risk results when transcript projection changes materially.
 - Manual accessibility evidence for the platform being claimed.

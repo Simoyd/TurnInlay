@@ -26,8 +26,8 @@ WSL agents should prefer the native Git flow described by `worktree-flow` unless
 | `scripts/agent-start-task-worktree.ps1` | Create a task worktree/branch | Write task start only when verified for current path model | Fetches remote refs and creates a branch/worktree. Historical versions hardcoded Windows paths; do not treat as WSL authority without validation. |
 | `scripts/agent-commit-task.ps1` | Guarded local task-branch commit | Write task handoff only | Stages requested paths or all changes and creates a local commit. Never use from protected root, `dev`, `main`, unresolved conflicts, secrets, or unrelated changes. |
 | `scripts/agent-opencode-submodule.ps1` | Initialize/prepare/publish/verify `upstream/opencode` task state | Upstream write task only | Can initialize/update/fetch/push upstream submodule state. Source reachability is not runtime sidecar proof. |
-| `scripts/agent-merge-to-dev.ps1` | Convenience merge-to-`origin/dev` closeout | Authorized merge/push closeout only | Can fetch, integrate, validate, push `HEAD:dev`, root-sync, and clean worktrees. Do not run as a probe. |
-| `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch closeout | Authorized fast-path closeout only | Only for clean branches already containing current `origin/dev` with validation already run after that point. |
+| `scripts/agent-merge-to-dev.ps1` | Convenience merge-to-`origin/dev` closeout | Authorized merge/push closeout only | Classifies both ancestry directions; equal/already-contained tips skip publication, task-ahead tips validate/push, divergence stops for intent review; then root-sync/cleanup runs. Do not run as a probe. |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch closeout | Authorized fast-path closeout only | Requires prior validation; equal/already-contained tips skip publication, task-ahead tips push, and divergence stops without integration. |
 | `scripts/agent-recover-merge-closeout.ps1` | Recover after a successful push when root sync/cleanup was interrupted | Interrupted closeout recovery only | Completes safe root sync/worktree cleanup after proving pushed commit and reachability. |
 | `scripts/dotnet-test-measured.ps1` | Measure `dotnet test` elapsed time | Write-mode validation only | Runs tests and writes normal build/test outputs. |
 | `scripts/run-slow-tests-with-sidecar.sh` | Sidecar-aware slow-suite validation from WSL/Linux | Write-mode validation only | Builds DebugHost without launching it, provisions/verifies the current-RID app-local custom sidecar, then runs the slow-suite test filter with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set. Can initialize `upstream/opencode`, require Bun/Git/network/cache availability, and write normal build/test/sidecar artifacts. |
@@ -50,13 +50,13 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 
 ## Upstream OpenCode Work
 
-Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, commit the upstream change first, then commit the parent repo gitlink plus docs/plan updates on the parent task branch.
+Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create the local upstream commit, publish that exact task-scoped `avalonia/...` commit through `agent-opencode-submodule.ps1 -Action PublishCurrent`, and only then commit the parent repo gitlink plus docs/plan updates. The generic upstream `/commit` command is local-commit-only and does not replace `PublishCurrent`.
 
 Publishing an upstream `avalonia/...` branch for gitlink fetchability is allowed only through the existing upstream submodule publication policy in `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` or an explicit user request. A reachable upstream source commit is not live sidecar artifact proof.
 
 ## Sidecar-Aware Slow Suite Helper
 
-`scripts/run-slow-tests-with-sidecar.sh` is the normal WSL/Linux route for all-slow validation and focused `Risk=RuntimeSidecar` validation when the slow suite requires the supported current-RID custom sidecar artifact. It runs from the repo root or any child path through its script location and does not launch DebugHost or any GUI app.
+`scripts/run-slow-tests-with-sidecar.sh` is the normal WSL/Linux route for all-slow validation, slow risk groups, and exact slow tests. It provisions the supported current-RID custom sidecar even when the selected slow tests do not directly consume it, keeping one fail-closed slow-test environment. It runs from the repo root or any child path through its script location and does not launch DebugHost or any GUI app. `Risk=RuntimeWslLifecycle` remains a documented Windows-host exception.
 
 Default usage:
 
@@ -85,9 +85,10 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 - merge/push closeout requires explicit authorization or a bare `push it` after this agent created a task-branch commit
 - target is remote `origin/dev` unless the user explicitly names another allowed ref
 - update remote `dev` only by fast-forward push from the finalized task branch, for example `git push origin HEAD:dev`
+- classify both ancestry directions: equal/already-contained tips need no push, task-ahead tips may push, and true divergence stops for task-worktree intent review/integration
 - never force push
 - never push the `ai/...` task branch for a bare `push it`
-- integrate latest `origin/dev` into the task branch and revalidate after the final integration point when needed
+- integrate latest `origin/dev` into the task branch and revalidate after the final integration point only after true divergence is reviewed and integration is intentionally performed inside the task worktree
 - clean up only after the pushed remote contains the task branch tip, the task worktree is clean, and artifacts are classified
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
