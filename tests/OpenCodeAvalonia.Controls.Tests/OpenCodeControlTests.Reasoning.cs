@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
@@ -193,7 +194,6 @@ public sealed partial class OpenCodeControlTests
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsReasoning = true };
             var overrideBrush = new SolidColorBrush(Color.Parse("#55CC99"));
             var control = new OpenCodeControl { Session = fakeSession };
-            control.Resources["OpenCodeControlReasoningBrush"] = overrideBrush;
             var window = new Window { Width = 360, Height = 700, Content = control };
 
             window.Show();
@@ -204,7 +204,19 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Enter or Space", AutomationProperties.GetHelpText(toggle), StringComparison.Ordinal);
             Assert.Equal("Thought: A very long reasoning title that must trim before it can displace the copy action at narrow width · 13.7s", ToolTip.GetTip(toggle));
             Assert.DoesNotContain(toggle.GetVisualDescendants(), descendant => descendant is Button);
+            var marker = toggle.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == "+");
             var header = toggle.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text?.StartsWith("Thought:", StringComparison.Ordinal) == true);
+            var mutedColor = Color.Parse("#9AA6B4");
+            Assert.Equal(mutedColor, Assert.IsType<SolidColorBrush>(marker.Foreground).Color);
+            Assert.Equal(mutedColor, Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+            Assert.Equal(VerticalAlignment.Center, marker.VerticalAlignment);
+            Assert.Equal(VerticalAlignment.Center, header.VerticalAlignment);
+            var markerCenter = marker.Bounds.Y + marker.Bounds.Height / 2;
+            var headerCenter = header.Bounds.Y + header.Bounds.Height / 2;
+            Assert.InRange(Math.Abs(markerCenter - headerCenter), 0, 0.5);
+            control.Resources["OpenCodeControlReasoningBrush"] = overrideBrush;
+            await WaitForLayoutAsync(1);
+            Assert.Equal(overrideBrush.Color, Assert.IsType<SolidColorBrush>(marker.Foreground).Color);
             Assert.Equal(overrideBrush.Color, Assert.IsType<SolidColorBrush>(header.Foreground).Color);
             Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
             Assert.Equal(TextTrimming.CharacterEllipsis, header.TextTrimming);

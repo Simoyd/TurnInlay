@@ -2,11 +2,11 @@
 
 ## Status
 
-- Phase: corrective launcher isolation implemented after operator live UI evidence exposed cross-checkout Windows build-artifact contamination; Linux/source validation passes, while Windows PowerShell/CMD behavioral proof and fresh operator GUI acceptance remain blocked/manual
+- Phase: corrective launcher isolation and requested muted-gray/alignment polish implemented; Linux/source/headless validation passes, while Windows PowerShell/CMD behavioral proof and fresh operator GUI acceptance remain blocked/manual
 - Last updated: 2026-07-12
-- Current confidence: high that the current Controls projection/AXAML is correct and the corrected checkout identity plus atomic stamp design removes the concrete cross-checkout contamination seam; Windows execution and live acceptance remain unclaimed
-- Next action: run the new non-GUI resolver/CMD tests under Windows PowerShell 5.1, then rerun the same task-worktree Windows launch route and verify that no legacy `Reasoning trace` chrome remains
-- Human decisions: none
+- Current confidence: high that the current Controls projection/AXAML now provides the requested text grammar, tool-output-muted color, and centered disclosure marker, and that the corrected checkout identity plus atomic stamp design removes the concrete cross-checkout contamination seam; Windows execution and live acceptance remain unclaimed
+- Next action: run the new non-GUI resolver/CMD tests under Windows PowerShell 5.1, then rerun the same task-worktree Windows launch route and verify the muted-gray aligned row with no legacy `Reasoning trace` chrome
+- Human decisions: retain the implemented `Thought`/`Thinking` text and timing grammar, replace the yellow reasoning default with the tool-output muted gray, and vertically align the existing `+`/`-` marker with the header text; do not change glyphs, spacing, rows, or interaction
 
 ## Goal
 
@@ -39,7 +39,7 @@ This replaces repeated generic `> Reasoning trace` labels and the duplicate boxe
 - Match selected-upstream display cleanup by removing the literal provider placeholder `[REDACTED]`, trimming the display text, and suppressing a display-cleaned empty part without deleting or rewriting normalized source data.
 - Normalize existing upstream reasoning-part `time.start` / `time.end` facts so completed rows can show CLI-formatted duration and live rows can distinguish `Thinking` from settled `Thought`.
 - Replace `v` / `>` and generic labeling with the selected CLI's ASCII `-` / `+`, `Thought`, `Thinking`, title, separator, and duration grammar.
-- Use a per-control host-overridable reasoning/warning resource based on the selected OpenCode theme's warning color and dim only the expanded marker/header without making state color-only.
+- Use a per-control host-overridable reasoning resource whose default matches the local tool-output muted gray and dim only the expanded marker/header without making state color-only.
 - Remove the expanded reasoning card's duplicate label and heavy border/background; keep a compact indented body and visible scoped copy action.
 - Preserve pointer, Enter/Space, in-memory expansion/focus across streaming and time-only refreshes, bottom-follow pause, transcript order, feature-toggle, capability, and snapshot compatibility behavior.
 - Add focused Core, Runtime, Controls, snapshot-tool, accessibility, and scroll/rendering proof.
@@ -100,7 +100,7 @@ This table records the baseline-to-target gap before implementation. The Impleme
 | Active state | Generic row regardless of per-part lifecycle | `Thinking` when start exists without end; `Thought` otherwise |
 | Streaming refresh | Rebuild has no reasoning-specific in-memory state carry-forward | Timing/text refresh preserves expansion and focus by stable reasoning key |
 | Expanded content | Duplicated heading inside bordered card; full raw text repeats title | Unboxed indented body with extracted title omitted; full raw copy retained |
-| Color | Generic muted transcript text | Host-overridable warning/reasoning color; expanded header dimmed |
+| Color | Generic muted transcript text | Host-overridable tool-output-muted reasoning color; expanded header dimmed |
 | Repaint trigger | Text/format only | Text, format, and normalized timing facts |
 | Visual proof | Mixed snapshot contains a generic collapsed marker only | Dedicated sanitized collapsed/expanded reasoning-line capture at normal and narrow widths |
 
@@ -153,7 +153,7 @@ This table records the baseline-to-target gap before implementation. The Impleme
 - Title parsing: consume only `**Title**` followed by a blank line or end-of-content; preserve ordinary leading bold prose such as `**Important:** keep this in the body.`
 - Display cleanup: remove the literal selected-upstream `[REDACTED]` placeholder and trim before title parsing; omit a cleaned-empty row. Keep full original source in copy payloads for visible rows.
 - Expanded body: use the remainder after title extraction; hide the body region when empty; do not show a duplicate heading/card. Keep the native selectable wrapped raw-text body as an intentional Avalonia deviation from the TUI's subtle Markdown code renderer.
-- Default color: new per-control-overridable reasoning brush matching selected dark warning `#F5A742`; use `0.70` opacity for only the open marker/header to retain local normal-text contrast, and keep existing muted text for body/copy chrome. The upstream `0.60` is precedent, not an accessibility override.
+- Default color: per-control-overridable reasoning brush matching the local tool-output muted gray `#9AA6B4`; use `0.70` opacity for only the open marker/header, and keep existing muted text for body/copy chrome. The selected CLI warning color remains historical precedent but is superseded by the explicit local visual decision.
 
 ### Rejected alternatives
 
@@ -178,7 +178,7 @@ This table records the baseline-to-target gap before implementation. The Impleme
 
 - Automated structure, keyboard, automation, parser, duration, copy, focus retention, nested-state retention, and scroll tests: passed in focused and risk suites.
 - Sanitized headless/Skia snapshots at `900x700` and `360x700`, containing expanded/collapsed completed lines, an active line, a long trimmed title, a title-free body, visible copy, and generic inline-indicator coexistence: generated and visually inspected; passed for captured headless shape.
-- Default resource and direct per-control host-override proof: passed by source/headless tests; default warning color is visible in inspected PNGs.
+- Default resource and direct per-control host-override proof: passed by source/headless tests; the updated tool-output-muted default and centered marker/header are visible in inspected PNGs.
 - Focus, body alignment/selection, sibling copy geometry, inline-indicator coexistence, and narrow-width inspection: passed by headless tests and inspected snapshots. Hover/pressed visual acceptance remains covered by existing button style behavior rather than a new golden/manual claim.
 - Disabled/selected states: not applicable because the reasoning disclosure has no ordinary disabled/selected product state.
 - Interactive desktop/manual visual acceptance: blocked unless explicitly authorized; not run and not claimed.
@@ -223,9 +223,9 @@ This table records the baseline-to-target gap before implementation. The Impleme
 
 ### Phase 3 — Replace the generic reasoning card with the CLI-like line
 
-- Add a narrowly named dynamic reasoning/warning brush resource with the selected dark default.
+- Add a narrowly named dynamic reasoning brush resource with the local tool-output muted default.
 - Change the reasoning header to a one-row grid containing a shrinking disclosure button and an auto-sized expanded-only sibling copy button.
-- Use `+` / `-`, `Thought` / `Thinking`, semibold warning text, ellipsis/no second metadata row, and `0.70` opacity on only the open marker/header.
+- Use vertically centered `+` / `-`, `Thought` / `Thinking`, semibold muted text, ellipsis/no second metadata row, and `0.70` opacity on only the open marker/header.
 - Replace `ReasoningDetailBubble` with an unboxed expanded region aligned beneath `Thought`/`Thinking`. Render only non-empty `BodyText`; show no duplicate `Reasoning trace` label.
 - Keep the expanded body selectable, muted, wrapped, and separate from action chrome.
 - Keep existing detail-toggle handlers so pointer/keyboard behavior and bottom-follow anchoring remain on the proven path.
@@ -263,7 +263,7 @@ This table records the baseline-to-target gap before implementation. The Impleme
 - Collapsed/expanded and active/settled state is communicated through text and automation, not color alone.
 - Pointer, Enter, and Space each toggle disclosure once without losing focus or the existing transcript-detail/bottom-follow behavior; Tab reaches the sibling copy action while expanded.
 - Reasoning remains before later assistant output, remains feature/capability gated, and remains volatile/non-persisted.
-- The reasoning warning color is a dynamic direct-per-control host-overridable resource; the default `#F5A742`, host override, and marker/header-only `0.70` open opacity are covered without changing the whole theme.
+- The reasoning color is a dynamic direct-per-control host-overridable resource; the tool-output-muted default `#9AA6B4`, host override, vertically centered marker/header, and marker/header-only `0.70` open opacity are covered without changing the whole theme.
 - Existing generic inline activity-indicator behavior remains unchanged and any active-row coexistence is visible in the dedicated fixture rather than silently suppressed.
 - Normal- and narrow-width sanitized headless snapshots show compact completed/active lines without a duplicate card/header, clipped copy action, or extra metadata row.
 - Relevant focused, fast, `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Risk=ControlRichSurface` tests pass for source handoff. The exact selected-artifact reasoning smoke also passes through the sidecar-aware helper.
@@ -326,10 +326,12 @@ The commands above contain the exact implemented test names. Preserve the select
 - Three Windows-only behavioral tests now cover direct/pipeline/CMD capture, checkout separation, WSL alias equivalence plus Linux case distinction, concurrent first publication, orphan temporary files, corrupt stamps, stamp-as-directory, and artifact-root-as-file. Their source compiles and the Linux run reports the intended `3` Windows skips; they remain blocked/not run behaviorally until a Windows PowerShell 5.1 validator executes them.
 - Post-review final Linux validation passed `Speed!=Slow`: Core `18/18`, Runtime `1092` passed with the three new Windows resolver tests plus one pre-existing Windows junction test skipped, Controls `490/490`, DebugHost `84/84`, Zellij SampleHost `318/318`, and LSP broker `13/13`. This source/build proof does not relabel the skipped Windows tests or operator GUI route as passed.
 - Targeted remediation review `session-id-0287` found IR-01 through IR-04 resolved in source with no new high/medium mechanism. Its only remaining finding was stale plan handoff wording; this final docs follow-up records correction commit `55d1542` and retains Windows CLI/GUI proof as blocked rather than pending source work.
+- Follow-up UI Affordance Precedent Brief `session-id-0286` retained the established one-row `+`/`-` disclosure and direct host override, selected the tool-header muted `#9AA6B4` local precedent over the earlier CLI warning color, and selected centered marker/header alignment over baseline nudges or font/spacing changes.
+- Follow-up visual implementation changes only the default `OpenCodeControlReasoningBrush` and the two existing header TextBlocks. Focused layout/resource proof passed `1/1`, all reasoning tests passed `25/25`, matching `Risk=TranscriptRendering|Risk=ControlRichSurface` tests passed `120/120`, and the full `Speed!=Slow` solution run passed Core `18/18`, Runtime `1092` passed with four Windows-only skips, Controls `490/490`, DebugHost `84/84`, Zellij SampleHost `318/318`, and LSP broker `13/13`. Updated `900x700` and `360x700` snapshots captured at exact dimensions and were inspected: both show muted-gray rows, centered disclosure markers, preserved narrow trimming/copy layout, and no new chrome. Interactive desktop validation was not run because it remains operator-owned and was not authorized.
 
 - Core timing contract: `OpenCodeReasoningMessagePart` retains its positional constructor and adds nullable init-only `StartedAt`/`CompletedAt`; focused round-trip and timing-free compatibility tests passed.
 - Runtime: nested strict Unix-millisecond parsing, fail-soft malformed handling, timing-aware caught-up checks, independent longest-text/richest-timing merge, pending/stale preservation, missing-part stale preservation, and normalized redacted diagnostic timing are implemented. Focused route/SSE/pending/stale tests passed.
-- Controls: display cleanup/title/body/duration projection, timing fingerprints, volatile same-key expansion retention including nested `Working`/compaction detail, focus restoration, CLI-like sibling-action AXAML, accessibility metadata, dynamic warning resource, and scoped full-source copy are implemented. Focused Controls reasoning tests passed `23/23`.
+- Controls: display cleanup/title/body/duration projection, timing fingerprints, volatile same-key expansion retention including nested `Working`/compaction detail, focus restoration, CLI-like sibling-action AXAML, accessibility metadata, dynamic reasoning resource, and scoped full-source copy are implemented. Focused Controls reasoning tests passed `23/23`.
 - Snapshot tooling: `control-reasoning-lines` is implemented without a product API. The `900x700` and `360x700` entries captured at exact dimensions and both PNGs were inspected; completed/active rows, title trimming, title-free expanded body, visible sibling copy, and generic inline activity coexistence were visible without clipping or a duplicate reasoning card/header.
 - Selected-artifact proof source: `CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider` is added with `Speed=Slow` and `Risk=RuntimeSidecar`; it uses the existing selected-artifact/local fake OpenAI-compatible provider path and needs no credentials or fake product route/capability.
 - Durable docs: transcript projection, control contract, current state, and UI snapshot vision docs now describe the implemented behavior and bounded proof tiers.
@@ -371,7 +373,7 @@ Parent synthesis:
 
 ## Human Decisions
 
-None.
+The user explicitly retained the implemented `Thought`/`Thinking` text and timing grammar, replaced the yellow default with the same muted gray used by tool-output headers, and requested vertical alignment of the existing `+`/`-` marker without changing glyphs, rows, spacing, or interaction.
 
 ## Gaps, Concerns, And Blockers
 
@@ -425,6 +427,7 @@ None.
 - [x] Rerun focused launcher/Controls tests, risk suites, reasoning snapshots, selected-artifact smoke, and the full fast suite on the corrective candidate.
 - [x] Complete cumulative cross-platform launcher review and fix every accepted P1 source/design/test/docs finding.
 - [x] Commit the reviewed corrective candidate at `55d1542`; request Windows non-GUI plus fresh operator GUI validation from the task-worktree-scoped output.
+- [x] Apply the explicit muted-gray reasoning-header decision, center the existing disclosure marker/header, update focused proof/docs, and inspect normal/narrow headless snapshots.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -432,7 +435,7 @@ Manual blocker/bypass ledger: operator live UI acceptance failed because the Win
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Interactive desktop visual acceptance | Correct live `Thought`/`Thinking` row, artifact identity, density, and focus in the real Windows host | Operator rerun of the same task-worktree Windows launch route after checkout-scoped artifact isolation lands | Repo policy forbids agent-run GUI launch without exact authorization; the supplied screenshot proves the prior live route failed | Deterministic headless tests plus inspected sanitized PNGs remain supplemental and cannot replace launch-artifact proof | User supplied failed live evidence and requested a corrective implementation | Corrective source/automated validation passed; fresh Windows GUI acceptance blocked pending operator rerun | Run the same Windows route from this task worktree and verify no visible `Reasoning trace` legacy chrome remains |
+| Interactive desktop visual acceptance | Correct live muted-gray `Thought`/`Thinking` row, aligned marker, artifact identity, density, and focus in the real Windows host | Operator rerun of the same task-worktree Windows launch route after checkout-scoped artifact isolation lands | Repo policy forbids agent-run GUI launch without exact authorization; the supplied screenshot proves the prior live route failed | Deterministic headless tests plus inspected sanitized PNGs remain supplemental and cannot replace launch-artifact proof | User supplied failed live evidence and requested corrective implementation plus muted-gray/alignment polish | Corrective source/automated validation passed; fresh Windows GUI acceptance blocked pending operator rerun | Run the same Windows route from this task worktree and verify muted-gray aligned rows with no visible `Reasoning trace` legacy chrome |
 | Windows resolver/CMD behavior | Direct, pipeline, and `for /f` output capture; WSL alias/case identity; atomic stamp races and corruption handling | Windows PowerShell 5.1 and `cmd.exe` execution of `WindowsDevArtifactResolverTests` | The agent environment is Linux and has no PowerShell executable; GUI launch authorization does not supply a Windows CLI executor | Static source assertions and Linux compilation are supplemental only; the three Windows tests skip rather than fake execution | No bypass accepted | Blocked/not run on Windows; source compiles and Linux reports three expected skips | Run the Runtime test project on Windows with `FullyQualifiedName~WindowsDevArtifactResolverTests` before claiming Windows launcher proof |
 | Real external-provider reasoning trace | Real-provider visual parity claim | Provider/account plus operator-run reasoning session | Current scope does not require a provider session and agents must not read/use credentials | Selected fake-provider artifact proof exists, but no fallback is accepted as real-provider proof | Not requested in the current implementation/handoff scope | Out of scope; unclaimed | Keep handoff wording bounded; record real-provider evidence only through a later explicit checkpoint |
 | Formal accessibility validation | Formal accessibility/conformance claim | Post-RC specialist/manual assistive-technology validation | Current repo posture defers formal validation | Automated keyboard, automation metadata, focus, selection, and contrast checks only | Not needed for current scope | Out of scope; unclaimed | Preserve the post-RC formal-validation route |

@@ -47,7 +47,7 @@
   <media:SolidColorBrush x:Key="OpenCodeControlToolErrorBackgroundBrush" Color="#2A1821" />
   <media:SolidColorBrush x:Key="OpenCodeControlInfoCardBackgroundBrush" Color="#182130" />
   <media:SolidColorBrush x:Key="OpenCodeControlInfoCardStrokeBrush" Color="#314156" />
-  <media:SolidColorBrush x:Key="OpenCodeControlReasoningBrush" Color="#F5A742" />
+  <media:SolidColorBrush x:Key="OpenCodeControlReasoningBrush" Color="#9AA6B4" />
   <sys:Double x:Key="ScrollBarSize">14</sys:Double>
   <media:SolidColorBrush x:Key="ScrollBarBackground" Color="#10151E" />
   <media:SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="#151B25" />
