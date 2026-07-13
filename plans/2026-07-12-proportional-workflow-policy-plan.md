@@ -53,15 +53,15 @@ The pre-implementation gate ran three independent read-only `investigate` lanes 
 | Create exclusive task worktree from fetched `origin/dev` | Done | `/home/operator/source/repos/worktrees/workflow-policy-streamline`, branch `ai/workflow-policy-streamline`, baseline `49e12ee4d9136419b5532e91a7bce4bae7c44109`. |
 | Complete foundational review lanes | Done | Three lane identifiers and synthesis recorded above. |
 | Record active plan and blocker ledger | Done | This plan. |
-| Add proportional workflow coordination decision and supersede conflicting policy | Pending | Update current authority and derivative docs without weakening safety invariants. |
-| Implement four-way ancestry handling | Pending | Shared classifier plus full/fast helper behavior and focused tests. |
-| Harden Windows raw-deletion fallback | Pending | Shared resolved-identity guard immediately before the four raw `rmdir` sites. |
-| Standardize validation routes | Pending | README, CI, helpers, test-selection/current docs. |
+| Add proportional workflow coordination decision and supersede conflicting policy | Done | New accepted decision plus current authority, supersession notes, indexes, and derivative playbooks updated. |
+| Implement four-way ancestry handling | Done | Shared classifier drives full/fast helper equal, contained, ahead, and divergence behavior; PowerShell test harness added. |
+| Harden Windows raw-deletion fallback | Done | Shared handle-resolved identity/reparse/protected-root guard now fronts all four raw `rmdir` sites; Windows runtime proof remains in the blocker ledger. |
+| Standardize validation routes | Done | README, CI, merge helper, AGENTS/current-state, test-selection, release, and script docs reconciled. |
 | Make upstream `/commit` commit-only | Done | Upstream commit `41d309a55549038fe99669670735ffda34584d79` published for fetchability on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`; generic command now stops after the local commit. |
-| Align parent gitlink and selected-source pins | In progress | Parent gitlink working tree plus both pin constants and current truth now select `41d309a55549038fe99669670735ffda34584d79`; parent commit and exact-source validation remain. |
-| Run static/parser/agreement validation | Pending | Diff check, conflict/stale-wording scans, PowerShell/YAML/Bash checks as available. |
-| Run focused helper tests | Pending | Four ancestry states, fail-closed errors, and supported path-guard source/behavior tests. |
-| Run required product validation | Pending | Canonical fast suite and matching sidecar/source-lock validation; record exact results. |
+| Align parent gitlink and selected-source pins | Done | Candidate commit `7148253` records gitlink and both pins at published `41d309a55549038fe99669670735ffda34584d79`. |
+| Run static/parser/agreement validation | In progress | PowerShell parser passed 5 files; YAML parsed with PyYAML; `actionlint` unavailable; final diff/stale/conflict scans remain. |
+| Run focused helper tests | Blocked | Harness covers four ancestry states and Windows path identity; local execution is blocked because WSL has no `pwsh` and Windows PowerShell cannot run the fixed-drive/NTFS cases from this checkout. CI now runs it on `windows-latest`. |
+| Run required product validation | Done | SidecarEnsure 323 passed/1 Windows skip; forced exact-source build passed after adding existing `$HOME/.bun/bin` to `PATH`; first fast run had one unrelated dispatcher ownership failure, exact rerun passed, final fast passed 1,986/1 skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. |
 | Review final tree, outgoing upstream state, and task diff | Pending | Confirm exclusions untouched, no secrets/conflicts/noise, upstream SHA reachable. |
 | Commit parent task branch | Pending | Local durable handoff after validation and publication checks. |
 
@@ -81,5 +81,6 @@ The pre-implementation gate ran three independent read-only `investigate` lanes 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Windows reparse-path proof | Real NTFS proof that raw cleanup rejects junction/symlink/alias targets while accepting ordinary long paths | A sanctioned Windows NTFS checkout with Windows PowerShell 5.1/PowerShell 7 | Current agent workspace is WSL/Linux and repository policy does not authorize use of the obsolete Windows checkout | Implement fail-closed API checks, parser/source tests, and current-platform tests; do not claim Windows runtime proof | Not requested | Open | Complete implementation and report Windows proof as blocked unless a supported resource becomes available. |
+| Workflow helper integration test execution | Execute the committed PowerShell ancestry/path harness against the final scripts | A fixed-drive Windows checkout with Git on `PATH`, or a future manual CI run | WSL has no `pwsh`; Windows PowerShell parser is available but the WSL checkout is not a fixed NTFS drive and Windows Git cannot execute the harness through the current UNC route | Parser validation plus source review; CI now runs `tests/WorkflowScripts.Tests.ps1` on `windows-latest`; do not claim the harness passed locally | Not requested | Open | Run the manual CI workflow or the harness from a supported fixed-drive Windows checkout. |
 
-Manual blocker/bypass ledger: 1 open item.
+Manual blocker/bypass ledger: 2 open items.

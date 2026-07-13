@@ -4,13 +4,13 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. The selected source/gitlink and both operational pins advance to published upstream commit `41d309a55549038fe99669670735ffda34584d79` on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`. That commit changes only the upstream developer `/commit` command to stop after a local commit; its parent `737a16a012f4c08a5234e00b2d77ac1fd883fccf` remains the previously validated runtime-semantic source. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-selected-source dev-sidecar revalidation for the new source identity is tracked in `plans/2026-07-12-proportional-workflow-policy-plan.md`; no release artifact built from the new source has been built, published, or proven.
+Accepted. The selected source/gitlink and both operational pins advance to published upstream commit `41d309a55549038fe99669670735ffda34584d79` on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`. That commit changes only the upstream developer `/commit` command to stop after a local commit; its parent `737a16a012f4c08a5234e00b2d77ac1fd883fccf` remains the previously validated runtime-semantic source. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-selected-source local dev-sidecar revalidation passed and is recorded below and in `plans/2026-07-12-proportional-workflow-policy-plan.md`; no release artifact built from the new source has been built, published, or proven.
 
 ## Current Evidence
 
 - Published upstream commit `41d309a55549038fe99669670735ffda34584d79` is reachable from the task-scoped branch and is runtime-source-equivalent to its validated parent except for `.opencode/command/commit.md`.
-- Prior local `linux-x64` selected-binary proof remains historical evidence for parent source `737a16a012f4c08a5234e00b2d77ac1fd883fccf`; it does not satisfy the exact-source stamp for `41d309a55549038fe99669670735ffda34584d79`.
-- The active plan must record forced exact-selected-source build, fast-suite, and `Risk=RuntimeSidecar` results before the parent handoff can claim current exact-source dev-artifact proof. Release, OAuth/provider, GUI/UI, and live Windows/managed-WSL proof remain unclaimed.
+- The forced `linux-x64` selected-source build passed with stamp source/gitlink `41d309a55549038fe99669670735ffda34584d79`, identity hash `64E61230D693236F3C76D25C1603E1AC0B8810362CE5F0EBF3340B38447B600E`, source-lock SHA-256 `25047d9bbbe2ec453af514f25e7df00cd9b505e0d97bcbc5b006265c969722aa`, and normalization-plan fingerprint `21eefd4b3257ed0300b0e64f5d3aea02d2b7dda9a858599fb91eca0477511ac1`. The executable SHA-256 is `682d91517aa8799853eb8ba9ae4b85d2bd60e3c143a8b0018e5eae605b3ecd8d`, mode `0755`, and size `150386816` bytes.
+- Focused SidecarEnsure tests passed 323 with 1 Windows-only skip; the final fast suite passed 1,986 with 1 Windows-only skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. This is local dev-artifact/runtime proof, not release, OAuth/provider, GUI/UI, or live Windows/managed-WSL proof.
 
 ## Decision
 

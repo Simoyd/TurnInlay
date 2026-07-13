@@ -111,7 +111,13 @@ try {
         Get-WorkflowAncestryRelationship $ancestryRepo "missing-task-ref" "origin/dev" | Out-Null
     } "Missing refs must fail closed."
 
-    $canRunNtfsPathTests = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows) -and -not $repoRoot.StartsWith('\\')
+    $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($repoRoot))
+    }
+    else {
+        $null
+    }
+    $canRunNtfsPathTests = $null -ne $repoDrive -and $repoDrive.DriveType -eq [System.IO.DriveType]::Fixed
     if ($canRunNtfsPathTests) {
         $worktreeParent = Join-Path $testRoot "worktrees"
         $protectedRoot = Join-Path $testRoot "protected"
