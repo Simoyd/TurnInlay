@@ -3,6 +3,8 @@ using System.Text;
 
 namespace OpenCodeAvalonia.Core;
 
+internal readonly record struct OpenCodeSingleLineNormalization(string? Value, bool SourceComplete);
+
 internal static class OpenCodeTextNormalization
 {
     internal const int DefaultMaxSourceCodeUnits = 4096;
@@ -12,9 +14,51 @@ internal static class OpenCodeTextNormalization
         int? maxTextElements = null,
         int maxSourceCodeUnits = DefaultMaxSourceCodeUnits)
     {
-        if (value is null || value.Length == 0 || maxTextElements <= 0 || maxSourceCodeUnits <= 0)
+        if (maxTextElements <= 0)
         {
             return null;
+        }
+
+        var comparison = NormalizeSingleLineForComparison(value, maxSourceCodeUnits);
+        var normalized = comparison.Value;
+        if (normalized is null)
+        {
+            return null;
+        }
+
+        if (maxTextElements is not { } maximum)
+        {
+            return comparison.SourceComplete ? normalized : normalized + "…";
+        }
+
+        var indexes = StringInfo.ParseCombiningCharacters(normalized);
+        if (comparison.SourceComplete && indexes.Length <= maximum)
+        {
+            return normalized;
+        }
+
+        var contentCount = Math.Min(indexes.Length, Math.Max(0, maximum - 1));
+        var end = contentCount switch
+        {
+            0 => 0,
+            _ when contentCount < indexes.Length => indexes[contentCount],
+            _ => normalized.Length,
+        };
+        return normalized[..end].TrimEnd() + "…";
+    }
+
+    internal static OpenCodeSingleLineNormalization NormalizeSingleLineForComparison(
+        string? value,
+        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits)
+    {
+        if (value is null || value.Length == 0)
+        {
+            return new OpenCodeSingleLineNormalization(null, true);
+        }
+
+        if (maxSourceCodeUnits <= 0)
+        {
+            return new OpenCodeSingleLineNormalization(null, false);
         }
 
         var sourceLength = Math.Min(value.Length, maxSourceCodeUnits);
@@ -26,7 +70,6 @@ internal static class OpenCodeTextNormalization
             sourceLength--;
         }
 
-        var sourceWasTruncated = sourceLength < value.Length;
         var builder = new StringBuilder(sourceLength);
         var pendingSpace = false;
         foreach (var rune in value.AsSpan(0, sourceLength).EnumerateRunes())
@@ -53,29 +96,8 @@ internal static class OpenCodeTextNormalization
         }
 
         var normalized = builder.ToString().Trim();
-        if (normalized.Length == 0)
-        {
-            return null;
-        }
-
-        if (maxTextElements is not { } maximum)
-        {
-            return sourceWasTruncated ? normalized + "…" : normalized;
-        }
-
-        var indexes = StringInfo.ParseCombiningCharacters(normalized);
-        if (!sourceWasTruncated && indexes.Length <= maximum)
-        {
-            return normalized;
-        }
-
-        var contentCount = Math.Min(indexes.Length, Math.Max(0, maximum - 1));
-        var end = contentCount switch
-        {
-            0 => 0,
-            _ when contentCount < indexes.Length => indexes[contentCount],
-            _ => normalized.Length,
-        };
-        return normalized[..end].TrimEnd() + "…";
+        return new OpenCodeSingleLineNormalization(
+            normalized.Length == 0 ? null : normalized,
+            sourceLength == value.Length);
     }
 }

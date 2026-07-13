@@ -568,3 +568,47 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 
 - Final K-wave diff/outgoing review: passed. The 11-file product commit has 11 modifications, no additions/deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored build/sidecar outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
 - Additive K-wave repair commit: passed. Commit `134f0fd48b5208d1f08ac79ecc2554f66fd29cd3` has product tree `b0f915d24ff036dc6635611e3839e07cc0abc79d`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
+
+## L-Wave Final K02 Review Repair (2026-07-13)
+
+- Packet intent: REVIEW-AND-REPAIR for accepted L01-L02 findings from runtime reviewer `session-id-0281`.
+- Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at tip `e065e0a76618b7f8f82a14880e1264a20b7f6d6f`, tree `feae721d7d3bf9a90e8683d55c85c37b3017ecff`; no Git lock or competing registered worktree was present.
+- Preservation fence: targeted-clean K01 and J01-J03 remain constraints and receive focused regression reruns.
+
+| Finding | Repair target | Status |
+| --- | --- | --- |
+| L01 | compare complete normalized query values before 160-element display truncation; incomplete source-budget comparisons fail closed | verified by authorized owner proof |
+| L02 | live/imported WebSearch provider is canonical `provider` only; `engine`/`service` presence cannot authorize provider | verified by authorized owner proof |
+
+### L-Wave Done Ledger
+
+- [x] Verify exact clean starting tip/tree, branch/worktree, exclusive ownership, and absence of Git locks.
+- [x] Re-read repository authority and preserve targeted-clean K01/J01-J03 mechanisms.
+- [x] Separate finite complete-comparison normalization from bounded display storage.
+- [x] Remove provider aliases and fail closed on sole/mixed/cross-source alias presence.
+- [x] Add L01/L02 boundary, conflict, equivalence, alias, and single-source oversized tests.
+- [x] Update durable comparison/provider semantics.
+- [x] Run focused L/K/J preservation proof, build, fast, matching risks, all-slow, and selected artifact.
+- [x] Complete snapshot applicability and final hygiene/outgoing review.
+- [ ] Commit product/tests/docs and final ledger; freeze clean without push/merge/rebase/cleanup.
+
+### L-Wave Manual Blocker And Bypass Ledger
+
+| Item | Requirement | Status | Bypass | Next honest action |
+| --- | --- | --- | --- | --- |
+| L-M1 | Manual Windows UI smoke | not run / operator-owned | none | report `not run`; no GUI launch is authorized |
+| L-M2 | Selected current-RID live Runtime proof | resolved | none; fake transports remained supplemental | exact selected-artifact Task proof passed 1/1 |
+| L-M3 | Coordinator acceptance/re-review | coordinator-owned | none | return committed frozen candidate receipt |
+
+### L-Wave Validation Evidence
+
+- Focused L01-L02 and K/J preservation proof: passed. Core comparison/model proof passed 2/2; Runtime presentation/query/provider/timer proof passed 29/29; Controls presentation/eligibility/patch/receipt proof passed 43/43; Task Truth preservation passed 3/3.
+- Solution build: passed with 0 warnings and 0 errors.
+- Canonical fast suite: passed on the final product/test tree with Core 36, Runtime 1,180 plus 4 Windows-only skips, Controls 539, DebugHost 86, Zellij SampleHost 325, and LSP Broker 13; total 2,179 passed, 4 skipped, 0 failed. The first broad run observed one unrelated headless SampleHost dispatcher-ownership flake; its exact rerun passed and the final cumulative run was clean.
+- Matching risk groups: passed — TranscriptRendering 104/104, ControlRichSurface 38/38, RuntimeSidecar 54/54.
+- Complete all-slow helper suite: passed — Runtime 16/16 and Controls 19/19.
+- Selected current-RID artifact Task proof: passed 1/1 for fresh exact foreground Task, child activity, 101 appended messages, complete pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
+- UI snapshots: not applicable. Normal-value visual output and existing snapshot fixtures are unchanged; L01 changes only duplicate authority before the existing 160-element presentation, and L02 removes unsupported provider metadata aliases.
+- Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.
+
+- Final L-wave diff/outgoing review: passed. The 9-file repair candidate has 9 modifications, no additions/deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped content or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Tracked and untracked task state contains only the 9 intended files; ignored validation/build/sidecar outputs remain ephemeral and uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.

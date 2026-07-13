@@ -267,6 +267,81 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     }
 
     [Fact]
+    public void WebSearchDuplicateQueryComparisonNeverInfersEqualityFromTruncation()
+    {
+        var displayPrefix = new string('a', OpenCodeToolPresentationFacts.MaxStringTextElements - 1);
+        var afterDisplayLimit = ParseDuplicateWebSearch(displayPrefix + "x-one", displayPrefix + "y-two");
+        var boundaryPrefix = new string('b', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1);
+        var differentAtBoundary = ParseDuplicateWebSearch(boundaryPrefix + "x", boundaryPrefix + "y");
+        var overBudgetPrefix = new string('c', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+        var sameOverBudgetPrefix = ParseDuplicateWebSearch(overBudgetPrefix + "same", overBudgetPrefix + "same");
+        var differentAfterBudget = ParseDuplicateWebSearch(overBudgetPrefix + "left", overBudgetPrefix + "right");
+        var surrogateBoundary = ParseDuplicateWebSearch(
+            new string('d', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1) + "😀same",
+            new string('d', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1) + "😀same");
+        var shortEquivalent = ParseDuplicateWebSearch("  Avalonia\t\u200Dcontrols  ", "Avalonia \u0001controls");
+        var genuineConflict = ParseDuplicateWebSearch("Avalonia controls", "Different controls");
+        var singleOversized = ParseSingleSourceWebSearch(overBudgetPrefix + "single-tail");
+
+        Assert.All(
+            new[] { afterDisplayLimit, differentAtBoundary, sameOverBudgetPrefix, differentAfterBudget, surrogateBoundary, genuineConflict },
+            tool =>
+            {
+                Assert.Null(tool.PresentationFacts?.Query);
+                Assert.Null(tool.PresentationFacts?.SearchProvider);
+            });
+        Assert.Equal("Avalonia controls", shortEquivalent.PresentationFacts?.Query);
+        Assert.Equal("Exa Web Search", shortEquivalent.PresentationFacts?.SearchProvider);
+        AssertBoundedFactString(singleOversized.PresentationFacts?.Query, 'c');
+        Assert.Equal("Exa Web Search", singleOversized.PresentationFacts?.SearchProvider);
+    }
+
+    [Fact]
+    public void WebSearchProviderUsesCanonicalProviderFieldOnly()
+    {
+        var soleEngine = ParseTool("""
+            {"type":"tool","callID":"engine","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"engine":"exa"}}}
+            """);
+        var soleService = ParseTool("""
+            {"type":"tool","callID":"service","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"service":"exa"}}}
+            """);
+        var canonicalAndAlias = ParseTool("""
+            {"type":"tool","callID":"mixed","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa","engine":"exa"}}}
+            """);
+        var aliasPartCanonicalState = ParseTool("""
+            {"type":"tool","callID":"cross-one","tool":"websearch","metadata":{"engine":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
+            """);
+        var canonicalPartAliasState = ParseTool("""
+            {"type":"tool","callID":"cross-two","tool":"websearch","metadata":{"provider":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"service":"exa"}}}
+            """);
+        var canonicalEquivalent = ParseTool("""
+            {"type":"tool","callID":"equivalent-provider","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"  EXA   WEB SEARCH "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa web search"}}}
+            """);
+        var canonicalConflict = ParseTool("""
+            {"type":"tool","callID":"provider-conflict-two","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"parallel"}}}
+            """);
+        var blankCanonical = ParseTool("""
+            {"type":"tool","callID":"blank-provider","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":" "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
+            """);
+        var importedAlias = ParseImportedFacts(new OpenCodeToolMessagePart("import-alias", "websearch", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"query\":\"Avalonia\",\"provider\":\"exa\",\"engine\":\"exa\"}",
+        });
+
+        Assert.All(
+            new[] { soleEngine, soleService, canonicalAndAlias, aliasPartCanonicalState, canonicalPartAliasState, canonicalConflict, blankCanonical },
+            tool =>
+            {
+                Assert.Equal("Avalonia", tool.PresentationFacts?.Query);
+                Assert.Null(tool.PresentationFacts?.SearchProvider);
+            });
+        Assert.Equal("Avalonia", canonicalEquivalent.PresentationFacts?.Query);
+        Assert.Equal("Exa Web Search", canonicalEquivalent.PresentationFacts?.SearchProvider);
+        Assert.Equal("Avalonia", importedAlias.Query);
+        Assert.Null(importedAlias.SearchProvider);
+    }
+
+    [Fact]
     public void TypedProviderQuestionAndCountClaimsAreAllowlisted()
     {
         var search = ParseTool("""
@@ -623,9 +698,43 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         Assert.Equal(1, stripped.SchemaVersion);
     }
 
-    private static void AssertBoundedFactString(string? value)
+    private static OpenCodeToolMessagePart ParseDuplicateWebSearch(string partQuery, string stateQuery)
     {
-        var expected = new string('q', OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…";
+        return ParseTool(JsonSerializer.Serialize(new
+        {
+            type = "tool",
+            callID = Guid.NewGuid().ToString("N"),
+            tool = "websearch",
+            input = new { query = partQuery },
+            metadata = new { provider = "exa" },
+            state = new
+            {
+                status = "completed",
+                input = new { query = stateQuery },
+                metadata = new { provider = "EXA WEB SEARCH" },
+            },
+        }));
+    }
+
+    private static OpenCodeToolMessagePart ParseSingleSourceWebSearch(string query)
+    {
+        return ParseTool(JsonSerializer.Serialize(new
+        {
+            type = "tool",
+            callID = "single-oversized",
+            tool = "websearch",
+            state = new
+            {
+                status = "completed",
+                input = new { query },
+                metadata = new { provider = "exa" },
+            },
+        }));
+    }
+
+    private static void AssertBoundedFactString(string? value, char expectedCharacter = 'q')
+    {
+        var expected = new string(expectedCharacter, OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…";
         Assert.NotNull(value);
         Assert.True(value!.Length <= OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 1);
         Assert.Equal(expected, value);

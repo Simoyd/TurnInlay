@@ -1337,11 +1337,9 @@ public sealed partial class OpenCodeRuntimeSession
             ? ReadMergedInt32(metadataSources, "count", "matches", "matchCount", "match_count")
             : null;
         var filePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null;
-        var query = toolName == "websearch"
-            ? ReadMergedNormalizedString(inputSources, OpenCodeToolPresentationFacts.NormalizeString, "query")
-            : null;
+        var query = toolName == "websearch" ? ReadMergedWebSearchQuery(inputSources) : null;
         var provider = toolName == "websearch" && query is not null
-            ? ReadMergedNormalizedString(metadataSources, NormalizeWebSearchProvider, "provider", "engine", "service")
+            ? ReadMergedWebSearchProvider(metadataSources)
             : null;
         var taskMetadata = toolName == "task"
             ? ParseTaskMetadataPresentationFacts(metadataSources)
@@ -1648,16 +1646,73 @@ public sealed partial class OpenCodeRuntimeSession
             StringComparer.Ordinal);
     }
 
-    private static string? ReadMergedNormalizedString(
-        StructuredFactSources sources,
-        Func<string?, string?> normalize,
-        params string[] propertyNames)
+    private static string? ReadMergedWebSearchQuery(StructuredFactSources sources)
     {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return null;
+        }
+
+        var part = ReadSingleSourceValue(
+            sources.Part,
+            ["query"],
+            static value => value.ValueKind == JsonValueKind.String ? value.GetString() : null,
+            out var partPresent,
+            out var partMalformed);
+        var state = ReadSingleSourceValue(
+            sources.State,
+            ["query"],
+            static value => value.ValueKind == JsonValueKind.String ? value.GetString() : null,
+            out var statePresent,
+            out var stateMalformed);
+        if (partMalformed || stateMalformed || !partPresent && !statePresent)
+        {
+            return null;
+        }
+
+        if (partPresent && statePresent)
+        {
+            var normalizedPart = OpenCodeTextNormalization.NormalizeSingleLineForComparison(
+                part,
+                OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+            var normalizedState = OpenCodeTextNormalization.NormalizeSingleLineForComparison(
+                state,
+                OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+            return normalizedPart.SourceComplete
+                && normalizedState.SourceComplete
+                && normalizedPart.Value is not null
+                && normalizedState.Value is not null
+                && string.Equals(normalizedPart.Value, normalizedState.Value, StringComparison.Ordinal)
+                    ? normalizedPart.Value
+                    : null;
+        }
+
+        return OpenCodeToolPresentationFacts.NormalizeString(partPresent ? part : state);
+    }
+
+    private static string? ReadMergedWebSearchProvider(StructuredFactSources sources)
+    {
+        if (HasUnsupportedWebSearchProviderAlias(sources.Part)
+            || HasUnsupportedWebSearchProviderAlias(sources.State))
+        {
+            return null;
+        }
+
         return ReadMergedValue(
             sources,
-            propertyNames,
-            value => value.ValueKind == JsonValueKind.String ? normalize(value.GetString()) : null,
+            ["provider"],
+            value => value.ValueKind == JsonValueKind.String
+                ? NormalizeWebSearchProvider(value.GetString())
+                : null,
             StringComparer.Ordinal);
+    }
+
+    private static bool HasUnsupportedWebSearchProviderAlias(JsonElement? source)
+    {
+        return source is { } element
+            && element.EnumerateObject().Any(static property =>
+                string.Equals(property.Name, "engine", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(property.Name, "service", StringComparison.OrdinalIgnoreCase));
     }
 
     private static long? ReadMergedInt64(StructuredFactSources sources, params string[] propertyNames)

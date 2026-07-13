@@ -224,7 +224,9 @@ public sealed partial class OpenCodeRuntimeSession
                 FilePath = filePath,
                 Url = ReadImportedSingleString(root, "url"),
                 Query = query,
-                SearchProvider = query is null ? null : NormalizeWebSearchProvider(ReadImportedSingleString(root, "provider")),
+                SearchProvider = query is null || HasUnsupportedWebSearchProviderAlias(root)
+                    ? null
+                    : NormalizeWebSearchProvider(ReadImportedSingleString(root, "provider")),
                 Name = ReadImportedSingleString(root, "name"),
                 SubagentType = inputAgent.Item1,
                 InputAgentProvenance = inputAgent.Item2,

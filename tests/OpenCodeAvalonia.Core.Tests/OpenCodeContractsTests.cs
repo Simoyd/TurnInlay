@@ -84,6 +84,34 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void ComparisonNormalizationProvesCompletenessBeforeDisplayTruncation()
+    {
+        var afterDisplayPrefix = new string('a', OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "x-tail";
+        var complete = OpenCodeTextNormalization.NormalizeSingleLineForComparison(
+            afterDisplayPrefix,
+            OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+        var overBudget = OpenCodeTextNormalization.NormalizeSingleLineForComparison(
+            new string('b', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits) + "suffix",
+            OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+        var splitSurrogateBoundary = OpenCodeTextNormalization.NormalizeSingleLineForComparison(
+            new string('c', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1) + "😀suffix",
+            OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
+
+        Assert.True(complete.SourceComplete);
+        Assert.Equal(afterDisplayPrefix, complete.Value);
+        Assert.True(new StringInfo(complete.Value!).LengthInTextElements > OpenCodeToolPresentationFacts.MaxStringTextElements);
+        Assert.False(overBudget.SourceComplete);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits, overBudget.Value?.Length);
+        Assert.False(splitSurrogateBoundary.SourceComplete);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1, splitSurrogateBoundary.Value?.Length);
+        Assert.DoesNotContain('�', splitSurrogateBoundary.Value!);
+
+        var displayed = OpenCodeToolPresentationFacts.NormalizeString(afterDisplayPrefix);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(displayed!).LengthInTextElements);
+        Assert.EndsWith("…", displayed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MessageDerivedFlagsReflectParts()
     {
         var message = new OpenCodeMessage(
