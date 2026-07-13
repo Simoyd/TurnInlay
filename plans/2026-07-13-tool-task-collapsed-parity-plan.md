@@ -4,7 +4,7 @@
 
 - Task ID: `TTC-PARITY-2026-07-13`
 - Packet intent: original `EXECUTE`; current terminal wave `REVIEW-AND-REPAIR`.
-- Phase: implementation plus G01-G22 remain locked; the authorized successor write owner is repairing accepted H01-H10 cumulative-review findings and rerunning final proof. Operator-owned GUI smoke remains external.
+- Phase: implementation, locked G01-G22, and accepted H01-H10 successor repairs are committed with final owner proof complete. Operator-owned GUI smoke remains external.
 - Last updated: 2026-07-13
 - Authoritative workspace: `/home/operator/source/repos/worktrees/tool-task-parity`
 - Branch: `ai/tool-task-parity`
@@ -13,7 +13,7 @@
 - Upstream change: none planned or authorized. If the selected artifact lacks required existing route/origin behavior, stop and report instead of changing `upstream/opencode`.
 - Human decisions: the supplied Plan v6 grammar, identity, security, layout, persistence, proof, and no-GUI boundaries are explicit current scope.
 - Implementation shape: Core owns ephemeral facts/structural identities, Runtime owns exact binding and private acquisition/receipts, Controls owns one canonical projection/presentation/focus path, and SampleHost consumes canonical v2 identities with legacy import-only promotion.
-- Next action: finish H01-H10 proof/ledger, commit the additive repair, then return a frozen candidate receipt without push, merge, cleanup, or GUI launch.
+- Next action: freeze clean and return the candidate receipt without push, merge, cleanup, or GUI launch.
 
 ## Outcome
 
@@ -452,8 +452,9 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - [x] Add focused deterministic H01-H10 tests and repair every focused failure encountered so far.
 - [x] Update durable transcript/control/current-state truth.
 - [x] Run final build, canonical fast suite, five risk groups, all-slow, selected-artifact proof, and final snapshot proof.
-- [ ] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
-- [ ] Create additive task-scoped commit, inspect post-hook clean state, freeze, and return the original-base-to-final receipt.
+- [x] Complete final diff/conflict/secret/gitlink/stale/outgoing review and reconcile this ledger.
+- [x] Create additive task-scoped repair commit and inspect post-hook clean state (`2525f29015269bda2d90486dd2dc98be92847533`, product tree `6f57f289541689b511d0597e4d70033fdafe296a`).
+- [x] Commit this docs-only ledger closeout and inspect final post-hook state; the resulting commit/tree identity is recorded in the receipt, then freeze without push/merge/cleanup.
 
 ### H-Wave Manual Blocker And Bypass Ledger
 
@@ -472,3 +473,6 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Selected current-RID artifact proof: passed 1/1 through the helper for fresh foreground Task, child Glob, 101 appended messages, pagination/verified receipt, and resumed `task_id` exclusion. No upstream mutation or fake-transport substitution was used.
 - Headless `control-tool-projection`: passed at 900x700 and 360x700. Semantic preflight proved Read/Write/Edit path text and bounded long Edit text before capture; manifest entries are captured/exact-size/open-state-observed and gallery paths are relative/sanitized. Owner inspection found complete literal statuses, narrow body trimming, active/final Task secondary lines, resumed no-summary behavior, expanded Bash raw input/output/actions, and visible representative Read/Write/Edit rows. Ignored outputs remain uncommitted.
 - Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.
+
+- Final repair diff/outgoing review: passed. The 27-file H-wave commit has 2 additions and 25 modifications, no deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped added lines or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Ignored snapshot/build/artifact outputs remain uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
+- Additive H-wave repair commit: passed. Commit `2525f29015269bda2d90486dd2dc98be92847533` has product tree `6f57f289541689b511d0597e4d70033fdafe296a`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
