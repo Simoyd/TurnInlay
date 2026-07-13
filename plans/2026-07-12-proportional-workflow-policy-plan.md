@@ -1,7 +1,7 @@
 # Proportional Workflow Policy And Helper Hardening Plan
 
 Date: 2026-07-12
-Status: Implemented; fixed-drive Windows workflow proof accepted as post-integration follow-up
+Status: Integrated to `origin/dev`; task-worktree cleanup blocked by Git's submodule worktree restriction
 
 ## Goal
 
@@ -74,7 +74,16 @@ Targeted re-review in the same task/session inspected repair commit `ab8409ab827
 | Run focused helper tests | Blocked | Harness covers closeout decisions, explicit changed-gitlink proof posture, four ancestry states, shallow fail-closed behavior, and Windows path identity; local execution is blocked because WSL has no `pwsh` and Windows PowerShell cannot run fixed-drive/NTFS cases from this checkout. CI now runs it under PowerShell 7 and Windows PowerShell 5.1 on `windows-latest`. |
 | Run required product validation | Done | SidecarEnsure 323 passed/1 Windows skip; forced exact-source build passed after adding existing `$HOME/.bun/bin` to `PATH`; first fast run had one unrelated dispatcher ownership failure, exact rerun passed, final fast passed 1,986/1 skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. |
 | Review final tree, outgoing upstream state, and task diff | Done | Final review found exclusions untouched, no unresolved conflicts or unrelated tracked noise, exact gitlink/pin equality, and upstream SHA reachable from `origin/avalonia/workflow-policy-streamline`. |
-| Commit parent task branch | Done | Implementation and review repairs are committed through `ab8409ab82729b700736c3e8299522b3fd2a5810`; this plan-ledger reconciliation is the final task-branch handoff delta. |
+| Commit parent task branch | Done | Implementation, review repairs, accepted-proof note, and closeout receipt are committed on the local task branch; exact integration state is recorded below. |
+
+## Integration Closeout
+
+- The user explicitly authorized integration with the two fixed-drive Windows proof gaps accepted as follow-up work.
+- Parent task commit `eb1c01568f1fa0726ce7a1c2bd67f736d70cf9c4` fast-forward-pushed to `origin/dev`; the protected root fast-forwarded to the same commit and aligned `upstream/opencode` to published commit `41d309a55549038fe99669670735ffda34584d79`.
+- The task submodule was clean, published, and deinitialized before cleanup. Normal `git worktree remove /home/operator/source/repos/worktrees/workflow-policy-streamline` then failed with `fatal: working trees containing submodules cannot be moved or removed`.
+- No `--force` or raw recursive deletion was used. The newly accepted cleanup policy requires a fail-closed operator-owned route after this exact failure.
+- Task worktree `/home/operator/source/repos/worktrees/workflow-policy-streamline` and local branch `ai/workflow-policy-streamline` therefore remain registered. The branch tip is contained by `origin/dev`.
+- Task-worktree submodule deinitialization temporarily removed shared root registration; the protected root immediately restored recorded-gitlink alignment with `git submodule update --init upstream/opencode` and returned clean.
 
 ## Validation Plan
 
@@ -93,5 +102,6 @@ Targeted re-review in the same task/session inspected repair commit `ab8409ab827
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Windows reparse-path proof | Real NTFS proof that cleanup-target diagnosis rejects junction/symlink/alias targets, accepts ordinary/long paths, and never performs raw recursive deletion | A sanctioned Windows NTFS checkout with Windows PowerShell 5.1/PowerShell 7 | Current agent workspace is WSL/Linux and repository policy does not authorize use of the obsolete Windows checkout | Implement fail-closed identity checks and disable agent-run raw recursive deletion; parser/source tests only do not prove NTFS behavior | User explicitly accepted integration with this proof outstanding on 2026-07-12 | Accepted follow-up | Run the committed harness on a supported fixed-drive Windows checkout or through manual CI; iterate in the retained user context if it finds a defect. |
 | Workflow helper integration test execution | Execute the committed PowerShell ancestry/path harness against the final scripts | A fixed-drive Windows checkout with Git on `PATH`, or a future manual CI run | WSL has no `pwsh`; Windows PowerShell parser is available but the WSL checkout is not a fixed NTFS drive and Windows Git cannot execute the harness through the current UNC route | Parser validation plus source review; CI now runs `tests/WorkflowScripts.Tests.ps1` on `windows-latest`; do not claim the harness passed locally | User explicitly accepted integration with this proof outstanding on 2026-07-12 | Accepted follow-up | Run the manual CI workflow or the harness from a supported fixed-drive Windows checkout; iterate in the retained user context if it finds a defect. |
+| Dynamic task-worktree cleanup | Remove the integrated task worktree and contained local branch after root sync | An explicitly reviewed operator-owned cleanup route for a Git worktree containing a submodule | Normal `git worktree remove` refuses the registered worktree even after clean submodule deinitialization; current policy prohibits force/raw recursive deletion | No fallback used; worktree and branch remain registered and contained | Not needed | Open | Use an explicitly reviewed operator-owned cleanup route or revise the cleanup mechanism in a follow-up before removing this worktree. |
 
-Manual blocker/bypass ledger: clear for integration; 2 explicitly accepted follow-up proof gaps remain.
+Manual blocker/bypass ledger: 1 open cleanup item; 2 explicitly accepted follow-up proof gaps remain.
