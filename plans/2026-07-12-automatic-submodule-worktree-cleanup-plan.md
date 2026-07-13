@@ -1,7 +1,7 @@
 # Automatic Submodule Worktree Cleanup Plan
 
 Date: 2026-07-12
-Status: Active
+Status: Implemented; local handoff complete with Windows lifecycle execution blocked
 
 ## Goal
 
@@ -27,8 +27,8 @@ Repair the closeout regression that replaced unsafe raw recursive deletion with 
 | Add lifecycle regression coverage | Done | PowerShell harness creates disposable local submodule/superproject/worktrees, proves guarded force cleanup and root alignment, and proves a locked force-ineligible worktree remains untouched. |
 | Reconcile current workflow documentation | Done | Decision, helper playbook, current state, and `AGENTS.md` now grant the narrow standing authorization while preserving raw-delete and repeated-force bans. |
 | Validate final candidate | Done with platform blocker | Five edited PowerShell files parsed successfully; `git diff --check` passed; serialized fast suite passed 1,986 tests with 1 Windows-only skip. Windows PowerShell harness launch was attempted but blocked because Windows Git is unavailable on `PATH`. |
-| Complete required independent review | In progress | Comprehensive review `session-id-0283` inspected provisional commit `6a2183a2675408977e8e033688b5a547b7805005` and found three P1 mechanisms: missing physical/registration postconditions, root verification skipped on removal failure, and documented root verification after branch deletion. All three repairs are implemented; targeted re-review is pending. |
-| Commit final task-branch handoff | Pending | Commit only task files after final validation/review reconciliation. |
+| Complete required independent review | Done | Comprehensive review `session-id-0283` found three P1 mechanisms in `6a2183a`; first targeted review of `c15000f` found two incomplete repairs plus one strict-mode branch-evidence regression; second targeted review verified commit `69c2406260fb0cc799e51abb7401cbab23235b4c` clean with no remaining/new P0/P1. |
+| Commit final task-branch handoff | Done | Implementation and review repairs are committed through `69c2406260fb0cc799e51abb7401cbab23235b4c`; this review/validation reconciliation is the final ledger delta. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -43,3 +43,5 @@ Manual blocker/bypass ledger: 1 anticipated platform-proof item; no bypass accep
 - **P1-01:** removal success now requires both physical task-path absence and registration absence; stale metadata is pruned/rechecked, while any physical residual blocks branch deletion. The fixture includes a deterministic successful-Git-result/physical-residual case.
 - **P1-02:** every actual removal attempt now performs protected-root verification before removal failure handling. Combined removal/root failures retain command, exit, output, path, registration, and root-error evidence. The fixture includes an initialized locked worktree that receives one force attempt, remains intact, and still runs root verification.
 - **P1-03:** the Windows sequence now places complete path/registration and protected-root status/submodule proof before local branch deletion.
+
+The first targeted pass found that stale locked registration could still reach success-shaped branches, postcondition inspection exceptions could still bypass root verification, final blockers omitted original removal evidence, and the full helper referenced a removed branch parameter under strict mode. The final repair centralizes non-throwing removal/postcondition outcomes and one finalizer that always verifies root state before either success or a complete blocker. Second targeted review of `69c2406260fb0cc799e51abb7401cbab23235b4c` marked all findings resolved and found no new P0/P1.
