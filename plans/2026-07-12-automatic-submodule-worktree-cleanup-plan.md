@@ -1,7 +1,7 @@
 # Automatic Submodule Worktree Cleanup Plan
 
 Date: 2026-07-12
-Status: Implemented; local handoff complete with Windows lifecycle execution and concurrent `origin/dev` integration outstanding
+Status: Implemented and integrated with current `origin/dev`; authorized push pending
 
 ## Goal
 
@@ -26,7 +26,7 @@ Repair the closeout regression that replaced unsafe raw recursive deletion with 
 | Add post-cleanup protected-root verification | Done | All three routes verify/restore protected-root `upstream/opencode` after worktree cleanup and before local branch deletion. |
 | Add lifecycle regression coverage | Done | PowerShell harness creates disposable local submodule/superproject/worktrees, proves guarded force cleanup and root alignment, and proves a locked force-ineligible worktree remains untouched. |
 | Reconcile current workflow documentation | Done | Decision, helper playbook, current state, and `AGENTS.md` now grant the narrow standing authorization while preserving raw-delete and repeated-force bans. |
-| Validate final candidate | Done with platform blocker | Five edited PowerShell files parsed successfully; `git diff --check` passed; serialized fast suite passed 1,986 tests with 1 Windows-only skip. Windows PowerShell harness launch was attempted but blocked because Windows Git is unavailable on `PATH`. |
+| Validate final candidate | Done with platform blocker | Before integration, five edited PowerShell files parsed, `git diff --check` passed, and the serialized fast suite passed 1,986 tests with 1 Windows-only skip. After merging current `origin/dev`, parsing passed again, the outgoing diff check passed, and the serialized fast suite passed 2,015 tests with 4 Windows-only skips. Windows PowerShell harness launch remains blocked because Windows Git is unavailable on `PATH`. |
 | Complete required independent review | Done | Comprehensive review `session-id-0283` found three P1 mechanisms in `6a2183a`; first targeted review of `c15000f` found two incomplete repairs plus one strict-mode branch-evidence regression; second targeted review verified commit `69c2406260fb0cc799e51abb7401cbab23235b4c` clean with no remaining/new P0/P1. |
 | Commit final task-branch handoff | Done | Implementation and review repairs are committed through `69c2406260fb0cc799e51abb7401cbab23235b4c`; this review/validation reconciliation is the final ledger delta. |
 
@@ -35,9 +35,9 @@ Repair the closeout regression that replaced unsafe raw recursive deletion with 
 | Item | Requirement at risk | Needed resource | Current state | Bypass | Next action |
 | --- | --- | --- | --- | --- | --- |
 | Windows fixed-drive lifecycle proof | Execute destructive lifecycle fixture with Windows Git/PowerShell on a supported fixed drive | Manual CI or supported operator environment | Blocked: Windows PowerShell is available, but the harness stopped immediately because Windows Git is unavailable on `PATH`; this WSL checkout is not a supported fixed-drive Windows workspace | None; parser and product-suite proof do not claim lifecycle execution | Run the committed manual CI workflow or the harness from a supported fixed-drive Windows checkout. |
-| Concurrent `origin/dev` movement | Integrate/revalidate before any future push | Explicit integration/push closeout | After final implementation handoff, shared `origin/dev` advanced from merge-base `4e8656e559fe6b760928cab4cd8c97664d1b78a3` to `837b135a8a0924f7e9ac8150f1633a7c3bfdf1c0`; the task retains its implementation/review commits plus closeout ledger receipts and is 11 remote commits behind | None; do not merge unrelated concurrent work merely to make the local implementation commit | On a later authorized push/integration request, review intent, integrate current `origin/dev` inside this task worktree, rerun affected validation, and fast-forward push only if clean. |
+| Concurrent `origin/dev` movement | Integrate/revalidate before authorized push | User supplied explicit `push` authorization | Resolved: merged `origin/dev` commit `837b135a8a0924f7e9ac8150f1633a7c3bfdf1c0` with merge commit `8ae75f0`; no conflicts occurred; parser, outgoing diff, and fast-suite validation passed on the integrated tree | None | Fetch and reclassify immediately before push; push only if `origin/dev` remains an ancestor. |
 
-Manual blocker/bypass ledger: 2 open closeout/proof items; no bypass accepted for this task.
+Manual blocker/bypass ledger: 1 open platform-proof item; no bypass accepted for this task.
 
 ## Independent Review Repair Synthesis
 
@@ -46,3 +46,5 @@ Manual blocker/bypass ledger: 2 open closeout/proof items; no bypass accepted fo
 - **P1-03:** the Windows sequence now places complete path/registration and protected-root status/submodule proof before local branch deletion.
 
 The first targeted pass found that stale locked registration could still reach success-shaped branches, postcondition inspection exceptions could still bypass root verification, final blockers omitted original removal evidence, and the full helper referenced a removed branch parameter under strict mode. The final repair centralizes non-throwing removal/postcondition outcomes and one finalizer that always verifies root state before either success or a complete blocker. Second targeted review of `69c2406260fb0cc799e51abb7401cbab23235b4c` marked all findings resolved and found no new P0/P1.
+
+Current `origin/dev` integration changed product/runtime/control surfaces and two overlapping workflow documentation files, but not the reviewed cleanup scripts or lifecycle harness. The documentation merge was conflict-free and retained the reviewed cleanup rules. Parser, diff, and full fast-suite validation were rerun on the integrated tree; the prior cleanup source review remains applicable.
