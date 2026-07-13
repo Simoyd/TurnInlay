@@ -4,7 +4,7 @@
 
 - Task ID: `TTC-PARITY-2026-07-13`
 - Packet intent: `EXECUTE`
-- Phase: implementation and owner proof complete; final candidate review, provisional commit, and freeze pending
+- Phase: implementation, owner proof, and provisional product commit complete; additive ledger closeout, final post-hook inspection, and freeze pending
 - Last updated: 2026-07-13
 - Authoritative workspace: `/home/operator/source/repos/worktrees/tool-task-parity`
 - Branch: `ai/tool-task-parity`
@@ -13,7 +13,7 @@
 - Upstream change: none planned or authorized. If the selected artifact lacks required existing route/origin behavior, stop and report instead of changing `upstream/opencode`.
 - Human decisions: the supplied Plan v6 grammar, identity, security, layout, persistence, proof, and no-GUI boundaries are explicit current scope.
 - Implementation shape: Core owns ephemeral facts/structural identities, Runtime owns exact binding and private acquisition/receipts, Controls owns one canonical projection/presentation/focus path, and SampleHost consumes canonical v2 identities with legacy import-only promotion.
-- Next action: complete final status/diff/outgoing/secret/gitlink review, commit the task-scoped candidate, inspect post-hook state, and freeze without push.
+- Next action: commit this docs-only ledger closeout additively, inspect the final post-hook state, and freeze without push.
 
 ## Outcome
 
@@ -323,7 +323,7 @@ Observed implementation/proof failures were not hidden: receipt pruning initiall
 | V10 | Owner visual inspection of both generated PNGs | passed | Executor inspected both local PNGs without an external vision service: literal statuses remain complete, body trims at 360 DIP, Task secondary lines remain subordinate, resumed row has no summary, expanded Bash raw fields/actions remain, and no extra disclosure/activity row appears |
 | V11 | Manual Windows GUI smoke | not run | Operator-owned; no launch authorization |
 | V12 | Final diff/outgoing-range/conflict/secret/gitlink review | passed | Complete task manifest/diff reviewed; no conflicts or real secret/private artifact; generated snapshots are ignored; `upstream/opencode` is clean at unchanged gitlink `41d309a55549038fe99669670735ffda34584d79`; local `origin/dev` is 13 commits ahead of the assigned base, with no task merge/push |
-| V13 | Normal local task commit/post-hook clean state | not run | Final candidate pending |
+| V13 | Normal local task commit/post-hook clean state | passed | Provisional product candidate `09a5e526e4a685a8e3caad0afaf2a1943d216f1f` committed; commit hooks left the tree clean. This ledger-only closeout is additive and final post-hook identity belongs in the candidate receipt |
 
 ## Flat Done Ledger
 
@@ -344,7 +344,7 @@ Observed implementation/proof failures were not hidden: receipt pruning initiall
 - [x] Reconcile validation and Manual Blocker ledgers.
 - [x] Complete owner request/diff gap-check without claiming independent review.
 - [x] Inspect status, complete task diff, conflicts, outgoing range, secrets/private artifacts, gitlinks, and generated/untracked files; staged-diff inspection follows task-only staging immediately before commit.
-- [ ] Create the normal task-scoped provisional commit and inspect post-hook state.
+- [x] Create the normal task-scoped provisional product commit and inspect its post-hook clean state (`09a5e526e4a685a8e3caad0afaf2a1943d216f1f`).
 - [ ] Freeze candidate and return receipt; do not push, merge, or clean the worktree.
 
 ## Manual Blocker And Bypass Ledger
