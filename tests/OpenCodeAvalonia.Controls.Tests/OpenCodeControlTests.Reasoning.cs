@@ -1,0 +1,489 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed partial class OpenCodeControlTests
+{
+    [Theory]
+    [InlineData("**Investigating diagnostics**\n\nDetails.\n\n**Later**\n\nMore.", "Investigating diagnostics", "Details.\n\n**Later**\n\nMore.")]
+    [InlineData("**Title only**", "Title only", "")]
+    [InlineData("**CRLF title**\r\n\r\n    indented\r\n", "CRLF title", "    indented")]
+    [InlineData("**Important:** keep this in the body.", null, "**Important:** keep this in the body.")]
+    [InlineData("**   **\n\nBody after empty title.", null, "Body after empty title.")]
+    [InlineData("Details only.", null, "Details only.")]
+    public void ReasoningPresentationUsesConservativeLeadingTitleGrammar(string source, string? expectedTitle, string expectedBody)
+    {
+        var presentation = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart(source));
+
+        Assert.NotNull(presentation);
+        Assert.Equal(expectedTitle, presentation!.Title);
+        Assert.Equal(expectedBody, presentation.BodyText);
+        Assert.Equal(source, presentation.SourceText);
+    }
+
+    [Theory]
+    [InlineData(0, "0ms")]
+    [InlineData(72, "72ms")]
+    [InlineData(999, "999ms")]
+    [InlineData(1_000, "1.0s")]
+    [InlineData(13_700, "13.7s")]
+    [InlineData(60_000, "1m 0s")]
+    [InlineData(3_600_000, "1h 0m")]
+    [InlineData(86_400_000, "1d 0h")]
+    [InlineData(93_600_000, "1d 2h")]
+    public void ReasoningDurationUsesInvariantCliGrammar(long milliseconds, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+
+        Assert.Equal(expected, OpenCodeReasoningPresentation.FormatDuration(start, start.AddMilliseconds(milliseconds)));
+    }
+
+    [Fact]
+    public void ReasoningPresentationCleansDisplayButPreservesCompleteCopySource()
+    {
+        const string source = "[REDACTED] **Review**\n\nBody [REDACTED] text";
+        var presentation = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart(source));
+        var redactedOnly = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart(" [REDACTED] \n"));
+
+        Assert.NotNull(presentation);
+        Assert.Equal("Review", presentation!.Title);
+        Assert.Equal("Body  text", presentation.BodyText);
+        Assert.Equal(source, presentation.SourceText);
+        Assert.Null(redactedOnly);
+        Assert.Null(OpenCodeReasoningPresentation.FormatDuration(DateTimeOffset.UnixEpoch.AddSeconds(1), DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
+    public void ReasoningLifecycleHeaderAndCopyTargetKeepIndependentFacts()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+        const string source = "**Inspecting runtime**\n\nComplete original body";
+        var active = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart(source) { StartedAt = start });
+        var completed = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart(source)
+        {
+            StartedAt = start,
+            CompletedAt = start.AddMilliseconds(3_100),
+        });
+        var timingFree = OpenCodeReasoningPresentation.Create(new OpenCodeReasoningMessagePart("Body only"));
+        var item = new OpenCodeReasoningViewItem("msg", 0, completed!);
+
+        Assert.Equal("Thinking: Inspecting runtime", active!.HeaderText);
+        Assert.Equal("Thought: Inspecting runtime · 3.1s", completed!.HeaderText);
+        Assert.Equal("Thought", timingFree!.HeaderText);
+        Assert.Equal(source, item.CopyTarget.Text);
+        Assert.Equal("Complete original body", item.BodyText);
+    }
+
+    [Fact]
+    public void ReasoningProjectionSuppressesCleanedEmptyRowsAndPreservesPartOrder()
+    {
+        var message = CreateTestMessage(
+            "msg-order",
+            OpenCodeMessageRole.Assistant,
+            [
+                new OpenCodeReasoningMessagePart("[REDACTED]"),
+                new OpenCodeReasoningMessagePart("**Visible**\n\nBody"),
+                new OpenCodeReasoningMessagePart("Second visible reasoning"),
+                new OpenCodeTextMessagePart("Answer"),
+            ]);
+
+        var render = CreateReasoningRenderState(message, CreateReasoningRenderOptions());
+
+        Assert.Collection(
+            render.Blocks,
+            block =>
+            {
+                Assert.True(block.IsReasoning);
+                Assert.Equal("Thought: Visible", block.Reasoning!.HeaderText);
+                Assert.Equal("Body", block.Reasoning.BodyText);
+            },
+            block =>
+            {
+                Assert.True(block.IsReasoning);
+                Assert.Equal("Thought", block.Reasoning!.HeaderText);
+            },
+            block => Assert.True(block.IsText));
+        Assert.Equal(2, render.ReasoningSegments.Count);
+        Assert.Equal(["**Visible**\n\nBody", "Second visible reasoning"], render.ReasoningSegments);
+        Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg-order", 1), render.Blocks[0].Reasoning!.ExpansionKey);
+        Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg-order", 2), render.Blocks[1].Reasoning!.ExpansionKey);
+        Assert.NotEqual(render.Blocks[0].Reasoning!.ExpansionKey, render.Blocks[1].Reasoning!.ExpansionKey);
+    }
+
+    [Fact]
+    public void ReasoningTimingChangesRenderFingerprintAndVolatileNestedExpansionSurvivesReplacement()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+        var activePart = new OpenCodeReasoningMessagePart("**Nested**\n\nBody") { StartedAt = start };
+        var completedPart = activePart with { CompletedAt = start.AddMilliseconds(72) };
+        var activeNested = CreateTestMessage("nested", OpenCodeMessageRole.Assistant, [activePart]);
+        var completedNested = activeNested with { Parts = [completedPart] };
+        var activeOuter = CreateTestMessage(OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", "pre"), OpenCodeMessageRole.Assistant, [new OpenCodeWorkingSpanMessagePart([activeNested])]);
+        var completedOuter = activeOuter with { Parts = [new OpenCodeWorkingSpanMessagePart([completedNested])] };
+        var options = CreateReasoningRenderOptions();
+        var activeFingerprint = OpenCodeMessageRenderState.ComputeFingerprint(activeNested, options, false);
+        var completedFingerprint = OpenCodeMessageRenderState.ComputeFingerprint(completedNested, options, false);
+        var item = new OpenCodeMessageViewItem(activeOuter.Id);
+        item.Apply(CreateReasoningRenderState(activeOuter, options));
+        var currentWorking = Assert.Single(item.Blocks).Working!;
+        currentWorking.RestoreExpansionState(true, true);
+        var currentReasoning = Assert.Single(Assert.Single(currentWorking.Messages).Blocks).Reasoning!;
+        currentReasoning.RestoreExpansionState(true, true);
+
+        item.Apply(CreateReasoningRenderState(completedOuter, options));
+
+        var updatedWorking = Assert.Single(item.Blocks).Working!;
+        var updatedReasoning = Assert.Single(Assert.Single(updatedWorking.Messages).Blocks).Reasoning!;
+        Assert.NotEqual(activeFingerprint, completedFingerprint);
+        Assert.True(updatedWorking.IsExpanded);
+        Assert.True(updatedReasoning.IsExpanded);
+        Assert.Equal("Thought: Nested · 72ms", updatedReasoning.HeaderText);
+
+        var activeSummary = CreateTestMessage(
+            OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"),
+            OpenCodeMessageRole.Assistant,
+            [new OpenCodeCompactionSummaryMessagePart("summary", "summary", null, null, "source", [activeNested])]);
+        var completedSummary = activeSummary with
+        {
+            Parts = [new OpenCodeCompactionSummaryMessagePart("summary", "summary", null, null, "source", [completedNested])],
+        };
+        var summaryItem = new OpenCodeMessageViewItem(activeSummary.Id);
+        summaryItem.Apply(CreateReasoningRenderState(activeSummary, options));
+        var currentSummary = Assert.Single(summaryItem.Blocks).CompactionSummary!;
+        currentSummary.RestoreExpansionState(true, true);
+        var currentSummaryReasoning = Assert.Single(Assert.Single(currentSummary.Messages).Blocks).Reasoning!;
+        currentSummaryReasoning.RestoreExpansionState(true, true);
+
+        summaryItem.Apply(CreateReasoningRenderState(completedSummary, options));
+
+        var updatedSummary = Assert.Single(summaryItem.Blocks).CompactionSummary!;
+        Assert.True(updatedSummary.IsExpanded);
+        Assert.True(Assert.Single(Assert.Single(updatedSummary.Messages).Blocks).Reasoning!.IsExpanded);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ReasoningLineUsesSiblingActionsKeyboardAutomationSelectionAndNarrowLayout()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+            const string source = "**A very long reasoning title that must trim before it can displace the copy action at narrow width**\n\nSelectable reasoning body";
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-reasoning", OpenCodeMessageRole.Assistant,
+                [
+                    new OpenCodeReasoningMessagePart(source)
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(13_700),
+                    },
+                ]),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsReasoning = true };
+            var overrideBrush = new SolidColorBrush(Color.Parse("#55CC99"));
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
+            Assert.Equal("Thought: A very long reasoning title that must trim before it can displace the copy action at narrow width · 13.7s, collapsed", AutomationProperties.GetName(toggle));
+            Assert.Contains("Enter or Space", AutomationProperties.GetHelpText(toggle), StringComparison.Ordinal);
+            Assert.Equal("Thought: A very long reasoning title that must trim before it can displace the copy action at narrow width · 13.7s", ToolTip.GetTip(toggle));
+            Assert.DoesNotContain(toggle.GetVisualDescendants(), descendant => descendant is Button);
+            var marker = toggle.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == "+");
+            var header = toggle.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text?.StartsWith("Thought:", StringComparison.Ordinal) == true);
+            var mutedColor = Color.Parse("#9AA6B4");
+            Assert.Equal(mutedColor, Assert.IsType<SolidColorBrush>(marker.Foreground).Color);
+            Assert.Equal(mutedColor, Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+            Assert.Equal(header.FontFamily, marker.FontFamily);
+            Assert.Equal(header.FontSize, marker.FontSize);
+            control.Resources["OpenCodeControlReasoningBrush"] = overrideBrush;
+            await WaitForLayoutAsync(1);
+            Assert.Equal(overrideBrush.Color, Assert.IsType<SolidColorBrush>(marker.Foreground).Color);
+            Assert.Equal(overrideBrush.Color, Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+            Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
+            Assert.Equal(TextTrimming.CharacterEllipsis, header.TextTrimming);
+            var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(IncludeText: true));
+            var diagnosticPart = Assert.Single(Assert.Single(diagnostics.Messages).Parts);
+            Assert.Equal(start, diagnosticPart.ReasoningStartedAt);
+            Assert.Equal(start.AddMilliseconds(13_700), diagnosticPart.ReasoningCompletedAt);
+
+            toggle.Focus();
+            await WaitUntilAsync(() => toggle.IsFocused, TimeSpan.FromSeconds(2));
+            var togglePoint = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window);
+            Assert.NotNull(togglePoint);
+            window.MouseMove(togglePoint!.Value, RawInputModifiers.None);
+            window.MouseDown(togglePoint.Value, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(togglePoint.Value, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(3);
+            var reasoning = (OpenCodeReasoningViewItem)toggle.CommandParameter!;
+            Assert.True(reasoning.IsExpanded);
+
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(3);
+            Assert.False(reasoning.IsExpanded);
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(3);
+            Assert.True(reasoning.IsExpanded);
+            Assert.True(toggle.IsFocused);
+            Assert.Equal("-", reasoning.ToggleGlyph);
+            Assert.Equal(0.70, reasoning.HeaderOpacity);
+            Assert.EndsWith(", expanded", AutomationProperties.GetName(toggle), StringComparison.Ordinal);
+
+            var copy = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningCopyButton" && IsEffectivelyVisible(button)));
+            Assert.DoesNotContain(copy.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, toggle));
+            Assert.True(copy.Focusable);
+            Assert.Contains("complete reasoning", AutomationProperties.GetHelpText(copy), StringComparison.OrdinalIgnoreCase);
+            var copyRight = copy.TranslatePoint(new Point(copy.Bounds.Width, 0), window);
+            Assert.NotNull(copyRight);
+            Assert.True(copyRight!.Value.X <= window.ClientSize.Width + 0.5, $"Copy action exceeded narrow window bounds: {copyRight.Value.X} > {window.ClientSize.Width}.");
+            toggle.Focus();
+            for (var tabIndex = 0; tabIndex < 12 && !copy.IsFocused; tabIndex++)
+            {
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                await WaitForLayoutAsync(1);
+            }
+            await WaitUntilAsync(() => copy.IsFocused, TimeSpan.FromSeconds(2));
+            copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(25);
+            Assert.True(reasoning.IsExpanded);
+            Assert.NotNull(window.Clipboard);
+            Assert.Equal(source, await window.Clipboard!.TryGetTextAsync());
+
+            var body = Assert.Single(control.GetVisualDescendants().OfType<SelectableTextBlock>().Where(block => block.Text == "Selectable reasoning body" && IsEffectivelyVisible(block)));
+            body.SelectAll();
+            Assert.Equal("Selectable reasoning body", body.SelectedText);
+            Assert.True(reasoning.IsExpanded);
+
+            Assert.True(toggle.Focus());
+            await WaitUntilAsync(() => toggle.IsFocused, TimeSpan.FromSeconds(2));
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            await WaitForLayoutAsync(3);
+            Assert.False(reasoning.IsExpanded);
+            Assert.Equal("+", reasoning.ToggleGlyph);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ReasoningTimeOnlyCompletionPreservesExpansionAndFocus()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-live-reasoning", OpenCodeMessageRole.Assistant,
+                [new OpenCodeReasoningMessagePart("**Streaming**\n\nBody") { StartedAt = start }]),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsReasoning = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var externalFocus = new Button { Content = "External focus target" };
+            var host = new DockPanel();
+            DockPanel.SetDock(externalFocus, Dock.Bottom);
+            host.Children.Add(externalFocus);
+            host.Children.Add(control);
+            var window = new Window { Width = 900, Height = 700, Content = host };
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
+            toggle.Focus();
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(3);
+            Assert.True(((OpenCodeReasoningViewItem)toggle.CommandParameter!).IsExpanded);
+
+            var message = Assert.Single(fakeSession.Messages);
+            fakeSession.Messages =
+            [
+                message with
+                {
+                    Parts = [new OpenCodeReasoningMessagePart("**Streaming**\n\nBody")
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(72),
+                    }],
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => control.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "ReasoningDetailToggleButton"
+                    && button.CommandParameter is OpenCodeReasoningViewItem { IsExpanded: true, HeaderText: "Thought: Streaming · 72ms" }
+                    && button.IsFocused),
+                TimeSpan.FromSeconds(3));
+
+            var updatedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
+            var updated = Assert.IsType<OpenCodeReasoningViewItem>(updatedToggle.CommandParameter);
+            Assert.True(updated.IsExpanded);
+            Assert.True(updatedToggle.IsFocused);
+            Assert.Equal("Thought: Streaming · 72ms", updated.HeaderText);
+
+            var copy = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningCopyButton" && IsEffectivelyVisible(button)));
+            copy.Focus();
+            fakeSession.Messages =
+            [
+                message with
+                {
+                    Parts = [new OpenCodeReasoningMessagePart("**Streaming**\n\nBody")
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(73),
+                    }],
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => control.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "ReasoningCopyButton" && button.IsFocused),
+                TimeSpan.FromSeconds(3));
+
+            var body = Assert.Single(control.GetVisualDescendants().OfType<SelectableTextBlock>().Where(block => block.Name == "ReasoningBodyText" && IsEffectivelyVisible(block)));
+            body.Focus();
+            Assert.True(body.IsFocused);
+            fakeSession.Messages =
+            [
+                message with
+                {
+                    Parts = [new OpenCodeReasoningMessagePart("**Streaming**\n\nBody")
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(74),
+                    }],
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => control.GetVisualDescendants().OfType<SelectableTextBlock>().Any(block => block.Name == "ReasoningBodyText" && block.IsFocused),
+                TimeSpan.FromSeconds(3));
+
+            var currentCopy = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningCopyButton" && IsEffectivelyVisible(button)));
+            currentCopy.Focus();
+            fakeSession.Messages =
+            [
+                message with
+                {
+                    Parts = [new OpenCodeReasoningMessagePart("**Streaming**\n\nBody")
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(75),
+                    }],
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            externalFocus.Focus();
+            await WaitForLayoutAsync(4);
+            Assert.True(externalFocus.IsFocused);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReasoningExpansionIsExcludedFromPresentationStateExportAndImport()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var exportSession = FakeSession.CreateRich();
+            exportSession.Messages =
+            [
+                CreateTestMessage("msg-reasoning-state", OpenCodeMessageRole.Assistant,
+                [new OpenCodeReasoningMessagePart("**Volatile**\n\nReasoning body")]),
+            ];
+            exportSession.Capabilities = exportSession.Capabilities with { SupportsReasoning = true };
+            var exportControl = new OpenCodeControl { Session = exportSession };
+            var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
+            exportWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var toggle = Assert.Single(exportControl.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
+            toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(3);
+            Assert.True(Assert.IsType<OpenCodeReasoningViewItem>(toggle.CommandParameter).IsExpanded);
+
+            var snapshot = await exportControl.ExportSessionSnapshotAsync();
+            var exportedKeys = snapshot.TranscriptPresentationState?.DetailExpansionStates.Select(state => state.DetailKey).ToArray() ?? [];
+            Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:reasoning|", StringComparison.Ordinal));
+            exportWindow.Close();
+
+            var importedSnapshot = snapshot with
+            {
+                TranscriptPresentationState = new OpenCodeTranscriptPresentationState(
+                [
+                    new OpenCodeTranscriptDetailExpansionState(
+                        OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg-reasoning-state", 0),
+                        true,
+                        DateTimeOffset.UtcNow),
+                ]),
+            };
+            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var importControl = new OpenCodeControl { Session = importSession };
+            var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
+            importWindow.Show();
+            await importControl.ImportSessionSnapshotAsync(importedSnapshot);
+            await WaitForLayoutAsync(4);
+
+            var importedToggle = Assert.Single(importControl.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
+            Assert.False(Assert.IsType<OpenCodeReasoningViewItem>(importedToggle.CommandParameter).IsExpanded);
+            var reexported = await importControl.ExportSessionSnapshotAsync();
+            Assert.DoesNotContain(
+                reexported.TranscriptPresentationState?.DetailExpansionStates ?? [],
+                state => state.DetailKey.StartsWith("v1:reasoning|", StringComparison.Ordinal));
+
+            importWindow.Close();
+            await exportControl.ResetAsync();
+            await importControl.ResetAsync();
+            await exportSession.DisposeAsync();
+            await importSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static OpenCodeMessageRenderOptions CreateReasoningRenderOptions()
+    {
+        return new OpenCodeMessageRenderOptions(
+            ShowMarkdown: false,
+            ShowReasoning: true,
+            ShowCompactionMarkers: false,
+            ShowCompactionRecall: false,
+            ShowDiagnostics: false,
+            ShowMessageActions: false,
+            CompleteFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal),
+            QueuedUserMessageIds: new HashSet<string>(StringComparer.Ordinal),
+            ReplacementContext: OpenCodeTranscriptToolReplacementContext.Empty);
+    }
+
+    private static OpenCodeMessageRenderState CreateReasoningRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, false);
+        return OpenCodeMessageRenderState.Create(
+            message,
+            options,
+            fingerprint,
+            suppressEmptyAssistantNotice: false,
+            request => OpenCodeMarkdownRenderer.Render(request.Markdown),
+            _ => { },
+            _ => { });
+    }
+}

@@ -232,6 +232,17 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
+        if (Reference is not null && !IsMatchingRecallReference(Reference, range.Reference))
+        {
+            _messages = Array.Empty<OpenCodeMessageViewItem>();
+            _fallbackLoaded = false;
+            IsRecallLoading = false;
+            RecallErrorText = "Compacted range recall returned a different compaction row.";
+            RecallNoticeText = null;
+            RaiseRecallStateChanged();
+            return false;
+        }
+
         _messages = MessageFactory(range.Messages);
         _fallbackLoaded = true;
         IsRecallLoading = false;
@@ -241,6 +252,19 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             : range.Notice.Trim();
         RaiseRecallStateChanged();
         return true;
+    }
+
+    private static bool IsMatchingRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
+    {
+        return string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
+               && OptionalEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
+               && OptionalEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
+    }
+
+    private static bool OptionalEchoMatches(string? expected, string? actual)
+    {
+        return string.IsNullOrWhiteSpace(expected)
+               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
     }
 
     public bool ApplyFallbackRecallFailure(int generation, string message)
@@ -314,17 +338,46 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeReasoningViewItem(string messageId, int ordinal, string text)
+    public OpenCodeReasoningViewItem(string messageId, int ordinal, OpenCodeReasoningPresentation presentation)
     {
         MessageId = messageId;
-        Text = text;
+        SourceText = presentation.SourceText;
+        Title = presentation.Title;
+        BodyText = presentation.BodyText;
+        StateText = presentation.StateText;
+        DurationText = presentation.DurationText;
+        HeaderText = presentation.HeaderText;
         ExpansionKey = OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey(messageId, ordinal);
-        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, OpenCodeTranscriptProjectionKeys.CopyReasoningAction, text);
+        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, OpenCodeTranscriptProjectionKeys.CopyReasoningAction, presentation.SourceText);
     }
 
     public string MessageId { get; }
 
-    public string Text { get; }
+    public string SourceText { get; }
+
+    public string? Title { get; }
+
+    public string BodyText { get; }
+
+    public bool HasBody => !string.IsNullOrWhiteSpace(BodyText);
+
+    public bool ShowBody => IsExpanded && HasBody;
+
+    public string StateText { get; }
+
+    public string? DurationText { get; }
+
+    public string HeaderText { get; }
+
+    public string ToolTipText => HeaderText;
+
+    public string AutomationName => $"{HeaderText}, {(IsExpanded ? "expanded" : "collapsed")}";
+
+    public string AutomationHelpText => IsExpanded
+        ? "Press Enter or Space to hide reasoning details."
+        : "Press Enter or Space to show reasoning details.";
+
+    public double HeaderOpacity => IsExpanded ? 0.70 : 1;
 
     public string ExpansionKey { get; }
 
@@ -338,6 +391,10 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
             if (SetField(ref _isExpanded, value))
             {
                 OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(AutomationName));
+                OnPropertyChanged(nameof(AutomationHelpText));
+                OnPropertyChanged(nameof(HeaderOpacity));
+                OnPropertyChanged(nameof(ShowBody));
             }
         }
     }
@@ -346,7 +403,7 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
 
     public bool PersistsExpansionState => false;
 
-    public string ToggleGlyph => IsExpanded ? "v" : ">";
+    public string ToggleGlyph => IsExpanded ? "-" : "+";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
     {

@@ -26,7 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\OpenCodeAvalonia.SampleHostCommon\OpenCodeAvalonia.SampleHostCommon.csproj" />
-    <ProjectReference Include="..\OpenCodeAvalonia.ZellijSampleHost.TestReference\OpenCodeAvalonia.ZellijSampleHost.TestReference.csproj" />
+    <ProjectReference Include="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" AdditionalProperties="OpenCodeAvaloniaEnsureDevSidecar=false" />
   </ItemGroup>
 
   <ItemGroup>

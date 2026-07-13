@@ -47,6 +47,7 @@
   <media:SolidColorBrush x:Key="OpenCodeControlToolErrorBackgroundBrush" Color="#2A1821" />
   <media:SolidColorBrush x:Key="OpenCodeControlInfoCardBackgroundBrush" Color="#182130" />
   <media:SolidColorBrush x:Key="OpenCodeControlInfoCardStrokeBrush" Color="#314156" />
+  <media:SolidColorBrush x:Key="OpenCodeControlReasoningBrush" Color="#9AA6B4" />
   <sys:Double x:Key="ScrollBarSize">14</sys:Double>
   <media:SolidColorBrush x:Key="ScrollBarBackground" Color="#10151E" />
   <media:SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="#151B25" />
@@ -131,6 +132,9 @@
   <sys:Double x:Key="OpenCodeControlTranscriptChildBlockSpacing">3</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptDisclosureSpacing">2</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptToggleContentGap">6</sys:Double>
+  <sys:Double x:Key="OpenCodeControlReasoningMarkerWidth">8</sys:Double>
+  <sys:Double x:Key="OpenCodeControlReasoningHeaderActionGap">4</sys:Double>
+  <Thickness x:Key="OpenCodeControlReasoningBodyMargin">20,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptTextPadding">3,0,3,2</Thickness>
   <Thickness x:Key="OpenCodeControlQueuedIndicatorPadding">5,1</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptDetailBubblePadding">4,2</Thickness>

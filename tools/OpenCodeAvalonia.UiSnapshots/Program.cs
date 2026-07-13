@@ -15,6 +15,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Skia;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 
@@ -150,9 +151,9 @@ internal static class Program
             await Task.Delay(75);
             await WaitForLayoutAsync(2);
             var proof = await scene.PrepareAsync(window);
-            if (target.RequiresPopupProof && proof.IsFailed)
+            if (proof.IsFailed)
             {
-                return SnapshotManifestEntry.Failed(target, size, proof, $"Popup proof failed: {proof.Message}");
+                return SnapshotManifestEntry.Failed(target, size, proof, $"Scene preparation proof failed: {proof.Message}");
             }
 
             await PumpRenderedFrameAsync(2);
@@ -372,6 +373,7 @@ internal static class SnapshotTargetCatalog
             new("control-agent-picker-open", "OpenCodeControl with sanitized agent selector dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.AgentPickerOpen), RequiresPopupProof: true),
             new("control-constrained-width", "OpenCodeControl at narrow widths with sanitized composer selectors visible.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ConstrainedWidth)),
             new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
+            new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
             new("control-run-target-model-dropdown-open", "OpenCodeControl run-target flyout plus nested model dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetModelDropdownOpen), RequiresPopupProof: true),
@@ -400,6 +402,7 @@ internal enum ControlFixtureKind
     SelectorParityRunTargetHover,
     ConstrainedWidth,
     MixedTranscript,
+    ReasoningLines,
 }
 
 internal sealed class ControlSnapshotScene : ISnapshotScene
@@ -447,9 +450,29 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 return PopupProof.NotApplicable;
             case ControlFixtureKind.MixedTranscript:
                 return PopupProof.NotApplicable;
+            case ControlFixtureKind.ReasoningLines:
+                return await ExpandReasoningLineAsync();
             default:
                 return PopupProof.NotApplicable;
         }
+    }
+
+    private async Task<PopupProof> ExpandReasoningLineAsync()
+    {
+        var button = _control.GetVisualDescendants()
+            .OfType<Button>()
+            .FirstOrDefault(candidate => candidate.Name == "ReasoningDetailToggleButton"
+                && candidate.CommandParameter is { } detail
+                && detail.GetType().GetProperty("HeaderText")?.GetValue(detail) is string header
+                && string.Equals(header, "Thought: 13.7s", StringComparison.Ordinal));
+        if (button is null)
+        {
+            return PopupProof.Failed("Expanded reasoning fixture toggle was not found.");
+        }
+
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Program.PumpRenderedFrameAsync(2);
+        return PopupProof.Open("Expanded reasoning fixture opened through the existing disclosure click path.");
     }
 
     public async ValueTask DisposeAsync()
@@ -673,7 +696,15 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     {
         var session = new SnapshotFakeSession
         {
-            Messages = kind == ControlFixtureKind.MixedTranscript ? MixedMessages() : BaselineMessages(),
+            State = kind == ControlFixtureKind.ReasoningLines ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready,
+            StatusText = kind == ControlFixtureKind.ReasoningLines ? "Thinking" : "Ready",
+            CanCancel = kind == ControlFixtureKind.ReasoningLines,
+            Messages = kind switch
+            {
+                ControlFixtureKind.MixedTranscript => MixedMessages(),
+                ControlFixtureKind.ReasoningLines => ReasoningMessages(),
+                _ => BaselineMessages(),
+            },
             ToolActivities =
             [
                 new OpenCodeToolActivity("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Running, "Checking fixture", "Synthetic activity", FixtureTime),
@@ -863,6 +894,40 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                 [new OpenCodeDiagnosticItem("fixture.render", "mixed")],
                 OpenCodeMessageActionAvailability.Copy),
             Message("fixture-user-tail", OpenCodeMessageRole.User, "Continue with sanitized snapshot capture."),
+        ];
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> ReasoningMessages()
+    {
+        var start = FixtureTime.AddMinutes(1);
+        return
+        [
+            Message("fixture-user-reasoning", OpenCodeMessageRole.User, "Inspect sanitized reasoning-line presentation."),
+            new OpenCodeMessage(
+                "fixture-assistant-reasoning",
+                OpenCodeMessageRole.Assistant,
+                start,
+                [
+                    new OpenCodeReasoningMessagePart("**Collapsed fixture**\n\nCompact completed reasoning body.")
+                    {
+                        StartedAt = start,
+                        CompletedAt = start.AddMilliseconds(72),
+                    },
+                    new OpenCodeReasoningMessagePart("Expanded fixture title-free reasoning body remains selectable with sanitized fixture-only content.")
+                    {
+                        StartedAt = start.AddSeconds(1),
+                        CompletedAt = start.AddSeconds(14.7),
+                    },
+                    new OpenCodeReasoningMessagePart("**Active fixture**\n\nLive reasoning remains in progress.")
+                    {
+                        StartedAt = start.AddSeconds(15),
+                    },
+                    new OpenCodeReasoningMessagePart("**A deliberately long reasoning fixture title that trims before the visible copy action at narrow width**\n\nLong-title fixture body."),
+                    new OpenCodeReasoningMessagePart("Title-free reasoning body remains selectable when expanded."),
+                ],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("fixture-alpha", "model-north", "low"), "VISION_AGENT_ALPHA"),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy),
         ];
     }
 

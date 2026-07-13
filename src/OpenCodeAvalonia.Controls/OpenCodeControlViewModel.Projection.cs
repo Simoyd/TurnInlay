@@ -7,10 +7,13 @@ internal sealed partial class OpenCodeControlViewModel
     private sealed record TranscriptProjectionItem(
         OpenCodeTranscriptWorkBoundary Boundary,
         string AnchorMessageId,
+        bool HasPreviousCompaction,
+        bool HasFollowingCompaction,
         IReadOnlyList<string> HiddenMessageIds);
 
     private sealed record CompactionProjectionContext(
         string AnchorMessageId,
+        bool HasPreviousCompaction,
         bool HasFollowingCompaction,
         OpenCodeMessage? SummaryMessage,
         CompactionPromptProjection? PromptProjection,
@@ -75,11 +78,26 @@ internal sealed partial class OpenCodeControlViewModel
             .Select(boundary => boundary.FinalOutputMessageId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.Ordinal);
+        var compactionOrdinals = completeBoundaries
+            .Where(boundary => boundary.CompactionCollapse is { IsComplete: true })
+            .OrderBy(boundary => FindMessageIndex(source, boundary.CompactionCollapse!.CompactionMessageId))
+            .Select((boundary, ordinal) => new { ProjectionId = GetCompactionProjectionId(boundary, boundary.CompactionCollapse!), Ordinal = ordinal })
+            .ToDictionary(item => item.ProjectionId, item => item.Ordinal, StringComparer.Ordinal);
+        var compactionCount = compactionOrdinals.Count;
         var projectionItems = SelectNonOverlappingProjectionItems(completeBoundaries
             .Select(boundary =>
             {
+                var hasPreviousCompaction = false;
+                var hasFollowingCompaction = false;
+                if (boundary.CompactionCollapse is { IsComplete: true } currentCompaction
+                    && compactionOrdinals.TryGetValue(GetCompactionProjectionId(boundary, currentCompaction), out var compactionOrdinal))
+                {
+                    hasPreviousCompaction = compactionOrdinal > 0;
+                    hasFollowingCompaction = compactionOrdinal < compactionCount - 1;
+                }
+
                 var rawHiddenMessageIds = boundary.CompactionCollapse is { IsComplete: true }
-                    ? GetHiddenMessageIds(boundary, source, sourceById)
+                    ? GetHiddenMessageIds(boundary, source, sourceById, hasPreviousCompaction, hasFollowingCompaction)
                         .Concat([boundary.StartMessageId])
                         .Distinct(StringComparer.Ordinal)
                         .ToArray()
@@ -91,12 +109,12 @@ internal sealed partial class OpenCodeControlViewModel
                     .Where(id => sourceIds.Contains(id)
                         && !IsRuntimeTerminalPromptMessage(sourceById[id])
                         && !string.Equals(id, anchorMessageId, StringComparison.Ordinal)
-                        && !string.Equals(id, boundary.FinalOutputMessageId, StringComparison.Ordinal)
+                        && (!string.Equals(id, boundary.FinalOutputMessageId, StringComparison.Ordinal) || hasFollowingCompaction)
                         && (boundary.CompactionCollapse is { IsComplete: true } || !finalOutputIds.Contains(id))
                         && (boundary.CompactionCollapse is { IsComplete: true } || !boundaryTerminalIds.Contains(id)))
                     .ToArray();
 
-                return new TranscriptProjectionItem(boundary, anchorMessageId, hiddenMessageIds);
+                return new TranscriptProjectionItem(boundary, anchorMessageId, hasPreviousCompaction, hasFollowingCompaction, hiddenMessageIds);
             })
             .Where(item => item.HiddenMessageIds.Count > 0), source)
             .ToArray();
@@ -278,6 +296,7 @@ internal sealed partial class OpenCodeControlViewModel
             var previous = index > 0 ? ownFacts[index - 1] : null;
             contexts.Add(new CompactionProjectionContext(
                 ownFacts[index].item.AnchorMessageId,
+                index > 0,
                 index < ownFacts.Length - 1,
                 ownFacts[index].summaryMessage,
                 ownFacts[index].promptProjection,
@@ -418,6 +437,16 @@ internal sealed partial class OpenCodeControlViewModel
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
     {
+        return GetHiddenMessageIds(boundary, source, sourceById, hasPreviousCompaction: false, hasFollowingCompaction: false);
+    }
+
+    private static IReadOnlyList<string> GetHiddenMessageIds(
+        OpenCodeTranscriptWorkBoundary boundary,
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
+        bool hasPreviousCompaction,
+        bool hasFollowingCompaction)
+    {
         if (boundary.CompactionCollapse is not { IsComplete: true } compaction)
         {
             return boundary.IntermediateMessageIds;
@@ -427,8 +456,11 @@ internal sealed partial class OpenCodeControlViewModel
         var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
         if (compactionIndex >= 0)
         {
+            var startIndex = FindCompactionArchiveStartIndex(boundary, compaction, source, hasPreviousCompaction);
+            var stopIndex = FindCompactionArchiveStopExclusiveIndex(boundary, compaction, source, hasFollowingCompaction);
             hiddenIds.AddRange(source
-                .Take(compactionIndex)
+                .Skip(startIndex)
+                .Take(Math.Max(0, stopIndex - startIndex))
                 .Select(message => message.Id)
                 .Where(id => !string.Equals(id, boundary.StartMessageId, StringComparison.Ordinal)));
         }
@@ -440,10 +472,55 @@ internal sealed partial class OpenCodeControlViewModel
         hiddenIds.AddRange(compaction.ReplayPromptMessageIds);
         hiddenIds.AddRange(GetImplicitCompactionPromptMessageIds(boundary, compaction, source, sourceById));
         hiddenIds.AddRange(compaction.PostCompactionMessageIds);
+        if (hasFollowingCompaction && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId))
+        {
+            hiddenIds.Add(boundary.FinalOutputMessageId!);
+        }
+
         return hiddenIds
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private static int FindCompactionArchiveStartIndex(
+        OpenCodeTranscriptWorkBoundary boundary,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> source,
+        bool hasPreviousCompaction)
+    {
+        var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
+        if (compactionIndex < 0 || !hasPreviousCompaction)
+        {
+            return 0;
+        }
+
+        var startIndex = FindMessageIndex(source, boundary.StartMessageId);
+        return startIndex >= 0 && startIndex <= compactionIndex ? startIndex : compactionIndex;
+    }
+
+    private static int FindCompactionArchiveStopExclusiveIndex(
+        OpenCodeTranscriptWorkBoundary boundary,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> source,
+        bool hasFollowingCompaction)
+    {
+        var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
+        if (compactionIndex < 0)
+        {
+            return 0;
+        }
+
+        if (hasFollowingCompaction && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId))
+        {
+            var finalIndex = FindMessageIndex(source, boundary.FinalOutputMessageId!);
+            if (finalIndex > compactionIndex)
+            {
+                return finalIndex + 1;
+            }
+        }
+
+        return compactionIndex;
     }
 
     private static IReadOnlyList<string> GetImplicitCompactionPromptMessageIds(
@@ -535,7 +612,7 @@ internal sealed partial class OpenCodeControlViewModel
             representedPromptIds.UnionWith(context.PromptProjection.RepresentedMessageIds);
         }
 
-        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, carriedMessages, representedPromptIds);
+        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, carriedMessages, representedPromptIds, context.HasPreviousCompaction, context.HasFollowingCompaction);
         projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
 
         if (!context.HasFollowingCompaction)
@@ -568,7 +645,9 @@ internal sealed partial class OpenCodeControlViewModel
         DateTimeOffset promptCreatedAt,
         string projectionId,
         IReadOnlyList<OpenCodeMessage> carriedMessages,
-        IReadOnlySet<string> representedPromptMessageIds)
+        IReadOnlySet<string> representedPromptMessageIds,
+        bool hasPreviousCompaction,
+        bool hasFollowingCompaction)
     {
         var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
         if (compactionIndex < 0)
@@ -581,9 +660,11 @@ internal sealed partial class OpenCodeControlViewModel
             .Where(message => !IsRuntimeTerminalPromptMessage(message))
             .Where(message => !representedPromptMessageIds.Contains(message.Id))
             .ToArray();
-        var compacted = new List<OpenCodeMessage>(compactionIndex + 1);
+        var startIndex = FindCompactionArchiveStartIndex(boundary, compaction, source, hasPreviousCompaction);
+        var stopIndex = FindCompactionArchiveStopExclusiveIndex(boundary, compaction, source, hasFollowingCompaction);
+        var compacted = new List<OpenCodeMessage>(Math.Max(0, stopIndex - startIndex) + 1);
         var insertedPreCompactionMessages = false;
-        for (var index = 0; index < compactionIndex; index++)
+        for (var index = startIndex; index < stopIndex; index++)
         {
             var message = source[index];
             if (preCompactionIds.Contains(message.Id)

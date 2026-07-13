@@ -77,18 +77,14 @@ internal static class Program
         var linuxExecutablePath = ReadRequiredOption(args, "--linux-executable-path");
         var openCodeArgs = ReadRemainder(args);
 
+        ValidateResolvedManagedWslDistro(resolvedDistro);
+
         var linuxPathEmpty = string.IsNullOrWhiteSpace(linuxExecutablePath);
         var linuxPathRelative = !linuxPathEmpty && !linuxExecutablePath.StartsWith("/", StringComparison.Ordinal);
         if (linuxPathEmpty || linuxPathRelative)
         {
             throw new InvalidOperationException(
                 $"Refusing final managed WSL OpenCode launch because linuxExecutablePath is not an absolute Linux path. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolvedDistro} linuxExecutablePathEmpty={linuxPathEmpty} linuxExecutablePathRelative={linuxPathRelative}.");
-        }
-
-        if (string.IsNullOrWhiteSpace(resolvedDistro))
-        {
-            throw new InvalidOperationException(
-                $"Refusing final managed WSL OpenCode launch because the resolved distro is empty. target={target} root={root} stateLabel={stateLabel} linuxExecutablePathEmpty={linuxPathEmpty} linuxExecutablePathRelative={linuxPathRelative}.");
         }
 
         OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(new OpenCodeManagedWslStateScope(stateLabel));
@@ -125,6 +121,15 @@ internal static class Program
             ?? throw new InvalidOperationException($"Failed to start wsl.exe for final managed WSL OpenCode launch. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolvedDistro} wslExe={wslExe}.");
         await process.WaitForExitAsync().ConfigureAwait(false);
         return process.ExitCode;
+    }
+
+    internal static void ValidateResolvedManagedWslDistro(string resolvedDistro)
+    {
+        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(resolvedDistro))
+        {
+            throw new InvalidOperationException(
+                "Refusing final managed WSL OpenCode launch because the resolved distro is outside the exact managed Ubuntu grammar.");
+        }
     }
 
     private static string ReadRequiredOption(IReadOnlyList<string> args, string name)

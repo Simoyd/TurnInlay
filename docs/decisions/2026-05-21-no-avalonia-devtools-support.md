@@ -2,13 +2,13 @@
 
 Date: 2026-05-21
 
-Status: Superseded for the two executable samples by `docs/decisions/2026-07-10-debug-only-sample-avalonia-devtools-support.md`; still applicable to all other repo projects.
+Status: Superseded by `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md`
+
+This record remains historical evidence of the earlier repository posture. The current authority permits the supported DiagnosticsSupport/global-tool direction for sample hosts with exactly one DEBUG-only attachment route; use the superseding decision rather than the rejection below.
 
 ## Decision
 
 OpenCodeAvalonia will not add Avalonia DevTools support to product, sample, test, or tool projects.
-
-The later decision permits a narrowly scoped Debug-only exception for DebugHost and ZellijSampleHost. All other prohibitions in this record remain current outside those two executable sample projects.
 
 Do not add any of the following as routine setup, diagnostics migration, sample convenience, or Avalonia MCP follow-up work:
 

@@ -312,6 +312,7 @@ public partial class OpenCodeControl : UserControl
     private SelectableTextBlock? _pendingTranscriptSelectableTextFocusTarget;
     private Vector _pendingTranscriptSelectableTextFocusOffset;
     private long _transcriptSelectableTextFocusGeneration;
+    private long _reasoningFocusRestoreGeneration;
     private int _thinkingAnimationFrame;
     private Bitmap? _startupBackdropBitmap;
     private bool _startupBackdropRefreshQueued;

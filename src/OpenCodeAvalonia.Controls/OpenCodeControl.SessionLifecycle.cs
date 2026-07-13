@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
@@ -389,6 +390,14 @@ public partial class OpenCodeControl
 
     private void SyncFromSession(OpenCodeControlSyncScope scope)
     {
+        ReasoningFocusRestoreRequest? reasoningFocusRequest = null;
+        var reasoningFocusGeneration = 0L;
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            reasoningFocusGeneration = ++_reasoningFocusRestoreGeneration;
+            reasoningFocusRequest = GetFocusedReasoningRestoreRequest();
+        }
+
         var activeSession = _activeSession;
         if (activeSession is null)
         {
@@ -413,6 +422,7 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -525,6 +535,109 @@ public partial class OpenCodeControl
             }
         }
     }
+
+    private ReasoningFocusRestoreRequest? GetFocusedReasoningRestoreRequest()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (focused is Button
+        {
+            CommandParameter: OpenCodeReasoningViewItem reasoning,
+            Name: "ReasoningDetailToggleButton",
+        })
+        {
+            return new ReasoningFocusRestoreRequest(reasoning.ExpansionKey, ReasoningFocusRole.Disclosure, focused);
+        }
+
+        if (focused is Button
+            {
+                DataContext: OpenCodeReasoningViewItem copyReasoning,
+                Name: "ReasoningCopyButton",
+            })
+        {
+            return new ReasoningFocusRestoreRequest(copyReasoning.ExpansionKey, ReasoningFocusRole.Copy, focused);
+        }
+
+        if (focused is SelectableTextBlock
+            {
+                DataContext: OpenCodeTranscriptBlockViewItem { Reasoning: { } bodyReasoning },
+                Name: "ReasoningBodyText",
+            })
+        {
+            return new ReasoningFocusRestoreRequest(bodyReasoning.ExpansionKey, ReasoningFocusRole.Body, focused);
+        }
+
+        return null;
+    }
+
+    private void RestoreReasoningFocus(ReasoningFocusRestoreRequest? request, long generation)
+    {
+        if (request is null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _reasoningFocusRestoreGeneration)
+            {
+                return;
+            }
+
+            var target = FindReasoningFocusTarget(request);
+            if (target is null)
+            {
+                return;
+            }
+
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (ReferenceEquals(focused, target))
+            {
+                return;
+            }
+
+            if (focused is not null && !ReferenceEquals(focused, request.OriginalFocusedElement))
+            {
+                return;
+            }
+
+            target.Focus();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private Control? FindReasoningFocusTarget(ReasoningFocusRestoreRequest request)
+    {
+        return request.Role switch
+        {
+            ReasoningFocusRole.Disclosure => this.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(candidate => candidate.Name == "ReasoningDetailToggleButton"
+                    && candidate.CommandParameter is OpenCodeReasoningViewItem reasoning
+                    && string.Equals(reasoning.ExpansionKey, request.ExpansionKey, StringComparison.Ordinal)),
+            ReasoningFocusRole.Copy => this.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(candidate => candidate.Name == "ReasoningCopyButton"
+                    && candidate.DataContext is OpenCodeReasoningViewItem reasoning
+                    && string.Equals(reasoning.ExpansionKey, request.ExpansionKey, StringComparison.Ordinal)),
+            ReasoningFocusRole.Body => this.GetVisualDescendants()
+                .OfType<SelectableTextBlock>()
+                .FirstOrDefault(candidate => candidate.Name == "ReasoningBodyText"
+                    && candidate.DataContext is OpenCodeTranscriptBlockViewItem { Reasoning: { } reasoning }
+                    && string.Equals(reasoning.ExpansionKey, request.ExpansionKey, StringComparison.Ordinal)),
+            _ => null,
+        };
+    }
+
+    private enum ReasoningFocusRole
+    {
+        Disclosure,
+        Copy,
+        Body,
+    }
+
+    private sealed record ReasoningFocusRestoreRequest(
+        string ExpansionKey,
+        ReasoningFocusRole Role,
+        IInputElement OriginalFocusedElement);
 
     private void PublishPendingInteractionStateIfChanged(OpenCodeApprovalRequest? approval, OpenCodeQuestionRequest? question, bool force)
     {

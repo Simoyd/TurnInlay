@@ -23,7 +23,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 - Is the branch a task branch, not `dev`, `main`, or `master`?
 - Is the worktree clean or are all staged/unstaged files intentionally in scope?
 - Have I reviewed the diff and checked conflicts, staged scope, and secret-looking filenames before commit?
-- For merge-to-`origin/dev`, did the user explicitly authorize merge/push closeout, is the task branch committed, and is latest `origin/dev` integrated or proven to be an ancestor?
+- For merge-to-`origin/dev`, did the user explicitly authorize closeout, is the task branch committed, and did both ancestry directions classify the state as equal/already-contained (no push), `origin/dev` ancestor of task (fast-forward push), or true divergence (stop for intent review)?
 - Did validation run after the final integration point, or is prior validation evidence explicitly recorded and still applicable?
 - If `upstream/opencode` changed, is gitlink reachability plus runtime sidecar proof/capability-gating posture recorded where required?
 - Is remote update a fast-forward-safe `git push origin HEAD:dev` with no force push and no task-branch push unless explicitly requested?
@@ -37,7 +37,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 | Task worktree creation | Use `worktree-flow` with the WSL parameters in `AGENTS.md`. `scripts/agent-start-task-worktree.ps1` is only preferred when validated for the current path model. |
 | Local commit | `scripts/agent-commit-task.ps1` is an optional guard helper after manual status/diff/validation review; native `git add`/`git commit` is acceptable only when the same guards are explicitly satisfied. |
 | Upstream submodule publication | `scripts/agent-opencode-submodule.ps1` remains preferred for specialized publication/reachability checks, but actions that initialize/update/fetch are write-mode only and not read-only queries. |
-| Merge-to-`origin/dev` | Native preflight/integration/push/root-sync/cleanup phases are the default mental model. Full merge scripts are optional convenience helpers for clean, non-conflict-prone paths. |
+| Merge-to-`origin/dev` | Native preflight/classification/push/root-sync/cleanup phases are the default mental model. Equal/already-contained tips are no-push closeouts, task-ahead tips may fast-forward push, and true divergence stops for intent review and task-worktree integration. Full merge scripts are optional convenience helpers for clean paths. |
 | Fast-path closeout | Run only after preflight proves the branch is clean, current, already integrated, already validated, and the explicit `-TaskWorktree` is known. Do not run it to discover those facts. |
 | Recovery | Recovery scripts are post-push helpers only after the remote update is known to have succeeded. |
 

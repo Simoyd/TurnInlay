@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
@@ -28,6 +29,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         Assert.Equal(package.ArchiveSha256, asset.ArchiveSha256, StringComparer.OrdinalIgnoreCase);
         Assert.Equal(package.ExecutableSha256, asset.ExecutableSha256, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("opencode", asset.ExecutableRelativePath);
+        Assert.Equal("explicit-prebuilt", asset.BuildProvenance.Kind);
     }
 
     [Fact]
@@ -82,6 +84,44 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
 
         Assert.Contains("executable.path", exception.Message, StringComparison.Ordinal);
         Assert.Contains("opencode", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Risk", "RuntimeSidecar")]
+    [InlineData("legacySchema")]
+    [InlineData("missingProvenance")]
+    [InlineData("unknownProvenance")]
+    [InlineData("malformedNormalizedProvenance")]
+    public void PackageAssetManifestRejectsLegacyMissingOrMalformedBuildProvenance(string mutation)
+    {
+        using var package = ManagedWslPackageFixture.Create(mutation, null);
+
+        var exception = Assert.ThrowsAny<Exception>(() =>
+            OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+                package.ManifestPath,
+                package.ArchivePath,
+                OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset));
+
+        Assert.Contains("Managed WSL sidecar manifest", exception.Message, StringComparison.Ordinal);
+        if (mutation == "legacySchema")
+        {
+            Assert.Contains("Repackage", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void PackageAssetManifestAcceptsNormalizedSelectedSourceBuildProvenance()
+    {
+        using var package = ManagedWslPackageFixture.Create("normalizedProvenance", null);
+
+        var asset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            package.ManifestPath,
+            package.ArchivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+
+        Assert.Equal("normalized-selected-source", asset.BuildProvenance.Kind);
+        Assert.Contains("\"normalization\"", asset.BuildProvenance.CanonicalJson, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -156,6 +196,28 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         Assert.Throws<InvalidOperationException>(() => OpenCodeManagedWslSidecarProvisioner.SelectUbuntuDistro(
             null,
             [new WslDistroInfo("Ubuntu", false, 2), new WslDistroInfo("Ubuntu-24.04", false, 2)]));
+    }
+
+    [Theory]
+    [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
+    public async Task ProvisionerAppliesExactDistroGrammarBeforeAnyWslInvocation(string distro, bool expected)
+    {
+        var runner = new DistroGrammarRunner(distro);
+
+        if (expected)
+        {
+            Assert.Equal(
+                distro,
+                await OpenCodeManagedWslSidecarProvisioner.SelectAndPreflightUbuntuDistroAsync(distro, runner, CancellationToken.None));
+            Assert.Equal(1, runner.HostInvocationCount);
+            Assert.Equal(1, runner.DistroInvocationCount);
+            return;
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            OpenCodeManagedWslSidecarProvisioner.SelectAndPreflightUbuntuDistroAsync(distro, runner, CancellationToken.None));
+        Assert.Equal(0, runner.HostInvocationCount);
+        Assert.Equal(0, runner.DistroInvocationCount);
     }
 
     [Fact]
@@ -282,6 +344,67 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         AssertScriptOrder(script, "check_no_symlink_prefix \"$stamp\"", "if [ -x \"$exe\" ] && [ -f \"$stamp\" ]");
         AssertScriptOrder(script, "check_no_symlink_prefix \"$stage\"", "rm -rf -- \"$stage\"");
         AssertScriptOrder(script, "check_no_symlink_prefix \"$old\"", "rm -rf -- \"$old\"");
+        Assert.Contains(asset.BuildProvenance.Digest, script, StringComparison.Ordinal);
+        Assert.Contains("$(cat -- \"$stamp\")", script, StringComparison.Ordinal);
+        AssertScriptOrder(script, "$(cat -- \"$stamp\")", "stage=$target.staging.$$");
+        Assert.DoesNotContain("[ -x \"$exe\" ] && [ -f \"$stamp\" ]; then", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void ResolverRequiresExactPackagedBuildProvenanceInInstalledStamp()
+    {
+        using var package = ManagedWslPackageFixture.Create("normalizedProvenance", null);
+        var asset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            package.ManifestPath,
+            package.ArchivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+        var output = $"__OCA_STAMP_PRESENT__\n{asset.StampJson}\n__OCA_SHA256__\n{package.ExecutableSha256}";
+
+        var accepted = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+            asset.Asset, "Ubuntu", "/cache/opencode", "/cache/opencode-dev-sidecar.stamp.json", asset.Version, output, asset.IdentityKind, asset.BuildProvenance);
+        Assert.True(accepted.StampSourceMatched);
+
+        var missing = asset.StampJson.Replace(",\"buildProvenance\":" + asset.BuildProvenance.CanonicalJson, string.Empty, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+            asset.Asset,
+            "Ubuntu",
+            "/cache/opencode",
+            "/cache/opencode-dev-sidecar.stamp.json",
+            asset.Version,
+            $"__OCA_STAMP_PRESENT__\n{missing}\n__OCA_SHA256__\n{package.ExecutableSha256}",
+            asset.IdentityKind,
+            asset.BuildProvenance));
+
+        using var otherPackage = ManagedWslPackageFixture.Create();
+        var otherAsset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            otherPackage.ManifestPath,
+            otherPackage.ArchivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+        Assert.Throws<InvalidOperationException>(() => OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+            asset.Asset, "Ubuntu", "/cache/opencode", "/cache/opencode-dev-sidecar.stamp.json", asset.Version, output, asset.IdentityKind, otherAsset.BuildProvenance));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void InstallCacheIdentityChangesWhenOnlyBuildProvenanceChanges()
+    {
+        using var package = ManagedWslPackageFixture.Create();
+        using var normalizedTemplate = ManagedWslPackageFixture.Create("normalizedProvenance", null);
+        var explicitAsset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            package.ManifestPath, package.ArchivePath, OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+
+        var manifest = JsonNode.Parse(File.ReadAllText(package.ManifestPath))!.AsObject();
+        var normalizedManifest = JsonNode.Parse(File.ReadAllText(normalizedTemplate.ManifestPath))!.AsObject();
+        manifest["buildProvenance"] = normalizedManifest["buildProvenance"]!.DeepClone();
+        File.WriteAllText(package.ManifestPath, manifest.ToJsonString());
+        var normalizedAsset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            package.ManifestPath, package.ArchivePath, OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+
+        Assert.Equal(explicitAsset.ArchiveSha256, normalizedAsset.ArchiveSha256);
+        Assert.NotEqual(explicitAsset.BuildProvenance.Digest, normalizedAsset.BuildProvenance.Digest);
+        Assert.Contains(explicitAsset.BuildProvenance.Digest, OpenCodeManagedWslSidecarProvisioner.CreateInstallScript(explicitAsset), StringComparison.Ordinal);
+        Assert.Contains(normalizedAsset.BuildProvenance.Digest, OpenCodeManagedWslSidecarProvisioner.CreateInstallScript(normalizedAsset), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -324,6 +447,36 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         Assert.True(firstIndex >= 0, $"Script did not contain '{first}'.");
         Assert.True(secondIndex >= 0, $"Script did not contain '{second}'.");
         Assert.True(firstIndex < secondIndex, $"Script should contain '{first}' before '{second}'.");
+    }
+
+    private sealed class DistroGrammarRunner(string distro) : IOpenCodeManagedWslCommandRunner
+    {
+        public int HostInvocationCount { get; private set; }
+
+        public int DistroInvocationCount { get; private set; }
+
+        public Task<OpenCodeManagedWslCommandResult> RunHostAsync(
+            IReadOnlyList<string> arguments,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            HostInvocationCount++;
+            return Task.FromResult(new OpenCodeManagedWslCommandResult(
+                0,
+                $"  NAME            STATE           VERSION\n* {distro}    Running         2",
+                string.Empty));
+        }
+
+        public Task<OpenCodeManagedWslCommandResult> RunDistroAsync(
+            string requestedDistro,
+            IReadOnlyList<string> command,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            DistroInvocationCount++;
+            Assert.Equal(distro, requestedDistro);
+            return Task.FromResult(new OpenCodeManagedWslCommandResult(0, "__OCA_UBUNTU_OK__\n__OCA_NON_ROOT_OK__", string.Empty));
+        }
     }
 
     private sealed class RecordingWslRunner(ManagedWslPackageFixture? package, string? wslPathOutput = null) : IOpenCodeManagedWslCommandRunner
@@ -523,7 +676,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
             var manifest = new Dictionary<string, object?>
             {
-                ["schemaVersion"] = 1,
+                ["schemaVersion"] = mutation == "legacySchema" ? 1 : 2,
                 ["identity"] = new Dictionary<string, object?>
                 {
                     ["version"] = mutation == "version" ? value : OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
@@ -542,11 +695,25 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                     ["sha256"] = mutation == "executableSha256" ? value : executableSha256,
                 },
             };
+            if (mutation != "missingProvenance")
+            {
+                manifest["buildProvenance"] = mutation switch
+                {
+                    "unknownProvenance" => new Dictionary<string, object?> { ["kind"] = "unknown" },
+                    "malformedNormalizedProvenance" => new Dictionary<string, object?>
+                    {
+                        ["kind"] = "normalized-selected-source",
+                        ["sidecarIdentityHash"] = "not-a-hash",
+                    },
+                    "normalizedProvenance" => CreateNormalizedProvenance(),
+                    _ => new Dictionary<string, object?> { ["kind"] = "explicit-prebuilt" },
+                };
+            }
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest));
 
             var stampJson = JsonSerializer.Serialize(new Dictionary<string, object?>
             {
-                ["schemaVersion"] = 1,
+                ["schemaVersion"] = 2,
                 ["identity"] = new Dictionary<string, object?>
                 {
                     ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
@@ -558,9 +725,46 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 {
                     ["executableSha256"] = executableSha256,
                 },
+                ["buildProvenance"] = manifest.TryGetValue("buildProvenance", out var buildProvenance)
+                    ? buildProvenance
+                    : new Dictionary<string, object?> { ["kind"] = "explicit-prebuilt" },
             });
             return new ManagedWslPackageFixture(root, archivePath, manifestPath, executableSha256, archiveSha256, stampJson);
         }
+
+        private static Dictionary<string, object?> CreateNormalizedProvenance() => new()
+        {
+            ["kind"] = "normalized-selected-source",
+            ["sidecarIdentityHash"] = new string('a', 64),
+            ["normalization"] = new Dictionary<string, object?>
+            {
+                ["schemaVersion"] = 1,
+                ["sourceLockSha256"] = new string('b', 64),
+                ["planFingerprint"] = new string('c', 64),
+                ["pins"] = new[]
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["workspacePath"] = "packages/opencode",
+                        ["workspaceName"] = "opencode",
+                        ["dependencyGroup"] = "dependencies",
+                        ["dependencyKey"] = "example",
+                        ["selectedPackageKey"] = "opencode/example",
+                        ["sourceRequest"] = "github:owner/repo#main",
+                        ["lockSelectedRequest"] = "github:owner/repo#abcdef0",
+                    },
+                },
+                ["sourceManifests"] = new[]
+                {
+                    new Dictionary<string, object?> { ["relativePath"] = "package.json", ["sourceSha256"] = new string('d', 64) },
+                },
+                ["changedFiles"] = new[]
+                {
+                    new Dictionary<string, object?> { ["relativePath"] = "package.json", ["sourceSha256"] = new string('d', 64), ["normalizedSha256"] = new string('e', 64) },
+                },
+                ["normalizerSourceSha256"] = new string('f', 64),
+            },
+        };
 
         private static void WriteRegularEntry(TarWriter writer, string name, byte[] bytes)
         {

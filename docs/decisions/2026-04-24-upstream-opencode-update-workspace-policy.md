@@ -14,7 +14,7 @@ Agents must not use the protected root checkout's `upstream/opencode` directory,
 
 If the upstream update only advances the submodule pointer to an existing upstream commit or release, no upstream source commit is needed, but the pointer advance still must be committed in this repo's task branch with the rationale and validation notes.
 
-If the upstream update edits OpenCode source, the upstream submodule commit must be made first inside the task worktree's `upstream/opencode` checkout. The parent OpenCodeAvalonia task-branch commit must then record the new gitlink and document the upstream commit hash, branch/base, reason for the change, and validation performed.
+If the upstream update edits OpenCode source, first create the local upstream submodule commit inside the task worktree's `upstream/opencode` checkout, then publish that exact commit through the task-scoped `PublishCurrent` route for fetchability, and only then create the parent OpenCodeAvalonia task-branch commit recording the new gitlink. The parent record must document the upstream commit hash, branch/base, reason for the change, and validation performed.
 
 For upstream source edits, `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` is the locked publication process. It gives agents standing authorization to push a safe, task-scoped `avalonia/...` branch from the task worktree's `upstream/opencode` checkout to `Simoyd/opencode` solely so the parent gitlink is fetchable. This authorization is part of the normal upstream update workflow; agents should not avoid OpenCode source work or stop for extra permission merely because the required change lives in the submodule.
 
@@ -34,8 +34,8 @@ The supported OpenCodeAvalonia runtime launches a custom fork sidecar artifact r
 - Initialize or update `upstream/opencode` only inside the assigned task worktree when upstream inspection or edits are needed.
 - Do not edit, branch, merge, resolve, or commit upstream changes from the protected root checkout's submodule or another agent's upstream checkout.
 - For an upstream pointer-only update, commit the changed `upstream/opencode` gitlink in this repo's task branch with a plan/docs note explaining the target commit or release.
-- For an upstream source edit, commit the upstream OpenCode change inside the task worktree's submodule checkout first, then commit the parent repo gitlink plus docs/plan updates on this repo's task branch.
-- For an upstream source edit, push the upstream submodule task branch to `Simoyd/opencode` under `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` before claiming the parent gitlink is safely handoff-ready.
+- For an upstream source edit, commit the upstream OpenCode change inside the task worktree's submodule checkout first, publish that exact commit through `scripts/agent-opencode-submodule.ps1 -Action PublishCurrent`, then commit the parent repo gitlink plus docs/plan updates on this repo's task branch.
+- The generic upstream `/commit` command creates a local commit only. It must not replace the explicit task-scoped `PublishCurrent` publication step or push by itself.
 - For an upstream source edit consumed by `OpenCodeAvalonia.Runtime`, record the source-vs-artifact matrix required by the upstream runtime artifact intake gate.
 - Before marking such work complete, prove the supported sidecar artifact includes the upstream change, or document and implement capability-gated/fail-closed behavior for sidecars that do not include it.
 - When the user asks to upgrade upstream to a release, rebase or port fork changes onto that release line before claiming the upgrade is complete. Do not separately bump the supported custom sidecar to a newer release while leaving the source gitlink on an older fork lineage unless no product code depends on the older-lineage fork changes.

@@ -493,13 +493,20 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        var reference = requestedReference;
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("reference", out var referenceElement) && referenceElement.ValueKind == JsonValueKind.Object)
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("reference", out var referenceElement)
+            || referenceElement.ValueKind != JsonValueKind.Object)
         {
-            reference = new OpenCodeCompactionRangeReference(
-                GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? requestedReference.MarkerId,
-                GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tail_start_id") ?? requestedReference.TailStartMessageId,
-                GetOptionalString(referenceElement, "messageID") ?? requestedReference.SourceMessageId);
+            throw new InvalidOperationException("OpenCode compacted transcript range recall did not echo the requested compaction row reference.");
+        }
+
+        var reference = new OpenCodeCompactionRangeReference(
+            GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? string.Empty,
+            GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tailStartId") ?? GetOptionalString(referenceElement, "tail_start_id"),
+            GetOptionalString(referenceElement, "messageID") ?? GetOptionalString(referenceElement, "messageId") ?? GetOptionalString(referenceElement, "sourceMessageID") ?? GetOptionalString(referenceElement, "sourceMessageId"));
+        if (!IsMatchingCompactionRecallReference(requestedReference, reference))
+        {
+            throw new InvalidOperationException("OpenCode compacted transcript range recall returned a different compaction row reference.");
         }
 
         return new OpenCodeCompactedTranscriptRange(
@@ -507,6 +514,20 @@ public sealed partial class OpenCodeRuntimeSession
             parsedMessages.ToReadOnly(),
             !root.TryGetProperty("complete", out var complete) || complete.ValueKind != JsonValueKind.False,
             root.ValueKind == JsonValueKind.Object ? GetOptionalString(root, "notice") : null);
+    }
+
+    private static bool IsMatchingCompactionRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
+    {
+        return !string.IsNullOrWhiteSpace(actual.MarkerId)
+               && string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
+               && RequiredEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
+               && RequiredEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
+    }
+
+    private static bool RequiredEchoMatches(string? expected, string? actual)
+    {
+        return string.IsNullOrWhiteSpace(expected)
+               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
     }
 
     private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(
@@ -854,9 +875,14 @@ public sealed partial class OpenCodeRuntimeSession
                 };
                 return true;
             case "reasoning":
+                var reasoningStartedAt = ParseReasoningTime(part, "start");
                 messagePart = new OpenCodeReasoningMessagePart(
                     GetOptionalString(part, "text") ?? string.Empty,
-                    ParseTextFormat(part, OpenCodeTextFormat.PlainText));
+                    ParseTextFormat(part, OpenCodeTextFormat.PlainText))
+                {
+                    StartedAt = reasoningStartedAt,
+                    CompletedAt = reasoningStartedAt is null ? null : ParseReasoningTime(part, "end"),
+                };
                 return true;
             case "compaction":
                 messagePart = new OpenCodeCompactionMessagePart(
@@ -922,6 +948,28 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return defaultFormat;
+    }
+
+    private static DateTimeOffset? ParseReasoningTime(JsonElement part, string propertyName)
+    {
+        if (!part.TryGetProperty("time", out var time)
+            || time.ValueKind != JsonValueKind.Object
+            || !time.TryGetProperty(propertyName, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out var unixMilliseconds)
+            || unixMilliseconds < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyDictionary<string, string> ParseTextPartMetadata(JsonElement part)

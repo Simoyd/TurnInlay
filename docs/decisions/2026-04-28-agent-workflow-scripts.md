@@ -19,8 +19,8 @@ The scripts are helper tooling for the existing policy. They do not expand permi
 | `scripts/agent-start-task-worktree.ps1` | Create a task branch and task worktree under the exact configured worktree parent from fetched `origin/dev`. |
 | `scripts/agent-commit-task.ps1` | Commit staged or explicitly selected task-worktree changes with branch/root/secret-name/conflict guards. |
 | `scripts/agent-opencode-submodule.ps1` | Initialize `upstream/opencode`, prepare `avalonia/...` upstream branches, publish submodule commits for gitlink fetchability, and verify parent gitlink reachability. |
-| `scripts/agent-merge-to-dev.ps1` | Run the authorized merge-to-`origin/dev` closeout: integrate current `origin/dev`, validate, verify changed gitlinks, fast-forward push `HEAD:dev`, root-sync when safe, and clean up the completed task worktree. |
-| `scripts/agent-merge-to-dev-fastpath.ps1` | Run a strict prepared-branch closeout only when the task branch is already clean, already contains current `origin/dev`, and prior validation evidence is supplied. It does not auto-integrate or run validation. |
+| `scripts/agent-merge-to-dev.ps1` | Run the authorized merge-to-`origin/dev` closeout: classify both ancestry directions, no-op publication for equal/already-contained tips, validate and fast-forward push task-ahead tips, stop on divergence, root-sync when safe, and clean up the completed task worktree. |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Run a strict prepared-branch closeout with prior validation evidence: no-op publication for equal/already-contained tips, fast-forward push task-ahead tips, and stop on divergence. It does not auto-integrate or run validation. |
 | `scripts/agent-recover-merge-closeout.ps1` | Retry root-sync, task-worktree cleanup, pruning, and local branch deletion after a successful remote push when closeout was blocked or interrupted. |
 | `scripts/agent-workflow-common.ps1` | Shared guard functions. It is dot-sourced by the entrypoint scripts, not normally run directly. |
 
@@ -35,7 +35,8 @@ The scripts are helper tooling for the existing policy. They do not expand permi
 - For upstream runtime-consuming source changes, `agent-opencode-submodule.ps1 -Action PublishCurrent` proves source commit fetchability only; sidecar artifact proof or capability-gated fail-closed behavior is still required.
 - `PublishCurrent` must publish the currently checked-out `avalonia/...` submodule branch without resetting it to the parent gitlink.
 - `agent-merge-to-dev.ps1 -SkipValidation` requires explicit prior validation evidence, and changed-gitlink merges require an explicit sidecar proof posture.
-- `agent-merge-to-dev-fastpath.ps1` requires explicit `-TaskWorktree`, requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, classifies ignored/untracked cleanup artifacts, blocks before push when executed from inside the task worktree it will delete, and is only for already-prepared task branches. If preflight shows its ancestry, script-location, cleanup-artifact, or expected-commit guards would fail, do not run it; reintegrate/revalidate or review artifacts before using fast path from the protected-root script copy, or use the documented native closeout sequence.
+- Both merge helpers classify equal, task-contained, task-ahead, and divergent histories. Equal/task-contained closeout skips publication-only gates and push; task-ahead closeout keeps validation, gitlink, sidecar, and non-force push gates; divergence stops for intent review and integration inside the task worktree.
+- `agent-merge-to-dev-fastpath.ps1` requires explicit `-TaskWorktree`, requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture on task-ahead publication, classifies ignored/untracked cleanup artifacts, and blocks before cleanup when executed from inside the task worktree it will delete.
 
 ## Why Guard Scripts Still Exist
 

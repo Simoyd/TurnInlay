@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation, independent re-review, and final automated validation complete; local task-branch commit is the remaining handoff action
-- Last updated: 2026-07-10
-- Current confidence: high; independent lifecycle and Avalonia/build reviews accepted the repaired implementation, and the final validation lane passed the full required automated matrix
-- Next action: commit the classified task files locally on `ai/approval-workspace-dot-plan`; do not push
+- Phase: protected-root `dev` merged and conflicts resolved; post-merge validation and merge commit remain
+- Last updated: 2026-07-13
+- Current confidence: high in the unread implementation; post-merge validation is pending against the integrated root tree
+- Next action: run the required focused/risk/fast validation, reconcile this ledger, and commit the merge locally on `ai/approval-workspace-dot-plan`; do not push
 
 ## Goal
 
@@ -234,9 +234,9 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 
 ## Implementation Handoff
 
-- Implementation used the already assigned exclusive worktree and retained the existing task branch without fetching, rebasing, creating another worktree, or touching the protected root.
+- Implementation used the already assigned exclusive worktree and retained the existing task branch without rebasing, creating another worktree, or touching the protected root.
 - Runtime routing, passive pending status, generic monitor interaction, and SampleHost unread aggregation were not broadened.
-- The coordinator-requested handoff lane accepted the independent review/validation evidence and owns final classification, staging, and the local commit; it must not push.
+- The initial implementation was committed locally as `6a034d61043849ecb91ee302db1c53424034a47e`. On 2026-07-13 the build agent merged the exact clean protected-root `dev`/`origin/dev` tip `1702db0bb14471892a6a9097f093745c733e46d2` with `--no-ff --no-commit`; post-merge validation and the local merge commit remain, and the branch must not be pushed.
 
 ## Implementation Evidence
 
@@ -245,7 +245,7 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 - Completed-turn detection and composer dwell remain on their existing path. A completion first observed from a `Transcript` change while actionable pending state remains is retained as latent unread and appears after that pending identity resolves. A completion already observed before pending appears is suppressed and cannot resurrect after pending acknowledgement/resolution; initial/restored and acknowledged completion baselines remain suppressed.
 - Zellij SampleHost production aggregation remains unchanged. A built-in-session-factory regression proves a controlled child approval raised while its owner workspace is unmounted sets control/pane/workspace unread, creates exactly one owner-workspace dot/help state, and clears through the child approval UI.
 - Existing dot chrome is unchanged. The aggregate regression now verifies the same six-pixel `#7AA2F7` non-focusable/non-hit-testable dot, owner help/tooltip, narrow width, and top/left workspace-header placements.
-- The safe Avalonia diagnostics configuration is applied to both executable samples: private Debug-only `AvaloniaUI.DiagnosticsSupport` 2.2.3 and exactly one DEBUG-only `AttachDeveloperTools()` after XAML load. Distinct test-reference projects under `tests/` import narrow sample-owned common props and explicitly link the original C#/AXAML without DevTools or sidecar staging. Their separate directories naturally isolate restore/intermediate/output state while leaving one csproj in each sample directory for canonical directory-form commands. `.WithDeveloperTools()` is absent because 2.2.3 implements it as an alternative attachment wrapper; combining both deterministically throws and unguarded use attaches in Release. No legacy package/using/API remains, and the external global tool 2.2.3 was verified without an out-of-worktree install.
+- The original task candidate used a private Debug-only package plus one `AttachDeveloperTools()` route and isolated TestReference projects. Root `dev` later established the current repository authority in `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md`: each executable sample uses exactly one DEBUG-only `.WithDeveloperTools()` builder route, with no `AttachDeveloperTools()` call. Merge conflict resolution retained that newer authority and removed the superseded task-only decision, TestReference projects, common props, restore-path changes, and test-reference routing. No unread behavior depends on the removed diagnostics plumbing.
 
 ## Independent Review Repair Evidence
 
@@ -254,21 +254,35 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 - Completed turns that arrive via `Transcript` while approval or question remains pending are retained independently and become the unread identity after pending resolution; both approval and question cases are covered.
 - Completion-first ordering no longer inherits that latent behavior: when an already-observed unread completion is superseded by a newly actionable pending identity, pending acknowledgement/resolution cannot resurrect the completion.
 - `docs/architecture/current-state.md` now distinguishes fail-closed generic monitor behavior from the opted-in controlled-child direct-approval unread exception.
-- The prior no-DevTools decision is superseded only for the two executable samples by `docs/decisions/2026-07-10-debug-only-sample-avalonia-devtools-support.md`; all other projects retain the prohibition.
-- Both direct sample diagnostics package references remain Debug-only and `PrivateAssets="all"`. DebugHost.Tests and ZellijSampleHost.Tests reference relocated linked-source `tests/OpenCodeAvalonia.<Host>.TestReference` projects with permanent diagnostics/sidecar omission and natural directory isolation. Direct sample restore extensions use an early effective configuration that falls back to `Debug` before `Configuration` is defaulted, preventing `obj//`; explicit Release maps to `obj/Release/`.
+- The prior no-DevTools decision is superseded by root's `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md`; the merged tree follows that decision rather than the task's superseded alternative.
+- Host tests again reference the root-authoritative executable sample projects directly with sidecar provisioning disabled. The task-only TestReference project identities and configuration-specific restore-path extensions are absent from the merged candidate.
 
-## Final Independent Review And Validation Evidence
+## Pre-Merge Independent Review And Validation Evidence
 
 - The final lifecycle review accepted routed-parent pending behavior, opted-in monitor-child direct approval, exact typed identities, simultaneous approval/question handling, stale-question dismiss, late reclassification, pending-first latent completion, completion-first non-resurrection, timer/reset/detach behavior, and completed-turn behavior.
-- The final Avalonia/build reviews accepted exactly one DEBUG attachment per executable sample, Release omission, relocated TestReference identities, shared sample props, the early default-Debug restore path, canonical directory-form commands, solution/test routing, accessibility/UI precedent, and the corrected durable wording.
+- The pre-merge Avalonia/build reviews accepted the task candidate's then-current diagnostics/TestReference design, accessibility precedent, and durable wording. Root's later diagnostics decision superseded that build-plumbing portion during merge; the unread lifecycle and accessibility findings remain applicable.
 - Independent final validation lane `session-id-0304` passed configuration evaluation; 13 listed builds with 0 warnings/errors; Controls unread 21/21; stale-question dismiss/related 3/3; SampleHost workspace-dot/monitor-child 5/5; `Risk=ControlRichSurface` 37/37; and `Speed!=Slow` 1,524/1,524 (Core 16, Runtime 613, Controls 479, DebugHost 84, ZellijSampleHost 319, LSP Broker 13).
-- The same lane passed final DevTools/TestReference package, runtime-flag, attachment, DLL presence/absence, byte-match, one-csproj-per-sample-directory, solution-path, diff/whitespace, unresolved-path, conflict-marker, and stale-wording classifications.
+- The same lane passed the pre-merge candidate's DevTools/TestReference and source-integrity classifications. Those diagnostics/TestReference results are historical after root-authoritative conflict resolution and do not substitute for post-merge validation.
 - Manual desktop visual validation was not run. Runtime sidecar slow tests were not run by scope. No bypass was used, and no blocker remains for the automated implementation handoff.
+
+## Merge Reconciliation
+
+- Merge source: exact clean protected-root `dev` and `origin/dev` tip `1702db0bb14471892a6a9097f093745c733e46d2`.
+- Merge destination before integration: clean `ai/approval-workspace-dot-plan` tip `6a034d61043849ecb91ee302db1c53424034a47e`.
+- Text conflicts were limited to current-state/decision routing and the two sample project files. Root's newer DevTools decision and project structure won; task unread behavior, tests, control contract, current-state semantics, and SampleHost reclassification fix were retained.
+- Root's published `upstream/opencode` gitlink `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` is the merged parent gitlink.
+- Pre-commit focused validation passed: Controls unread 21/21, stale-question/related 3/3, and SampleHost workspace-dot/monitor-child 5/5.
+- Two pre-commit `Risk=ControlRichSurface` helper attempts failed before tests because SidecarEnsure compares the checked-out submodule with committed `HEAD:upstream/opencode`; during an uncommitted merge `HEAD` still records the old task gitlink while the merge index and checkout correctly hold `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`.
+- The pre-commit fast suite reached all projects but failed 12 Runtime identity/provenance tests for that same committed-HEAD mismatch; 2,024 tests passed and four Windows-only tests skipped. A committed merge is required before honest sidecar/risk and full-fast reruns.
+- Post-merge validation against the committed merge: pending.
 
 ## Implementation Validation Ledger
 
 | Check | Status | Notes |
 | --- | --- | --- |
+| Post-merge focused unread/question/SampleHost subsets | passed | Controls unread 21/21; stale rendered question and related submit/dismiss 3/3; SampleHost workspace-dot/monitor-child 5/5. |
+| Pre-commit `Risk=ControlRichSurface` helper attempts | failed before tests | Both attempts reached SidecarEnsure and failed because committed `HEAD` still exposed the pre-merge gitlink while the merge index/checkout already held root's `7a57a52f...` gitlink. This is an uncommitted-merge provenance limitation, not a product assertion; rerun after the merge commit. |
+| Pre-commit canonical fast suite | failed on the same merge-provenance limitation | Runtime had 12 identity/provenance failures, 1,083 passes, and four Windows-only skips; Core 18/18, Controls 502/502, DebugHost 84/84, Zellij SampleHost 324/324, and LSP Broker 13/13 passed. Rerun the full command after the merge commit. |
 | Repair edit-loop initial runs | failed, then corrected | A mistakenly parallel Controls/SampleHost invocation hit a shared Controls PDB lock; the first late-reclassification fixtures also used a mismatched child session id and then a transient-removal path that intentionally does not downgrade. Validation was rerun serially with exact child identity and explicit terminal/restarted task facts. |
 | New Controls regressions before product change | passed | The initial six-test focused run failed five routed/monitor/multi-identity cases and passed only stale detach/reset, proving the planned gaps before product edits. |
 | Controls unread subset after correction | passed | Final `FullyQualifiedName~UnreadOperatorInput` rerun: 18/18, including duplicate parent/child per-control acknowledgement. |
@@ -358,4 +372,8 @@ The following checks describe the original planning-only turn before implementat
 - [x] 2026-07-10: Independent lifecycle and Avalonia/build re-reviews accepted the repaired behavior, build isolation, accessibility precedent, and final documentation wording.
 - [x] 2026-07-10: Final independent validation lane `session-id-0304` passed 13 builds, focused regressions, `Risk=ControlRichSurface` 37/37, `Speed!=Slow` 1,524/1,524, artifact classification, and source-integrity scans.
 - [x] 2026-07-10: Reconciled final status/review/validation/manual ledgers and passed the plan-only whitespace, conflict, secret-signature, unresolved-path, and stale-status checks without rerunning product tests against unchanged implementation files.
-- [ ] Handoff lane: stage only the classified task files and create one local task-branch commit; do not push.
+- [x] 2026-07-10: Staged the classified task files and created local implementation commit `6a034d61043849ecb91ee302db1c53424034a47e`; not pushed.
+- [x] 2026-07-13: Merged exact root `dev` tip `1702db0bb14471892a6a9097f093745c733e46d2` with `--no-ff --no-commit` and resolved conflicts in the assigned task worktree.
+- [x] 2026-07-13: Reconciled diagnostics conflicts to root's single DEBUG-only `.WithDeveloperTools()` authority and removed the superseded task TestReference/`AttachDeveloperTools()` path.
+- [ ] 2026-07-13: Run post-merge focused, risk-targeted, fast-suite, and source-integrity validation.
+- [ ] 2026-07-13: Create the local merge commit; do not push.
