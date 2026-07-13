@@ -1,7 +1,7 @@
 # Automatic Submodule Worktree Cleanup Plan
 
 Date: 2026-07-12
-Status: Implemented and integrated with current `origin/dev`; authorized push pending
+Status: Implemented, validated, and integrated to `origin/dev`; Windows lifecycle execution remains blocked
 
 ## Goal
 
@@ -48,3 +48,9 @@ Manual blocker/bypass ledger: 1 open platform-proof item; no bypass accepted for
 The first targeted pass found that stale locked registration could still reach success-shaped branches, postcondition inspection exceptions could still bypass root verification, final blockers omitted original removal evidence, and the full helper referenced a removed branch parameter under strict mode. The final repair centralizes non-throwing removal/postcondition outcomes and one finalizer that always verifies root state before either success or a complete blocker. Second targeted review of `69c2406260fb0cc799e51abb7401cbab23235b4c` marked all findings resolved and found no new P0/P1.
 
 Current `origin/dev` integration changed product/runtime/control surfaces and two overlapping workflow documentation files, but not the reviewed cleanup scripts or lifecycle harness. The documentation merge was conflict-free and retained the reviewed cleanup rules. Parser, diff, and full fast-suite validation were rerun on the integrated tree; the prior cleanup source review remains applicable.
+
+## Integration Closeout
+
+- The user explicitly authorized push after the reviewed local handoff.
+- Current `origin/dev` was merged without conflicts, the integrated candidate was revalidated, and the task history was fast-forward pushed to `origin/dev`.
+- The final plan receipt is part of the same authorized fast-forward closeout. Guarded protected-root sync and task-worktree cleanup are operational closeout steps whose exact result is reported in the final response; they do not change this implementation candidate.
