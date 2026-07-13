@@ -590,7 +590,7 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - [x] Update durable comparison/provider semantics.
 - [x] Run focused L/K/J preservation proof, build, fast, matching risks, all-slow, and selected artifact.
 - [x] Complete snapshot applicability and final hygiene/outgoing review.
-- [ ] Commit product/tests/docs and final ledger; freeze clean without push/merge/rebase/cleanup.
+- [x] Commit product/tests/docs (`93ffd89d62905a01f24976e03eba6e86a7949b45`, product tree `e1f6fc209948e2c826938ee89d541ba4b26c85eb`); commit this docs-only final ledger next, then freeze clean without push/merge/rebase/cleanup.
 
 ### L-Wave Manual Blocker And Bypass Ledger
 
@@ -612,3 +612,4 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Manual Windows GUI smoke: not run; operator-owned and no GUI launch was authorized.
 
 - Final L-wave diff/outgoing review: passed. The 9-file repair candidate has 9 modifications, no additions/deletions/renames/mode changes/symlinks/gitlinks, no unresolved conflicts, no secret-shaped content or private artifacts, and no change to `upstream/opencode` (`41d309a55549038fe99669670735ffda34584d79`). Tracked and untracked task state contains only the 9 intended files; ignored validation/build/sidecar outputs remain ephemeral and uncommitted. `origin/dev...HEAD` remains intentionally divergent from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no merge/rebase/push is authorized.
+- Additive L-wave repair commit: passed. Commit `93ffd89d62905a01f24976e03eba6e86a7949b45` has product tree `e1f6fc209948e2c826938ee89d541ba4b26c85eb`; hooks left the worktree clean. This final ledger mutation is docs-only and does not stale product proof.
