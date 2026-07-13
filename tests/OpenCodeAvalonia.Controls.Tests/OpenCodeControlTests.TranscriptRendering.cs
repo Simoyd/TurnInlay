@@ -45,7 +45,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(75);
 
             var textBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).ToArray();
-            var reasoningText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Reasoning trace")).Take(1));
+            var reasoningText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Thought")).Take(1));
             var outputText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Summary")).Take(1));
             var reasoningPoint = reasoningText.TranslatePoint(new Point(0, 0), window);
             var outputPoint = outputText.TranslatePoint(new Point(0, 0), window);
@@ -2134,11 +2134,7 @@ Safe paragraph.
                 Assert.Equal(transcriptPadding, border.Padding);
                 Assert.Equal(bubbleRadius, border.CornerRadius);
             });
-            Assert.All(NamedBorders("ReasoningDetailBubble"), border =>
-            {
-                Assert.Equal(detailPadding, border.Padding);
-                Assert.Equal(detailRadius, border.CornerRadius);
-            });
+            Assert.DoesNotContain(namedBorders, border => border.Name == "ReasoningDetailBubble");
             Assert.All(NamedBorders("ToolDetailBubble"), border =>
             {
                 Assert.Equal(detailPadding, border.Padding);

@@ -23,7 +23,9 @@ From Windows PowerShell against the WSL checkout, use the repo launcher so UNC m
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-Agent mode note: launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. Do not run these commands in read-only investigation mode. Do not run DebugHost, `debug-windows.cmd`, `run-windows.cmd`, or equivalent app/UI launch commands as routine agent validation unless the user explicitly authorizes that exact launch for the current task; UI validation is manual/operator-owned unless explicitly delegated.
+Agent mode note: launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. Do not run these commands in read-only investigation mode. Do not run DebugHost, `debug-windows.cmd`, `run-windows.cmd`, or equivalent app/UI launch commands as routine agent validation unless the user explicitly authorizes that exact launch for the current task; UI validation is manual/operator-owned unless explicitly delegated.
+
+The current DebugHost launcher resolves `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` and verifies its `.checkout-root` identity stamp before build or launch. The checkout-scoped root is required evidence that a task-worktree UI did not load protected-root or another worktree's compiled AXAML.
 
 Optional flags:
 

@@ -117,7 +117,9 @@ function Remove-RecoveryResidualDirectory {
     param(
         [string]$Root,
         [string]$Branch,
-        [string]$CoordinatorRoot
+        [string]$CoordinatorRoot,
+        [string]$WorktreeParent,
+        [string]$ProtectedRoot
     )
 
     if (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$Branch") $CoordinatorRoot)) {
@@ -144,10 +146,26 @@ function Remove-RecoveryResidualDirectory {
     $artifactSummary = Assert-WorkflowResidualDirectoryArtifactsSafe $Root "recovery-residual-artifacts"
     Write-WorkflowStep "Residual cleanup artifact classification: $artifactSummary"
 
-    $normalizedTaskRoot = (ConvertTo-FullPath $Root).Replace('/', '\')
-    Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", "\\?\$normalizedTaskRoot") $CoordinatorRoot "recovery-residual-remove" "Unable to remove residual completed task directory with Windows long-path-safe fallback." | Out-Null
-    Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-    return "residual non-Git task directory removed; pruned metadata"
+    $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $Root $WorktreeParent $ProtectedRoot "recovery-residual-path-identity"
+    if ($null -ne $resolvedCleanupTarget) {
+        Stop-Workflow "recovery-raw-delete-disabled" "Residual task directory passed path checks, but agent-run raw recursive deletion is disabled because the later path-based operation cannot be bound to the same validated filesystem object." @{
+            taskWorktree = $Root
+            resolvedTarget = $resolvedCleanupTarget
+            next = "Use an explicitly reviewed operator-owned cleanup route, then rerun recovery to prune metadata and delete the contained branch."
+        }
+    }
+    $absentResult = [pscustomobject]@{
+        ExitCode = 0
+        Output = "residual task directory already absent"
+        Command = "git worktree prune"
+        WorkingDirectory = $CoordinatorRoot
+    }
+    $absence = Get-WorkflowWorktreeRemovalOutcome $absentResult $Root $CoordinatorRoot $false
+    $rootVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $absence $Root $ProtectedRoot $WorktreeParent "recovery-residual-postcondition"
+    return [pscustomobject]@{
+        Cleanup = "residual task directory already absent; pruned metadata"
+        RootVerification = $rootVerification
+    }
 }
 
 function Remove-RecoveryWorktree {
@@ -161,14 +179,24 @@ function Remove-RecoveryWorktree {
 
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
         Write-WorkflowStep "Task worktree path is already absent; pruning metadata only."
-        Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-        return "already absent; pruned metadata"
+        $absentResult = [pscustomobject]@{
+            ExitCode = 0
+            Output = "task worktree path already absent"
+            Command = "git worktree prune"
+            WorkingDirectory = $CoordinatorRoot
+        }
+        $absence = Get-WorkflowWorktreeRemovalOutcome $absentResult $Root $CoordinatorRoot $false
+        $rootVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $absence $Root $ProtectedRoot $WorktreeParent "recovery-absent-postcondition"
+        return [pscustomobject]@{
+            Cleanup = "already absent; pruned metadata"
+            RootVerification = $rootVerification
+        }
     }
 
     Assert-RecoveryTaskPathShape $Root $Branch $WorktreeParent $ProtectedRoot
     if (-not (Test-WorkflowGitSuccess @("rev-parse", "--show-toplevel") $Root)) {
         Write-WorkflowStep "Task worktree path exists but is no longer a Git repo; treating it as residual completed-task cleanup."
-        return Remove-RecoveryResidualDirectory $Root $Branch $CoordinatorRoot
+        return Remove-RecoveryResidualDirectory $Root $Branch $CoordinatorRoot $WorktreeParent $ProtectedRoot
     }
 
     $taskGitRoot = Get-WorkflowRepoRoot $Root
@@ -207,7 +235,8 @@ function Remove-RecoveryWorktree {
     Write-WorkflowStep "Recovery cleanup artifact classification: $artifactSummary"
 
     $submoduleRoot = Get-WorkflowSubmodulePath $Root
-    if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
+    $hadInitializedSubmodule = Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")
+    if ($hadInitializedSubmodule) {
         $submoduleTracked = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "recovery-submodule-status" "Unable to inspect upstream/opencode tracked status before cleanup."
         if (-not [string]::IsNullOrWhiteSpace($submoduleTracked)) {
             Stop-Workflow "recovery-submodule-status" "upstream/opencode has tracked source changes; refusing cleanup." @{
@@ -219,23 +248,14 @@ function Remove-RecoveryWorktree {
         Invoke-WorkflowGit @("-C", $Root, "submodule", "deinit", "-f", "--", "upstream/opencode") $CoordinatorRoot "recovery-submodule-deinit" "Unable to deinitialize upstream/opencode in the task worktree." | Out-Null
     }
 
-    $git = Resolve-WorkflowGit
-    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $Root)) $CoordinatorRoot -StayInWorkingDirectory
-    if ($removeResult.ExitCode -ne 0) {
-        if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-            $normalizedTaskRoot = (ConvertTo-FullPath $Root).Replace('/', '\')
-            Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", "\\?\$normalizedTaskRoot") $CoordinatorRoot "recovery-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." | Out-Null
-        }
-        else {
-            Stop-Workflow "recovery-worktree-remove" "Normal worktree removal failed and no platform fallback is available." @{
-                command = $removeResult.Command
-                output = $removeResult.Output
-            }
-        }
-    }
+    $removal = Remove-WorkflowTaskWorktree $Root $CoordinatorRoot $hadInitializedSubmodule
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $Root $ProtectedRoot $WorktreeParent "recovery-worktree-remove"
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-    return "removed; pruned metadata"
+    return [pscustomobject]@{
+        Cleanup = $(if ($removal.UsedForce) { "removed with guarded Git force; pruned metadata" } else { "removed normally; pruned metadata" })
+        RootVerification = $rootCleanupVerification
+    }
 }
 
 Assert-WorkflowBranchName $TaskBranch "ai/"
@@ -253,7 +273,9 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
 }
 
 $rootSync = Sync-RecoveryRoot $ProtectedRoot
-$cleanup = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot
+$cleanupResult = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot
+$cleanup = $cleanupResult.Cleanup
+$rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$TaskBranch") $ProtectedRoot) {
     if (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $TaskBranch, "origin/dev") $ProtectedRoot) {
         Invoke-WorkflowGit @("branch", "-d", $TaskBranch) $ProtectedRoot "recovery-branch-delete" "Unable to delete local task branch after recovery cleanup." | Out-Null
@@ -266,5 +288,6 @@ Write-WorkflowSummary @{
     taskBranch = $TaskBranch
     taskWorktree = $taskRoot
     rootSync = $rootSync
+    rootCleanupVerification = $rootCleanupVerification
     cleanup = $cleanup
 }

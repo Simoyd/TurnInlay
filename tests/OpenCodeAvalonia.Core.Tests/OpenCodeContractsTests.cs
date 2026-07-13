@@ -70,6 +70,40 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void ReasoningTimingRoundTripsWithoutChangingPositionalConstruction()
+    {
+        var startedAt = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
+        var completedAt = startedAt.AddMilliseconds(13_700);
+        var part = new OpenCodeReasoningMessagePart("because")
+        {
+            StartedAt = startedAt,
+            CompletedAt = completedAt,
+        };
+
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var json = JsonSerializer.Serialize<OpenCodeMessagePart>(part, options);
+        var restored = Assert.IsType<OpenCodeReasoningMessagePart>(JsonSerializer.Deserialize<OpenCodeMessagePart>(json, options));
+
+        Assert.Equal("because", restored.Text);
+        Assert.Equal(startedAt, restored.StartedAt);
+        Assert.Equal(completedAt, restored.CompletedAt);
+    }
+
+    [Fact]
+    public void TimingFreeReasoningJsonRemainsCompatible()
+    {
+        const string json = """
+        { "type": "reasoning", "text": "legacy", "format": 0 }
+        """;
+
+        var restored = Assert.IsType<OpenCodeReasoningMessagePart>(JsonSerializer.Deserialize<OpenCodeMessagePart>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        Assert.Equal("legacy", restored.Text);
+        Assert.Null(restored.StartedAt);
+        Assert.Null(restored.CompletedAt);
+    }
+
+    [Fact]
     public void SessionChangeKindSupportsMultiLaneFlags()
     {
         var kind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;

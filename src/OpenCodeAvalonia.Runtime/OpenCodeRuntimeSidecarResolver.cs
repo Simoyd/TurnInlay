@@ -12,7 +12,7 @@ internal static class OpenCodeRuntimeSidecarResolver
     private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "45d95016ce5b96c172b43a531d32415015ba94dd";
+    private const string ExpectedForkCommit = "41d309a55549038fe99669670735ffda34584d79";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
@@ -167,6 +167,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         var normalizedDistro = string.Empty;
         var linuxExecutablePath = string.Empty;
         var sourceDescription = string.Empty;
+        OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null;
 
         var overrideExecutablePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH")?.Trim() ?? string.Empty;
         if (overrideExecutablePath.Length > 0)
@@ -196,6 +197,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             normalizedDistro = provisioned.Distro;
             linuxExecutablePath = provisioned.LinuxExecutablePath;
             sourceDescription = provisioned.Description;
+            expectedBuildProvenance = provisioned.BuildProvenance;
         }
 
         var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, commandRunner, stateScope, cancellationToken).ConfigureAwait(false);
@@ -213,7 +215,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             version,
             identityKind,
             commandRunner,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            expectedBuildProvenance).ConfigureAwait(false);
 
         return new OpenCodeResolvedManagedWslSidecar(
             normalizedDistro,
@@ -224,7 +227,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             identityKind,
             SelectedIdentity,
             provenance.StampSourceMatched,
-            provenance.ExecutableHashMatched);
+            provenance.ExecutableHashMatched,
+            expectedBuildProvenance);
     }
 
     private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
@@ -377,7 +381,8 @@ internal static class OpenCodeRuntimeSidecarResolver
         string version,
         OpenCodeRuntimeSidecarIdentityKind identityKind,
         IOpenCodeManagedWslCommandRunner commandRunner,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        OpenCodeManagedWslBuildProvenance? expectedBuildProvenance)
     {
         var stampPath = CombineLinuxPath(GetLinuxDirectoryName(linuxExecutablePath), DevSidecarStampFileName);
         var script = string.Join(
@@ -408,7 +413,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             stampPath,
             version,
             result.Output,
-            identityKind);
+            identityKind,
+            expectedBuildProvenance);
     }
 
     internal static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateManagedWslProvenanceOutput(
@@ -418,7 +424,8 @@ internal static class OpenCodeRuntimeSidecarResolver
         string stampPath,
         string version,
         string commandOutput,
-        OpenCodeRuntimeSidecarIdentityKind identityKind)
+        OpenCodeRuntimeSidecarIdentityKind identityKind,
+        OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null)
     {
         var output = commandOutput.Trim();
         if (string.Equals(output, "__OCA_STAMP_MISSING__", StringComparison.Ordinal))
@@ -451,7 +458,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         }
 
         using var document = JsonDocument.Parse(stampJson);
-        ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version);
+        ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version, expectedBuildProvenance);
         return (StampSourceMatched: true, ExecutableHashMatched: true);
     }
 
@@ -536,7 +543,8 @@ internal static class OpenCodeRuntimeSidecarResolver
         string actualHash,
         OpenCodeRuntimeSidecarAsset asset,
         string stampPath,
-        string version)
+        string version,
+        OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null)
     {
         var identity = root.GetProperty("identity");
         var stampedVersion = GetRequiredString(identity, "devVersion", stampPath);
@@ -553,6 +561,20 @@ internal static class OpenCodeRuntimeSidecarResolver
         {
             throw new InvalidOperationException(
                 $"Rejected custom sidecar because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
+        }
+
+        if (expectedBuildProvenance is not null)
+        {
+            if (!root.TryGetProperty("schemaVersion", out var schemaVersion)
+                || schemaVersion.ValueKind != JsonValueKind.Number
+                || !schemaVersion.TryGetInt32(out var actualSchemaVersion)
+                || actualSchemaVersion != 2
+                || !root.TryGetProperty("buildProvenance", out var actualBuildProvenance)
+                || !string.Equals(JsonSerializer.Serialize(actualBuildProvenance), expectedBuildProvenance.CanonicalJson, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Rejected managed WSL packaged sidecar because provenance stamp '{stampPath}' does not exactly match the validated package build provenance.");
+            }
         }
     }
 
@@ -762,7 +784,8 @@ internal sealed record OpenCodeResolvedManagedWslSidecar(
     OpenCodeRuntimeSidecarIdentityKind IdentityKind,
     OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity,
     bool StampSourceMatched,
-    bool ExecutableHashMatched);
+    bool ExecutableHashMatched,
+    OpenCodeManagedWslBuildProvenance? BuildProvenance);
 
 internal sealed record OpenCodeSelectedRuntimeSidecarIdentity(
     string VersionFamilyPrefix,
