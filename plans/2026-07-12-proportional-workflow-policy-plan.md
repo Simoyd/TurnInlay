@@ -1,7 +1,7 @@
 # Proportional Workflow Policy And Helper Hardening Plan
 
 Date: 2026-07-12
-Status: Active
+Status: Implemented; fixed-drive Windows workflow proof blocked
 
 ## Goal
 
@@ -20,7 +20,7 @@ Implement the user-approved repository workflow updates as one coherent candidat
 
 - Preserve protected-root, explicit parent-push, no-force, secret, publication-reachability, parallel-writer, completion-integrity, manual-evidence, and current-RID sidecar provenance constraints.
 - Do not modify the upstream Effect skill, package-specific upstream `AGENTS.md` files, or root LSP/broker configuration.
-- Treat Windows raw-deletion hardening as P1 defense in depth, per the user-reviewed audit conclusion; do not redesign normal `git worktree remove`.
+- Treat Windows cleanup hardening as P1 defense in depth, per the user-reviewed audit conclusion; preserve normal `git worktree remove` and fail closed instead of using raw recursive deletion.
 - The upstream command edit advances the `upstream/opencode` gitlink. The exact upstream commit must be published through the standing task-scoped `avalonia/...` authorization before the parent commit, and the runtime/SidecarEnsure source pins and affected provenance statements must remain aligned.
 - Parent task-branch publication or merge remains outside this task unless separately authorized.
 
@@ -55,7 +55,7 @@ Read-only comprehensive review task `session-id-0285` inspected committed candid
 3. expand the harness with a pure closeout decision, explicit changed-gitlink posture cases, and real shallow-history fail-closed coverage, and run it under both PowerShell 7 and Windows PowerShell 5.1 in manual CI;
 4. reconcile the README fast-suite sentence, CI release-readiness description, and plan commit ledger.
 
-Targeted re-review of these mechanisms is required after repair; no unrelated P2 expansion is accepted.
+Targeted re-review in the same task/session inspected repair commit `ab8409ab82729b700736c3e8299522b3fd2a5810`: WF-P1-01 through WF-P1-03 were resolved in source, README/release wording was resolved, and the only remaining WF-P1-04 work was this plan-ledger reconciliation. No other P0/P1 defect was found. Fixed-drive Windows harness execution remains the already-recorded proof blocker, not a source defect.
 
 ## Flat Done Ledger
 
@@ -70,11 +70,11 @@ Targeted re-review of these mechanisms is required after repair; no unrelated P2
 | Standardize validation routes | Done | README, CI, merge helper, AGENTS/current-state, test-selection, release, and script docs reconciled. |
 | Make upstream `/commit` commit-only | Done | Upstream commit `41d309a55549038fe99669670735ffda34584d79` published for fetchability on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`; generic command now stops after the local commit. |
 | Align parent gitlink and selected-source pins | Done | Candidate commit `7148253` records gitlink and both pins at published `41d309a55549038fe99669670735ffda34584d79`. |
-| Run static/parser/agreement validation | In progress | PowerShell parser passed 5 files; Windows PowerShell 5.1 pure closeout/explicit-proof-state checks passed; YAML parsed with PyYAML; `actionlint` unavailable; final diff/stale/conflict scans remain. |
+| Run static/parser/agreement validation | Done | PowerShell parser passed 5 files; Windows PowerShell 5.1 pure closeout/explicit-proof-state checks passed; YAML parsed with PyYAML; diff/conflict/stale/agreement scans passed; `actionlint` unavailable and reported blocked. |
 | Run focused helper tests | Blocked | Harness covers closeout decisions, explicit changed-gitlink proof posture, four ancestry states, shallow fail-closed behavior, and Windows path identity; local execution is blocked because WSL has no `pwsh` and Windows PowerShell cannot run fixed-drive/NTFS cases from this checkout. CI now runs it under PowerShell 7 and Windows PowerShell 5.1 on `windows-latest`. |
 | Run required product validation | Done | SidecarEnsure 323 passed/1 Windows skip; forced exact-source build passed after adding existing `$HOME/.bun/bin` to `PATH`; first fast run had one unrelated dispatcher ownership failure, exact rerun passed, final fast passed 1,986/1 skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. |
-| Review final tree, outgoing upstream state, and task diff | Pending | Confirm exclusions untouched, no secrets/conflicts/noise, upstream SHA reachable. |
-| Commit parent task branch | Pending | Local durable handoff after validation and publication checks. |
+| Review final tree, outgoing upstream state, and task diff | Done | Final review found exclusions untouched, no unresolved conflicts or unrelated tracked noise, exact gitlink/pin equality, and upstream SHA reachable from `origin/avalonia/workflow-policy-streamline`. |
+| Commit parent task branch | Done | Implementation and review repairs are committed through `ab8409ab82729b700736c3e8299522b3fd2a5810`; this plan-ledger reconciliation is the final task-branch handoff delta. |
 
 ## Validation Plan
 
