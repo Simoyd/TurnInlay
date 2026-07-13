@@ -341,6 +341,61 @@ function Test-WorkflowGitSuccess {
     }
 }
 
+function Get-WorkflowRegisteredWorktreeState {
+    param(
+        [string]$CoordinatorRoot,
+        [string]$TaskRoot
+    )
+
+    try {
+        $git = Resolve-WorkflowGit
+        $listResult = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "worktree", "list", "--porcelain") $CoordinatorRoot
+    }
+    catch {
+        return [pscustomobject]@{
+            Succeeded = $false
+            Registered = $null
+            Error = $_.Exception.Message
+        }
+    }
+
+    if ($listResult.ExitCode -ne 0) {
+        return [pscustomobject]@{
+            Succeeded = $false
+            Registered = $null
+            Error = "Command '$($listResult.Command)' exited $($listResult.ExitCode): $($listResult.Output)"
+        }
+    }
+
+    try {
+        foreach ($line in ($listResult.Output -split "`r?`n")) {
+            if ($line.StartsWith("worktree ", [System.StringComparison]::Ordinal)) {
+                $registeredPath = $line.Substring("worktree ".Length)
+                if (Test-PathEqual $registeredPath $TaskRoot) {
+                    return [pscustomobject]@{
+                        Succeeded = $true
+                        Registered = $true
+                        Error = $null
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        return [pscustomobject]@{
+            Succeeded = $false
+            Registered = $null
+            Error = $_.Exception.Message
+        }
+    }
+
+    return [pscustomobject]@{
+        Succeeded = $true
+        Registered = $false
+        Error = $null
+    }
+}
+
 function Test-WorkflowRegisteredWorktree {
     param(
         [string]$CoordinatorRoot,
@@ -348,17 +403,16 @@ function Test-WorkflowRegisteredWorktree {
         [string]$Stage = "cleanup-worktree-registration"
     )
 
-    $worktreeList = Invoke-WorkflowGit @("worktree", "list", "--porcelain") $CoordinatorRoot $Stage "Unable to inspect registered Git worktrees before cleanup."
-    foreach ($line in ($worktreeList -split "`r?`n")) {
-        if ($line.StartsWith("worktree ", [System.StringComparison]::Ordinal)) {
-            $registeredPath = $line.Substring("worktree ".Length)
-            if (Test-PathEqual $registeredPath $TaskRoot) {
-                return $true
-            }
+    $state = Get-WorkflowRegisteredWorktreeState $CoordinatorRoot $TaskRoot
+    if (-not $state.Succeeded) {
+        Stop-Workflow $Stage "Unable to inspect registered Git worktrees before cleanup." @{
+            coordinatorRoot = $CoordinatorRoot
+            taskRoot = $TaskRoot
+            error = $state.Error
         }
     }
 
-    return $false
+    return $state.Registered
 }
 
 function Get-WorkflowWorktreeRemovalOutcome {
@@ -366,21 +420,54 @@ function Get-WorkflowWorktreeRemovalOutcome {
         [object]$Result,
         [string]$TaskRoot,
         [string]$CoordinatorRoot,
-        [bool]$UsedForce
+        [bool]$UsedForce,
+        [string]$PriorInspectionError = $null
     )
 
-    $pathStillExists = Test-Path -LiteralPath $TaskRoot
-    $stillRegistered = Test-WorkflowRegisteredWorktree $CoordinatorRoot $TaskRoot
-    if (-not $pathStillExists -and $stillRegistered) {
-        Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-postcondition-prune" "Unable to prune stale worktree metadata while checking removal postconditions." | Out-Null
-        $stillRegistered = Test-WorkflowRegisteredWorktree $CoordinatorRoot $TaskRoot
+    $inspectionErrors = @()
+    if (-not [string]::IsNullOrWhiteSpace($PriorInspectionError)) {
+        $inspectionErrors += $PriorInspectionError
+    }
+
+    try {
+        $pathStillExists = Test-Path -LiteralPath $TaskRoot
+    }
+    catch {
+        $pathStillExists = $null
+        $inspectionErrors += $_.Exception.Message
+    }
+
+    $registration = Get-WorkflowRegisteredWorktreeState $CoordinatorRoot $TaskRoot
+    if (-not $registration.Succeeded) {
+        $inspectionErrors += $registration.Error
+    }
+    $stillRegistered = $registration.Registered
+
+    if ($pathStillExists -eq $false -and $registration.Succeeded -and $stillRegistered) {
+        try {
+            $git = Resolve-WorkflowGit
+            $pruneResult = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "worktree", "prune") $CoordinatorRoot
+            if ($pruneResult.ExitCode -ne 0) {
+                $inspectionErrors += "Command '$($pruneResult.Command)' exited $($pruneResult.ExitCode): $($pruneResult.Output)"
+            }
+        }
+        catch {
+            $inspectionErrors += $_.Exception.Message
+        }
+
+        $registration = Get-WorkflowRegisteredWorktreeState $CoordinatorRoot $TaskRoot
+        if (-not $registration.Succeeded) {
+            $inspectionErrors += $registration.Error
+        }
+        $stillRegistered = $registration.Registered
     }
 
     return [pscustomobject]@{
-        Removed = (-not $pathStillExists -and -not $stillRegistered)
+        Removed = ($inspectionErrors.Count -eq 0 -and $pathStillExists -eq $false -and $registration.Succeeded -and $stillRegistered -eq $false)
         UsedForce = $UsedForce
         PathStillExists = $pathStillExists
         StillRegistered = $stillRegistered
+        InspectionError = $(if ($inspectionErrors.Count -gt 0) { $inspectionErrors -join " | " } else { $null })
         Result = $Result
     }
 }
@@ -394,34 +481,50 @@ function Remove-WorkflowTaskWorktree {
         [int]$RetryDelaySeconds = 0
     )
 
-    $git = Resolve-WorkflowGit
-    $normalArguments = @("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)
-    $normalResult = $null
-    for ($attempt = 0; $attempt -le $RetryCount; $attempt++) {
-        $normalResult = Invoke-WorkflowNativeResult $git $normalArguments $CoordinatorRoot -StayInWorkingDirectory
-        if ($normalResult.ExitCode -eq 0) {
-            return Get-WorkflowWorktreeRemovalOutcome $normalResult $TaskRoot $CoordinatorRoot $false
+    $lastResult = [pscustomobject]@{
+        ExitCode = $null
+        Output = ""
+        Command = "git worktree remove $TaskRoot"
+        WorkingDirectory = $CoordinatorRoot
+    }
+    $usedForce = $false
+
+    try {
+        $git = Resolve-WorkflowGit
+        $normalArguments = @("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)
+        for ($attempt = 0; $attempt -le $RetryCount; $attempt++) {
+            $lastResult = Invoke-WorkflowNativeResult $git $normalArguments $CoordinatorRoot -StayInWorkingDirectory
+            if ($lastResult.ExitCode -eq 0) {
+                return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $false
+            }
+
+            if ($attempt -lt $RetryCount -and $RetryDelaySeconds -gt 0) {
+                Start-Sleep -Seconds $RetryDelaySeconds
+            }
         }
 
-        if ($attempt -lt $RetryCount -and $RetryDelaySeconds -gt 0) {
-            Start-Sleep -Seconds $RetryDelaySeconds
+        $registration = Get-WorkflowRegisteredWorktreeState $CoordinatorRoot $TaskRoot
+        if (-not $HadInitializedSubmodule -or
+            -not (Test-Path -LiteralPath $TaskRoot -PathType Container) -or
+            -not $registration.Succeeded -or
+            $registration.Registered -ne $true) {
+            $registrationError = $(if ($registration.Succeeded) { $null } else { $registration.Error })
+            return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $false $registrationError
         }
-    }
 
-    if (-not $HadInitializedSubmodule -or
-        -not (Test-Path -LiteralPath $TaskRoot -PathType Container) -or
-        -not (Test-WorkflowRegisteredWorktree $CoordinatorRoot $TaskRoot)) {
-        return Get-WorkflowWorktreeRemovalOutcome $normalResult $TaskRoot $CoordinatorRoot $false
-    }
+        $forceCandidateStatus = Get-WorkflowStatusShort $TaskRoot
+        if (-not [string]::IsNullOrWhiteSpace($forceCandidateStatus)) {
+            return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $false
+        }
 
-    $forceCandidateStatus = Get-WorkflowStatusShort $TaskRoot
-    if (-not [string]::IsNullOrWhiteSpace($forceCandidateStatus)) {
-        return Get-WorkflowWorktreeRemovalOutcome $normalResult $TaskRoot $CoordinatorRoot $false
+        Write-WorkflowStep "Normal removal refused a clean registered worktree that had an initialized submodule; retrying once with Git-managed force removal."
+        $usedForce = $true
+        $lastResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", "--force", $TaskRoot)) $CoordinatorRoot -StayInWorkingDirectory
+        return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $true
     }
-
-    Write-WorkflowStep "Normal removal refused a clean registered worktree that had an initialized submodule; retrying once with Git-managed force removal."
-    $forceResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", "--force", $TaskRoot)) $CoordinatorRoot -StayInWorkingDirectory
-    return Get-WorkflowWorktreeRemovalOutcome $forceResult $TaskRoot $CoordinatorRoot $true
+    catch {
+        return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $usedForce $_.Exception.Message
+    }
 }
 
 function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
@@ -471,30 +574,57 @@ function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
     return "clean; upstream/opencode aligned"
 }
 
-function Confirm-WorkflowProtectedRootAfterRemovalAttempt {
+function Complete-WorkflowTaskWorktreeRemovalAttempt {
     param(
-        [string]$ProtectedRoot,
         [object]$Removal,
-        [string]$Stage = "post-cleanup-root-submodule"
+        [string]$TaskRoot,
+        [string]$ProtectedRoot,
+        [string]$WorktreeParent,
+        [string]$Stage = "cleanup-worktree-remove"
     )
 
+    $rootVerification = $null
+    $rootVerificationError = $null
     try {
-        return Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot $Stage
+        $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot
     }
     catch {
-        if (-not $Removal.Removed) {
-            Stop-Workflow $Stage "Task-worktree removal and protected-root verification both failed." @{
-                removalCommand = $Removal.Result.Command
-                removalExitCode = $Removal.Result.ExitCode
-                removalOutput = $Removal.Result.Output
-                pathStillExists = $Removal.PathStillExists
-                stillRegistered = $Removal.StillRegistered
-                rootVerificationError = $_.Exception.Message
+        $rootVerificationError = $_.Exception.Message
+    }
+
+    if (-not $Removal.Removed) {
+        $resolvedTarget = $null
+        $pathIdentityError = $null
+        if ($Removal.PathStillExists -eq $true -and [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+            try {
+                $resolvedTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "$Stage-path-identity"
+            }
+            catch {
+                $pathIdentityError = $_.Exception.Message
             }
         }
 
-        throw
+        Stop-Workflow $Stage "Completed task worktree did not satisfy removal postconditions after the normal and eligible guarded-force routes." @{
+            command = $Removal.Result.Command
+            exitCode = $Removal.Result.ExitCode
+            output = $Removal.Result.Output
+            taskRoot = $TaskRoot
+            pathStillExists = $Removal.PathStillExists
+            stillRegistered = $Removal.StillRegistered
+            inspectionError = $Removal.InspectionError
+            resolvedTarget = $resolvedTarget
+            pathIdentityError = $pathIdentityError
+            rootVerification = $rootVerification
+            rootVerificationError = $rootVerificationError
+            next = "Remove the reported blocker or residual through an explicitly reviewed operator-owned route, then rerun closeout recovery."
+        }
     }
+
+    if (-not [string]::IsNullOrWhiteSpace($rootVerificationError)) {
+        throw $rootVerificationError
+    }
+
+    return $rootVerification
 }
 
 function Get-WorkflowAncestryRelationship {

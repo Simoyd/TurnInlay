@@ -232,27 +232,7 @@ function Remove-FastPathWorktree {
     }
 
     $removal = Remove-WorkflowTaskWorktree $TaskRoot $CoordinatorRoot $hadInitializedSubmodule $RetryCount $RetryDelaySeconds
-    $rootCleanupVerification = Confirm-WorkflowProtectedRootAfterRemovalAttempt $ProtectedRoot $removal
-
-    if (-not $removal.Removed -and [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
-        if ($null -eq $resolvedCleanupTarget) {
-            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; continuing with metadata pruning."
-        }
-        else {
-            Stop-FastPath "cleanup-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because path validation cannot bind a later path-based deletion to the same filesystem object." @{
-                resolvedTarget = $resolvedCleanupTarget
-                resume = "Close processes holding files under $TaskRoot, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
-            }
-        }
-    }
-    elseif (-not $removal.Removed) {
-        Stop-FastPath "cleanup-worktree-remove" "Git could not remove the completed task worktree through the normal or eligible guarded-force route." @{
-            command = $removal.Result.Command
-            output = $removal.Result.Output
-            resume = "Remove the blocker, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
-        }
-    }
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $TaskRoot $ProtectedRoot $WorktreeParent "cleanup-worktree-remove"
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-prune" "Unable to prune stale worktree metadata." | Out-Null
     return [pscustomobject]@{

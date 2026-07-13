@@ -223,10 +223,42 @@ try {
     Assert-True $initializedLockedResult.UsedForce "Locked initialized-submodule cleanup did not make its single eligible force attempt."
     Assert-True $initializedLockedResult.PathStillExists "Locked initialized-submodule cleanup removed the physical path."
     Assert-True $initializedLockedResult.StillRegistered "Locked initialized-submodule cleanup removed worktree registration."
-    $failedRemovalRootVerification = Confirm-WorkflowProtectedRootAfterRemovalAttempt $cleanupSuperproject $initializedLockedResult
-    Assert-Equal "clean; upstream/opencode aligned" $failedRemovalRootVerification "Protected-root verification did not run after a failed removal attempt."
+    $removalBlockerOutput = @()
+    $removalBlockerThrown = $false
+    try {
+        & {
+            Complete-WorkflowTaskWorktreeRemovalAttempt $initializedLockedResult $initializedLockedRoot $cleanupSuperproject $cleanupWorktreeParent
+        } *>&1 | ForEach-Object { $removalBlockerOutput += $_.ToString() }
+    }
+    catch {
+        $removalBlockerThrown = $true
+        $removalBlockerOutput += $_.Exception.Message
+    }
+    Assert-True $removalBlockerThrown "Failed initialized-submodule removal did not emit a final blocker after root verification."
+    $removalBlockerText = $removalBlockerOutput -join [Environment]::NewLine
+    Assert-True $removalBlockerText.Contains("command:") "Final removal blocker omitted the Git command evidence."
+    Assert-True $removalBlockerText.Contains("exitCode:") "Final removal blocker omitted the Git exit-code evidence."
+    Assert-True $removalBlockerText.Contains("pathStillExists: True") "Final removal blocker omitted physical-path evidence."
+    Assert-True $removalBlockerText.Contains("stillRegistered: True") "Final removal blocker omitted registration evidence."
+    Assert-True $removalBlockerText.Contains("rootVerification: clean; upstream/opencode aligned") "Final removal blocker omitted successful protected-root verification evidence."
+    $failedRemovalRootStatus = Invoke-TestGit $cleanupSuperproject @("submodule", "status", "--", "upstream/opencode")
+    Assert-True ($failedRemovalRootStatus.StartsWith(" ")) "Protected-root verification did not restore alignment before the removal blocker."
     Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $initializedLockedRoot) | Out-Null
     Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $initializedLockedRoot) | Out-Null
+
+    $staleRegistrationRoot = Join-Path $cleanupWorktreeParent "stale-registration"
+    Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/stale-registration", $staleRegistrationRoot) | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "lock", "--reason", "workflow-test", $staleRegistrationRoot) | Out-Null
+    Remove-Item -LiteralPath $staleRegistrationRoot -Recurse -Force
+    $staleRegistrationResult = Get-WorkflowWorktreeRemovalOutcome $successfulGitResult $staleRegistrationRoot $cleanupSuperproject $false
+    Assert-True (-not $staleRegistrationResult.Removed) "An absent path with retained worktree registration was incorrectly classified as removed."
+    Assert-True ($staleRegistrationResult.PathStillExists -eq $false) "Stale-registration fixture unexpectedly retained its physical path."
+    Assert-True $staleRegistrationResult.StillRegistered "Locked stale worktree registration was unexpectedly pruned."
+    Assert-Throws {
+        Complete-WorkflowTaskWorktreeRemovalAttempt $staleRegistrationResult $staleRegistrationRoot $cleanupSuperproject $cleanupWorktreeParent | Out-Null
+    } "Stale worktree registration must block cleanup completion and branch deletion."
+    Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $staleRegistrationRoot) | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "prune", "--expire", "now") | Out-Null
 
     $forceIneligibleRoot = Join-Path $cleanupWorktreeParent "force-ineligible"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/force-ineligible", $forceIneligibleRoot) | Out-Null

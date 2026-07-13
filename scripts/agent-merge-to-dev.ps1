@@ -150,6 +150,7 @@ function Sync-ProtectedRootAfterPush {
 function Remove-CompletedTaskWorktree {
     param(
         [string]$TaskRoot,
+        [string]$TaskBranch,
         [string]$CoordinatorRoot,
         [string]$WorktreeParent,
         [string]$ProtectedRoot
@@ -188,29 +189,7 @@ function Remove-CompletedTaskWorktree {
     }
 
     $removal = Remove-WorkflowTaskWorktree $TaskRoot $CoordinatorRoot $hadInitializedSubmodule
-    $rootCleanupVerification = Confirm-WorkflowProtectedRootAfterRemovalAttempt $ProtectedRoot $removal
-
-    if (-not $removal.Removed -and [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        Write-WorkflowStep "Normal worktree removal failed; validating the Windows cleanup target before failing closed."
-        $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
-        if ($null -eq $resolvedCleanupTarget) {
-            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; continuing with metadata pruning."
-        }
-        else {
-            Stop-Workflow "cleanup-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because path validation cannot bind a later path-based deletion to the same filesystem object." @{
-                taskRoot = $TaskRoot
-                resolvedTarget = $resolvedCleanupTarget
-                next = "Remove the file/process blocker and rerun normal cleanup, or use an explicitly reviewed operator-owned cleanup route."
-            }
-        }
-    }
-    elseif (-not $removal.Removed) {
-        Stop-Workflow "cleanup-worktree-remove" "Git could not remove the completed task worktree through the normal or eligible guarded-force route." @{
-            command = $removal.Result.Command
-            output = $removal.Result.Output
-            taskRoot = $TaskRoot
-        }
-    }
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $TaskRoot $ProtectedRoot $WorktreeParent "cleanup-worktree-remove"
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-prune" "Unable to prune stale worktree metadata."
     return [pscustomobject]@{
@@ -277,7 +256,7 @@ else {
 $remoteCommit = Invoke-WorkflowGit @("rev-parse", "--short=12", "origin/dev") $context.RepoRoot "remote-commit" "Unable to read origin/dev after push."
 
 $rootSyncState = Sync-ProtectedRootAfterPush $ProtectedRoot $remoteCommit
-$cleanupResult = Remove-CompletedTaskWorktree $context.RepoRoot $ProtectedRoot $WorktreeParent $ProtectedRoot
+$cleanupResult = Remove-CompletedTaskWorktree $context.RepoRoot $context.Branch $ProtectedRoot $WorktreeParent $ProtectedRoot
 $cleanupState = $cleanupResult.Cleanup
 $rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$($context.Branch)") $ProtectedRoot) {
