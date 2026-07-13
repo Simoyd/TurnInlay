@@ -363,7 +363,7 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at `204ff7188d206de5c72f897513cc336b72e7e1f3` before repair mutation.
 - Cumulative review sessions: `session-id-0282`, `session-id-0281`, `session-id-0280`.
 - Finding synthesis: G02 consolidates F-01/R1-06; G03 consolidates F-02/R2-01. G01 and G04-G22 remain materially distinct. All groups are accepted current P0/P1 scope; no human decision is pending. Selected TUI wording is exactly `1 toolcall` / `N toolcalls`.
-- Current phase: G01-G22 repaired and owner proof complete; final diff/artifact review and additive repair commit pending.
+- Current phase: G01-G22 repaired, owner proof complete, and additive repair commit `b342e52446b49f6adfdf471c539c01440ca1a1a8` clean after hooks; ledger-only closeout/freeze pending.
 
 | Group | Canonical finding | Initial disposition | Required proof |
 | --- | --- | --- | --- |
@@ -400,7 +400,8 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - [x] Run focused proof for every group and every observed failure.
 - [x] Run solution build, canonical fast suite, five required risk groups, complete all-slow, exact selected-artifact/liveness proof, and final snapshots.
 - [x] Inspect final source/diff/docs/conflicts/secrets/outgoing range/submodule/generated artifacts.
-- [ ] Commit additive repair candidate, inspect post-hook state, freeze, and return a new complete receipt.
+- [x] Commit additive repair candidate and inspect its post-hook state (`b342e52446b49f6adfdf471c539c01440ca1a1a8`).
+- [ ] Freeze the final ledger-closeout tip and return a new complete receipt; do not push, merge, or clean the worktree.
 
 ### Review Repair Validation Evidence
 
@@ -413,6 +414,7 @@ Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 reso
 - Headless `control-tool-projection` snapshots: generation passed at `900x700` and `360x700`; manifest entries are `captured`, exact-size, and `open-state-observed`. Owner visual inspection passed for literal statuses, narrow trimming, subordinate active/final Task lines, exact `toolcall(s)` grammar, resumed no-summary behavior, expanded raw Bash details/actions, and absence of a standalone activity row. Generated files remain ignored/transient.
 - Manual Windows GUI smoke: not run; operator-owned and no launch authorization was provided.
 - Final pre-commit review: passed. The 35-file additive repair manifest contains only intended source/tests/docs/plan changes; no additions/deletions/renames/mode changes, unresolved conflicts, secret-shaped added lines, real private artifacts, or gitlink changes were found. `upstream/opencode` is clean at `41d309a55549038fe99669670735ffda34584d79`; snapshots/build outputs are ignored. `origin/dev...HEAD` is intentionally divergent at 13 upstream-only and 2 existing task-only commits from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no push/merge/rebase is authorized.
+- Additive repair commit: passed. Commit `b342e52446b49f6adfdf471c539c01440ca1a1a8` has tree `c064d1c5b5f716ab35217b67ed1ae65826fa6396`; hooks left the worktree clean. This ledger-only closeout is additive, and its final post-hook identity belongs in the candidate receipt.
 
 ### Review Repair Manual Blocker And Bypass Ledger
 
