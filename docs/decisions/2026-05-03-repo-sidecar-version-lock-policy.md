@@ -4,13 +4,14 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. The selected source/gitlink and both operational pins advance to published upstream merge commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` on `Simoyd/opencode` branch `ai/compaction-region-range`. Its first parent `2d657c4b54276b3909d6106d3ef2e6767659b006` provides row-local, fail-closed compacted-range recall; its second parent `41d309a55549038fe99669670735ffda34584d79` carries the root sidecar lineage, including frozen Bun install repair, GPT-5.6 Codex limits, and local-only developer commit-command behavior. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Fresh exact-selected-source proof for the combined merge commit is pending until the parent merge is committed and validated.
+Accepted. The selected source/gitlink and both operational pins advance to published upstream merge commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` on `Simoyd/opencode` branch `ai/compaction-region-range`. Its first parent `2d657c4b54276b3909d6106d3ef2e6767659b006` provides row-local, fail-closed compacted-range recall; its second parent `41d309a55549038fe99669670735ffda34584d79` carries the root sidecar lineage, including frozen Bun install repair, GPT-5.6 Codex limits, and local-only developer commit-command behavior. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-selected-source local dev-sidecar validation passed for the combined source as recorded below; no release artifact built from this source has been built, published, or proven.
 
 ## Current Evidence
 
 - The exact `41d309a55549038fe99669670735ffda34584d79` build hashes and 323/1,986/52 validation counts remain pre-merge evidence for that parent only; they are not attributed to `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`.
 - The exact `2d657c4b54276b3909d6106d3ef2e6767659b006` focused compaction tests and fast-suite results remain pre-merge evidence for that parent only; its selected-artifact proof was blocked by the frozen-lock mismatch corrected in the root lineage.
-- Combined-source proof for `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` must be recorded after the parent gitlink/pins are committed and the selected-source build and risk validation run.
+- Combined-source proof for `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` passed: focused SidecarEnsure 324/325 with one Windows-only skip, a forced exact-selected-source `linux-x64` build, canonical fast validation with 2,024 passed and four Windows-only skips, `Risk=TranscriptScroll` 18/18, and helper-driven `Risk=RuntimeSidecar` 53/53.
+- The live sidecar risk group does not currently call `/session/{sessionID}/compacted_range`; therefore these results prove selected artifact identity and the existing live risk surface, not the new route's third-compaction row-local response. That route-specific selected-binary assertion remains unclaimed until a matching live test is added and run.
 
 ## Decision
 

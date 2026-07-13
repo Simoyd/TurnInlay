@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: root-merged-validation-pending
+- Phase: root-merged-validated-with-live-route-caveat
 - Last updated: 2026-07-13
 - Current confidence: high on root cause, implementation route, and product semantics after human decision.
-- Next action: commit the resolved parent merge using combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`, then rerun selected-source, fast, transcript-scroll, and `Risk=RuntimeSidecar` validation.
+- Next action: add a selected-binary `Risk=RuntimeSidecar` compacted-range scenario if route-specific artifact proof is required before integration; otherwise the merged implementation is locally committed with the caveat recorded.
 
 ## Goal
 
@@ -144,11 +144,17 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - [x] 2026-07-13: Merged protected-root `dev` commit `474eb7e39236648008096b8181cd01831fa1eb04` into the task branch, preserving root changes and the compaction implementation through targeted conflict resolution.
 - [x] 2026-07-13: Merged root upstream commit `41d309a55549038fe99669670735ffda34584d79` into `ai/compaction-region-range`, producing and pushing combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` with both row-local compacted-range recall and the root frozen-lock/GPT-5.6/workflow lineage.
 - [x] 2026-07-13: Resolved the parent gitlink, runtime resolver pin, SidecarEnsure source pin, current-state doc, and version-lock decision to combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`; fresh combined-source validation remains pending until the parent merge commit exists.
+- [x] 2026-07-13: Created parent merge commit `20648d5` (`Merge protected root dev into compaction region branch`) with protected-root `474eb7e` and task `f1dca0b` ancestry plus combined upstream gitlink `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`.
+- [x] 2026-07-13: Focused SidecarEnsure validation passed 324/325 with one Windows-only skip; focused compaction/control validation passed 2/2 and runtime/gitlink validation passed 5/5.
+- [x] 2026-07-13: Forced exact-selected-source `linux-x64` sidecar build passed after prepending the existing `/home/operator/.bun/bin` to the non-interactive shell `PATH`; the initial no-PATH attempt was an environment blocker and did not mutate the candidate.
+- [x] 2026-07-13: The first fast-suite run with `--no-restore` failed because newly merged DiagnosticsSupport package assets were stale; exact DebugHost 84/84 and Zellij SampleHost 323/323 reruns passed after normal restore, then the canonical fast suite passed Core 18, Runtime 1,095 with four Windows-only skips, Controls 491, DebugHost 84, Zellij SampleHost 323, and LspBroker 13.
+- [x] 2026-07-13: Sidecar-aware `Risk=TranscriptScroll` passed Controls 18/18 and `Risk=RuntimeSidecar` passed Runtime 53/53 against the combined selected artifact.
+- [x] 2026-07-13: Coverage audit confirmed the live sidecar risk group does not currently call `/session/{sessionID}/compacted_range`; route-specific selected-binary third-compaction row-local behavior remains unclaimed despite selected artifact and generic live risk proof passing.
 
 ## Manual Blocker And Bypass Ledger
 
-- Current-RID custom sidecar artifact proof must be rerun after committing the root merge. The prior `2d657c4b54276b3909d6106d3ef2e6767659b006` frozen-lock blocker is expected to be addressed by merged root commit `41d309a55549038fe99669670735ffda34584d79`, but no proof is claimed for combined commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` yet. Source and fake-server tests are not runtime artifact proof.
-- Upstream source-route test execution must be rerun after the merged root dependency/lockfile changes are installed by the approved selected-source build route; the earlier missing `@opentui/solid/preload` result applies only to the pre-merge dependency state.
+- Current-RID selected artifact build and generic `Risk=RuntimeSidecar` proof passed for combined commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`. Route-specific live selected-binary compacted-range behavior remains unproven because the risk group has no matching live test; source and fake-server tests are not runtime artifact proof.
+- Direct upstream source-route test execution was not rerun in the source checkout because dependencies were not installed there; the approved selected-source build uses a disposable exact-gitlink workspace. The selected artifact build passed, but direct Bun source tests remain supplemental rather than artifact proof.
 - Submodule durability blocker is resolved for local parent handoff: combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` is pushed to branch `ai/compaction-region-range`. Parent integration/push still requires normal submodule reachability and artifact-proof gates.
 - No bypass currently accepted.
 - Manual UI validation is not required for this non-visual implementation; no UI launch is authorized in this lane.
