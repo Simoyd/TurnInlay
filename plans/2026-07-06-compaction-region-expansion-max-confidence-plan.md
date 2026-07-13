@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: parent-committed-artifact-validation-blocked
-- Last updated: 2026-07-06
+- Phase: root-merged-validation-pending
+- Last updated: 2026-07-13
 - Current confidence: high on root cause, implementation route, and product semantics after human decision.
-- Next action: reconcile upstream Bun lockfile/dependency state for commit `2d657c4b54276b3909d6106d3ef2e6767659b006`, then rerun current-RID `Risk=RuntimeSidecar` artifact proof.
+- Next action: commit the resolved parent merge using combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`, then rerun selected-source, fast, transcript-scroll, and `Risk=RuntimeSidecar` validation.
 
 ## Goal
 
@@ -141,11 +141,14 @@ Make expansion of a compacted transcript row region-local. If a session has mult
 - [x] 2026-07-06: Post-commit fast suite passed: `dotnet test OpenCodeAvalonia.sln --no-restore --filter "Speed!=Slow" -m:1` passed Core 16, Runtime 616, Controls 469, DebugHost 84, ZellijSampleHost 318, LspBroker 13.
 - [x] 2026-07-06: Post-commit sidecar-aware proof reached upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006` but remained blocked: `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` failed during DebugHost sidecar provisioning because `/home/operator/.bun/bin/bun install --frozen-lockfile --ignore-scripts` reported `lockfile had changes, but lockfile is frozen`.
 - [x] 2026-07-06: Post-commit upstream source test remained blocked: `/home/operator/.bun/bin/bun test --timeout 30000 test/server/session-messages.test.ts --filter "compacted range"` failed before test execution with `preload not found "@opentui/solid/preload"`.
+- [x] 2026-07-13: Merged protected-root `dev` commit `474eb7e39236648008096b8181cd01831fa1eb04` into the task branch, preserving root changes and the compaction implementation through targeted conflict resolution.
+- [x] 2026-07-13: Merged root upstream commit `41d309a55549038fe99669670735ffda34584d79` into `ai/compaction-region-range`, producing and pushing combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` with both row-local compacted-range recall and the root frozen-lock/GPT-5.6/workflow lineage.
+- [x] 2026-07-13: Resolved the parent gitlink, runtime resolver pin, SidecarEnsure source pin, current-state doc, and version-lock decision to combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`; fresh combined-source validation remains pending until the parent merge commit exists.
 
 ## Manual Blocker And Bypass Ledger
 
-- Current-RID custom sidecar artifact proof remains blocked after publishing the upstream branch and creating parent commit `39aca3a`: `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` failed during DebugHost sidecar provisioning because Bun reported `lockfile had changes, but lockfile is frozen` for `bun install --frozen-lockfile --ignore-scripts`. Source and fake-server tests are not runtime artifact proof.
-- Upstream source-route test execution remains blocked: `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "returns row-local compacted range"` and the later review-fix command `/home/operator/.bun/bin/bun test test/server/session-messages.test.ts --filter "compacted range"` failed before executing tests with `preload not found "@opentui/solid/preload"`; dependencies were not installed in this lane.
-- Submodule durability blocker is resolved for local parent handoff: upstream commit `2d657c4b54276b3909d6106d3ef2e6767659b006` is pushed to branch `ai/compaction-region-range`. Parent integration/push still requires normal submodule reachability and artifact-proof gates.
+- Current-RID custom sidecar artifact proof must be rerun after committing the root merge. The prior `2d657c4b54276b3909d6106d3ef2e6767659b006` frozen-lock blocker is expected to be addressed by merged root commit `41d309a55549038fe99669670735ffda34584d79`, but no proof is claimed for combined commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` yet. Source and fake-server tests are not runtime artifact proof.
+- Upstream source-route test execution must be rerun after the merged root dependency/lockfile changes are installed by the approved selected-source build route; the earlier missing `@opentui/solid/preload` result applies only to the pre-merge dependency state.
+- Submodule durability blocker is resolved for local parent handoff: combined upstream commit `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb` is pushed to branch `ai/compaction-region-range`. Parent integration/push still requires normal submodule reachability and artifact-proof gates.
 - No bypass currently accepted.
 - Manual UI validation is not required for this non-visual implementation; no UI launch is authorized in this lane.

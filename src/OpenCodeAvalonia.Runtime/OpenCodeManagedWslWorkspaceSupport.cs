@@ -1,20 +1,25 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeManagedWslWorkspaceInput
 {
-    internal static bool IsSupportedManagedUbuntuDistroName(string? distro)
+    internal static bool IsSupportedManagedUbuntuDistroName([NotNullWhen(true)] string? distro)
     {
-        var rawDistro = distro ?? string.Empty;
-        if (ContainsControlCharacter(rawDistro))
+        if (string.Equals(distro, "Ubuntu", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        const string prefix = "Ubuntu-";
+        if (distro is null || !distro.StartsWith(prefix, StringComparison.Ordinal) || distro.Length == prefix.Length)
         {
             return false;
         }
 
-        distro = rawDistro.Trim();
-        return distro.Length > 0
-            && (string.Equals(distro, "Ubuntu", StringComparison.Ordinal) || distro.StartsWith("Ubuntu-", StringComparison.Ordinal));
+        return distro[prefix.Length..].All(static character =>
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
     }
 
     internal static bool TryNormalizeLinuxWorkspacePath(string? path, out string normalized)
@@ -138,13 +143,10 @@ internal sealed record OpenCodeWslUncPath(string Distro, string LinuxPath)
 
     internal static string? TryCreateSuggestedUnc(string? distro, string? linuxPath)
     {
-        var rawDistro = distro ?? string.Empty;
-        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(rawDistro))
+        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
         {
             return null;
         }
-
-        distro = rawDistro.Trim();
 
         if (!OpenCodeManagedWslWorkspaceInput.TryNormalizeLinuxWorkspacePath(linuxPath, out var normalized))
         {
@@ -251,13 +253,10 @@ internal sealed class OpenCodeManagedWslWorkspaceService
 
     internal async Task<OpenCodeManagedWslValidationResult> ValidateDistroAsync(string distro, CancellationToken cancellationToken)
     {
-        var rawDistro = distro ?? string.Empty;
-        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(rawDistro))
+        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
         {
             return OpenCodeManagedWslValidationResult.Invalid("Managed Ubuntu WSL first-slice support accepts only Ubuntu or Ubuntu-* distro names.");
         }
-
-        distro = rawDistro.Trim();
 
         var versionResult = await _runner.RunAsync(["--list", "--verbose"], ListTimeout, cancellationToken).ConfigureAwait(false);
         if (!versionResult.Succeeded)
@@ -311,7 +310,7 @@ internal sealed class OpenCodeManagedWslWorkspaceService
         }
 
         var result = await _runner.RunAsync(
-            ["--distribution", distro.Trim(), "--exec", "sh", "-lc", "p=$1; [ -d \"$p\" ] || exit 10; cd -P -- \"$p\" || exit 11; pwd -P", "--", normalizedPath],
+            ["--distribution", distro, "--exec", "sh", "-lc", "p=$1; [ -d \"$p\" ] || exit 10; cd -P -- \"$p\" || exit 11; pwd -P", "--", normalizedPath],
             PathTimeout,
             cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
@@ -338,7 +337,6 @@ internal sealed class OpenCodeManagedWslWorkspaceService
             return OpenCodeManagedWslHomePathResult.Invalid("Managed Ubuntu WSL first-slice support accepts only Ubuntu or Ubuntu-* distro names.");
         }
 
-        distro = distro.Trim();
         var result = await _runner.RunAsync(
             ["--distribution", distro, "--exec", "sh", "-lc", "home=${HOME:-}; [ -n \"$home\" ] || exit 10; [ -d \"$home\" ] || exit 11; cd -P -- \"$home\" || exit 12; pwd -P"],
             HomeTimeout,

@@ -490,10 +490,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new ArgumentException("Managed WSL acquisition requires a WSL distro execution target.", nameof(configuration));
             }
 
-            var authority = target.Authority?.Trim() ?? string.Empty;
-            if (authority.Length == 0)
+            var authority = target.Authority ?? string.Empty;
+            if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(authority))
             {
-                throw new ArgumentException("Managed WSL acquisition requires an explicit WSL distro/authority.", nameof(configuration));
+                throw new ArgumentException("Managed WSL acquisition requires an explicit WSL distro/authority matching exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.", nameof(configuration));
             }
 
             var workspacePath = NormalizeExternalServerWorkspacePath(target.WorkspacePath ?? string.Empty);
@@ -512,7 +512,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new ArgumentException("WSL distro execution target requires managed WSL acquisition or an external ServerEndpoint.", nameof(configuration));
             }
 
-            var authority = string.IsNullOrWhiteSpace(explicitTarget.Authority) ? null : explicitTarget.Authority.Trim();
+            var authority = explicitTarget.Authority;
+            if (authority is not null && !OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(authority))
+            {
+                throw new ArgumentException("WSL distro authority must match exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.", nameof(configuration));
+            }
             var workspacePath = string.IsNullOrWhiteSpace(explicitTarget.WorkspacePath)
                 ? configuration.ServerWorkspacePath
                 : explicitTarget.WorkspacePath;
@@ -5939,9 +5943,104 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             (OpenCodeTextMessagePart current, OpenCodeTextMessagePart updated)
                 when ShouldPreserveAccumulatedLiveText(current.Text, updated.Text) => updated with { Text = current.Text },
-            (OpenCodeReasoningMessagePart current, OpenCodeReasoningMessagePart updated)
-                when ShouldPreserveAccumulatedLiveText(current.Text, updated.Text) => updated with { Text = current.Text },
+            (OpenCodeReasoningMessagePart current, OpenCodeReasoningMessagePart updated) => MergeReasoningParts(updated, current),
             _ => next,
+        };
+    }
+
+    private static OpenCodeReasoningMessagePart MergeReasoningParts(
+        OpenCodeReasoningMessagePart preferred,
+        OpenCodeReasoningMessagePart candidate)
+    {
+        preferred = NormalizeReasoningTiming(preferred);
+        candidate = NormalizeReasoningTiming(candidate);
+        var text = candidate.Text.Length > preferred.Text.Length ? candidate.Text : preferred.Text;
+        var timing = SelectRicherReasoningTiming(preferred, candidate);
+        return preferred with
+        {
+            Text = text,
+            StartedAt = timing.StartedAt,
+            CompletedAt = timing.CompletedAt,
+        };
+    }
+
+    private static OpenCodeReasoningMessagePart SelectRicherReasoningTiming(
+        OpenCodeReasoningMessagePart preferred,
+        OpenCodeReasoningMessagePart candidate)
+    {
+        var preferredRank = GetReasoningTimingRank(preferred);
+        var candidateRank = GetReasoningTimingRank(candidate);
+        if (candidateRank > preferredRank)
+        {
+            return candidate;
+        }
+
+        if (preferredRank > candidateRank)
+        {
+            return preferred;
+        }
+
+        if (preferred.StartedAt == candidate.StartedAt
+            && preferred.CompletedAt is null
+            && candidate.CompletedAt is not null)
+        {
+            return candidate;
+        }
+
+        return preferred;
+    }
+
+    private static OpenCodeReasoningMessagePart MergeRefreshedReasoningPartPreservingLiveTiming(
+        OpenCodeReasoningMessagePart refreshed,
+        OpenCodeReasoningMessagePart live)
+    {
+        refreshed = NormalizeReasoningTiming(refreshed);
+        live = NormalizeReasoningTiming(live);
+        var timing = SelectRefreshReasoningTiming(refreshed, live);
+        return refreshed with
+        {
+            Text = live.Text.Length > refreshed.Text.Length ? live.Text : refreshed.Text,
+            StartedAt = timing.StartedAt,
+            CompletedAt = timing.CompletedAt,
+        };
+    }
+
+    private static OpenCodeReasoningMessagePart SelectRefreshReasoningTiming(
+        OpenCodeReasoningMessagePart refreshed,
+        OpenCodeReasoningMessagePart live)
+    {
+        if (live.StartedAt is null)
+        {
+            return refreshed;
+        }
+
+        if (refreshed.StartedAt is null || refreshed.StartedAt != live.StartedAt)
+        {
+            return live;
+        }
+
+        if (live.CompletedAt is not null)
+        {
+            return live;
+        }
+
+        return refreshed.CompletedAt is not null ? refreshed : live;
+    }
+
+    private static OpenCodeReasoningMessagePart NormalizeReasoningTiming(OpenCodeReasoningMessagePart part)
+    {
+        return part.StartedAt is null && part.CompletedAt is not null
+            ? part with { CompletedAt = null }
+            : part;
+    }
+
+    private static int GetReasoningTimingRank(OpenCodeReasoningMessagePart part)
+    {
+        return (part.StartedAt, part.CompletedAt) switch
+        {
+            (not null, not null) => 3,
+            (not null, null) => 2,
+            _ => 0,
         };
     }
 
@@ -8921,7 +9020,54 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return ShouldPreserveLiveStreamingTextOnRefresh()
             || HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(refreshedMessages)
+            || HasLiveReasoningNotCaughtUpByRefresh(refreshedMessages)
             || HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(refreshedMessages);
+    }
+
+    private bool HasLiveReasoningNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
+    {
+        foreach (var liveMessage in _liveMessages)
+        {
+            var refreshedMessage = refreshedMessages.FirstOrDefault(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
+            if (refreshedMessage is null)
+            {
+                continue;
+            }
+
+            var livePartIds = GetLivePartIdsSnapshot(liveMessage, _livePartIdsByMessageId);
+            var refreshedPartIds = Enumerable.Range(0, refreshedMessage.Parts.Count)
+                .Select(index => index.ToString(CultureInfo.InvariantCulture))
+                .ToArray();
+            for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
+            {
+                if (liveMessage.Parts[liveIndex] is not OpenCodeReasoningMessagePart liveReasoning)
+                {
+                    continue;
+                }
+
+                var livePartId = liveIndex < livePartIds.Count
+                    ? livePartIds[liveIndex]
+                    : liveIndex.ToString(CultureInfo.InvariantCulture);
+                var refreshedIndex = FindMatchingPartIndex(
+                    refreshedPartIds,
+                    refreshedMessage.Parts,
+                    livePartId,
+                    liveIndex,
+                    liveReasoning);
+                if (refreshedIndex < 0 || refreshedIndex >= refreshedMessage.Parts.Count)
+                {
+                    return true;
+                }
+
+                if (refreshedMessage.Parts[refreshedIndex] is OpenCodeReasoningMessagePart refreshedReasoning
+                    && !IsReasoningPartCaughtUp(refreshedReasoning, liveReasoning))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private bool ShouldPreserveLiveStreamingTextOnRefresh()
@@ -9209,6 +9355,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             if (refreshedIndex < 0 || refreshedIndex >= parts.Count)
             {
+                if (liveMessage.Parts[liveIndex] is OpenCodeReasoningMessagePart)
+                {
+                    var insertIndex = Math.Min(liveIndex, parts.Count);
+                    parts.Insert(insertIndex, liveMessage.Parts[liveIndex]);
+                    partIds.Insert(insertIndex, livePartId);
+                }
+
                 continue;
             }
 
@@ -9396,11 +9549,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 && refreshedText.Format == liveText.Format
                 && refreshedText.IsSynthetic == liveText.IsSynthetic
                 && MetadataEquals(refreshedText.Metadata, liveText.Metadata),
-            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => refreshedReasoning.Text.Length >= liveReasoning.Text.Length
-                && refreshedReasoning.Format == liveReasoning.Format,
+            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => IsReasoningPartCaughtUp(refreshedReasoning, liveReasoning),
             (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool) => ToolPartEquals(refreshedTool, liveTool),
             _ => Equals(refreshedPart, livePart),
         };
+    }
+
+    private static bool IsReasoningPartCaughtUp(
+        OpenCodeReasoningMessagePart refreshedReasoning,
+        OpenCodeReasoningMessagePart liveReasoning)
+    {
+        return refreshedReasoning.Text.Length >= liveReasoning.Text.Length
+            && refreshedReasoning.Format == liveReasoning.Format
+            && (liveReasoning.StartedAt is null || refreshedReasoning.StartedAt == liveReasoning.StartedAt)
+            && (liveReasoning.CompletedAt is null || refreshedReasoning.CompletedAt == liveReasoning.CompletedAt);
     }
 
     private static bool IsTaskToolPart(OpenCodeToolMessagePart toolPart)
@@ -9450,8 +9612,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText)
                 when refreshedText.Text.Length > liveText.Text.Length => liveText with { Text = refreshedText.Text },
-            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning)
-                when refreshedReasoning.Text.Length > liveReasoning.Text.Length => liveReasoning with { Text = refreshedReasoning.Text },
+            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => MergeReasoningParts(liveReasoning, refreshedReasoning),
             (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool)
                 when TryMergeRouteRicherTaskToolMetadata(refreshedTool, liveTool, out var mergedTool) => mergedTool,
             _ => livePart,
@@ -9534,9 +9695,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 when liveText.Text.Length > refreshedText.Text.Length:
                 mergedPart = refreshedText with { Text = liveText.Text };
                 return true;
-            case (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning)
-                when liveReasoning.Text.Length > refreshedReasoning.Text.Length:
-                mergedPart = refreshedReasoning with { Text = liveReasoning.Text };
+            case (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning):
+                mergedPart = MergeRefreshedReasoningPartPreservingLiveTiming(refreshedReasoning, liveReasoning);
                 return true;
             default:
                 mergedPart = refreshedPart;

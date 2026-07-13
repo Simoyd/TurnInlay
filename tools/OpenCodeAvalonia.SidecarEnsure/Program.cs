@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace OpenCodeAvalonia.SidecarEnsure;
 
@@ -14,31 +15,25 @@ internal static class Program
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
     private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkSourceCommit = "2d657c4b54276b3909d6106d3ef2e6767659b006";
+    private const string ExpectedForkSourceCommit = "7a57a52fdb6d6f85cd56032daf03fadecfed1bdb";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
     private const string ManagedWslRuntimeIdentifier = "linux-x64";
+    private const int ManagedWslPackageManifestSchemaVersion = 2;
     private const int StampSchemaVersion = 1;
-    private const int CapturedProcessOutputLimit = 64 * 1024;
+    private const int CapturedProcessStreamOutputLimit = 32 * 1024;
+    private const int CapturedProcessTotalOutputLimit = 64 * 1024;
+    private const int DiagnosticProcessOutputLimit = 4 * 1024;
+    private const int DiagnosticProcessLineLimit = 512;
+    private const string TruncatedOutputMarker = "[output truncated]";
     private const int EnsureLockTimeoutSeconds = 300;
     private const int MaxManagedWslArchiveEntryCount = 32;
     private const long MaxManagedWslArchiveUncompressedBytes = 512L * 1024L * 1024L;
-    private const string WindowsBuildWorkspaceExcludedNamesVersion = "2";
     private const int ToolProbeTimeoutSeconds = 30;
     private const int WslSourceExportTimeoutSeconds = 180;
     private const int WslBuildTimeoutSeconds = 1200;
     private const int WslValidationTimeoutSeconds = 60;
     private const int ManagedWslBuildTransientRetryCount = 2;
-
-    private static readonly HashSet<string> WindowsBuildWorkspaceExcludedNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".git",
-        "node_modules",
-        "dist",
-        ".turbo",
-        ".sst",
-        ".artifacts",
-    };
 
     private static readonly JsonSerializerOptions CompactJsonOptions = new()
     {
@@ -47,6 +42,14 @@ internal static class Program
     };
 
     internal static Func<ProcessRequest, Task<ProcessResult>>? ProcessRunnerForTesting { get; set; }
+
+    internal static Func<ProcessRequest, string, Task<byte[]>>? ExactGitObjectReaderForTesting { get; set; }
+
+    internal static Action<string>? BeforeWindowsInstallStateCleanupForTesting { get; set; }
+
+    internal static Action<string>? AfterTrackedArchiveValidationForTesting { get; set; }
+
+    internal static Action<string>? BeforeNormalizedArchiveValidationForTesting { get; set; }
 
     internal static Func<string>? CurrentRuntimeIdentifierForTesting { get; set; }
 
@@ -57,6 +60,8 @@ internal static class Program
     internal static Func<string?>? WindowsRootForTesting { get; set; }
 
     internal static Func<string, bool>? WslExecutableExistsForTesting { get; set; }
+
+    internal static Func<string, (string DistroName, string LinuxRepoRoot)?>? WslCheckoutForTesting { get; set; }
 
     public static async Task<int> Main(string[] args)
     {
@@ -74,15 +79,32 @@ internal static class Program
         }
         catch (ToolFailureException exception)
         {
-            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            WriteTopLevelFailure(
+                exception.DiagnosticStage,
+                exception.Category,
+                exception.GetType().Name,
+                exception.ExitCode,
+                SanitizeDiagnosticText(exception.Message, exception.SensitiveValues));
             return 1;
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            var safeMessage = SanitizeDiagnosticText(exception.Message);
+            WriteTopLevelFailure("sidecar-ensure", "unexpected-failure", exception.GetType().Name, null, safeMessage);
             return 1;
         }
     }
+
+    private static void WriteTopLevelFailure(string stage, string category, string type, int? exitCode, string message)
+    {
+        var exitCodeText = exitCode is null ? string.Empty : $" exitCode={exitCode.Value}";
+        Console.Error.WriteLine($"[OpenCode dev sidecar] stage={SanitizeMetadata(stage, "sidecar-ensure")} category={SanitizeMetadata(category, "failure")} type={SanitizeMetadata(type, "Exception")}{exitCodeText}: {message}");
+    }
+
+    private static string SanitizeMetadata(string value, string fallback) =>
+        !string.IsNullOrWhiteSpace(value) && value.All(static character => char.IsAsciiLetterOrDigit(character) || character is '-' or '.' or '_')
+            ? value
+            : fallback;
 
     private static async Task EnsureAsync(CommandLineOptions options)
     {
@@ -196,7 +218,8 @@ internal static class Program
             Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
         }
 
-        var identity = CreateSidecarIdentity(
+        var buildInputProof = await CreateStrictSidecarBuildInputProofAsync(
+            git,
             repoRoot,
             upstreamRoot,
             rid,
@@ -204,7 +227,8 @@ internal static class Program
             devVersion,
             options.Configuration,
             parentGitlink,
-            upstreamCommit);
+            upstreamCommit).ConfigureAwait(false);
+        var identity = buildInputProof.IdentityState;
 
         if (!options.Force && IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity))
         {
@@ -221,7 +245,7 @@ internal static class Program
             return;
         }
 
-        var bunWorkspace = await CopyUpstreamForWindowsBunBuildAsync(upstreamRoot, identity.Identity, identity.IdentityHash, options.Force, git).ConfigureAwait(false);
+        var bunWorkspace = await CopyUpstreamForWindowsBunBuildAsync(repoRoot, upstreamRoot, buildInputProof, options.Force, git).ConfigureAwait(false);
         var bunBuildRoot = bunWorkspace.BuildRoot;
         var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
         var bunPath = ResolveCommandPath("bun");
@@ -230,16 +254,16 @@ internal static class Program
 
         try
         {
-            await RunCurrentRidBunBuildAsync(bunPath, bunBuildRoot, bunPackageRoot, devVersion).ConfigureAwait(false);
+            await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, devVersion, buildInputProof).ConfigureAwait(false);
         }
         catch (ToolFailureException failure) when (bunWorkspace.WasReusedWindowsLocalWorkspace)
         {
             WriteStep($"Reused Windows-local Bun build workspace may be stale or corrupt after Bun install/build failed; refreshing once and retrying: {bunBuildRoot}");
-            var firstFailureMessage = failure.Message;
+            var firstFailure = failure;
             bunWorkspace = await RefreshWindowsBunBuildWorkspaceAsync(
+                repoRoot,
                 upstreamRoot,
-                identity.Identity,
-                identity.IdentityHash,
+                buildInputProof,
                 git,
                 "after a reused workspace install/build failure").ConfigureAwait(false);
             bunBuildRoot = bunWorkspace.BuildRoot;
@@ -247,13 +271,17 @@ internal static class Program
 
             try
             {
-                await RunCurrentRidBunBuildAsync(bunPath, bunBuildRoot, bunPackageRoot, devVersion).ConfigureAwait(false);
+                await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, devVersion, buildInputProof).ConfigureAwait(false);
             }
             catch (ToolFailureException retryFailure)
             {
                 throw new ToolFailureException(
-                    $"Bun install/build failed after refreshing reused Windows-local Bun build workspace '{bunBuildRoot}'. The refresh was attempted once. First failure: {firstFailureMessage} Retry failure: {retryFailure.Message}",
-                    retryFailure);
+                    $"Bun install or build failed after refreshing the reused Windows-local Bun build workspace. The refresh was attempted once. First failure: {firstFailure.Message} Retry failure: {retryFailure.Message}",
+                    retryFailure.DiagnosticStage,
+                    retryFailure.Category,
+                    retryFailure.ExitCode,
+                    retryFailure,
+                    firstFailure.SensitiveValues.Concat(retryFailure.SensitiveValues));
             }
         }
 
@@ -336,9 +364,21 @@ internal static class Program
 
         Directory.CreateDirectory(packageDirectory);
 
-        var executableSha256 = PackageManagedWslArchive(packageSource, archivePath, layout);
+        string executableSha256;
+        try
+        {
+            executableSha256 = PackageManagedWslArchive(packageSource.ExecutablePath, archivePath, layout);
+        }
+        catch (Exception exception) when (exception is not ToolFailureException)
+        {
+            throw new ToolFailureException(
+                "Unable to create the managed WSL sidecar package archive.",
+                "managed-wsl-package-creation",
+                "package-creation-failure",
+                innerException: exception);
+        }
         var archiveSha256 = GetFileSha256(archivePath);
-        WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256);
+        WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256, packageSource.Provenance);
         WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
         WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
     }
@@ -354,7 +394,7 @@ internal static class Program
         Fail($"Managed WSL sidecar package version '{version}' is not one of the repo-selected custom sidecar versions '{CustomReleaseVersion}' or '{DefaultDevVersion}'.");
     }
 
-    private static async Task<string> ResolveManagedWslPackageSourceAsync(
+    private static async Task<ManagedWslPackageSource> ResolveManagedWslPackageSourceAsync(
         CommandLineOptions options,
         string repoRoot,
         GitTool git,
@@ -371,7 +411,7 @@ internal static class Program
         return await EnsureDefaultManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, devVersion, layout, parentGitlink).ConfigureAwait(false);
     }
 
-    private static string ResolveExplicitManagedWslPackageSource(string explicitSource)
+    private static ManagedWslPackageSource ResolveExplicitManagedWslPackageSource(string explicitSource)
     {
         var source = explicitSource.Trim().Trim('"');
         source = Path.GetFullPath(source);
@@ -385,10 +425,10 @@ internal static class Program
             Fail($"Managed WSL {ManagedWslRuntimeIdentifier} archive package sources are not accepted by this packaging slice. Provide --managed-wsl-package-source pointing at the raw repo-selected Linux opencode executable so the tool can repack a runtime-compatible archive.");
         }
 
-        return source;
+        return new ManagedWslPackageSource(source, ManagedWslPackageBuildProvenance.ExplicitPrebuilt());
     }
 
-    private static async Task<string> EnsureDefaultManagedWslPackageSourceAsync(
+    private static async Task<ManagedWslPackageSource> EnsureDefaultManagedWslPackageSourceAsync(
         CommandLineOptions options,
         string repoRoot,
         GitTool git,
@@ -414,7 +454,7 @@ internal static class Program
             if (cheapIdentity is not null && IsCacheStampCurrent(stampPath, cacheExecutable, cheapIdentity))
             {
                 WriteStep($"Stamped managed WSL sidecar cache is current for {ManagedWslRuntimeIdentifier}: {cacheExecutable}");
-                return cacheExecutable;
+                return CreateNormalizedManagedWslPackageSource(cacheExecutable, cheapIdentity);
             }
 
             if (cheapIdentity is null)
@@ -430,7 +470,8 @@ internal static class Program
         WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink for managed WSL package source validation.");
         await EnsureUpstreamCheckoutMatchesParentGitlinkAsync(git, repoRoot, upstreamRoot, parentGitlink).ConfigureAwait(false);
 
-        var identity = CreateSidecarIdentity(
+        var buildInputProof = await CreateStrictSidecarBuildInputProofAsync(
+            git,
             repoRoot,
             upstreamRoot,
             ManagedWslRuntimeIdentifier,
@@ -438,12 +479,13 @@ internal static class Program
             devVersion,
             options.Configuration,
             parentGitlink,
-            parentGitlink);
+            parentGitlink).ConfigureAwait(false);
+        var identity = buildInputProof.IdentityState;
 
         if (!options.Force && IsCacheStampCurrent(stampPath, cacheExecutable, identity))
         {
             WriteStep($"Stamped managed WSL sidecar cache is current for {ManagedWslRuntimeIdentifier}: {cacheExecutable}");
-            return cacheExecutable;
+            return CreateNormalizedManagedWslPackageSource(cacheExecutable, identity);
         }
 
         if (!IsWindowsHost())
@@ -451,14 +493,17 @@ internal static class Program
             Fail($"Managed WSL {ManagedWslRuntimeIdentifier} default sidecar cache is missing or stale at '{cacheExecutable}', and automatic WSL Linux sidecar builds are available only from the Windows launcher host. Run run-windows.cmd/debug-windows.cmd on Windows with WSL build tools installed, or provide --managed-wsl-package-source for source tests.");
         }
 
-        await BuildDefaultManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, layout, identity, cacheRoot, cacheNativeDirectory, cacheExecutable, stampPath).ConfigureAwait(false);
+        await BuildDefaultManagedWslPackageSourceAsync(options, repoRoot, git, upstreamRoot, layout, buildInputProof, cacheRoot, cacheNativeDirectory, cacheExecutable, stampPath).ConfigureAwait(false);
         if (!IsCacheStampCurrent(stampPath, cacheExecutable, identity))
         {
             Fail($"The managed WSL {ManagedWslRuntimeIdentifier} auto-build completed, but the default cache stamp or executable hash is not current at '{cacheExecutable}'.");
         }
 
-        return cacheExecutable;
+        return CreateNormalizedManagedWslPackageSource(cacheExecutable, identity);
     }
+
+    private static ManagedWslPackageSource CreateNormalizedManagedWslPackageSource(string executablePath, SidecarIdentityState identity) =>
+        new(executablePath, ManagedWslPackageBuildProvenance.NormalizedSelectedSource(identity.IdentityHash, identity.Identity.Normalization));
 
     private static async Task EnsureUpstreamCheckoutMatchesParentGitlinkAsync(GitTool git, string repoRoot, string upstreamRoot, string parentGitlink)
     {
@@ -510,7 +555,7 @@ internal static class Program
 
         try
         {
-            return CreateSidecarIdentity(
+            return CreateSidecarBuildInputProof(
                 repoRoot,
                 upstreamRoot,
                 ManagedWslRuntimeIdentifier,
@@ -518,7 +563,7 @@ internal static class Program
                 devVersion,
                 configuration,
                 parentGitlink,
-                parentGitlink);
+                parentGitlink).IdentityState;
         }
         catch
         {
@@ -532,34 +577,55 @@ internal static class Program
         GitTool git,
         string upstreamRoot,
         SidecarLayout layout,
-        SidecarIdentityState identity,
+        SidecarBuildInputProof buildInputProof,
         string cacheRoot,
         string cacheNativeDirectory,
         string cacheExecutable,
         string stampPath)
     {
+        var identity = buildInputProof.IdentityState;
         var wslPath = ResolveWslExecutablePath();
         var distros = await ListWslDistrosAsync(wslPath).ConfigureAwait(false);
         var selectedDistro = await SelectManagedWslBuildDistroAsync(wslPath, distros, options.ManagedWslBuildDistro, git.WslDistroName).ConfigureAwait(false);
         var cacheHome = await ResolveWslCacheHomeAsync(wslPath, selectedDistro).ConfigureAwait(false);
-        var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencodeavalonia"), $"dev-builds/{identity.IdentityHash[..Math.Min(16, identity.IdentityHash.Length)]}");
+        var checkoutIdentity = await CreateWindowsBuildWorkspaceIdentityAsync(repoRoot, git).ConfigureAwait(false);
+        var workspaceKey = GetStringSha256(LengthDelimited("managed-wsl-workspace-v1", checkoutIdentity.Discriminator, identity.IdentityHash));
+        var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencodeavalonia"), $"dev-builds/{workspaceKey[..32]}");
+        workspaceRoot = await ValidateCanonicalWslLinuxPathAsync(wslPath, selectedDistro, workspaceRoot).ConfigureAwait(false);
         var sourceRoot = CombineLinuxPath(workspaceRoot, "source");
         var packageRoot = CombineLinuxPath(sourceRoot, "packages/opencode");
         var outputRoot = CombineLinuxPath(workspaceRoot, "output");
         var builtExecutable = CombineLinuxPath(CombineLinuxPath(packageRoot, "dist"), $"{layout.DistName}/bin/{layout.ExecutableName}");
 
-        var bunTool = await ResolveWslBunToolAsync(wslPath, selectedDistro, upstreamRoot).ConfigureAwait(false);
-        var sourceArchive = await ExportTrackedUpstreamSourceArchiveAsync(repoRoot, git, upstreamRoot, identity.IdentityHash).ConfigureAwait(false);
-        var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive).ConfigureAwait(false);
-        await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive).ConfigureAwait(false);
+        var sourceArchive = await ExportAndNormalizeTrackedUpstreamSourceArchiveAsync(
+            repoRoot,
+            git,
+            upstreamRoot,
+            buildInputProof,
+            checkoutIdentity.Discriminator).ConfigureAwait(false);
+        try
+        {
+            var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive).ConfigureAwait(false);
+            await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive, buildInputProof).ConfigureAwait(false);
+        }
+        finally
+        {
+            File.Delete(sourceArchive);
+        }
 
-        WriteStep($"Building managed WSL {ManagedWslRuntimeIdentifier} sidecar in distro '{selectedDistro}' under WSL-local cache '{workspaceRoot}'.");
+        // Tool probing is deliberately after exact-object archive normalization and
+        // WSL-local materialized-byte verification. No Bun process may cross that gate.
+        var bunTool = await ResolveWslBunToolAsync(wslPath, selectedDistro, upstreamRoot).ConfigureAwait(false);
+
+        WriteStep($"Building managed WSL {ManagedWslRuntimeIdentifier} sidecar in distro '{selectedDistro}' under a validated WSL-local cache.");
         await InvokeWslAsync(
             wslPath,
             selectedDistro,
             ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--frozen-lockfile", "--ignore-scripts"],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
-            "Bun dependency install failed inside the managed WSL build workspace.").ConfigureAwait(false);
+            "Bun dependency install failed inside the managed WSL build workspace.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-bun-install").ConfigureAwait(false);
         await InvokeManagedWslBuildWithTransientRetryAsync(
             wslPath,
             selectedDistro,
@@ -571,7 +637,9 @@ internal static class Program
             selectedDistro,
             ["--exec", builtExecutable, "--version"],
             TimeSpan.FromSeconds(WslValidationTimeoutSeconds),
-            "Unable to run the built managed WSL sidecar for version validation.").ConfigureAwait(false);
+            "Unable to run the built managed WSL sidecar for version validation.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-build-verification").ConfigureAwait(false);
         if (!string.Equals(builtVersion, identity.Identity.DevVersion, StringComparison.Ordinal))
         {
             Fail($"The managed WSL sidecar build reported version '{builtVersion}', but the custom sidecar workflow requires '{identity.Identity.DevVersion}'.");
@@ -616,19 +684,25 @@ internal static class Program
                     selectedDistro,
                     arguments,
                     timeout,
-                    "OpenCode managed WSL linux-x64 sidecar build failed.").ConfigureAwait(false);
+                    "OpenCode managed WSL linux-x64 sidecar build failed.",
+                    redactDisplay: true,
+                    diagnosticStage: "managed-wsl-bun-build").ConfigureAwait(false);
                 return;
             }
             catch (ToolFailureException exception) when (IsTransientManagedWslBuildFailure(exception.Message) && attempt < ManagedWslBuildTransientRetryCount)
             {
                 firstTransientFailure ??= exception;
-                WriteStep($"OpenCode managed WSL sidecar build hit a transient package/network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
+                WriteStep($"OpenCode managed WSL sidecar build hit a transient package or network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
             }
             catch (ToolFailureException exception) when (firstTransientFailure is not null)
             {
                 throw new ToolFailureException(
-                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package/network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
-                    exception);
+                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package or network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
+                    exception.DiagnosticStage,
+                    exception.Category,
+                    exception.ExitCode,
+                    exception,
+                    firstTransientFailure.SensitiveValues.Concat(exception.SensitiveValues));
             }
         }
     }
@@ -693,16 +767,26 @@ internal static class Program
 
     internal static async Task<string> SelectManagedWslBuildDistroAsync(string wslPath, IReadOnlyList<WslDistroInfo> distros, string? explicitDistro, string? checkoutDistro)
     {
-        if (!string.IsNullOrWhiteSpace(explicitDistro))
+        if (explicitDistro is not null)
         {
-            var normalized = await ValidateManagedWslBuildDistroAsync(wslPath, explicitDistro.Trim(), distros, requireInstalled: true).ConfigureAwait(false);
+            if (!IsUbuntuDistroName(explicitDistro))
+            {
+                Fail("Explicit managed WSL build distro is not supported. This slice accepts only Ubuntu or Ubuntu-* distro names matching the exact ASCII suffix grammar.");
+            }
+
+            var normalized = await ValidateManagedWslBuildDistroAsync(wslPath, explicitDistro, distros, requireInstalled: true).ConfigureAwait(false);
             WriteStep($"Using explicit managed WSL build distro: {normalized}");
             return normalized;
         }
 
-        if (!string.IsNullOrWhiteSpace(checkoutDistro))
+        if (checkoutDistro is not null)
         {
-            var normalizedCheckoutDistro = checkoutDistro.Trim();
+            if (!IsUbuntuDistroName(checkoutDistro))
+            {
+                Fail("WSL checkout distro must match exactly Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen in the non-empty suffix.");
+            }
+
+            var normalizedCheckoutDistro = checkoutDistro;
             try
             {
                 var validCheckoutDistro = await ValidateManagedWslBuildDistroAsync(wslPath, normalizedCheckoutDistro, distros, requireInstalled: false).ConfigureAwait(false);
@@ -711,24 +795,39 @@ internal static class Program
             }
             catch (ToolFailureException exception)
             {
-                Fail($"WSL checkout distro '{normalizedCheckoutDistro}' cannot be used for managed WSL sidecar auto-build. {exception.Message}");
+                throw new ToolFailureException(
+                    $"The WSL checkout distro cannot be used for managed WSL sidecar auto-build. {exception.Message}",
+                    exception.DiagnosticStage,
+                    exception.Category,
+                    exception.ExitCode,
+                    exception,
+                    exception.SensitiveValues.Append(normalizedCheckoutDistro));
             }
         }
 
+        ToolFailureException? finalValidationFailure = null;
         var defaultDistro = distros.SingleOrDefault(static distro => distro.IsDefault);
-        if (defaultDistro is not null
-            && await TryValidateManagedWslBuildDistroAsync(wslPath, defaultDistro.Name, distros).ConfigureAwait(false) is { } validDefaultDistro)
+        var defaultValidation = defaultDistro is null
+            ? new WslDistroValidation(null, null)
+            : await TryValidateManagedWslBuildDistroAsync(wslPath, defaultDistro.Name, distros).ConfigureAwait(false);
+        if (defaultValidation.DistroName is { } validDefaultDistro)
         {
             WriteStep($"Using default Ubuntu WSL distro for managed WSL build: {validDefaultDistro}");
             return validDefaultDistro;
         }
+        finalValidationFailure = defaultValidation.Failure;
 
         var installedUbuntu = new List<string>();
         foreach (var distro in distros.Where(static distro => IsUbuntuDistroName(distro.Name) && distro.Version == 2))
         {
-            if (await TryValidateManagedWslBuildDistroAsync(wslPath, distro.Name, distros).ConfigureAwait(false) is { } validDistro)
+            var validation = await TryValidateManagedWslBuildDistroAsync(wslPath, distro.Name, distros).ConfigureAwait(false);
+            if (validation.DistroName is { } validDistro)
             {
                 installedUbuntu.Add(validDistro);
+            }
+            else if (validation.Failure is not null)
+            {
+                finalValidationFailure = validation.Failure;
             }
         }
 
@@ -738,19 +837,33 @@ internal static class Program
             return installedUbuntu[0];
         }
 
-        Fail("Unable to select a managed WSL build distro. Provide --managed-wsl-build-distro <UbuntuName>, or configure one existing Ubuntu WSL 2 distro with a non-root default user. Debian/non-Ubuntu, WSL 1, root-default, and ambiguous multiple-Ubuntu selections are rejected.");
+        const string selectionFailure = "Unable to select a managed WSL build distro. Provide --managed-wsl-build-distro <UbuntuName>, or configure one existing Ubuntu WSL 2 distro with a non-root default user. Debian/non-Ubuntu, WSL 1, root-default, and ambiguous multiple-Ubuntu selections are rejected.";
+        if (finalValidationFailure is not null)
+        {
+            throw new ToolFailureException(
+                $"{selectionFailure} Final validation failure: {finalValidationFailure.Message}",
+                finalValidationFailure.DiagnosticStage,
+                finalValidationFailure.Category,
+                finalValidationFailure.ExitCode,
+                finalValidationFailure,
+                finalValidationFailure.SensitiveValues);
+        }
+
+        Fail(selectionFailure);
         return string.Empty;
     }
 
-    private static async Task<string?> TryValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros)
+    private static async Task<WslDistroValidation> TryValidateManagedWslBuildDistroAsync(string wslPath, string distroName, IReadOnlyList<WslDistroInfo> distros)
     {
         try
         {
-            return await ValidateManagedWslBuildDistroAsync(wslPath, distroName, distros, requireInstalled: false).ConfigureAwait(false);
+            return new WslDistroValidation(
+                await ValidateManagedWslBuildDistroAsync(wslPath, distroName, distros, requireInstalled: false).ConfigureAwait(false),
+                null);
         }
-        catch
+        catch (ToolFailureException exception)
         {
-            return null;
+            return new WslDistroValidation(null, exception);
         }
     }
 
@@ -838,17 +951,51 @@ internal static class Program
             distro,
             ["--exec", "/bin/sh", "-lc", "printf '%s' \"${XDG_CACHE_HOME:-$HOME/.cache}\""],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
-            $"Unable to resolve WSL-local cache home in distro '{distro}'.").ConfigureAwait(false);
-        cacheHome = cacheHome.Trim().TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(cacheHome)
-            || !cacheHome.StartsWith("/", StringComparison.Ordinal)
-            || cacheHome.StartsWith("/mnt/", StringComparison.Ordinal)
-            || string.Equals(cacheHome, "/mnt", StringComparison.Ordinal))
+            $"Unable to resolve WSL-local cache home in distro '{distro}'.",
+            redactDisplay: true,
+            trimOuterWhitespace: false,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
+        return await ValidateCanonicalWslLinuxPathAsync(wslPath, distro, cacheHome).ConfigureAwait(false);
+    }
+
+    private static async Task<string> ValidateCanonicalWslLinuxPathAsync(string wslPath, string distro, string path)
+    {
+        if (!IsCanonicalAbsolutePosixPath(path))
         {
-            Fail($"Managed WSL sidecar auto-build requires a WSL-local cache directory, but distro '{distro}' reported XDG cache home '{cacheHome}'. Do not build in /mnt/<drive>, source checkouts, system locations, or shell profiles.");
+            Fail("Managed WSL sidecar auto-build requires a control-free canonical absolute POSIX path on a Linux filesystem.");
         }
 
-        return cacheHome;
+        const string script = "set -eu; p=$1; canonical=$(realpath -m -- \"$p\") || exit 2; [ \"$canonical\" = \"$p\" ] || exit 3; probe=$canonical; while [ ! -e \"$probe\" ]; do next=${probe%/*}; [ -n \"$next\" ] || next=/; [ \"$next\" != \"$probe\" ] || exit 4; probe=$next; done; type=$(stat -f -c %T -- \"$probe\") || exit 5; case \"$type\" in drvfs|9p|fuse*|ntfs*|exfat|vfat) exit 6 ;; esac; printf '%s\\n%s' \"$canonical\" \"$type\"";
+        var output = await InvokeWslTextAsync(
+            wslPath,
+            distro,
+            ["--exec", "/bin/sh", "-lc", script, "oca-managed-wsl-path-proof", path],
+            TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            "Unable to prove that the managed WSL build path is canonical and backed by a Linux filesystem.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length != 2 || !string.Equals(lines[0], path, StringComparison.Ordinal) || !IsCanonicalAbsolutePosixPath(lines[0]))
+        {
+            Fail("Managed WSL sidecar build path proof returned an invalid canonical path result.");
+        }
+
+        return lines[0];
+    }
+
+    private static bool IsCanonicalAbsolutePosixPath(string path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || path[0] != '/'
+            || path.Contains('\\')
+            || path.Contains('\0')
+            || path.Any(char.IsControl)
+            || (path.Length > 1 && path[^1] == '/'))
+        {
+            return false;
+        }
+
+        return path.Split('/').Skip(1).All(static segment => segment.Length > 0 && segment is not "." and not "..");
     }
 
     private static async Task<WslBunTool> ResolveWslBunToolAsync(string wslPath, string distro, string upstreamRoot)
@@ -860,13 +1007,15 @@ internal static class Program
             distro,
             ["--exec", "/bin/sh", "-lc", script],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
-            $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download/bootstrap Bun.").ConfigureAwait(false);
+            $"Managed WSL sidecar auto-build requires Bun inside Ubuntu distro '{distro}'. Install the repo-selected WSL-side build tools there; this tool does not download or bootstrap Bun.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-bun-discovery").ConfigureAwait(false);
         var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var bunPath = lines.FirstOrDefault() ?? string.Empty;
         var actualBunVersion = lines.LastOrDefault() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(bunPath) || !bunPath.StartsWith("/", StringComparison.Ordinal))
         {
-            Fail($"Managed WSL sidecar auto-build resolved an invalid Bun path '{bunPath}' in distro '{distro}'. Install Bun in PATH, $BUN_INSTALL/bin/bun, ~/.bun/bin/bun, /usr/local/bin/bun, or /usr/bin/bun.");
+            Fail($"Managed WSL sidecar auto-build resolved an invalid Bun path in distro '{distro}'. Install Bun in PATH, $BUN_INSTALL/bin/bun, ~/.bun/bin/bun, /usr/local/bin/bun, or /usr/bin/bun.");
         }
 
         if (!string.IsNullOrWhiteSpace(expectedBunVersion)
@@ -898,25 +1047,341 @@ internal static class Program
         return value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? value[prefix.Length..].Trim() : null;
     }
 
-    private static async Task<string> ExportTrackedUpstreamSourceArchiveAsync(string repoRoot, GitTool git, string upstreamRoot, string identityHash)
+    private static async Task<string> ExportAndNormalizeTrackedUpstreamSourceArchiveAsync(
+        string repoRoot,
+        GitTool git,
+        string upstreamRoot,
+        SidecarBuildInputProof proof,
+        string checkoutDiscriminator)
     {
-        var archiveDirectory = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", "source-archives");
-        Directory.CreateDirectory(archiveDirectory);
-        var archivePath = Path.Combine(archiveDirectory, $"upstream-opencode-{identityHash}.tar");
-        var gitArchivePath = git.WslDistroName is null ? archivePath : GetGitWorkingDirectory(git, archivePath);
+        var archiveOwner = GetStringSha256(LengthDelimited("managed-wsl-source-archive-v1", checkoutDiscriminator));
+        var archiveDirectory = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", "source-archives", archiveOwner[..32]);
+        EnsureOwnedDirectory(repoRoot, archiveDirectory);
+        var nonce = Guid.NewGuid().ToString("N");
+        var sourceArchivePath = Path.Combine(archiveDirectory, $"tracked-{nonce}.tar");
+        var normalizedArchivePath = Path.Combine(archiveDirectory, $"normalized-{nonce}.tar");
+        var gitArchivePath = git.WslDistroName is null ? sourceArchivePath : GetGitWorkingDirectory(git, sourceArchivePath);
 
-        await InvokeGitAsync(
-            git,
-            ["archive", "--format=tar", "--output", gitArchivePath, "HEAD"],
-            upstreamRoot,
-            "Unable to export tracked upstream/opencode source for managed WSL sidecar auto-build.").ConfigureAwait(false);
-        if (!File.Exists(archivePath))
+        try
         {
-            Fail($"Git archive did not produce the expected tracked-source export '{archivePath}'.");
+            await InvokeGitAsync(
+                git,
+                ["archive", "--format=tar", "--output", gitArchivePath, proof.ParentGitlink],
+                upstreamRoot,
+                "Unable to export exact parent-gitlink tracked upstream/opencode source for managed WSL sidecar auto-build.",
+                redactDisplay: true,
+                diagnosticStage: "managed-wsl-archive-preparation").ConfigureAwait(false);
+            if (!File.Exists(sourceArchivePath))
+            {
+                Fail("Git archive did not produce the exact parent-gitlink tracked-source export for managed WSL sidecar auto-build.");
+            }
+
+            NormalizeTrackedSourceArchive(sourceArchivePath, normalizedArchivePath, proof);
+            return normalizedArchivePath;
+        }
+        finally
+        {
+            File.Delete(sourceArchivePath);
+            if (!File.Exists(normalizedArchivePath))
+            {
+                File.Delete(normalizedArchivePath + ".tmp");
+            }
+        }
+    }
+
+    private static void NormalizeTrackedSourceArchive(string sourceArchivePath, string normalizedArchivePath, SidecarBuildInputProof proof)
+    {
+        var temporaryPath = normalizedArchivePath + ".tmp";
+        File.Delete(temporaryPath);
+        try
+        {
+            using var source = new FileStream(sourceArchivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var sourceLayout = ReadAndValidateTrackedSourceArchive(source, proof.ParentGitlink);
+            source.Position = 0;
+            var selectedFiles = ReadSelectedProofArchiveFiles(source, sourceLayout, proof, expectNormalized: false);
+
+            var normalizationInputs = proof.NormalizationPlan.InputFilePaths.ToDictionary(
+                static path => path,
+                path => selectedFiles[path],
+                StringComparer.Ordinal);
+            BunBuildInputNormalizationResult normalized;
+            try
+            {
+                normalized = BunBuildInputNormalizer.Apply(proof.NormalizationPlan, normalizationInputs);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw new ToolFailureException(exception.Message, exception);
+            }
+
+            source.Position = 0;
+            using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var reader = new TarReader(source, leaveOpen: true))
+            {
+                WriteGitArchiveGlobalHeader(output, proof.ParentGitlink, sourceLayout.GlobalHeader);
+                using var writer = new TarWriter(output, TarEntryFormat.Ustar, leaveOpen: true);
+                TarEntry? entry;
+                while ((entry = reader.GetNextEntry(copyData: true)) is not null)
+                {
+                    if (entry.EntryType == TarEntryType.GlobalExtendedAttributes)
+                    {
+                        continue;
+                    }
+
+                    var name = NormalizeArchiveEntryName(entry.Name);
+                    var replacement = normalized.Files.GetValueOrDefault(name);
+                    var copy = new UstarTarEntry(entry);
+                    if (replacement is not null)
+                    {
+                        copy.DataStream = new MemoryStream(replacement, writable: false);
+                    }
+
+                    writer.WriteEntry(copy);
+                    copy.DataStream?.Dispose();
+                }
+            }
+
+            BeforeNormalizedArchiveValidationForTesting?.Invoke(temporaryPath);
+
+            using (var normalizedArchive = new FileStream(temporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var normalizedLayout = ReadAndValidateTrackedSourceArchive(normalizedArchive, proof.ParentGitlink);
+                if (!ArchiveLayoutsAndPayloadsMatch(sourceLayout, normalizedLayout, proof))
+                {
+                    Fail("Normalized tracked source archive changed an unplanned payload, entry metadata, path, type, PAX provenance, or link semantic.");
+                }
+
+                normalizedArchive.Position = 0;
+                _ = ReadSelectedProofArchiveFiles(normalizedArchive, normalizedLayout, proof, expectNormalized: true);
+            }
+
+            File.Move(temporaryPath, normalizedArchivePath, overwrite: false);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+
+    internal static void WriteGitArchiveGlobalHeader(
+        Stream output,
+        string parentGitlink,
+        ArchivePaxHeader? sourceMetadata = null)
+    {
+        var metadata = sourceMetadata ?? new ArchivePaxHeader(
+            "pax_global_header",
+            TarEntryType.GlobalExtendedAttributes,
+            TarEntryFormat.Pax,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead,
+            DateTimeOffset.UnixEpoch,
+            0,
+            0,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            0,
+            0,
+            [new KeyValuePair<string, string>("comment", parentGitlink)]);
+        if (metadata.EntryType != TarEntryType.GlobalExtendedAttributes ||
+            metadata.Format != TarEntryFormat.Pax ||
+            metadata.Attributes.Count != 1 ||
+            !string.Equals(metadata.Attributes[0].Key, "comment", StringComparison.Ordinal) ||
+            !string.Equals(metadata.Attributes[0].Value, parentGitlink, StringComparison.Ordinal))
+        {
+            Fail("Validated tracked source archive global metadata lost its exact parent-gitlink provenance.");
         }
 
-        return archivePath;
+        var data = metadata.Attributes
+            .Select(static attribute => CreatePaxRecord(attribute.Key, attribute.Value))
+            .SelectMany(static record => Encoding.UTF8.GetBytes(record))
+            .ToArray();
+        var header = new byte[512];
+        WriteTarAscii(header, 0, 100, metadata.Name);
+        WriteTarOctal(header, 100, 8, (long)metadata.Mode);
+        WriteTarOctal(header, 108, 8, metadata.Uid);
+        WriteTarOctal(header, 116, 8, metadata.Gid);
+        WriteTarOctal(header, 124, 12, data.Length);
+        WriteTarOctal(header, 136, 12, metadata.ModificationTime.ToUnixTimeSeconds());
+        Array.Fill(header, (byte)' ', 148, 8);
+        header[156] = (byte)metadata.EntryType;
+        WriteTarAscii(header, 157, 100, metadata.LinkName ?? string.Empty);
+        WriteTarAscii(header, 257, 6, "ustar");
+        WriteTarAscii(header, 263, 2, "00");
+        WriteTarAscii(header, 265, 32, metadata.UserName ?? string.Empty);
+        WriteTarAscii(header, 297, 32, metadata.GroupName ?? string.Empty);
+        WriteTarOctal(header, 329, 8, metadata.DeviceMajor);
+        WriteTarOctal(header, 337, 8, metadata.DeviceMinor);
+        WriteTarOctal(header, 148, 8, header.Sum(static value => value));
+        output.Write(header);
+        output.Write(data);
+        output.Write(new byte[(512 - (data.Length % 512)) % 512]);
     }
+
+    private static string CreatePaxRecord(string key, string value)
+    {
+        var body = $" {key}={value}\n";
+        var length = Encoding.UTF8.GetByteCount(body) + 1;
+        while (true)
+        {
+            var record = length.ToString(System.Globalization.CultureInfo.InvariantCulture) + body;
+            var actual = Encoding.UTF8.GetByteCount(record);
+            if (actual == length)
+            {
+                return record;
+            }
+
+            length = actual;
+        }
+    }
+
+    private static void WriteTarAscii(byte[] destination, int offset, int length, string value)
+    {
+        var bytes = Encoding.ASCII.GetBytes(value);
+        Array.Copy(bytes, 0, destination, offset, Math.Min(bytes.Length, length));
+    }
+
+    private static void WriteTarOctal(byte[] destination, int offset, int length, long value)
+    {
+        var text = Convert.ToString(value, 8)!.PadLeft(length - 1, '0');
+        WriteTarAscii(destination, offset, length - 1, text);
+        destination[offset + length - 1] = 0;
+    }
+
+    private static Dictionary<string, byte[]> ReadSelectedProofArchiveFiles(
+        Stream archive,
+        ValidatedTrackedSourceArchive layout,
+        SidecarBuildInputProof proof,
+        bool expectNormalized)
+    {
+        foreach (var relativePath in proof.SelectedSourceFilePaths)
+        {
+            if (!layout.Entries.TryGetValue(relativePath, out var descriptor)
+                || descriptor.Kind != NativeArchiveEntryKind.RegularFile)
+            {
+                Fail($"Tracked source archive is missing required regular selected-source entry '{relativePath}'.");
+            }
+        }
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using var reader = new TarReader(archive, leaveOpen: true);
+        TarEntry? entry;
+        while ((entry = reader.GetNextEntry(copyData: true)) is not null)
+        {
+            if (entry.EntryType == TarEntryType.GlobalExtendedAttributes)
+            {
+                continue;
+            }
+
+            var name = NormalizeArchiveEntryName(entry.Name);
+            if (!proof.SelectedSourceFilePaths.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            using var bytes = new MemoryStream();
+            entry.DataStream?.CopyTo(bytes);
+            if (!files.TryAdd(name, bytes.ToArray()))
+            {
+                Fail($"Tracked source archive contains duplicate selected-source entry '{name}'.");
+            }
+        }
+
+        foreach (var relativePath in proof.SelectedSourceFilePaths)
+        {
+            var actual = files[relativePath];
+            var matches = expectNormalized
+                ? actual.AsSpan().SequenceEqual(proof.CopyExpectedMaterializedSource(relativePath))
+                : proof.MatchesSelectedSource(relativePath, actual);
+            if (!matches)
+            {
+                Fail(expectNormalized
+                    ? $"Normalized tracked source archive contains source, mixed, or drifted bytes for '{relativePath}'."
+                    : $"Exact parent-gitlink archive entry '{relativePath}' does not match immutable selected-source proof.");
+            }
+        }
+
+        if (expectNormalized)
+        {
+            var normalizedInputs = proof.NormalizationPlan.InputFilePaths.ToDictionary(
+                static path => path,
+                path => files[path],
+                StringComparer.Ordinal);
+            try
+            {
+                BunBuildInputNormalizer.VerifyNormalized(proof.NormalizationPlan, normalizedInputs);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw new ToolFailureException(exception.Message, exception);
+            }
+        }
+
+        return files;
+    }
+
+    private static bool ArchiveLayoutsAndPayloadsMatch(
+        ValidatedTrackedSourceArchive source,
+        ValidatedTrackedSourceArchive normalized,
+        SidecarBuildInputProof proof)
+    {
+        if (!ArchivePaxHeadersMatch(source.GlobalHeader, normalized.GlobalHeader)
+            || source.Entries.Count != normalized.Entries.Count
+            || source.ResolvedSymlinkTargets.Count != normalized.ResolvedSymlinkTargets.Count
+            || !source.ResolvedSymlinkTargets.All(pair => normalized.ResolvedSymlinkTargets.TryGetValue(pair.Key, out var target) && string.Equals(target, pair.Value, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        var plannedPaths = proof.NormalizationPlan.InputFilePaths.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, sourceEntry) in source.Entries)
+        {
+            if (!normalized.Entries.TryGetValue(name, out var candidate)
+                || !ArchiveEntryMetadataMatches(sourceEntry, candidate))
+            {
+                return false;
+            }
+
+            if (sourceEntry.Kind != NativeArchiveEntryKind.RegularFile)
+            {
+                continue;
+            }
+
+            var expectedDigest = plannedPaths.Contains(name)
+                ? Sha256Hex(proof.CopyExpectedMaterializedSource(name))
+                : sourceEntry.PayloadSha256;
+            if (!string.Equals(candidate.PayloadSha256, expectedDigest, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ArchivePaxHeadersMatch(ArchivePaxHeader left, ArchivePaxHeader right) =>
+        string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+        && left.EntryType == right.EntryType
+        && left.Format == right.Format
+        && left.Mode == right.Mode
+        && left.ModificationTime == right.ModificationTime
+        && left.Uid == right.Uid
+        && left.Gid == right.Gid
+        && string.Equals(left.UserName, right.UserName, StringComparison.Ordinal)
+        && string.Equals(left.GroupName, right.GroupName, StringComparison.Ordinal)
+        && string.Equals(left.LinkName, right.LinkName, StringComparison.Ordinal)
+        && left.DeviceMajor == right.DeviceMajor
+        && left.DeviceMinor == right.DeviceMinor
+        && left.Attributes.SequenceEqual(right.Attributes);
+
+    private static bool ArchiveEntryMetadataMatches(NativeArchiveEntry left, NativeArchiveEntry right) =>
+        string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+        && left.Kind == right.Kind
+        && left.EntryType == right.EntryType
+        && string.Equals(left.LinkName, right.LinkName, StringComparison.Ordinal)
+        && left.Mode == right.Mode
+        && left.ModificationTime == right.ModificationTime
+        && left.Uid == right.Uid
+        && left.Gid == right.Gid;
 
     private static async Task<string> MapWindowsPathForWslAsync(string wslPath, string distro, GitTool git, string path)
     {
@@ -930,10 +1395,19 @@ internal static class Program
             distro,
             ["--exec", "wslpath", "-u", path],
             TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
-            $"Unable to map Windows path '{path}' into managed WSL build distro '{distro}'.").ConfigureAwait(false);
+            $"Unable to map a Windows archive/cache path into managed WSL build distro '{distro}'.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-path-validation").ConfigureAwait(false);
     }
 
-    private static async Task PrepareWslBuildWorkspaceAsync(string wslPath, string distro, string workspaceRoot, string sourceRoot, string outputRoot, string linuxSourceArchive)
+    private static async Task PrepareWslBuildWorkspaceAsync(
+        string wslPath,
+        string distro,
+        string workspaceRoot,
+        string sourceRoot,
+        string outputRoot,
+        string linuxSourceArchive,
+        SidecarBuildInputProof proof)
     {
         var script = string.Join("\n", new[]
         {
@@ -968,22 +1442,51 @@ internal static class Program
             "tar -xf \"$archive\" -C \"$source.tmp\"",
             "materialize_archive_symlinks \"$source.tmp\"",
             "if find \"$source.tmp\" -type l -print -quit | grep -q .; then fail 'Tracked source archive contains symlinks; refusing managed WSL sidecar auto-build input.'; fi",
+            "shift 4",
+            "while [ \"$#\" -gt 0 ]; do [ \"$#\" -ge 2 ] || fail 'Managed WSL selected-source verification arguments are incomplete.'; relative=$1; expected=$2; shift 2; case \"$relative\" in /*|*\\\\*|''|*//* ) fail 'Managed WSL selected-source verification path is unsafe.' ;; esac; case \"/$relative/\" in */../*|*/./*) fail 'Managed WSL selected-source verification path is unsafe.' ;; esac; materialized=\"$source.tmp/$relative\"; [ -f \"$materialized\" ] && [ ! -L \"$materialized\" ] || fail 'Managed WSL selected-source materialization is missing a required regular file.'; actual=$(sha256sum -- \"$materialized\") || fail 'Unable to hash managed WSL selected-source materialization.'; actual=${actual%% *}; [ \"$actual\" = \"$expected\" ] || fail 'Managed WSL selected-source materialization does not match normalized exact-object proof.'; done",
             "check_no_symlink_prefix \"$source\"",
             "check_no_symlink_prefix \"$source.old\"",
-            "if [ -d \"$source\" ]; then mv -- \"$source\" \"$source.old\"; fi",
+            "had_source=0",
+            "if [ -d \"$source\" ]; then mv -- \"$source\" \"$source.old\"; had_source=1; fi",
             "check_no_symlink_prefix \"$source.tmp\"",
             "check_no_symlink_prefix \"$source\"",
-            "mv -- \"$source.tmp\" \"$source\"",
+            "if ! mv -- \"$source.tmp\" \"$source\"; then if [ \"$had_source\" -eq 1 ]; then mv -- \"$source.old\" \"$source\" || fail 'Managed WSL source promotion failed and rollback could not restore the prior source.'; fi; fail 'Managed WSL source promotion failed; the prior source was restored when present.'; fi",
             "check_no_symlink_prefix \"$source.old\"",
             "rm -rf -- \"$source.old\"",
         });
 
+        var arguments = new List<string>
+        {
+            "--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive,
+        };
+        foreach (var relativePath in proof.SelectedSourceFilePaths)
+        {
+            ValidatePosixRelativeProofPath(relativePath);
+            arguments.Add(relativePath);
+            arguments.Add(Sha256Hex(proof.CopyExpectedMaterializedSource(relativePath)));
+        }
+
         await InvokeWslAsync(
             wslPath,
             distro,
-            ["--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive],
+            arguments,
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
-            "Unable to prepare WSL-local managed sidecar build workspace from tracked source.").ConfigureAwait(false);
+            "Unable to prepare WSL-local managed sidecar build workspace from tracked source.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-extraction-verification").ConfigureAwait(false);
+    }
+
+    private static void ValidatePosixRelativeProofPath(string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath)
+            || relativePath[0] == '/'
+            || relativePath.Contains('\\')
+            || relativePath.Contains('\0')
+            || relativePath.Any(char.IsControl)
+            || relativePath.Split('/').Any(static segment => segment.Length == 0 || segment is "." or ".."))
+        {
+            Fail("Selected-source proof contains an unsafe materialized path.");
+        }
     }
 
     private static async Task CopyWslBuiltExecutableToDefaultCacheAsync(string wslPath, string distro, string builtExecutable, string linuxCacheExecutable)
@@ -1017,7 +1520,9 @@ internal static class Program
             distro,
             ["--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-cache", builtExecutable, linuxCacheExecutable],
             TimeSpan.FromSeconds(WslSourceExportTimeoutSeconds),
-            "Unable to copy managed WSL built sidecar into the repo-local default Linux cache.").ConfigureAwait(false);
+            "Unable to copy managed WSL built sidecar into the repo-local default Linux cache.",
+            redactDisplay: true,
+            diagnosticStage: "managed-wsl-package-preparation").ConfigureAwait(false);
     }
 
     private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
@@ -1064,7 +1569,7 @@ internal static class Program
     private static bool IsManagedWslAppOutputPackageCurrent(
         string manifestPath,
         string archivePath,
-        string sourcePath,
+        ManagedWslPackageSource source,
         SidecarLayout layout,
         string version,
         string expectedForkSourceCommit)
@@ -1081,10 +1586,10 @@ internal static class Program
                 return false;
             }
 
-            var sourceExecutableSha256 = GetFileSha256(sourcePath);
+            var sourceExecutableSha256 = GetFileSha256(source.ExecutablePath);
             using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
             var root = document.RootElement;
-            if (!HasIntProperty(root, "schemaVersion", 1)
+            if (!HasIntProperty(root, "schemaVersion", ManagedWslPackageManifestSchemaVersion)
                 || !root.TryGetProperty("identity", out var identity)
                 || !HasStringProperty(identity, "version", version)
                 || !HasStringProperty(identity, "runtimeIdentifier", ManagedWslRuntimeIdentifier)
@@ -1095,7 +1600,9 @@ internal static class Program
                 || !TryGetStringProperty(archive, "sha256", out var expectedArchiveSha256)
                 || !root.TryGetProperty("executable", out var executable)
                 || !TryGetStringProperty(executable, "path", out var executablePath)
-                || !TryGetStringProperty(executable, "sha256", out var expectedExecutableSha256))
+                || !TryGetStringProperty(executable, "sha256", out var expectedExecutableSha256)
+                || !root.TryGetProperty("buildProvenance", out var buildProvenance)
+                || !JsonElement.DeepEquals(buildProvenance, source.Provenance.ToJsonElement()))
             {
                 return false;
             }
@@ -1226,11 +1733,12 @@ internal static class Program
         string version,
         string expectedForkSourceCommit,
         string archiveSha256,
-        string executableSha256)
+        string executableSha256,
+        ManagedWslPackageBuildProvenance provenance)
     {
         var manifest = new Dictionary<string, object?>
         {
-            ["schemaVersion"] = 1,
+            ["schemaVersion"] = ManagedWslPackageManifestSchemaVersion,
             ["identity"] = new Dictionary<string, object?>
             {
                 ["version"] = version,
@@ -1248,6 +1756,7 @@ internal static class Program
                 ["path"] = layout.ExecutableName,
                 ["sha256"] = executableSha256,
             },
+            ["buildProvenance"] = provenance.ToSerializableObject(),
         };
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, CompactJsonOptions), Encoding.UTF8);
     }
@@ -1255,7 +1764,7 @@ internal static class Program
     private static FileStream AcquireEnsureLock(string repoRoot)
     {
         var lockDirectory = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev");
-        Directory.CreateDirectory(lockDirectory);
+        EnsureOwnedDirectory(repoRoot, lockDirectory);
         var lockPath = Path.Combine(lockDirectory, ".ensure.lock");
         var deadline = DateTime.UtcNow.AddSeconds(EnsureLockTimeoutSeconds);
         var reportedWait = false;
@@ -1264,7 +1773,20 @@ internal static class Program
         {
             try
             {
+                EnsureNoLinkedExistingPathComponents(lockDirectory);
+                EnsureNoLinkedExistingPathComponents(lockPath);
                 var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                try
+                {
+                    EnsureNoLinkedExistingPathComponents(lockDirectory);
+                    EnsureNoLinkedExistingPathComponents(lockPath);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+
                 stream.SetLength(0);
                 using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
                 writer.WriteLine($"pid={Environment.ProcessId}");
@@ -1392,24 +1914,6 @@ internal static class Program
         };
     }
 
-    private static string ReadPackageVersion(string packageJsonPath)
-    {
-        if (!File.Exists(packageJsonPath))
-        {
-            Fail($"Expected file does not exist: '{packageJsonPath}'.");
-        }
-
-        using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
-        if (!document.RootElement.TryGetProperty("version", out var version)
-            || version.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(version.GetString()))
-        {
-            Fail($"Unable to read package version from '{packageJsonPath}'.");
-        }
-
-        return version.GetString()!;
-    }
-
     private static async Task<SidecarIdentityState?> TryCreateCheapExpectedIdentityAsync(
         GitTool git,
         string repoRoot,
@@ -1428,15 +1932,22 @@ internal static class Program
             return null;
         }
 
-        return CreateSidecarIdentity(
-            repoRoot,
-            upstreamRoot,
-            rid,
-            layout,
-            devVersion,
-            configuration,
-            parentGitlink,
-            upstreamCommit: parentGitlink);
+        try
+        {
+            return CreateSidecarBuildInputProof(
+                repoRoot,
+                upstreamRoot,
+                rid,
+                layout,
+                devVersion,
+                configuration,
+                parentGitlink,
+                upstreamCommit: parentGitlink).IdentityState;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static bool HasRequiredIdentityInputs(string repoRoot, string upstreamRoot)
@@ -1446,10 +1957,11 @@ internal static class Program
             && File.Exists(Path.Combine(upstreamRoot, "bun.lock"))
             && File.Exists(Path.Combine(upstreamRoot, "packages", "opencode", "script", "build.ts"))
             && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"))
+            && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "BunBuildInputNormalizer.cs"))
             && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"));
     }
 
-    private static SidecarIdentityState CreateSidecarIdentity(
+    internal static SidecarBuildInputProof CreateSidecarBuildInputProof(
         string repoRoot,
         string upstreamRoot,
         string rid,
@@ -1459,11 +1971,101 @@ internal static class Program
         string parentGitlink,
         string upstreamCommit)
     {
-        var packageJsonPath = Path.Combine(upstreamRoot, "packages", "opencode", "package.json");
-        var upstreamPackageVersion = ReadPackageVersion(packageJsonPath);
-        var buildScriptPath = Path.Combine(upstreamRoot, "packages", "opencode", "script", "build.ts");
-        var toolProgramPath = Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs");
-        var toolProjectPath = Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj");
+        var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var lockBytes = ReadBuildInputOnce(upstreamRoot, "bun.lock", sourceFiles);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
+        {
+            var bytes = ReadBuildInputOnce(upstreamRoot, relativePath, sourceFiles);
+            manifests.Add(relativePath, bytes);
+        }
+
+        var plan = BunBuildInputNormalizer.CreatePlan(lockAnalysis, manifests);
+        var buildScriptBytes = ReadBuildInputOnce(upstreamRoot, "packages/opencode/script/build.ts", sourceFiles);
+        return CreateSidecarBuildInputProofFromSnapshot(
+            repoRoot,
+            rid,
+            layout,
+            devVersion,
+            configuration,
+            parentGitlink,
+            upstreamCommit,
+            sourceFiles,
+            toolFiles,
+            lockBytes,
+            manifests,
+            plan,
+            buildScriptBytes);
+    }
+
+    private static async Task<SidecarBuildInputProof> CreateStrictSidecarBuildInputProofAsync(
+        GitTool git,
+        string repoRoot,
+        string upstreamRoot,
+        string rid,
+        SidecarLayout layout,
+        string devVersion,
+        string configuration,
+        string parentGitlink,
+        string upstreamCommit)
+    {
+        var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var lockBytes = await ReadExactGitObjectOnceAsync(git, upstreamRoot, parentGitlink, "bun.lock", sourceFiles).ConfigureAwait(false);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
+        {
+            var bytes = await ReadExactGitObjectOnceAsync(git, upstreamRoot, parentGitlink, relativePath, sourceFiles).ConfigureAwait(false);
+            manifests.Add(relativePath, bytes);
+        }
+
+        var plan = BunBuildInputNormalizer.CreatePlan(lockAnalysis, manifests);
+        var buildScriptBytes = await ReadExactGitObjectOnceAsync(
+            git,
+            upstreamRoot,
+            parentGitlink,
+            "packages/opencode/script/build.ts",
+            sourceFiles).ConfigureAwait(false);
+        return CreateSidecarBuildInputProofFromSnapshot(
+            repoRoot,
+            rid,
+            layout,
+            devVersion,
+            configuration,
+            parentGitlink,
+            upstreamCommit,
+            sourceFiles,
+            toolFiles,
+            lockBytes,
+            manifests,
+            plan,
+            buildScriptBytes);
+    }
+
+    private static SidecarBuildInputProof CreateSidecarBuildInputProofFromSnapshot(
+        string repoRoot,
+        string rid,
+        SidecarLayout layout,
+        string devVersion,
+        string configuration,
+        string parentGitlink,
+        string upstreamCommit,
+        Dictionary<string, byte[]> sourceFiles,
+        Dictionary<string, byte[]> toolFiles,
+        byte[] lockBytes,
+        Dictionary<string, byte[]> manifests,
+        BunBuildInputNormalizationPlan plan,
+        byte[] buildScriptBytes)
+    {
+        var programBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/Program.cs", toolFiles);
+        var normalizerBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/BunBuildInputNormalizer.cs", toolFiles);
+        var projectBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj", toolFiles);
+        var opencodePackageBytes = manifests["packages/opencode/package.json"];
+        var upstreamPackageVersion = ReadPackageVersion(opencodePackageBytes, "packages/opencode/package.json");
+        var normalization = CreateNormalizationIdentity(plan, manifests, normalizerBytes);
 
         var identity = new SidecarIdentity(
             SchemaVersion: StampSchemaVersion,
@@ -1477,16 +2079,200 @@ internal static class Program
             ExecutableName: layout.ExecutableName,
             InstallCommand: GetInstallCommand(),
             BuildCommand: GetBuildCommand(devVersion),
+            Normalization: normalization,
             Inputs: new SidecarIdentityInputs(
-                RootPackageJsonSha256: GetFileSha256(Path.Combine(upstreamRoot, "package.json")),
-                OpencodePackageJsonSha256: GetFileSha256(packageJsonPath),
-                BunLockSha256: GetFileSha256(Path.Combine(upstreamRoot, "bun.lock")),
-                UpstreamBuildScriptSha256: GetFileSha256(buildScriptPath),
-                EnsureScriptSha256: GetFileSha256(toolProgramPath),
-                EnsureToolProjectSha256: GetFileSha256(toolProjectPath)));
+                RootPackageJsonSha256: Sha256Hex(manifests["package.json"]),
+                OpencodePackageJsonSha256: Sha256Hex(opencodePackageBytes),
+                BunLockSha256: Sha256Hex(lockBytes),
+                UpstreamBuildScriptSha256: Sha256Hex(buildScriptBytes),
+                EnsureScriptSha256: Sha256Hex(programBytes),
+                EnsureToolProjectSha256: Sha256Hex(projectBytes)));
         var identityJson = JsonSerializer.Serialize(identity, CompactJsonOptions);
-        return new SidecarIdentityState(identity, GetStringSha256(identityJson));
+        var state = new SidecarIdentityState(identity, GetStringSha256(identityJson));
+        return new SidecarBuildInputProof(state, plan, sourceFiles, toolFiles);
     }
+
+    private static async Task<byte[]> ReadExactGitObjectOnceAsync(
+        GitTool git,
+        string upstreamRoot,
+        string parentGitlink,
+        string relativePath,
+        IDictionary<string, byte[]> snapshot)
+    {
+        var invocation = CreateGitInvocation(git, ["cat-file", "blob", $"{parentGitlink}:{relativePath}"], upstreamRoot);
+        var environment = GetWslGitHostEnvironment(git);
+        var request = new ProcessRequest(
+            invocation.FilePath,
+            invocation.Arguments.ToArray(),
+            invocation.WorkingDirectory,
+            environment is null ? null : new Dictionary<string, string>(environment),
+            StreamOutput: false,
+            Timeout: TimeSpan.FromSeconds(ToolProbeTimeoutSeconds),
+            ClearEnvironment: git.WslDistroName is not null,
+            RedirectStandardInput: git.WslDistroName is not null,
+            RedactDisplay: git.WslDistroName is not null,
+            DiagnosticStage: "exact-object-preparation");
+        var bytes = ExactGitObjectReaderForTesting is not null
+            ? await ExactGitObjectReaderForTesting(request, relativePath).ConfigureAwait(false)
+            : await RunBinaryProcessAsync(request, relativePath).ConfigureAwait(false);
+        var retained = (byte[])bytes.Clone();
+        snapshot.Add(relativePath, retained);
+        return retained;
+    }
+
+    private static async Task<byte[]> RunBinaryProcessAsync(ProcessRequest request, string relativePath)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = request.FilePath,
+            WorkingDirectory = request.WorkingDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = request.RedirectStandardInput,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in request.Arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        if (request.ClearEnvironment)
+        {
+            startInfo.Environment.Clear();
+        }
+
+        if (request.Environment is not null)
+        {
+            foreach (var pair in request.Environment)
+            {
+                startInfo.Environment[pair.Key] = pair.Value;
+            }
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+            if (request.RedirectStandardInput)
+            {
+                process.StandardInput.Close();
+            }
+        }
+        catch (Exception exception)
+        {
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Unable to read an exact selected Git object through managed WSL." : $"Unable to read exact selected Git object for '{relativePath}'.",
+                request.DiagnosticStage,
+                "process-start-failure",
+                innerException: exception,
+                sensitiveValues: request.GetSensitiveValues());
+        }
+
+        using var output = new MemoryStream();
+        var outputTask = process.StandardOutput.BaseStream.CopyToAsync(output);
+        var errorTask = CaptureProcessOutputAsync(process.StandardError);
+        using var cancellation = new CancellationTokenSource(request.Timeout ?? TimeSpan.FromSeconds(ToolProbeTimeoutSeconds));
+        try
+        {
+            await process.WaitForExitAsync(cancellation.Token).ConfigureAwait(false);
+            await outputTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            TryKillProcess(process);
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Timed out reading an exact selected Git object through managed WSL." : $"Timed out reading exact selected Git object for '{relativePath}'.",
+                request.DiagnosticStage,
+                "process-timeout",
+                sensitiveValues: request.GetSensitiveValues());
+        }
+
+        var error = await errorTask.ConfigureAwait(false);
+        if (process.ExitCode != 0)
+        {
+            var message = request.RedactDisplay
+                ? $"Unable to read an exact selected Git object through managed WSL. Child output (sanitized): {CreateSanitizedProcessFailureDetail(new ProcessResult(process.ExitCode, string.Empty, error.Text, StandardErrorTruncated: error.WasTruncated), request.GetSensitiveValues())}"
+                : $"Unable to read exact selected Git object for '{relativePath}'. {error.Text.Trim()}";
+            throw new ToolFailureException(
+                message,
+                request.DiagnosticStage,
+                "child-process-failure",
+                process.ExitCode,
+                sensitiveValues: request.GetSensitiveValues().Append(relativePath));
+        }
+
+        return output.ToArray();
+    }
+
+    internal static SidecarIdentityState CreateSidecarIdentity(
+        string repoRoot,
+        string upstreamRoot,
+        string rid,
+        SidecarLayout layout,
+        string devVersion,
+        string configuration,
+        string parentGitlink,
+        string upstreamCommit) =>
+        CreateSidecarBuildInputProof(repoRoot, upstreamRoot, rid, layout, devVersion, configuration, parentGitlink, upstreamCommit).IdentityState;
+
+    private static byte[] ReadBuildInputOnce(string root, string relativePath, IDictionary<string, byte[]> snapshot)
+    {
+        var path = relativePath.Split('/').Aggregate(root, static (current, segment) => Path.Combine(current, segment));
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            snapshot.Add(relativePath, bytes);
+            return bytes;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"Unable to read required sidecar build input '{relativePath}'.", exception);
+        }
+    }
+
+    private static SidecarNormalizationIdentity CreateNormalizationIdentity(
+        BunBuildInputNormalizationPlan plan,
+        IReadOnlyDictionary<string, byte[]> manifests,
+        byte[] normalizerSource)
+    {
+        return new SidecarNormalizationIdentity(
+            SchemaVersion: plan.SchemaVersion,
+            SourceLockSha256: plan.SourceLockSha256,
+            PlanFingerprint: plan.Fingerprint,
+            Pins: Array.AsReadOnly(plan.Pins.Select(static pin => new SidecarNormalizationPin(
+                pin.WorkspacePath,
+                pin.WorkspaceName,
+                pin.DependencyGroup,
+                pin.DependencyKey,
+                pin.SelectedPackageKey,
+                pin.SourceRequest,
+                pin.LockSelectedRequest)).ToArray()),
+            SourceManifests: Array.AsReadOnly(manifests
+                .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
+                .Select(static pair => new SidecarNormalizationManifest(pair.Key, Convert.ToHexStringLower(SHA256.HashData(pair.Value))))
+                .ToArray()),
+            ChangedFiles: Array.AsReadOnly(plan.ChangedFiles.Select(static file => new SidecarNormalizationFile(
+                file.RelativePath,
+                file.SourceSha256,
+                file.NormalizedSha256)).ToArray()),
+            NormalizerSourceSha256: Sha256Hex(normalizerSource));
+    }
+
+    private static string ReadPackageVersion(byte[] packageJson, string relativePath)
+    {
+        using var document = JsonDocument.Parse(packageJson);
+        if (!document.RootElement.TryGetProperty("version", out var version)
+            || version.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(version.GetString()))
+        {
+            Fail($"Unable to read package version from selected source input '{relativePath}'.");
+        }
+
+        return version.GetString()!;
+    }
+
+    private static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
     private static string GetInstallCommand()
     {
@@ -1576,7 +2362,7 @@ internal static class Program
         return IsStampedIdentityCurrent(identity, expected.Identity);
     }
 
-    private static bool IsStampedIdentityCurrent(JsonElement identity, SidecarIdentity expected)
+    internal static bool IsStampedIdentityCurrent(JsonElement identity, SidecarIdentity expected)
     {
         if (!HasIntProperty(identity, "schemaVersion", expected.SchemaVersion)
             || !HasStringProperty(identity, "devVersion", expected.DevVersion)
@@ -1589,12 +2375,14 @@ internal static class Program
             || !HasStringProperty(identity, "executableName", expected.ExecutableName)
             || !HasStringProperty(identity, "installCommand", expected.InstallCommand)
             || !HasStringProperty(identity, "buildCommand", expected.BuildCommand)
+            || !identity.TryGetProperty("normalization", out var normalization)
             || !identity.TryGetProperty("inputs", out var inputs))
         {
             return false;
         }
 
-        return HasStringProperty(inputs, "rootPackageJsonSha256", expected.Inputs.RootPackageJsonSha256)
+        return IsStampedNormalizationCurrent(normalization, expected.Normalization)
+            && HasStringProperty(inputs, "rootPackageJsonSha256", expected.Inputs.RootPackageJsonSha256)
             && HasStringProperty(inputs, "opencodePackageJsonSha256", expected.Inputs.OpencodePackageJsonSha256)
             && HasStringProperty(inputs, "bunLockSha256", expected.Inputs.BunLockSha256)
             && HasStringProperty(inputs, "upstreamBuildScriptSha256", expected.Inputs.UpstreamBuildScriptSha256)
@@ -1602,30 +2390,94 @@ internal static class Program
             && HasStringProperty(inputs, "ensureToolProjectSha256", expected.Inputs.EnsureToolProjectSha256);
     }
 
+    private static bool IsStampedNormalizationCurrent(JsonElement normalization, SidecarNormalizationIdentity expected)
+    {
+        if (!HasIntProperty(normalization, "schemaVersion", expected.SchemaVersion)
+            || !HasStringProperty(normalization, "sourceLockSha256", expected.SourceLockSha256)
+            || !HasStringProperty(normalization, "planFingerprint", expected.PlanFingerprint)
+            || !HasStringProperty(normalization, "normalizerSourceSha256", expected.NormalizerSourceSha256)
+            || !normalization.TryGetProperty("pins", out var pins)
+            || pins.ValueKind != JsonValueKind.Array
+            || pins.GetArrayLength() != expected.Pins.Count
+            || !normalization.TryGetProperty("sourceManifests", out var sourceManifests)
+            || sourceManifests.ValueKind != JsonValueKind.Array
+            || sourceManifests.GetArrayLength() != expected.SourceManifests.Count
+            || !normalization.TryGetProperty("changedFiles", out var changedFiles)
+            || changedFiles.ValueKind != JsonValueKind.Array
+            || changedFiles.GetArrayLength() != expected.ChangedFiles.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < expected.Pins.Count; index++)
+        {
+            var actual = pins[index];
+            var pin = expected.Pins[index];
+            if (!HasStringProperty(actual, "workspacePath", pin.WorkspacePath, allowEmpty: true)
+                || !HasStringProperty(actual, "workspaceName", pin.WorkspaceName)
+                || !HasStringProperty(actual, "dependencyGroup", pin.DependencyGroup)
+                || !HasStringProperty(actual, "dependencyKey", pin.DependencyKey)
+                || !HasStringProperty(actual, "selectedPackageKey", pin.SelectedPackageKey)
+                || !HasStringProperty(actual, "sourceRequest", pin.SourceRequest)
+                || !HasStringProperty(actual, "lockSelectedRequest", pin.LockSelectedRequest))
+            {
+                return false;
+            }
+        }
+
+        for (var index = 0; index < expected.SourceManifests.Count; index++)
+        {
+            var actual = sourceManifests[index];
+            var manifest = expected.SourceManifests[index];
+            if (!HasStringProperty(actual, "relativePath", manifest.RelativePath)
+                || !HasStringProperty(actual, "sourceSha256", manifest.SourceSha256))
+            {
+                return false;
+            }
+        }
+
+        for (var index = 0; index < expected.ChangedFiles.Count; index++)
+        {
+            var actual = changedFiles[index];
+            var file = expected.ChangedFiles[index];
+            if (!HasStringProperty(actual, "relativePath", file.RelativePath)
+                || !HasStringProperty(actual, "sourceSha256", file.SourceSha256)
+                || !HasStringProperty(actual, "normalizedSha256", file.NormalizedSha256))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool HasIntProperty(JsonElement element, string propertyName, int expectedValue)
     {
-        return element.TryGetProperty(propertyName, out var value)
+        return element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(propertyName, out var value)
             && value.ValueKind == JsonValueKind.Number
             && value.TryGetInt32(out var actualValue)
             && actualValue == expectedValue;
     }
 
-    private static bool HasStringProperty(JsonElement element, string propertyName, string expectedValue)
+    private static bool HasStringProperty(JsonElement element, string propertyName, string expectedValue, bool allowEmpty = false)
     {
-        return TryGetStringProperty(element, propertyName, out var actualValue)
+        return TryGetStringProperty(element, propertyName, out var actualValue, allowEmpty)
             && string.Equals(actualValue, expectedValue, StringComparison.Ordinal);
     }
 
-    private static bool TryGetStringProperty(JsonElement element, string propertyName, out string value)
+    private static bool TryGetStringProperty(JsonElement element, string propertyName, out string value, bool allowEmpty = false)
     {
         value = string.Empty;
-        if (!element.TryGetProperty(propertyName, out var property) || property.ValueKind != JsonValueKind.String)
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(propertyName, out var property)
+            || property.ValueKind != JsonValueKind.String)
         {
             return false;
         }
 
         value = property.GetString() ?? string.Empty;
-        return !string.IsNullOrEmpty(value);
+        return allowEmpty || !string.IsNullOrEmpty(value);
     }
 
     private static void CopySidecarToAppLocal(string cacheExecutable, string appLocalExecutable, string cacheStampPath)
@@ -1706,12 +2558,30 @@ internal static class Program
         }
     }
 
-    private static async Task RunCurrentRidBunBuildAsync(string bunPath, string bunBuildRoot, string bunPackageRoot, string devVersion)
+    private static async Task RunCurrentRidBunBuildAsync(
+        string bunPath,
+        WindowsBunBuildWorkspace bunWorkspace,
+        string bunPackageRoot,
+        string devVersion,
+        SidecarBuildInputProof buildInputProof)
     {
+        var bunBuildRoot = bunWorkspace.BuildRoot;
         if (IsWindowsHost())
         {
+            BeforeWindowsInstallStateCleanupForTesting?.Invoke(bunBuildRoot);
+            if (bunWorkspace.WindowsValidation is null
+                || !IsWindowsBuildWorkspaceCurrent(
+                    bunWorkspace.WindowsValidation.Paths,
+                    buildInputProof,
+                    bunWorkspace.WindowsValidation.Identity))
+            {
+                Fail("Windows-local Bun build workspace ownership or identity changed immediately before dependency cleanup.");
+            }
+
             ClearWindowsBunInstallState(bunBuildRoot);
         }
+
+        VerifyMaterializedSelectedSource(bunBuildRoot, buildInputProof);
 
         await InvokeToolAsync(
             bunPath,
@@ -1726,57 +2596,748 @@ internal static class Program
             "OpenCode sidecar build failed.").ConfigureAwait(false);
     }
 
-    private static async Task<WindowsBunBuildWorkspace> CopyUpstreamForWindowsBunBuildAsync(string sourceRoot, SidecarIdentity identity, string identityHash, bool force, GitTool git)
+    private static async Task<WindowsBunBuildWorkspace> CopyUpstreamForWindowsBunBuildAsync(
+        string repoRoot,
+        string sourceRoot,
+        SidecarBuildInputProof buildInputProof,
+        bool force,
+        GitTool git)
     {
         if (!IsWindowsHost())
         {
-            return new WindowsBunBuildWorkspace(sourceRoot, WasReusedWindowsLocalWorkspace: false);
+            var nativeBuildRoot = await MaterializeNativeBunBuildWorkspaceAsync(repoRoot, sourceRoot, buildInputProof, git).ConfigureAwait(false);
+            return new WindowsBunBuildWorkspace(nativeBuildRoot, WasReusedWindowsLocalWorkspace: false, WindowsValidation: null);
         }
 
-        var (workspaceRoot, buildRoot, workspaceStampPath) = GetWindowsBunBuildWorkspacePaths(identityHash);
-        if (!force && IsWindowsBuildWorkspaceCurrent(workspaceStampPath, buildRoot, identity, identityHash))
+        var identityHash = buildInputProof.IdentityState.IdentityHash;
+        var workspaceIdentity = await CreateWindowsBuildWorkspaceIdentityAsync(repoRoot, git).ConfigureAwait(false);
+        var paths = GetWindowsBunBuildWorkspacePaths(workspaceIdentity.Discriminator, identityHash);
+        if (!force && IsWindowsBuildWorkspaceCurrent(paths, buildInputProof, workspaceIdentity))
         {
-            WriteStep($"Reusing Windows-local Bun build workspace: {buildRoot}");
-            return new WindowsBunBuildWorkspace(buildRoot, WasReusedWindowsLocalWorkspace: true);
+            WriteStep($"Reusing Windows-local Bun build workspace: {paths.BuildRoot}");
+            return new WindowsBunBuildWorkspace(
+                paths.BuildRoot,
+                WasReusedWindowsLocalWorkspace: true,
+                new WindowsBuildWorkspaceValidation(paths, workspaceIdentity));
         }
 
         return await RefreshWindowsBunBuildWorkspaceAsync(
+            repoRoot,
             sourceRoot,
-            identity,
-            identityHash,
+            buildInputProof,
             git,
             force ? "because --force was specified" : null).ConfigureAwait(false);
     }
 
-    private static async Task<WindowsBunBuildWorkspace> RefreshWindowsBunBuildWorkspaceAsync(
+    internal static async Task<string> MaterializeNativeBunBuildWorkspaceAsync(
+        string repoRoot,
         string sourceRoot,
-        SidecarIdentity identity,
-        string identityHash,
+        SidecarBuildInputProof buildInputProof,
+        GitTool git)
+    {
+        ArgumentNullException.ThrowIfNull(buildInputProof);
+        var identity = buildInputProof.IdentityState;
+        var worktreeHash = GetStringSha256(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoRoot)));
+        var ownedRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", "native-build-inputs", worktreeHash[..16]);
+        EnsureOwnedDirectory(repoRoot, ownedRoot);
+
+        var workspaceName = identity.IdentityHash;
+        var buildRoot = Path.Combine(ownedRoot, workspaceName);
+        EnsureContainedPath(ownedRoot, buildRoot, "Native Bun build workspace escaped its owned root.");
+        EnsureNoLinkedExistingPathComponents(buildRoot);
+
+        var temporaryRoot = Path.Combine(ownedRoot, $".{workspaceName}.tmp-{Guid.NewGuid():N}");
+        var temporarySource = Path.Combine(temporaryRoot, "source");
+        var archivePath = Path.Combine(temporaryRoot, "tracked-source.tar");
+        EnsureContainedPath(ownedRoot, temporaryRoot, "Native Bun temporary workspace escaped its owned root.");
+        EnsureNoLinkedExistingPathComponents(temporaryRoot);
+        Directory.CreateDirectory(temporaryRoot);
+
+        try
+        {
+            await InvokeGitAsync(
+                git,
+                ["archive", "--format=tar", "--output", GetGitWorkingDirectory(git, archivePath), identity.Identity.ParentGitlink],
+                sourceRoot,
+                "Unable to export exact parent-gitlink tracked source for the native Bun build workspace.").ConfigureAwait(false);
+            if (!File.Exists(archivePath))
+            {
+                Fail("Git archive did not produce the exact parent-gitlink tracked source export for the native Bun build workspace.");
+            }
+
+            ExtractTrackedSourceArchive(archivePath, temporarySource, buildInputProof.ParentGitlink);
+            NormalizeAndVerifyMaterializedBuildInput(temporarySource, buildInputProof);
+            PromoteNativeBuildWorkspace(ownedRoot, temporarySource, buildRoot);
+            return buildRoot;
+        }
+        finally
+        {
+            if (Directory.Exists(temporaryRoot))
+            {
+                EnsureContainedPath(ownedRoot, temporaryRoot, "Native Bun temporary cleanup escaped its owned root.");
+                EnsureNoLinkedExistingPathComponents(temporaryRoot);
+                DeleteDirectoryTreeIfExists(temporaryRoot);
+            }
+        }
+    }
+
+    private static void EnsureOwnedDirectory(string repoRoot, string ownedRoot)
+    {
+        var fullRepoRoot = Path.GetFullPath(repoRoot);
+        var fullOwnedRoot = Path.GetFullPath(ownedRoot);
+        EnsureContainedPath(fullRepoRoot, fullOwnedRoot, "Owned sidecar path escaped the verified repository root.");
+        EnsureNoLinkedExistingPathComponents(fullRepoRoot);
+
+        var current = fullRepoRoot;
+        var relative = Path.GetRelativePath(fullRepoRoot, fullOwnedRoot);
+        foreach (var component in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, component);
+            EnsureNoLinkedExistingPathComponents(current);
+            if (!Directory.Exists(current))
+            {
+                Directory.CreateDirectory(current);
+            }
+
+            EnsureNoLinkedExistingPathComponents(current);
+        }
+    }
+
+    private static void EnsureContainedPath(string root, string candidate, string message)
+    {
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var fullCandidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        if (string.Equals(fullRoot, fullCandidate, StringComparison.Ordinal)
+            || !fullCandidate.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            Fail(message);
+        }
+    }
+
+    private static void EnsureNoLinkedExistingPathComponents(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(fullPath) ?? throw new ToolFailureException("Unable to resolve native Bun workspace path root.");
+        var current = root;
+        foreach (var component in fullPath[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, component);
+            if (new FileInfo(current).LinkTarget is not null
+                || new DirectoryInfo(current).LinkTarget is not null)
+            {
+                Fail($"Owned sidecar path contains a linked or reparse-point component: '{current}'.");
+            }
+
+            if (!File.Exists(current) && !Directory.Exists(current))
+            {
+                break;
+            }
+
+            if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
+            {
+                Fail($"Owned sidecar path contains a linked or reparse-point component: '{current}'.");
+            }
+        }
+    }
+
+    private static void ExtractTrackedSourceArchive(string archivePath, string destinationRoot, string expectedParentGitlink)
+    {
+        using var archive = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var validated = ReadAndValidateTrackedSourceArchive(archive, expectedParentGitlink);
+        var entries = validated.Entries;
+        AfterTrackedArchiveValidationForTesting?.Invoke(archivePath);
+        Directory.CreateDirectory(destinationRoot);
+        EnsureNoLinkedExistingPathComponents(destinationRoot);
+
+        archive.Position = 0;
+        using var reader = new TarReader(archive, leaveOpen: true);
+        var sawGlobalHeader = false;
+        var sawMaterialEntry = false;
+        TarEntry? entry;
+        while ((entry = reader.GetNextEntry(copyData: false)) is not null)
+        {
+            if (entry.EntryType == TarEntryType.GlobalExtendedAttributes)
+            {
+                ValidateGitArchiveGlobalHeader(entry, expectedParentGitlink, ref sawGlobalHeader, sawMaterialEntry);
+                continue;
+            }
+
+            if (!sawGlobalHeader)
+            {
+                Fail("Tracked source archive material entries must follow the Git provenance global header.");
+            }
+
+            RejectLocalExtendedHeader(entry);
+            sawMaterialEntry = true;
+            var name = NormalizeArchiveEntryName(entry.Name);
+            var descriptor = entries[name];
+            if (descriptor.Kind == NativeArchiveEntryKind.SymbolicLink)
+            {
+                continue;
+            }
+
+            var destination = CombineArchivePath(destinationRoot, name);
+            EnsureNoLinkedExistingPathComponents(Path.GetDirectoryName(destination)!);
+            if (descriptor.Kind == NativeArchiveEntryKind.Directory)
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                entry.DataStream?.CopyTo(output);
+            }
+
+            SetExtractedUnixMode(destination, descriptor.Mode);
+        }
+
+        foreach (var descriptor in entries.Values.Where(static item => item.Kind == NativeArchiveEntryKind.SymbolicLink))
+        {
+            var destination = CombineArchivePath(destinationRoot, descriptor.Name);
+            EnsureNoLinkedExistingPathComponents(Path.GetDirectoryName(destination)!);
+            if (!IsWindowsHost())
+            {
+                File.CreateSymbolicLink(destination, descriptor.LinkName!);
+                continue;
+            }
+
+            var targetName = validated.ResolvedSymlinkTargets[descriptor.Name];
+            MaterializeValidatedArchiveTarget(destinationRoot, destination, targetName, validated);
+        }
+
+        foreach (var descriptor in entries.Values
+                     .Where(static item => item.Kind == NativeArchiveEntryKind.Directory)
+                     .OrderByDescending(static item => item.Name.Length))
+        {
+            SetExtractedUnixMode(CombineArchivePath(destinationRoot, descriptor.Name), descriptor.Mode);
+        }
+
+        if (!sawGlobalHeader)
+        {
+            Fail("Tracked source archive is missing the Git provenance global header.");
+        }
+    }
+
+    private static void MaterializeValidatedArchiveTarget(
+        string extractedRoot,
+        string destination,
+        string targetName,
+        ValidatedTrackedSourceArchive validated)
+    {
+        if (validated.Entries.TryGetValue(targetName, out var target)
+            && target.Kind == NativeArchiveEntryKind.RegularFile)
+        {
+            var source = CombineArchivePath(extractedRoot, targetName);
+            EnsureNoLinkedExistingPathComponents(source);
+            if (!File.Exists(source) || File.GetAttributes(source).HasFlag(FileAttributes.ReparsePoint))
+            {
+                Fail("Validated tracked source regular-file link target was not safely materialized.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+            }
+
+            SetExtractedUnixMode(destination, target.Mode);
+            return;
+        }
+
+        var prefix = targetName + "/";
+        var children = validated.Entries.Keys
+            .Where(path => path.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(path => path[prefix.Length..].Split('/')[0])
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static name => name, StringComparer.Ordinal)
+            .ToArray();
+        if (children.Length == 0)
+        {
+            Fail("Validated tracked source directory-link target has no tracked materialization entries.");
+        }
+
+        Directory.CreateDirectory(destination);
+        foreach (var child in children)
+        {
+            var childTarget = targetName + "/" + child;
+            var childDestination = Path.Combine(destination, child);
+            if (validated.Entries.TryGetValue(childTarget, out var childEntry)
+                && childEntry.Kind == NativeArchiveEntryKind.SymbolicLink)
+            {
+                MaterializeValidatedArchiveTarget(extractedRoot, childDestination, validated.ResolvedSymlinkTargets[childTarget], validated);
+            }
+            else
+            {
+                MaterializeValidatedArchiveTarget(extractedRoot, childDestination, childTarget, validated);
+            }
+        }
+
+        if (target is not null && target.Kind == NativeArchiveEntryKind.Directory)
+        {
+            SetExtractedUnixMode(destination, target.Mode);
+        }
+    }
+
+    private static ValidatedTrackedSourceArchive ReadAndValidateTrackedSourceArchive(
+        Stream archive,
+        string expectedParentGitlink)
+    {
+        var entries = new Dictionary<string, NativeArchiveEntry>(StringComparer.Ordinal);
+        ArchivePaxHeader? globalHeaderProof = null;
+        using var reader = new TarReader(archive, leaveOpen: true);
+        var sawGlobalHeader = false;
+        var sawMaterialEntry = false;
+        TarEntry? entry;
+        while ((entry = reader.GetNextEntry(copyData: false)) is not null)
+        {
+            if (entry.EntryType == TarEntryType.GlobalExtendedAttributes)
+            {
+                ValidateGitArchiveGlobalHeader(entry, expectedParentGitlink, ref sawGlobalHeader, sawMaterialEntry);
+                globalHeaderProof = CaptureArchivePaxHeader(entry);
+                continue;
+            }
+
+            if (!sawGlobalHeader)
+            {
+                Fail("Tracked source archive material entries must follow the Git provenance global header.");
+            }
+
+            RejectLocalExtendedHeader(entry);
+            sawMaterialEntry = true;
+            var name = NormalizeArchiveEntryName(entry.Name);
+            var kind = entry.EntryType switch
+            {
+                TarEntryType.Directory => NativeArchiveEntryKind.Directory,
+                TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile => NativeArchiveEntryKind.RegularFile,
+                TarEntryType.SymbolicLink => NativeArchiveEntryKind.SymbolicLink,
+                _ => throw new ToolFailureException($"Tracked source archive contains unsupported entry type for '{name}'."),
+            };
+            var linkName = kind == NativeArchiveEntryKind.SymbolicLink
+                ? NormalizeArchiveLinkTarget(name, entry.LinkName ?? string.Empty)
+                : null;
+            var payloadSha256 = kind == NativeArchiveEntryKind.RegularFile
+                ? GetStreamSha256(entry.DataStream ?? Stream.Null)
+                : null;
+            if (!entries.TryAdd(name, new NativeArchiveEntry(
+                    name,
+                    kind,
+                    entry.EntryType,
+                    linkName,
+                    entry.Mode,
+                    entry.ModificationTime,
+                    entry.Uid,
+                    entry.Gid,
+                    payloadSha256)))
+            {
+                Fail($"Tracked source archive contains duplicate entry '{name}'.");
+            }
+        }
+
+        if (!sawGlobalHeader)
+        {
+            Fail("Tracked source archive is missing the Git provenance global header.");
+        }
+
+        foreach (var descriptor in entries.Values)
+        {
+            foreach (var ancestor in EnumerateArchiveAncestors(descriptor.Name))
+            {
+                if (entries.TryGetValue(ancestor, out var ancestorEntry)
+                    && ancestorEntry.Kind != NativeArchiveEntryKind.Directory)
+                {
+                    Fail($"Tracked source archive entry '{descriptor.Name}' descends through a non-directory entry.");
+                }
+            }
+        }
+
+        var resolvedSymlinkTargets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var descriptor in entries.Values.Where(static item => item.Kind == NativeArchiveEntryKind.SymbolicLink))
+        {
+            resolvedSymlinkTargets.Add(descriptor.Name, ResolveArchiveSymlinkTarget(descriptor, entries));
+        }
+
+        return new ValidatedTrackedSourceArchive(
+            entries,
+            resolvedSymlinkTargets,
+            globalHeaderProof ?? throw new ToolFailureException("Tracked source archive is missing the Git provenance global header."));
+    }
+
+    private static ArchivePaxHeader CaptureArchivePaxHeader(TarEntry entry)
+    {
+        var global = (PaxGlobalExtendedAttributesTarEntry)entry;
+        return new ArchivePaxHeader(
+            entry.Name,
+            entry.EntryType,
+            entry.Format,
+            entry.Mode,
+            entry.ModificationTime,
+            entry.Uid,
+            entry.Gid,
+            global.UserName,
+            global.GroupName,
+            entry.LinkName,
+            global.DeviceMajor,
+            global.DeviceMinor,
+            global.GlobalExtendedAttributes.OrderBy(static pair => pair.Key, StringComparer.Ordinal)
+                .Select(static pair => new KeyValuePair<string, string>(pair.Key, pair.Value))
+                .ToArray());
+    }
+
+    private static string GetStreamSha256(Stream stream) =>
+        Convert.ToHexStringLower(SHA256.HashData(stream));
+
+    private static void ValidateGitArchiveGlobalHeader(
+        TarEntry entry,
+        string expectedParentGitlink,
+        ref bool sawGlobalHeader,
+        bool sawMaterialEntry)
+    {
+        if (sawGlobalHeader || sawMaterialEntry)
+        {
+            Fail("Tracked source archive contains a duplicate or out-of-order Git provenance global header.");
+        }
+
+        if (entry is not PaxGlobalExtendedAttributesTarEntry globalHeader
+            || !string.Equals(entry.Name, "pax_global_header", StringComparison.Ordinal)
+            || globalHeader.GlobalExtendedAttributes.Count != 1
+            || !globalHeader.GlobalExtendedAttributes.TryGetValue("comment", out var comment)
+            || !string.Equals(comment, expectedParentGitlink, StringComparison.Ordinal))
+        {
+            Fail("Tracked source archive Git provenance global header does not exactly match the parent gitlink.");
+        }
+
+        sawGlobalHeader = true;
+    }
+
+    private static void RejectLocalExtendedHeader(TarEntry entry)
+    {
+        if (entry is PaxTarEntry)
+        {
+            Fail("Tracked source archive contains a local extended header.");
+        }
+    }
+
+    private static string NormalizeArchiveEntryName(string name)
+    {
+        var normalized = name.TrimEnd('/');
+        if (normalized.Length == 0
+            || normalized[0] == '/'
+            || normalized.Contains('\\')
+            || normalized.Contains('\0')
+            || Path.IsPathRooted(normalized))
+        {
+            Fail("Tracked source archive contains an unsafe or absolute entry path.");
+        }
+
+        var segments = normalized.Split('/');
+        if (segments.Any(static segment => segment.Length == 0 || segment is "." or ".."))
+        {
+            Fail("Tracked source archive contains an unsafe traversal entry path.");
+        }
+
+        return normalized;
+    }
+
+    private static string NormalizeArchiveLinkTarget(string entryName, string? linkName)
+    {
+        if (string.IsNullOrEmpty(linkName)
+            || linkName[0] == '/'
+            || linkName.Contains('\\')
+            || linkName.Contains('\0')
+            || Path.IsPathRooted(linkName))
+        {
+            Fail($"Tracked source archive symlink '{entryName}' has an unsafe or absolute target.");
+        }
+
+        var safeLinkName = linkName!;
+        _ = ResolveRelativeArchivePath(GetArchiveParent(entryName), safeLinkName, entryName);
+        return safeLinkName;
+    }
+
+    private static string ResolveArchiveSymlinkTarget(
+        NativeArchiveEntry descriptor,
+        IReadOnlyDictionary<string, NativeArchiveEntry> entries)
+    {
+        var current = ResolveRelativeArchivePath(GetArchiveParent(descriptor.Name), descriptor.LinkName!, descriptor.Name);
+        var visited = new HashSet<string>(StringComparer.Ordinal) { descriptor.Name };
+        while (true)
+        {
+            var symlinkPath = FindArchiveSymlinkPrefix(current, entries);
+            if (symlinkPath is null)
+            {
+                if (!entries.ContainsKey(current)
+                    && !entries.Keys.Any(path => path.StartsWith(current + "/", StringComparison.Ordinal)))
+                {
+                    Fail($"Tracked source archive symlink '{descriptor.Name}' targets a missing in-tree entry.");
+                }
+
+                return current;
+            }
+
+            if (!visited.Add(symlinkPath))
+            {
+                Fail($"Tracked source archive symlink '{descriptor.Name}' forms a link cycle.");
+            }
+
+            var linked = entries[symlinkPath];
+            var remainder = current.Length == symlinkPath.Length ? string.Empty : current[(symlinkPath.Length + 1)..];
+            current = ResolveRelativeArchivePath(GetArchiveParent(symlinkPath), linked.LinkName!, descriptor.Name);
+            if (remainder.Length > 0)
+            {
+                current = ResolveRelativeArchivePath(current, remainder, descriptor.Name);
+            }
+        }
+    }
+
+    private static string? FindArchiveSymlinkPrefix(string path, IReadOnlyDictionary<string, NativeArchiveEntry> entries)
+    {
+        var current = string.Empty;
+        foreach (var segment in path.Split('/'))
+        {
+            current = current.Length == 0 ? segment : $"{current}/{segment}";
+            if (entries.TryGetValue(current, out var entry) && entry.Kind == NativeArchiveEntryKind.SymbolicLink)
+            {
+                return current;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveRelativeArchivePath(string basePath, string relativePath, string linkName)
+    {
+        var segments = new List<string>();
+        if (basePath.Length > 0)
+        {
+            segments.AddRange(basePath.Split('/'));
+        }
+
+        foreach (var segment in relativePath.Split('/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (segments.Count == 0)
+                {
+                    Fail($"Tracked source archive symlink '{linkName}' escapes the source root.");
+                }
+
+                segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+
+            segments.Add(segment);
+        }
+
+        if (segments.Count == 0)
+        {
+            Fail($"Tracked source archive symlink '{linkName}' does not select an in-tree target.");
+        }
+
+        return string.Join('/', segments);
+    }
+
+    private static IEnumerable<string> EnumerateArchiveAncestors(string name)
+    {
+        var separator = name.IndexOf('/');
+        while (separator >= 0)
+        {
+            yield return name[..separator];
+            separator = name.IndexOf('/', separator + 1);
+        }
+    }
+
+    private static string GetArchiveParent(string name)
+    {
+        var separator = name.LastIndexOf('/');
+        return separator < 0 ? string.Empty : name[..separator];
+    }
+
+    private static string CombineArchivePath(string root, string relativePath)
+    {
+        var result = relativePath.Split('/').Aggregate(root, static (current, segment) => Path.Combine(current, segment));
+        EnsureContainedPath(root, result, "Tracked source archive entry escaped the native Bun workspace.");
+        return result;
+    }
+
+    private static void SetExtractedUnixMode(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+    }
+
+    private static void NormalizeAndVerifyMaterializedBuildInput(string buildRoot, SidecarBuildInputProof proof)
+    {
+        var exportedProofFiles = ReadPlannedWorkspaceFiles(buildRoot, proof.SelectedSourceFilePaths);
+        foreach (var (relativePath, bytes) in exportedProofFiles)
+        {
+            if (!proof.MatchesSelectedSource(relativePath, bytes))
+            {
+                Fail($"Exact parent-gitlink export input '{relativePath}' does not match the immutable selected-source normalization proof.");
+            }
+        }
+
+        var sourceFiles = proof.NormalizationPlan.InputFilePaths.ToDictionary(
+            static path => path,
+            path => exportedProofFiles[path],
+            StringComparer.Ordinal);
+
+        BunBuildInputNormalizationResult normalized;
+        try
+        {
+            normalized = BunBuildInputNormalizer.Apply(proof.NormalizationPlan, sourceFiles);
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new ToolFailureException(exception.Message, exception);
+        }
+
+        foreach (var (relativePath, bytes) in normalized.Files)
+        {
+            WriteWorkspaceFileAtomically(buildRoot, relativePath, bytes);
+        }
+
+        VerifyMaterializedSelectedSource(buildRoot, proof);
+    }
+
+    private static void VerifyMaterializedSelectedSource(string buildRoot, SidecarBuildInputProof proof)
+    {
+        var materializedFiles = ReadPlannedWorkspaceFiles(buildRoot, proof.SelectedSourceFilePaths);
+        foreach (var (relativePath, actualBytes) in materializedFiles)
+        {
+            var expectedBytes = proof.CopyExpectedMaterializedSource(relativePath);
+            if (!actualBytes.AsSpan().SequenceEqual(expectedBytes))
+            {
+                Fail($"Bun build workspace source proof does not match selected source for '{relativePath}'.");
+            }
+        }
+    }
+
+    private static Dictionary<string, byte[]> ReadPlannedWorkspaceFiles(string buildRoot, IReadOnlyList<string> relativePaths)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var relativePath in relativePaths)
+        {
+            var path = CombineArchivePath(buildRoot, relativePath);
+            if (!File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            {
+                Fail($"Bun build workspace is missing required regular normalization input '{relativePath}'.");
+            }
+
+            EnsureNoLinkedExistingPathComponents(path);
+            files.Add(relativePath, File.ReadAllBytes(path));
+        }
+
+        return files;
+    }
+
+    private static void WriteWorkspaceFileAtomically(string buildRoot, string relativePath, byte[] bytes)
+    {
+        var path = CombineArchivePath(buildRoot, relativePath);
+        EnsureNoLinkedExistingPathComponents(path);
+        var mode = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(path);
+        var temporaryPath = path + $".oca-normalize-{Guid.NewGuid():N}";
+        EnsureContainedPath(buildRoot, temporaryPath, "Native Bun normalization temporary file escaped the workspace.");
+        try
+        {
+            File.WriteAllBytes(temporaryPath, bytes);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(temporaryPath, mode);
+            }
+
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                File.Delete(temporaryPath);
+            }
+        }
+    }
+
+    private static void PromoteNativeBuildWorkspace(string ownedRoot, string temporarySource, string buildRoot)
+    {
+        var backupRoot = Path.Combine(ownedRoot, $".{Path.GetFileName(buildRoot)}.old-{Guid.NewGuid():N}");
+        EnsureContainedPath(ownedRoot, backupRoot, "Native Bun workspace backup escaped its owned root.");
+        EnsureNoLinkedExistingPathComponents(buildRoot);
+        var hadExisting = Directory.Exists(buildRoot);
+        if (hadExisting)
+        {
+            Directory.Move(buildRoot, backupRoot);
+        }
+
+        try
+        {
+            Directory.Move(temporarySource, buildRoot);
+        }
+        catch
+        {
+            if (hadExisting && Directory.Exists(backupRoot) && !Directory.Exists(buildRoot))
+            {
+                Directory.Move(backupRoot, buildRoot);
+            }
+
+            throw;
+        }
+
+        if (hadExisting)
+        {
+            EnsureContainedPath(ownedRoot, backupRoot, "Native Bun workspace backup cleanup escaped its owned root.");
+            EnsureNoLinkedExistingPathComponents(backupRoot);
+            DeleteDirectoryTreeIfExists(backupRoot);
+        }
+    }
+
+    private static async Task<WindowsBunBuildWorkspace> RefreshWindowsBunBuildWorkspaceAsync(
+        string repoRoot,
+        string sourceRoot,
+        SidecarBuildInputProof buildInputProof,
         GitTool git,
         string? reason)
     {
-        var (workspaceRoot, buildRoot, workspaceStampPath) = GetWindowsBunBuildWorkspacePaths(identityHash);
+        var identity = buildInputProof.IdentityState.Identity;
+        var identityHash = buildInputProof.IdentityState.IdentityHash;
+        var workspaceIdentity = await CreateWindowsBuildWorkspaceIdentityAsync(repoRoot, git).ConfigureAwait(false);
+        var paths = GetWindowsBunBuildWorkspacePaths(workspaceIdentity.Discriminator, identityHash);
+        EnsureWindowsBuildWorkspaceOwned(paths);
         WriteStep(string.IsNullOrWhiteSpace(reason)
-            ? $"Refreshing Windows-local Bun build workspace: {buildRoot}"
-            : $"Refreshing Windows-local Bun build workspace {reason}: {buildRoot}");
+            ? $"Refreshing Windows-local Bun build workspace: {paths.BuildRoot}"
+            : $"Refreshing Windows-local Bun build workspace {reason}: {paths.BuildRoot}");
 
-        Directory.CreateDirectory(workspaceRoot);
-        if (File.Exists(workspaceStampPath))
+        EnsureOwnedTemporaryDirectory(paths.OwnedRoot, paths.WorkspaceRoot);
+        EnsureWindowsBuildWorkspaceOwned(paths);
+        if (File.Exists(paths.StampPath))
         {
-            File.Delete(workspaceStampPath);
+            EnsureWindowsBuildWorkspaceOwned(paths);
+            File.Delete(paths.StampPath);
         }
 
-        DeleteDirectoryTreeIfExists(buildRoot);
+        EnsureWindowsBuildWorkspaceOwned(paths);
+        DeleteDirectoryTreeIfExists(paths.BuildRoot);
 
-        Directory.CreateDirectory(buildRoot);
-        if (git.WslDistroName is not null)
-        {
-            await CopyWslUpstreamForWindowsBunBuildAsync(git, sourceRoot, buildRoot).ConfigureAwait(false);
-        }
-        else
-        {
-            CopyDirectoryContents(sourceRoot, buildRoot, WindowsBuildWorkspaceExcludedNames);
-        }
+        EnsureWindowsBuildWorkspaceOwned(paths);
+        Directory.CreateDirectory(paths.BuildRoot);
+        await ExtractExactGitlinkTrackedSourceAsync(
+            repoRoot,
+            sourceRoot,
+            paths.BuildRoot,
+            buildInputProof,
+            git,
+            "Windows-local Bun build workspace").ConfigureAwait(false);
+
+        NormalizeAndVerifyMaterializedBuildInput(paths.BuildRoot, buildInputProof);
+        EnsureWindowsBuildWorkspaceOwned(paths);
 
         var stamp = new WindowsBuildWorkspaceStamp(
             SchemaVersion: StampSchemaVersion,
@@ -1784,96 +3345,203 @@ internal static class Program
             IdentityHash: identityHash,
             ParentGitlink: identity.ParentGitlink,
             UpstreamCommit: identity.UpstreamCommit,
-            SourceRoot: sourceRoot,
-            ExcludedNamesVersion: WindowsBuildWorkspaceExcludedNamesVersion,
-            ExcludedNames: WindowsBuildWorkspaceExcludedNames.OrderBy(static name => name, StringComparer.Ordinal).ToArray());
-        File.WriteAllText(workspaceStampPath, JsonSerializer.Serialize(stamp, CompactJsonOptions), Encoding.UTF8);
-        return new WindowsBunBuildWorkspace(buildRoot, WasReusedWindowsLocalWorkspace: false);
+            CheckoutDiscriminator: workspaceIdentity.Discriminator,
+            NormalizationPlanFingerprint: buildInputProof.NormalizationPlan.Fingerprint,
+            NormalizationInputPaths: buildInputProof.NormalizationPlan.InputFilePaths.ToArray());
+        File.WriteAllText(paths.StampPath, JsonSerializer.Serialize(stamp, CompactJsonOptions), Encoding.UTF8);
+        return new WindowsBunBuildWorkspace(
+            paths.BuildRoot,
+            WasReusedWindowsLocalWorkspace: false,
+            new WindowsBuildWorkspaceValidation(paths, workspaceIdentity));
     }
 
-    private static (string WorkspaceRoot, string BuildRoot, string StampPath) GetWindowsBunBuildWorkspacePaths(string identityHash)
+    private static async Task<WindowsBuildWorkspaceIdentity> CreateWindowsBuildWorkspaceIdentityAsync(string repoRoot, GitTool git)
     {
-        var shortHash = identityHash[..Math.Min(16, identityHash.Length)];
-        var workspaceRoot = Path.Combine(GetTempPath(), "oca-b", shortHash);
+        var gitReportedRoot = await InvokeGitTextAsync(
+            git,
+            ["rev-parse", "--show-toplevel"],
+            repoRoot,
+            "Unable to derive the canonical Git worktree identity for the Windows Bun workspace.").ConfigureAwait(false);
+        var canonicalIdentity = CanonicalizeGitWorktreeIdentity(gitReportedRoot, git.WslDistroName);
+        return new WindowsBuildWorkspaceIdentity(GetStringSha256(LengthDelimited("windows-bun-workspace-v2", canonicalIdentity)));
+    }
+
+    internal static string CanonicalizeGitWorktreeIdentity(string gitReportedRoot, string? wslDistroName)
+    {
+        if (string.IsNullOrWhiteSpace(gitReportedRoot))
+        {
+            Fail("Git reported an empty worktree identity.");
+        }
+
+        var value = gitReportedRoot.Trim().Replace('/', '\\').TrimEnd('\\');
+        foreach (var prefix in new[] { @"\\wsl.localhost\", @"\\wsl$\" })
+        {
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var remainder = value[prefix.Length..];
+            var separator = remainder.IndexOf('\\');
+            if (separator <= 0)
+            {
+                Fail("Git reported an invalid WSL UNC worktree identity.");
+            }
+
+            return CanonicalWslIdentity(remainder[..separator], "/" + remainder[(separator + 1)..].Replace('\\', '/'));
+        }
+
+        if (!string.IsNullOrWhiteSpace(wslDistroName))
+        {
+            return CanonicalWslIdentity(wslDistroName!, gitReportedRoot);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            value = TryConvertMappedDriveToUnc(value).Replace('/', '\\').TrimEnd('\\');
+        }
+
+        return "windows:" + value.ToUpperInvariant();
+    }
+
+    private static string CanonicalWslIdentity(string distro, string linuxPath)
+    {
+        var normalizedPath = "/" + string.Join('/', linuxPath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries));
+        return $"wsl:{distro.Trim().ToUpperInvariant()}:{normalizedPath}";
+    }
+
+    private static string LengthDelimited(params string[] values) =>
+        string.Concat(values.Select(static value => $"{Encoding.UTF8.GetByteCount(value)}:{value}"));
+
+    private static WindowsBuildWorkspacePaths GetWindowsBunBuildWorkspacePaths(string checkoutDiscriminator, string identityHash)
+    {
+        var workspaceKey = GetStringSha256(LengthDelimited("windows-bun-workspace-path-v1", checkoutDiscriminator, identityHash));
+        var ownedRoot = Path.Combine(GetTempPath(), "oca-b");
+        var workspaceRoot = Path.Combine(ownedRoot, workspaceKey[..16]);
         var buildRoot = Path.Combine(workspaceRoot, "s");
         var workspaceStampPath = Path.Combine(workspaceRoot, "workspace.stamp.json");
-        return (workspaceRoot, buildRoot, workspaceStampPath);
+        return new WindowsBuildWorkspacePaths(ownedRoot, workspaceRoot, buildRoot, workspaceStampPath);
     }
 
-    private static async Task CopyWslUpstreamForWindowsBunBuildAsync(GitTool git, string sourceRoot, string buildRoot)
+    private static void EnsureOwnedTemporaryDirectory(string temporaryRoot, string ownedRoot)
     {
-        var linuxSourceRoot = GetGitWorkingDirectory(git, sourceRoot);
-        var linuxBuildRoot = await InvokeToolTextAsync(
-            git.FilePath,
-            ["--distribution", git.WslDistroName!, "--exec", "wslpath", "-u", buildRoot],
-            GetWindowsToolWorkingDirectory(),
-            "Unable to map the Windows-local Bun build workspace into WSL.",
-            CreateWslHostEnvironment(),
-            clearEnvironment: true,
-            redirectStandardInput: true).ConfigureAwait(false);
-        var excludeArguments = string.Join(
-            " ",
-            WindowsBuildWorkspaceExcludedNames.Select(static name => $"--exclude='./{name}' --exclude='*/{name}'"));
-        var script = $"set -euo pipefail; dest=$1; tar --dereference {excludeArguments} -cf - . | tar -xf - -C \"$dest\"";
+        var fullTemporaryRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(temporaryRoot));
+        var fullOwnedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownedRoot));
+        EnsureContainedPath(fullTemporaryRoot, fullOwnedRoot, "Windows Bun workspace escaped its owned temporary root.");
+        EnsureNoLinkedExistingPathComponents(fullTemporaryRoot);
+        EnsureNoLinkedExistingPathComponents(fullOwnedRoot);
+        Directory.CreateDirectory(fullTemporaryRoot);
+        EnsureNoLinkedExistingPathComponents(fullTemporaryRoot);
+        Directory.CreateDirectory(fullOwnedRoot);
+        EnsureNoLinkedExistingPathComponents(fullOwnedRoot);
+    }
 
-        await InvokeToolAsync(
-            git.FilePath,
-            ["--distribution", git.WslDistroName!, "--cd", linuxSourceRoot, "--exec", "bash", "-lc", script, "bash", linuxBuildRoot],
-            GetWindowsToolWorkingDirectory(),
-            CreateWslHostEnvironment(),
-            failureMessage: "Unable to copy WSL upstream/opencode into the Windows-local Bun build workspace.",
-            clearEnvironment: true,
-            redirectStandardInput: true).ConfigureAwait(false);
+    private static void EnsureWindowsBuildWorkspaceOwned(WindowsBuildWorkspacePaths paths)
+    {
+        EnsureContainedPath(paths.OwnedRoot, paths.WorkspaceRoot, "Windows Bun workspace escaped its owned temporary root.");
+        EnsureContainedPath(paths.WorkspaceRoot, paths.BuildRoot, "Windows Bun build root escaped its workspace root.");
+        EnsureContainedPath(paths.WorkspaceRoot, paths.StampPath, "Windows Bun workspace stamp escaped its workspace root.");
+        EnsureNoLinkedExistingPathComponents(paths.OwnedRoot);
+        EnsureNoLinkedExistingPathComponents(paths.WorkspaceRoot);
+        EnsureNoLinkedExistingPathComponents(paths.BuildRoot);
+        EnsureNoLinkedExistingPathComponents(paths.StampPath);
+    }
+
+    private static async Task ExtractExactGitlinkTrackedSourceAsync(
+        string repoRoot,
+        string sourceRoot,
+        string destinationRoot,
+        SidecarBuildInputProof buildInputProof,
+        GitTool git,
+        string routeName)
+    {
+        var archiveRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", "source-archives", "windows");
+        EnsureOwnedDirectory(repoRoot, archiveRoot);
+        var archivePath = Path.Combine(archiveRoot, $"{Guid.NewGuid():N}.tar");
+        EnsureContainedPath(archiveRoot, archivePath, "Tracked source archive escaped its task-owned root.");
+        try
+        {
+            await InvokeGitAsync(
+                git,
+                ["archive", "--format=tar", "--output", GetGitWorkingDirectory(git, archivePath), buildInputProof.ParentGitlink],
+                sourceRoot,
+                $"Unable to export exact parent-gitlink tracked source for the {routeName}.").ConfigureAwait(false);
+            if (!File.Exists(archivePath))
+            {
+                Fail($"Git archive did not produce the exact parent-gitlink tracked source export for the {routeName}.");
+            }
+
+            ExtractTrackedSourceArchive(archivePath, destinationRoot, buildInputProof.ParentGitlink);
+        }
+        finally
+        {
+            if (File.Exists(archivePath))
+            {
+                File.Delete(archivePath);
+            }
+        }
     }
 
     private static bool IsWindowsBuildWorkspaceCurrent(
-        string stampPath,
-        string buildRoot,
-        SidecarIdentity identity,
-        string identityHash)
+        WindowsBuildWorkspacePaths paths,
+        SidecarBuildInputProof buildInputProof,
+        WindowsBuildWorkspaceIdentity workspaceIdentity)
     {
-        if (!Directory.Exists(buildRoot) || !File.Exists(stampPath) || !HasRequiredWindowsBuildWorkspaceInputs(buildRoot))
+        var identity = buildInputProof.IdentityState.Identity;
+        var identityHash = buildInputProof.IdentityState.IdentityHash;
+        if (!Directory.Exists(paths.BuildRoot) || !File.Exists(paths.StampPath) || !HasRequiredWindowsBuildWorkspaceInputs(paths.BuildRoot))
         {
             return false;
         }
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
+            EnsureWindowsBuildWorkspaceOwned(paths);
+            using var document = JsonDocument.Parse(File.ReadAllText(paths.StampPath));
             var root = document.RootElement;
             if (!HasIntProperty(root, "schemaVersion", StampSchemaVersion)
                 || !HasStringProperty(root, "identityHash", identityHash)
                 || !HasStringProperty(root, "parentGitlink", identity.ParentGitlink)
                 || !HasStringProperty(root, "upstreamCommit", identity.UpstreamCommit)
-                || !HasStringProperty(root, "excludedNamesVersion", WindowsBuildWorkspaceExcludedNamesVersion)
-                || !root.TryGetProperty("excludedNames", out var excludedNames)
-                || excludedNames.ValueKind != JsonValueKind.Array)
+                || !HasStringProperty(root, "checkoutDiscriminator", workspaceIdentity.Discriminator)
+                || !HasStringProperty(root, "normalizationPlanFingerprint", buildInputProof.NormalizationPlan.Fingerprint)
+                || !root.TryGetProperty("normalizationInputPaths", out var normalizationInputPaths)
+                || normalizationInputPaths.ValueKind != JsonValueKind.Array)
             {
                 return false;
             }
 
-            var expectedExcludedNames = WindowsBuildWorkspaceExcludedNames.OrderBy(static name => name, StringComparer.Ordinal).ToArray();
-            if (excludedNames.GetArrayLength() != expectedExcludedNames.Length)
+            if (!JsonStringArrayEquals(normalizationInputPaths, buildInputProof.NormalizationPlan.InputFilePaths))
             {
                 return false;
             }
 
-            for (var index = 0; index < expectedExcludedNames.Length; index++)
-            {
-                var value = excludedNames[index];
-                if (value.ValueKind != JsonValueKind.String
-                    || !string.Equals(value.GetString(), expectedExcludedNames[index], StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-
+            VerifyMaterializedSelectedSource(paths.BuildRoot, buildInputProof);
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private static bool JsonStringArrayEquals(JsonElement actual, IReadOnlyList<string> expected)
+    {
+        if (actual.GetArrayLength() != expected.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < expected.Count; index++)
+        {
+            if (actual[index].ValueKind != JsonValueKind.String
+                || !string.Equals(actual[index].GetString(), expected[index], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool HasRequiredWindowsBuildWorkspaceInputs(string buildRoot)
@@ -1908,12 +3576,42 @@ internal static class Program
 
     internal static void DeleteDirectoryTreeIfExists(string path)
     {
-        if (!Directory.Exists(path))
+        if (!TryGetFileAttributes(path, out var attributes))
         {
             return;
         }
 
+        if (attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            DeleteFileSystemEntry(path);
+            return;
+        }
+
+        if (!attributes.HasFlag(FileAttributes.Directory))
+        {
+            Fail($"Expected directory tree cleanup root '{path}' is not a directory.");
+        }
+
         DeleteDirectoryTree(path);
+    }
+
+    private static bool TryGetFileAttributes(string path, out FileAttributes attributes)
+    {
+        try
+        {
+            attributes = File.GetAttributes(path);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            attributes = default;
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            attributes = default;
+            return false;
+        }
     }
 
     private static void DeleteDirectoryTree(string path)
@@ -1972,6 +3670,12 @@ internal static class Program
         while (pending.Count > 0)
         {
             var current = pending.Pop();
+            var currentAttributes = File.GetAttributes(current);
+            if (currentAttributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                continue;
+            }
+
             foreach (var child in Directory.EnumerateDirectories(current))
             {
                 if (string.Equals(Path.GetFileName(child), directoryName, StringComparison.OrdinalIgnoreCase))
@@ -1980,59 +3684,16 @@ internal static class Program
                     continue;
                 }
 
+                if (File.GetAttributes(child).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    continue;
+                }
+
                 pending.Push(child);
             }
         }
 
         return matches;
-    }
-
-    private static void CopyDirectoryContents(string sourceRoot, string destinationRoot, HashSet<string> excludedNames)
-    {
-        foreach (var sourcePath in Directory.EnumerateFileSystemEntries(sourceRoot))
-        {
-            var name = Path.GetFileName(sourcePath);
-            if (excludedNames.Contains(name))
-            {
-                continue;
-            }
-
-            var destinationPath = Path.Combine(destinationRoot, name);
-            var attributes = File.GetAttributes(sourcePath);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                var target = ResolveLinkTarget(sourcePath, attributes);
-                var targetAttributes = File.GetAttributes(target.FullName);
-                if (targetAttributes.HasFlag(FileAttributes.Directory))
-                {
-                    Directory.CreateDirectory(destinationPath);
-                    CopyDirectoryContents(target.FullName, destinationPath, excludedNames);
-                    continue;
-                }
-
-                File.Copy(target.FullName, destinationPath, overwrite: true);
-                continue;
-            }
-
-            if (attributes.HasFlag(FileAttributes.Directory))
-            {
-                Directory.CreateDirectory(destinationPath);
-                CopyDirectoryContents(sourcePath, destinationPath, excludedNames);
-                continue;
-            }
-
-            File.Copy(sourcePath, destinationPath, overwrite: true);
-        }
-    }
-
-    private static FileSystemInfo ResolveLinkTarget(string path, FileAttributes attributes)
-    {
-        FileSystemInfo sourceInfo = attributes.HasFlag(FileAttributes.Directory)
-            ? new DirectoryInfo(path)
-            : new FileInfo(path);
-
-        return sourceInfo.ResolveLinkTarget(returnFinalTarget: true)
-            ?? throw new ToolFailureException($"Unable to resolve linked upstream path '{path}' while preparing the Windows-local Bun build workspace.");
     }
 
     private static string ResolveCommandPath(string name)
@@ -2100,12 +3761,17 @@ internal static class Program
 
     private static GitTool ResolveGitTool(string repoRoot)
     {
-        if (OperatingSystem.IsWindows()
+        if (IsWindowsHost()
             && TryResolveWslCheckout(repoRoot, out var distroName, out var linuxRepoRoot))
         {
+            if (!IsUbuntuDistroName(distroName))
+            {
+                Fail("The inferred WSL checkout distro must be Ubuntu or Ubuntu-* exactly, with a non-empty suffix containing only ASCII letters, digits, dot, underscore, or hyphen.");
+            }
+
             var wslPath = ResolveWslExecutablePath();
             var displayPath = $"{wslPath} --distribution {distroName} --exec git";
-            WriteStep($"Using WSL git for WSL checkout checks: {distroName}:{linuxRepoRoot}");
+            WriteStep("Using WSL git for WSL checkout checks.");
             return new GitTool(wslPath, displayPath, distroName, Path.GetFullPath(repoRoot), linuxRepoRoot);
         }
 
@@ -2115,6 +3781,14 @@ internal static class Program
 
     private static bool TryResolveWslCheckout(string repoRoot, out string distroName, out string linuxRepoRoot)
     {
+        var testResolution = WslCheckoutForTesting?.Invoke(repoRoot);
+        if (testResolution is not null)
+        {
+            distroName = testResolution.Value.DistroName;
+            linuxRepoRoot = testResolution.Value.LinuxRepoRoot;
+            return true;
+        }
+
         distroName = string.Empty;
         linuxRepoRoot = string.Empty;
 
@@ -2169,12 +3843,15 @@ internal static class Program
         string failureMessage = "Command failed.",
         TimeSpan? timeout = null,
         bool clearEnvironment = false,
-        bool redirectStandardInput = false)
+        bool redirectStandardInput = false,
+        bool redactDisplay = false,
+        string diagnosticStage = "child-process")
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true, timeout, clearEnvironment, redirectStandardInput).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput, redactDisplay, diagnosticStage);
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            FailTool(failureMessage, filePath, arguments, workingDirectory, result);
+            FailTool(failureMessage, request, result);
         }
     }
 
@@ -2186,15 +3863,21 @@ internal static class Program
         IReadOnlyDictionary<string, string>? environment = null,
         TimeSpan? timeout = null,
         bool clearEnvironment = false,
-        bool redirectStandardInput = false)
+        bool redirectStandardInput = false,
+        bool redactDisplay = false,
+        bool trimOuterWhitespace = true,
+        string diagnosticStage = "child-process")
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout, clearEnvironment, redirectStandardInput, redactDisplay, diagnosticStage);
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            FailTool(failureMessage, filePath, arguments, workingDirectory, result);
+            FailTool(failureMessage, request, result);
         }
 
-        return result.CombinedOutput.Trim();
+        return trimOuterWhitespace
+            ? result.CombinedOutput.Trim()
+            : result.CombinedOutput.TrimEnd('\r', '\n');
     }
 
     private static async Task<string?> TryInvokeToolTextAsync(
@@ -2205,7 +3888,8 @@ internal static class Program
         bool clearEnvironment = false,
         bool redirectStandardInput = false)
     {
-        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout: null, clearEnvironment: clearEnvironment, redirectStandardInput: redirectStandardInput).ConfigureAwait(false);
+        var request = CreateProcessRequest(filePath, arguments, workingDirectory, environment, streamOutput: false, timeout: null, clearEnvironment, redirectStandardInput, redactDisplay: clearEnvironment, diagnosticStage: "child-process-probe");
+        var result = await RunProcessAsync(request).ConfigureAwait(false);
         return result.ExitCode == 0 ? result.CombinedOutput.Trim() : null;
     }
 
@@ -2214,10 +3898,12 @@ internal static class Program
         string distro,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        string failureMessage)
+        string failureMessage,
+        bool redactDisplay = false,
+        string diagnosticStage = "managed-wsl-process")
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true, redirectStandardInput: true);
+        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, CreateWslHostEnvironment(), failureMessage, timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeWslTextAsync(
@@ -2225,10 +3911,13 @@ internal static class Program
         string distro,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        string failureMessage)
+        string failureMessage,
+        bool redactDisplay = false,
+        bool trimOuterWhitespace = true,
+        string diagnosticStage = "managed-wsl-process")
     {
         var invocation = CreateWslInvocation(wslPath, distro, arguments);
-        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true);
+        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, trimOuterWhitespace: trimOuterWhitespace, diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeWslHostTextAsync(
@@ -2237,11 +3926,16 @@ internal static class Program
         TimeSpan timeout,
         string failureMessage)
     {
-        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true);
+        return InvokeToolTextAsync(wslPath, arguments, GetWindowsToolWorkingDirectory(), failureMessage, CreateWslHostEnvironment(), timeout, clearEnvironment: true, redirectStandardInput: true, redactDisplay: true, diagnosticStage: "managed-wsl-distro-discovery");
     }
 
     private static ToolInvocation CreateWslInvocation(string wslPath, string distro, IReadOnlyList<string> arguments)
     {
+        if (!IsUbuntuDistroName(distro))
+        {
+            Fail("Refusing to invoke WSL with a distro name outside the exact managed Ubuntu grammar.");
+        }
+
         var wslArguments = new List<string> { "--distribution", distro };
         wslArguments.AddRange(arguments);
         return new ToolInvocation(wslPath, wslArguments, GetWindowsToolWorkingDirectory());
@@ -2271,7 +3965,9 @@ internal static class Program
         GitTool git,
         IReadOnlyList<string> arguments,
         string workingDirectory,
-        string failureMessage = "Git command failed.")
+        string failureMessage = "Git command failed.",
+        bool redactDisplay = false,
+        string diagnosticStage = "git-process")
     {
         var invocation = CreateGitInvocation(git, arguments, workingDirectory);
         return InvokeToolAsync(
@@ -2282,7 +3978,9 @@ internal static class Program
             failureMessage,
             timeout: null,
             clearEnvironment: git.WslDistroName is not null,
-            redirectStandardInput: git.WslDistroName is not null);
+            redirectStandardInput: git.WslDistroName is not null,
+            redactDisplay: redactDisplay || git.WslDistroName is not null,
+            diagnosticStage: diagnosticStage);
     }
 
     private static Task<string> InvokeGitTextAsync(
@@ -2299,7 +3997,9 @@ internal static class Program
             failureMessage,
             GetWslGitHostEnvironment(git),
             clearEnvironment: git.WslDistroName is not null,
-            redirectStandardInput: git.WslDistroName is not null);
+            redirectStandardInput: git.WslDistroName is not null,
+            redactDisplay: git.WslDistroName is not null,
+            diagnosticStage: git.WslDistroName is null ? "git-process" : "wsl-git-process");
     }
 
     private static async Task<string?> TryInvokeGitTextAsync(
@@ -2327,6 +4027,11 @@ internal static class Program
         if (git.WslDistroName is null)
         {
             return new ToolInvocation(git.FilePath, arguments, workingDirectory);
+        }
+
+        if (!IsUbuntuDistroName(git.WslDistroName))
+        {
+            Fail("Refusing to invoke WSL Git with a distro name outside the exact managed Ubuntu grammar.");
         }
 
         var gitArguments = new List<string>
@@ -2410,7 +4115,7 @@ internal static class Program
         return Path.GetTempPath();
     }
 
-    private static async Task<ProcessResult> RunProcessAsync(
+    private static ProcessRequest CreateProcessRequest(
         string filePath,
         IReadOnlyList<string> arguments,
         string workingDirectory,
@@ -2418,9 +4123,23 @@ internal static class Program
         bool streamOutput,
         TimeSpan? timeout,
         bool clearEnvironment,
-        bool redirectStandardInput)
+        bool redirectStandardInput,
+        bool redactDisplay,
+        string diagnosticStage) =>
+        new(
+            filePath,
+            arguments.ToArray(),
+            workingDirectory,
+            environment is null ? null : new Dictionary<string, string>(environment),
+            streamOutput,
+            timeout,
+            clearEnvironment,
+            redirectStandardInput,
+            redactDisplay,
+            diagnosticStage);
+
+    private static async Task<ProcessResult> RunProcessAsync(ProcessRequest request)
     {
-        var request = new ProcessRequest(filePath, arguments.ToArray(), workingDirectory, environment is null ? null : new Dictionary<string, string>(environment), streamOutput, timeout, clearEnvironment, redirectStandardInput);
         if (ProcessRunnerForTesting is not null)
         {
             return await ProcessRunnerForTesting(request).ConfigureAwait(false);
@@ -2428,28 +4147,28 @@ internal static class Program
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = filePath,
-            WorkingDirectory = workingDirectory,
+            FileName = request.FilePath,
+            WorkingDirectory = request.WorkingDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = redirectStandardInput,
+            RedirectStandardInput = request.RedirectStandardInput,
             CreateNoWindow = true,
         };
 
-        foreach (var argument in arguments)
+        foreach (var argument in request.Arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        if (clearEnvironment)
+        if (request.ClearEnvironment)
         {
             startInfo.Environment.Clear();
         }
 
-        if (environment is not null)
+        if (request.Environment is not null)
         {
-            foreach (var pair in environment)
+            foreach (var pair in request.Environment)
             {
                 startInfo.Environment[pair.Key] = pair.Value;
             }
@@ -2459,19 +4178,24 @@ internal static class Program
         try
         {
             process.Start();
-            if (redirectStandardInput)
+            if (request.RedirectStandardInput)
             {
                 process.StandardInput.Close();
             }
         }
         catch (Exception exception)
         {
-            throw new ToolFailureException($"Unable to start command: {FormatCommand(filePath, arguments)}", exception);
+            throw new ToolFailureException(
+                request.RedactDisplay ? "Unable to start the redacted child process." : $"Unable to start command: {FormatCommand(request.FilePath, request.Arguments)}",
+                request.DiagnosticStage,
+                "process-start-failure",
+                innerException: exception,
+                sensitiveValues: request.GetSensitiveValues());
         }
 
-        var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, streamOutput ? Console.Out : null);
-        var stderrTask = CaptureProcessOutputAsync(process.StandardError, streamOutput ? Console.Error : null);
-        using var cancellation = timeout is null ? null : new CancellationTokenSource(timeout.Value);
+        var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, request.StreamOutput ? Console.Out : null);
+        var stderrTask = CaptureProcessOutputAsync(process.StandardError, request.StreamOutput ? Console.Error : null);
+        using var cancellation = request.Timeout is null ? null : new CancellationTokenSource(request.Timeout.Value);
         try
         {
             await process.WaitForExitAsync(cancellation?.Token ?? CancellationToken.None).ConfigureAwait(false);
@@ -2479,28 +4203,44 @@ internal static class Program
         catch (OperationCanceledException)
         {
             TryKillProcess(process);
-            throw new ToolFailureException($"Timed out after {timeout} waiting for command: {FormatCommand(filePath, arguments)}");
+            throw new ToolFailureException(
+                request.RedactDisplay ? $"Timed out after {request.Timeout} waiting for the redacted child process." : $"Timed out after {request.Timeout} waiting for command: {FormatCommand(request.FilePath, request.Arguments)}",
+                request.DiagnosticStage,
+                "process-timeout",
+                sensitiveValues: request.GetSensitiveValues());
         }
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
-        return new ProcessResult(process.ExitCode, stdout, stderr);
+        return BoundProcessResult(process.ExitCode, stdout, stderr);
     }
 
-    private static async Task<string> CaptureProcessOutputAsync(StreamReader reader, TextWriter? streamTo)
+    internal static async Task<CapturedProcessOutput> CaptureProcessOutputAsync(TextReader reader, TextWriter? streamTo = null)
     {
         var builder = new StringBuilder();
-        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        var wasTruncated = false;
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
         {
             if (streamTo is not null)
             {
-                await streamTo.WriteLineAsync(line).ConfigureAwait(false);
+                await streamTo.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
             }
 
-            AppendLimited(builder, line);
-            AppendLimited(builder, Environment.NewLine);
+            if (!AppendLimited(builder, buffer.AsSpan(0, read), CapturedProcessStreamOutputLimit))
+            {
+                wasTruncated = true;
+            }
         }
 
-        return builder.ToString();
+        if (wasTruncated)
+        {
+            var retainedLength = Math.Max(0, CapturedProcessStreamOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length);
+            builder.Length = Math.Min(builder.Length, retainedLength);
+            builder.Append(Environment.NewLine).Append(TruncatedOutputMarker);
+        }
+
+        return new CapturedProcessOutput(builder.ToString(), wasTruncated);
     }
 
     private static void TryKillProcess(Process process)
@@ -2517,28 +4257,360 @@ internal static class Program
         }
     }
 
-    private static void AppendLimited(StringBuilder builder, string value)
+    private static bool AppendLimited(StringBuilder builder, ReadOnlySpan<char> value, int limit)
     {
-        if (builder.Length >= CapturedProcessOutputLimit)
+        if (builder.Length >= limit)
         {
-            return;
+            return false;
         }
 
-        var remaining = CapturedProcessOutputLimit - builder.Length;
-        builder.Append(value.AsSpan(0, Math.Min(value.Length, remaining)));
+        var remaining = limit - builder.Length;
+        builder.Append(value[..Math.Min(value.Length, remaining)]);
+        return value.Length <= remaining;
+    }
+
+    private static ProcessResult BoundProcessResult(int exitCode, CapturedProcessOutput stdout, CapturedProcessOutput stderr)
+    {
+        var stdoutText = stdout.Text;
+        var stderrText = stderr.Text;
+        var stdoutTruncated = stdout.WasTruncated;
+        var stderrTruncated = stderr.WasTruncated;
+        var totalLength = stdoutText.Length + stderrText.Length;
+        if (totalLength > CapturedProcessTotalOutputLimit)
+        {
+            var stderrBudget = Math.Min(stderrText.Length, CapturedProcessTotalOutputLimit / 2);
+            var stdoutBudget = CapturedProcessTotalOutputLimit - stderrBudget;
+            stdoutTruncated |= stdoutText.Length > stdoutBudget;
+            stderrTruncated |= stderrText.Length > stderrBudget;
+            stdoutText = TruncateCapturedText(stdoutText, stdoutBudget);
+            stderrText = TruncateCapturedText(stderrText, stderrBudget);
+        }
+
+        return new ProcessResult(exitCode, stdoutText, stderrText, stdoutTruncated, stderrTruncated);
+    }
+
+    private static string TruncateCapturedText(string text, int limit)
+    {
+        if (text.Length <= limit)
+        {
+            return text;
+        }
+
+        var retainedLength = Math.Max(0, limit - TruncatedOutputMarker.Length - Environment.NewLine.Length);
+        return string.Concat(text.AsSpan(0, retainedLength), Environment.NewLine, TruncatedOutputMarker);
     }
 
     private static void FailTool(
         string failureMessage,
-        string filePath,
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
+        ProcessRequest request,
         ProcessResult result)
     {
-        var hint = string.Equals(Path.GetFileNameWithoutExtension(filePath), "git", StringComparison.OrdinalIgnoreCase)
-            ? GetGitFailureHint(result.CombinedOutput, workingDirectory)
+        if (request.RedactDisplay)
+        {
+            var transient = IsTransientManagedWslBuildFailure(result.CombinedOutput)
+                ? " Classified as a transient package or network failure."
+                : string.Empty;
+            throw new ToolFailureException(
+                $"{failureMessage} Child output (sanitized): {CreateSanitizedProcessFailureDetail(result, request.GetSensitiveValues())}{transient}",
+                request.DiagnosticStage,
+                "child-process-failure",
+                result.ExitCode,
+                sensitiveValues: request.GetSensitiveValues());
+        }
+
+        var hint = string.Equals(Path.GetFileNameWithoutExtension(request.FilePath), "git", StringComparison.OrdinalIgnoreCase)
+            ? GetGitFailureHint(result.CombinedOutput, request.WorkingDirectory)
             : string.Empty;
-        Fail($"{failureMessage} Exit code: {result.ExitCode}. Command: {FormatCommand(filePath, arguments)}. Output: {result.CombinedOutput.Trim()}{hint}");
+        throw new ToolFailureException(
+            $"{failureMessage} Command: {FormatCommand(request.FilePath, request.Arguments)}. Output: {result.CombinedOutput.Trim()}{hint}",
+            request.DiagnosticStage,
+            "child-process-failure",
+            result.ExitCode,
+            sensitiveValues: request.GetSensitiveValues());
+    }
+
+    internal static string CreateSanitizedProcessFailureDetail(ProcessResult result, IEnumerable<string>? sensitiveValues = null)
+    {
+        var stderrLines = SplitDiagnosticLines(result.StandardError, out var stderrInputTruncated);
+        var stdoutLines = SplitDiagnosticLines(result.StandardOutput, out var stdoutInputTruncated);
+        var candidates = stderrLines.Where(IsLikelyErrorLine)
+            .Concat(stdoutLines.Where(IsLikelyErrorLine))
+            .Concat(stderrLines.Where(static line => !IsLikelyErrorLine(line)))
+            .Concat(stdoutLines.Where(static line => !IsLikelyErrorLine(line)));
+        var wasTruncated = result.StandardErrorTruncated
+            || result.StandardOutputTruncated
+            || stderrInputTruncated
+            || stdoutInputTruncated;
+        var safeLines = new List<string>();
+        foreach (var candidate in candidates)
+        {
+            var line = SanitizeDiagnosticLine(candidate, sensitiveValues, out var lineWasTruncated);
+            wasTruncated |= lineWasTruncated;
+            if (HasUsefulDiagnosticText(line) && !safeLines.Contains(line, StringComparer.Ordinal))
+            {
+                safeLines.Add(line);
+            }
+        }
+
+        if (safeLines.Count == 0)
+        {
+            return $"Child process failed with exit code {result.ExitCode}; output contained no safely reportable text."
+                + (wasTruncated ? $"{Environment.NewLine}{TruncatedOutputMarker}" : string.Empty);
+        }
+
+        var builder = new StringBuilder();
+        foreach (var line in safeLines)
+        {
+            var separatorLength = builder.Length == 0 ? 0 : Environment.NewLine.Length;
+            if (builder.Length + separatorLength + line.Length > DiagnosticProcessOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length)
+            {
+                wasTruncated = true;
+                break;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.AppendLine();
+            }
+            builder.Append(line);
+        }
+
+        if (wasTruncated)
+        {
+            builder.AppendLine().Append(TruncatedOutputMarker);
+        }
+
+        return builder.ToString();
+    }
+
+    private static string[] SplitDiagnosticLines(string output, out bool wasTruncated)
+    {
+        const int diagnosticInputLimit = CapturedProcessTotalOutputLimit;
+        wasTruncated = output.Length > diagnosticInputLimit;
+        var bounded = wasTruncated ? output[..diagnosticInputLimit] : output;
+        return bounded.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static bool IsLikelyErrorLine(string line) =>
+        Regex.IsMatch(line, @"\b(error|fail(?:ed|ure)?|fatal|invalid|missing|not found|denied|timeout|unable|exception)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string SanitizeDiagnosticLine(string line, IEnumerable<string>? sensitiveValues, out bool wasTruncated)
+    {
+        wasTruncated = false;
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return string.Empty;
+        }
+
+        var sanitized = new string(line.Select(static character => char.IsControl(character) && character != '\t' ? ' ' : character).ToArray());
+        if (sanitized.Contains(TruncatedOutputMarker, StringComparison.Ordinal))
+        {
+            wasTruncated = true;
+            sanitized = sanitized.Replace(TruncatedOutputMarker, string.Empty, StringComparison.Ordinal);
+        }
+
+        if (sensitiveValues is not null)
+        {
+            foreach (var value in sensitiveValues.Where(static value => !string.IsNullOrWhiteSpace(value) && value.Length >= 3).Distinct(StringComparer.Ordinal).OrderByDescending(static value => value.Length))
+            {
+                sanitized = sanitized.Replace(value, "<sensitive>", StringComparison.Ordinal);
+            }
+        }
+
+        var diagnosticCodes = new List<string>();
+        sanitized = Regex.Replace(
+            sanitized,
+            @"\[(?:ERR|E|WSL_E)_[A-Z0-9_]{2,60}\]|\bWsl/Service/WSL_E_[A-Z0-9_]{2,60}\b",
+            match => ProtectDiagnosticCode(diagnosticCodes, match.Value),
+            RegexOptions.CultureInvariant);
+        sanitized = RedactJsonBodies(sanitized);
+        sanitized = Regex.Replace(sanitized, """(?i)\b(?:https?|ssh|git)://[^\s"']+|\bgit@[^\s:]+:[^\s"']+|\bgithub:[^\s"']+""", "<url>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """(?:"|')(?:(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/]|\.{1,2}[\\/]))[^"']+(?:"|')""", "<path>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """(?<![A-Za-z0-9])(?:"|')?(?:(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/]|\.{1,2}[\\/])[^\s"']+|[A-Za-z0-9_.-]+[\\/](?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+)(?:"|')?""", "<path>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\bauthorization\s*:\s*[A-Za-z][A-Za-z0-9._~-]*\s+[^\s,;]+", "<credential>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)(?<!<)\b(?:password|passwd|token|secret|credential|authorization|cookie|api[-_]?key|bearer|basic)\b\s*[:=]?\s*[^\s,;]+", "<credential>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\b(?:sha1|sha256|sha384|sha512)[-:=][A-Za-z0-9+/=_-]+", "<integrity>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"(?i)\b(?:[0-9a-f]{32,}|[A-Za-z0-9+/]{40,}={0,2})\b", "<hash>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, @"\b(?=[A-Z0-9_]{16,}\b)(?=[A-Z0-9_]*[_0-9])[A-Z][A-Z0-9_]+\b", "<token>", RegexOptions.CultureInvariant);
+        sanitized = Regex.Replace(sanitized, """\b[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)""", "<environment>", RegexOptions.CultureInvariant);
+        for (var index = 0; index < diagnosticCodes.Count; index++)
+        {
+            sanitized = sanitized.Replace($"\uE000{index}\uE001", diagnosticCodes[index], StringComparison.Ordinal);
+        }
+
+        var trimmed = Regex.Replace(sanitized, @"[ \t]+", " ", RegexOptions.CultureInvariant).Trim();
+        if (trimmed.Length <= DiagnosticProcessLineLimit)
+        {
+            return trimmed;
+        }
+
+        wasTruncated = true;
+        return trimmed[..DiagnosticProcessLineLimit];
+    }
+
+    private static string ProtectDiagnosticCode(List<string> diagnosticCodes, string value)
+    {
+        var placeholder = $"\uE000{diagnosticCodes.Count}\uE001";
+        diagnosticCodes.Add(value);
+        return placeholder;
+    }
+
+    private static string RedactJsonBodies(string text)
+    {
+        if (TryParseJson(text.Trim()))
+        {
+            return "<json>";
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (text[index] is not ('{' or '[') || !TryFindJsonContainerEnd(text, index, out var end))
+            {
+                builder.Append(text[index]);
+                continue;
+            }
+
+            var candidate = text[index..(end + 1)];
+            if (!TryParseJson(candidate))
+            {
+                builder.Append(text[index]);
+                continue;
+            }
+
+            builder.Append("<json>");
+            index = end;
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool TryParseJson(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var _ = JsonDocument.Parse(value);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryFindJsonContainerEnd(string text, int start, out int end)
+    {
+        var stack = new Stack<char>();
+        var inString = false;
+        var escaped = false;
+        for (var index = start; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (character == '\\')
+                {
+                    escaped = true;
+                }
+                else if (character == '"')
+                {
+                    inString = false;
+                }
+                continue;
+            }
+
+            if (character == '"')
+            {
+                inString = true;
+            }
+            else if (character is '{' or '[')
+            {
+                stack.Push(character);
+            }
+            else if (character is '}' or ']')
+            {
+                if (stack.Count == 0)
+                {
+                    break;
+                }
+
+                var opening = stack.Pop();
+                if ((opening == '{' && character != '}') || (opening == '[' && character != ']'))
+                {
+                    break;
+                }
+
+                if (stack.Count == 0)
+                {
+                    end = index;
+                    return true;
+                }
+            }
+        }
+
+        end = -1;
+        return false;
+    }
+
+    private static bool HasUsefulDiagnosticText(string line)
+    {
+        var withoutPlaceholders = Regex.Replace(line, @"<[^>]+>", string.Empty, RegexOptions.CultureInvariant);
+        return withoutPlaceholders.Any(char.IsLetterOrDigit);
+    }
+
+    private static string SanitizeDiagnosticText(string text, IEnumerable<string>? sensitiveValues = null)
+    {
+        const int sourceLimit = 16 * 1024;
+        var truncated = text.Length > sourceLimit || text.Contains(TruncatedOutputMarker, StringComparison.Ordinal);
+        var bounded = text.Length > sourceLimit ? text[..sourceLimit] : text;
+        var lines = new List<string>();
+        foreach (var sourceLine in bounded.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var line = SanitizeDiagnosticLine(sourceLine, sensitiveValues, out var lineWasTruncated);
+            truncated |= lineWasTruncated;
+            if (HasUsefulDiagnosticText(line))
+            {
+                lines.Add(line);
+            }
+        }
+
+        if (lines.Count == 0)
+        {
+            return "Failure details contained no safely reportable text."
+                + (truncated ? $"{Environment.NewLine}{TruncatedOutputMarker}" : string.Empty);
+        }
+
+        var builder = new StringBuilder();
+        foreach (var line in lines)
+        {
+            var separatorLength = builder.Length == 0 ? 0 : Environment.NewLine.Length;
+            if (builder.Length + separatorLength + line.Length > DiagnosticProcessOutputLimit - TruncatedOutputMarker.Length - Environment.NewLine.Length)
+            {
+                truncated = true;
+                break;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.AppendLine();
+            }
+            builder.Append(line);
+        }
+
+        if (truncated)
+        {
+            builder.AppendLine().Append(TruncatedOutputMarker);
+        }
+        return builder.ToString();
     }
 
     private static string GetGitFailureHint(string output, string workingDirectory)
@@ -2637,7 +4709,7 @@ internal static class Program
 
     private static void WriteStep(string message)
     {
-        Console.WriteLine($"[OpenCode dev sidecar] {message}");
+        Console.WriteLine($"[OpenCode dev sidecar] {SanitizeDiagnosticText(message)}");
     }
 
     private static void Fail(string message)
@@ -2667,6 +4739,42 @@ Options:
   --managed-wsl-package-source   Trusted raw Linux-x64 opencode executable source to package. Archive sources are rejected. If omitted, the stamped repo-local linux-x64 dev cache is reused or auto-built from WSL build tools.
   --managed-wsl-build-distro     Ubuntu WSL 2 distro to use for auto-building the default linux-x64 package source. If omitted, the WSL checkout distro, default Ubuntu, or sole Ubuntu distro is selected conservatively.
 """);
+    }
+
+    private sealed record ManagedWslPackageSource(
+        string ExecutablePath,
+        ManagedWslPackageBuildProvenance Provenance);
+
+    private sealed record ManagedWslPackageBuildProvenance(
+        string Kind,
+        string? SidecarIdentityHash,
+        SidecarNormalizationIdentity? Normalization)
+    {
+        internal static ManagedWslPackageBuildProvenance NormalizedSelectedSource(
+            string sidecarIdentityHash,
+            SidecarNormalizationIdentity normalization) =>
+            new("normalized-selected-source", sidecarIdentityHash, normalization);
+
+        internal static ManagedWslPackageBuildProvenance ExplicitPrebuilt() =>
+            new("explicit-prebuilt", null, null);
+
+        internal object ToSerializableObject() => Kind switch
+        {
+            "normalized-selected-source" => new Dictionary<string, object?>
+            {
+                ["kind"] = Kind,
+                ["sidecarIdentityHash"] = SidecarIdentityHash,
+                ["normalization"] = Normalization,
+            },
+            "explicit-prebuilt" => new Dictionary<string, object?>
+            {
+                ["kind"] = Kind,
+            },
+            _ => throw new InvalidOperationException("Unsupported managed WSL package build provenance kind."),
+        };
+
+        internal JsonElement ToJsonElement() =>
+            JsonSerializer.SerializeToElement(ToSerializableObject(), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
     }
 
     [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
@@ -2754,10 +4862,10 @@ internal sealed record CommandLineOptions(
             includeManagedWslPackage = true;
         }
 
-        if (string.IsNullOrWhiteSpace(managedWslBuildDistro) && includeManagedWslPackage)
+        if (managedWslBuildDistro is null && includeManagedWslPackage)
         {
             var environmentDistro = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO");
-            if (!string.IsNullOrWhiteSpace(environmentDistro))
+            if (environmentDistro is not null)
             {
                 managedWslBuildDistro = environmentDistro;
                 managedWslBuildDistroSource = "OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO";
@@ -2771,18 +4879,17 @@ internal sealed record CommandLineOptions(
 
     private static string? NormalizeManagedWslBuildDistroName(string? distroName, string sourceName)
     {
-        if (string.IsNullOrWhiteSpace(distroName))
+        if (distroName is null)
         {
             return null;
         }
 
-        var normalized = distroName.Trim();
-        if (!Program.IsUbuntuDistroName(normalized))
+        if (!Program.IsUbuntuDistroName(distroName))
         {
-            throw new ToolFailureException($"{sourceName} must be Ubuntu or Ubuntu-* with an optional suffix containing only ASCII letters, digits, dot, underscore, or hyphen.");
+            throw new ToolFailureException($"{sourceName} must be Ubuntu or Ubuntu-* exactly, with a non-empty suffix containing only ASCII letters, digits, dot, underscore, or hyphen.");
         }
 
-        return normalized;
+        return distroName;
     }
 
     private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
@@ -2801,6 +4908,57 @@ internal sealed record SidecarLayout(string DistName, string AssetName, string E
 
 internal sealed record SidecarIdentityState(SidecarIdentity Identity, string IdentityHash);
 
+internal sealed class SidecarBuildInputProof
+{
+    private readonly IReadOnlyDictionary<string, byte[]> selectedSourceFiles;
+    private readonly IReadOnlyDictionary<string, byte[]> expectedMaterializedSourceFiles;
+    private readonly IReadOnlyDictionary<string, byte[]> toolSourceFiles;
+
+    internal SidecarBuildInputProof(
+        SidecarIdentityState identityState,
+        BunBuildInputNormalizationPlan normalizationPlan,
+        IReadOnlyDictionary<string, byte[]> selectedSourceFiles,
+        IReadOnlyDictionary<string, byte[]> toolSourceFiles)
+    {
+        IdentityState = identityState;
+        NormalizationPlan = normalizationPlan;
+        this.selectedSourceFiles = CloneFiles(selectedSourceFiles);
+        var normalizationInputs = normalizationPlan.InputFilePaths.ToDictionary(
+            static path => path,
+            path => this.selectedSourceFiles[path],
+            StringComparer.Ordinal);
+        var normalized = BunBuildInputNormalizer.Apply(normalizationPlan, normalizationInputs);
+        expectedMaterializedSourceFiles = CloneFiles(this.selectedSourceFiles.ToDictionary(
+            static pair => pair.Key,
+            pair => normalized.Files.TryGetValue(pair.Key, out var bytes) ? bytes : pair.Value,
+            StringComparer.Ordinal));
+        this.toolSourceFiles = CloneFiles(toolSourceFiles);
+        SelectedSourceFilePaths = Array.AsReadOnly(this.selectedSourceFiles.Keys.OrderBy(static path => path, StringComparer.Ordinal).ToArray());
+    }
+
+    internal SidecarIdentityState IdentityState { get; }
+    internal string ParentGitlink => IdentityState.Identity.ParentGitlink;
+    internal BunBuildInputNormalizationPlan NormalizationPlan { get; }
+    internal IReadOnlyList<string> SelectedSourceFilePaths { get; }
+
+    internal bool MatchesSelectedSource(string relativePath, byte[] bytes) =>
+        selectedSourceFiles.TryGetValue(relativePath, out var expected) && bytes.AsSpan().SequenceEqual(expected);
+
+    internal byte[] CopyToolSource(string relativePath) =>
+        toolSourceFiles.TryGetValue(relativePath, out var bytes)
+            ? (byte[])bytes.Clone()
+            : throw new KeyNotFoundException(relativePath);
+
+    internal byte[] CopyExpectedMaterializedSource(string relativePath) =>
+        expectedMaterializedSourceFiles.TryGetValue(relativePath, out var bytes)
+            ? (byte[])bytes.Clone()
+            : throw new KeyNotFoundException(relativePath);
+
+    private static IReadOnlyDictionary<string, byte[]> CloneFiles(IReadOnlyDictionary<string, byte[]> files) =>
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string, byte[]>(
+            files.ToDictionary(static pair => pair.Key, static pair => (byte[])pair.Value.Clone(), StringComparer.Ordinal));
+}
+
 internal sealed record SidecarIdentity(
     int SchemaVersion,
     string DevVersion,
@@ -2813,7 +4971,33 @@ internal sealed record SidecarIdentity(
     string ExecutableName,
     string InstallCommand,
     string BuildCommand,
+    SidecarNormalizationIdentity Normalization,
     SidecarIdentityInputs Inputs);
+
+internal sealed record SidecarNormalizationIdentity(
+    int SchemaVersion,
+    string SourceLockSha256,
+    string PlanFingerprint,
+    IReadOnlyList<SidecarNormalizationPin> Pins,
+    IReadOnlyList<SidecarNormalizationManifest> SourceManifests,
+    IReadOnlyList<SidecarNormalizationFile> ChangedFiles,
+    string NormalizerSourceSha256);
+
+internal sealed record SidecarNormalizationPin(
+    string WorkspacePath,
+    string WorkspaceName,
+    string DependencyGroup,
+    string DependencyKey,
+    string SelectedPackageKey,
+    string SourceRequest,
+    string LockSelectedRequest);
+
+internal sealed record SidecarNormalizationManifest(string RelativePath, string SourceSha256);
+
+internal sealed record SidecarNormalizationFile(
+    string RelativePath,
+    string SourceSha256,
+    string NormalizedSha256);
 
 internal sealed record SidecarIdentityInputs(
     string RootPackageJsonSha256,
@@ -2841,11 +5025,21 @@ internal sealed record WindowsBuildWorkspaceStamp(
     string IdentityHash,
     string ParentGitlink,
     string UpstreamCommit,
-    string SourceRoot,
-    string ExcludedNamesVersion,
-    string[] ExcludedNames);
+    string CheckoutDiscriminator,
+    string NormalizationPlanFingerprint,
+    string[] NormalizationInputPaths);
+
+internal sealed record WindowsBuildWorkspaceIdentity(string Discriminator);
+
+internal sealed record WindowsBuildWorkspacePaths(
+    string OwnedRoot,
+    string WorkspaceRoot,
+    string BuildRoot,
+    string StampPath);
 
 internal sealed record WslDistroInfo(string Name, bool IsDefault, int Version);
+
+internal sealed record WslDistroValidation(string? DistroName, ToolFailureException? Failure);
 
 internal sealed record GitTool(
     string FilePath,
@@ -2858,7 +5052,47 @@ internal sealed record ToolInvocation(string FilePath, IReadOnlyList<string> Arg
 
 internal sealed record WslBunTool(string Path, string Version);
 
-internal sealed record WindowsBunBuildWorkspace(string BuildRoot, bool WasReusedWindowsLocalWorkspace);
+internal sealed record WindowsBunBuildWorkspace(
+    string BuildRoot,
+    bool WasReusedWindowsLocalWorkspace,
+    WindowsBuildWorkspaceValidation? WindowsValidation);
+
+internal sealed record WindowsBuildWorkspaceValidation(
+    WindowsBuildWorkspacePaths Paths,
+    WindowsBuildWorkspaceIdentity Identity);
+
+internal enum NativeArchiveEntryKind { Directory, RegularFile, SymbolicLink }
+
+internal sealed record NativeArchiveEntry(
+    string Name,
+    NativeArchiveEntryKind Kind,
+    TarEntryType EntryType,
+    string? LinkName,
+    UnixFileMode Mode,
+    DateTimeOffset ModificationTime,
+    int Uid,
+    int Gid,
+    string? PayloadSha256);
+
+internal sealed record ValidatedTrackedSourceArchive(
+    IReadOnlyDictionary<string, NativeArchiveEntry> Entries,
+    IReadOnlyDictionary<string, string> ResolvedSymlinkTargets,
+    ArchivePaxHeader GlobalHeader);
+
+internal sealed record ArchivePaxHeader(
+    string Name,
+    TarEntryType EntryType,
+    TarEntryFormat Format,
+    UnixFileMode Mode,
+    DateTimeOffset ModificationTime,
+    int Uid,
+    int Gid,
+    string? UserName,
+    string? GroupName,
+    string? LinkName,
+    int DeviceMajor,
+    int DeviceMinor,
+    IReadOnlyList<KeyValuePair<string, string>> Attributes);
 
 internal sealed record ProcessRequest(
     string FilePath,
@@ -2868,22 +5102,73 @@ internal sealed record ProcessRequest(
     bool StreamOutput,
     TimeSpan? Timeout,
     bool ClearEnvironment,
-    bool RedirectStandardInput);
+    bool RedirectStandardInput,
+    bool RedactDisplay,
+    string DiagnosticStage)
+{
+    internal IReadOnlyList<string> GetSensitiveValues()
+    {
+        var invocationValues = RedactDisplay
+            ? Arguments.Concat([FilePath, WorkingDirectory])
+            : [];
+        return invocationValues
+            .Concat(Environment?.Values ?? [])
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+}
 
-internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
+internal sealed record ProcessResult(
+    int ExitCode,
+    string StandardOutput,
+    string StandardError,
+    bool StandardOutputTruncated = false,
+    bool StandardErrorTruncated = false)
 {
     public string CombinedOutput => string.Concat(StandardOutput, StandardError);
 }
 
+internal sealed record CapturedProcessOutput(string Text, bool WasTruncated);
+
 internal sealed class ToolFailureException : Exception
 {
+    public string DiagnosticStage { get; }
+    public string Category { get; }
+    public int? ExitCode { get; }
+    public IReadOnlyList<string> SensitiveValues { get; }
+
     public ToolFailureException(string message)
         : base(message)
     {
+        DiagnosticStage = "sidecar-ensure";
+        Category = "tool-failure";
+        SensitiveValues = [];
     }
 
     public ToolFailureException(string message, Exception innerException)
         : base(message, innerException)
     {
+        DiagnosticStage = "sidecar-ensure";
+        Category = "tool-failure";
+        SensitiveValues = innerException is ToolFailureException failure ? failure.SensitiveValues : [];
+    }
+
+    public ToolFailureException(
+        string message,
+        string diagnosticStage,
+        string category,
+        int? exitCode = null,
+        Exception? innerException = null,
+        IEnumerable<string>? sensitiveValues = null)
+        : base(message, innerException)
+    {
+        DiagnosticStage = diagnosticStage;
+        Category = category;
+        ExitCode = exitCode;
+        SensitiveValues = (sensitiveValues ?? (innerException as ToolFailureException)?.SensitiveValues ?? [])
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
     }
 }

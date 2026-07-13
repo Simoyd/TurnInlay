@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.SampleHostCommon;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -134,6 +135,11 @@ public sealed class MainWindow : Window
     private string _primaryWorkspaceId = string.Empty;
     private int _nextWorkspaceOrdinal;
     private readonly Dictionary<ZellijSampleCatalogTargetKey, ZellijSampleTargetModelCatalogState> _modelCatalogs = new();
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+    private readonly ZellijSampleLiveDiagnosticsRecorder _diagnostics = new();
+    private int _diagnosticsCaptureInFlight;
+    private long _diagnosticsLastCaptureTimestamp;
+#endif
 
     private sealed record ModelDefaultDialogResult(bool Apply, OpenCodeModelSelection Selection);
 
@@ -270,6 +276,10 @@ public sealed class MainWindow : Window
         MinHeight = 760;
         Background = Brush.Parse("#070A10");
         Content = BuildShell();
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        AddHandler(InputElement.KeyDownEvent, OnDiagnosticsKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _diagnostics.StartDispatcherHeartbeat();
+#endif
         Opened += OnOpened;
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -292,6 +302,9 @@ public sealed class MainWindow : Window
             _activeAllActiveSubagentKeys.Clear();
             _terminalAllActiveSubagentKeys.Clear();
             _subagentSourceGenerations.Clear();
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Dispose();
+#endif
         };
         RequestRender("initial render");
     }
@@ -434,6 +447,15 @@ public sealed class MainWindow : Window
     internal Action<RenderPlaceholderCommitContext>? RenderPlaceholderCommitGateForTesting { get; set; }
 
     internal Func<RenderHydrationGateContext, Task>? RenderHydrationGateForTesting { get; set; }
+
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+    internal Func<string, CancellationToken, Task>? DiagnosticsClipboardTextSetterForTesting { get; set; }
+
+    internal ZellijSampleDiagnosticsSnapshot CaptureDiagnosticsSnapshotForTesting()
+    {
+        return CaptureDiagnosticsSnapshot();
+    }
+#endif
 
     internal long RenderGenerationForTesting => _renderGeneration;
 
@@ -2840,6 +2862,203 @@ public sealed class MainWindow : Window
         }
     }
 
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+    private async void OnDiagnosticsKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!IsDiagnosticsHotkey(e))
+        {
+            return;
+        }
+
+        _diagnostics.Increment("hotkey.keydown.observed");
+        _diagnostics.Increment("hotkey.keydown.matched");
+        e.Handled = true;
+        var now = Stopwatch.GetTimestamp();
+        var last = Interlocked.Read(ref _diagnosticsLastCaptureTimestamp);
+        if (last != 0 && Stopwatch.GetElapsedTime(last, now) < TimeSpan.FromMilliseconds(750))
+        {
+            _diagnostics.Increment("hotkey.capture.repeat-suppressed");
+            return;
+        }
+
+        Interlocked.Exchange(ref _diagnosticsLastCaptureTimestamp, now);
+        if (Interlocked.Exchange(ref _diagnosticsCaptureInFlight, 1) != 0)
+        {
+            _diagnostics.Increment("hotkey.capture.reentrant-suppressed");
+            return;
+        }
+
+        _diagnostics.Increment("hotkey.keydown.handled");
+        var captureStart = Stopwatch.GetTimestamp();
+        try
+        {
+            var snapshot = CaptureDiagnosticsSnapshot();
+            var report = await Task.Run(() => ZellijSampleDiagnosticsReportFormatter.Format(snapshot)).ConfigureAwait(true);
+            if (DiagnosticsClipboardTextSetterForTesting is { } setter)
+            {
+                await setter(report, CancellationToken.None).ConfigureAwait(true);
+            }
+            else if (Clipboard is not null)
+            {
+                await Clipboard.SetTextAsync(report).ConfigureAwait(true);
+            }
+            else
+            {
+                _statusText = "Diagnostics capture could not access the clipboard; no file fallback was written.";
+                _diagnostics.Increment("hotkey.capture.clipboard-unavailable");
+                return;
+            }
+
+            _diagnostics.Increment("hotkey.capture.succeeded");
+            _statusText = "Copied sanitized SampleHost diagnostics to the clipboard.";
+        }
+        catch
+        {
+            _diagnostics.Increment("hotkey.capture.failed");
+            _statusText = "Diagnostics capture failed; details were omitted and no file fallback was written.";
+        }
+        finally
+        {
+            _diagnostics.RecordDuration("hotkey.capture", "clipboard", Stopwatch.GetElapsedTime(captureStart), slowThresholdMs: 16);
+            Interlocked.Exchange(ref _diagnosticsCaptureInFlight, 0);
+        }
+    }
+
+    private static bool IsDiagnosticsHotkey(KeyEventArgs e)
+    {
+        return e.Key == Key.D
+            && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift);
+    }
+
+    private ZellijSampleDiagnosticsSnapshot CaptureDiagnosticsSnapshot()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return Dispatcher.UIThread.InvokeAsync(CaptureDiagnosticsSnapshot).GetAwaiter().GetResult();
+        }
+
+        var captureStart = Stopwatch.GetTimestamp();
+        _diagnostics.Increment("snapshot.capture.started");
+        try
+        {
+            var allPanes = _tabs.SelectMany(static tab => tab.Panes).ToArray();
+            var activeTab = ActiveTab;
+            var visiblePaneIds = CurrentArrangement?.VisiblePanes
+                .Select(static assignment => assignment.Pane.Id)
+                .ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+            var mountedPaneIds = _mountedPaneControls.Keys.ToHashSet(StringComparer.Ordinal);
+            var sourceById = allPanes.ToDictionary(static pane => pane.Id, StringComparer.Ordinal);
+            var sessionStates = CountBy(allPanes, static pane => pane.LastKnownSessionState.ToString());
+            var operationKinds = CountBy(allPanes.Where(static pane => pane.IsOperationInProgress), static pane => pane.OperationKind.ToString());
+            var visiblePanes = activeTab.Panes.Count(pane => visiblePaneIds.Contains(pane.Id));
+            var paneInventory = new ZellijSampleDiagnosticsPaneInventory(
+                TotalPanes: allPanes.Length,
+                ActiveTabPanes: activeTab.Panes.Count,
+                InactiveTabPanes: allPanes.Length - activeTab.Panes.Count,
+                VisiblePanes: visiblePanes,
+                HiddenPanes: Math.Max(0, activeTab.Panes.Count - visiblePanes),
+                MountedPanes: mountedPaneIds.Count,
+                UnmountedPanes: Math.Max(0, allPanes.Length - mountedPaneIds.Count),
+                StartedPanes: allPanes.Count(static pane => pane.IsStarted),
+                StartedHiddenPanes: allPanes.Count(pane => pane.IsStarted && activeTab.Panes.Contains(pane) && !visiblePaneIds.Contains(pane.Id)),
+                StartedInactiveWorkspacePanes: _tabs.Where(tab => !ReferenceEquals(tab, activeTab)).SelectMany(static tab => tab.Panes).Count(static pane => pane.IsStarted),
+                PendingOperationPanes: allPanes.Count(static pane => pane.IsOperationInProgress),
+                StartupFailedPanes: allPanes.Count(static pane => pane.StartupFailed),
+                SessionStates: sessionStates,
+                OperationKinds: operationKinds);
+
+            var transientSlots = allPanes
+                .Where(pane => pane.IsSubagentSlot
+                    && !string.IsNullOrWhiteSpace(pane.SubagentSourcePaneId)
+                    && sourceById.TryGetValue(pane.SubagentSourcePaneId, out var source)
+                    && source.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.AllActive)
+                .ToArray();
+            var orphanTransientSlots = allPanes.Count(pane => pane.IsSubagentSlot
+                && !string.IsNullOrWhiteSpace(pane.SubagentSourcePaneId)
+                && !sourceById.ContainsKey(pane.SubagentSourcePaneId));
+            var staleTransientSlots = allPanes.Count(pane => pane.IsSubagentSlot
+                && !string.IsNullOrWhiteSpace(pane.SubagentSourcePaneId)
+                && sourceById.TryGetValue(pane.SubagentSourcePaneId, out var source)
+                && source.SubagentPanelsMode != ZellijSampleSubagentPanelsMode.AllActive);
+            var transientBySource = transientSlots
+                .GroupBy(static pane => pane.SubagentSourcePaneId!, StringComparer.Ordinal)
+                .OrderByDescending(static group => group.Count())
+                .ThenBy(static group => group.Key, StringComparer.Ordinal)
+                .Select(group => new ZellijSampleDiagnosticsTokenCount(_diagnostics.Tokenize("pane", group.Key), group.Count()))
+                .ToArray();
+            var allActive = new ZellijSampleDiagnosticsAllActiveState(
+                TransientSlotCount: transientSlots.Length,
+                OrphanTransientSlotCount: orphanTransientSlots,
+                StaleTransientSlotCount: staleTransientSlots,
+                ActiveKeyCount: _activeAllActiveSubagentKeys.Count,
+                TerminalKeyCount: _terminalAllActiveSubagentKeys.Count,
+                GraceTimerCount: _allActiveSubagentGraceTimers.Count,
+                CloseIntentCount: _allActiveSubagentCloseIntentGenerations.Count,
+                ExplicitCleanupIntentCount: _explicitAllActiveSubagentCleanupIntentGenerations.Count + _explicitAllActiveSubagentSlotCleanupIntents.Count,
+                TransientSlotsBySource: transientBySource);
+
+            var subagentSources = allPanes
+                .Where(pane => !pane.IsSubagentSlot
+                    && (pane.SubagentPanelsMode != ZellijSampleSubagentPanelsMode.Off
+                        || pane.SubagentActivationRegistry.Count > 0
+                        || pane.LastKnownChildSessions.Count > 0
+                        || allPanes.Any(candidate => string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal))))
+                .OrderBy(static pane => pane.Id, StringComparer.Ordinal)
+                .Select(pane => new ZellijSampleDiagnosticsSubagentSourceState(
+                    SourcePaneToken: _diagnostics.Tokenize("pane", pane.Id),
+                    Mode: pane.SubagentPanelsMode.ToString(),
+                    ActivationRegistryCount: pane.SubagentActivationRegistry.Count,
+                    LastKnownChildSessionCount: pane.LastKnownChildSessions.Count,
+                    SourceGeneration: _subagentSourceGenerations.GetValueOrDefault(pane.Id),
+                    FixedRecentSlotCount: allPanes.Count(candidate => candidate.IsSubagentSlot && string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal) && pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.FixedRecent),
+                    AllActiveSlotCount: allPanes.Count(candidate => candidate.IsSubagentSlot && string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal) && pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.AllActive),
+                    MonitorChildCount: allPanes.Count(candidate => string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal) || string.Equals(candidate.ControlledSubagentSourcePaneId, pane.Id, StringComparison.Ordinal))))
+                .ToArray();
+
+            var snapshot = new ZellijSampleDiagnosticsSnapshot(
+                Schema: "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
+                CaptureUtc: DateTimeOffset.UtcNow,
+                StartedUtc: _diagnostics.StartedUtc,
+                Uptime: _diagnostics.Uptime,
+                PaneInventory: paneInventory,
+                AllActive: allActive,
+                SubagentSources: subagentSources,
+                Recorder: _diagnostics.CaptureRecorderSnapshot(),
+                Process: CaptureProcessSnapshot(),
+                OmittedSections:
+                [
+                    "runtime global hub subscriber fanout polling and watchdog internals unavailable through sample local observation; no source hook was added in this diagnostics-only pass",
+                    "raw prompts transcripts draft text payloads paths provider identifiers status text errors and ids intentionally omitted",
+                ]);
+            _diagnostics.Increment("snapshot.capture.succeeded");
+            return snapshot;
+        }
+        finally
+        {
+            _diagnostics.RecordDuration("snapshot.capture", "ui-thread", Stopwatch.GetElapsedTime(captureStart), slowThresholdMs: 16);
+        }
+    }
+
+    private static IReadOnlyDictionary<string, int> CountBy<T>(IEnumerable<T> values, Func<T, string> keySelector)
+    {
+        return values
+            .GroupBy(value => ZellijSampleLiveDiagnosticsRecorder.NormalizeLabel(keySelector(value)), StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+    }
+
+    private static ZellijSampleDiagnosticsProcessSnapshot CaptureProcessSnapshot()
+    {
+        using var process = Process.GetCurrentProcess();
+        return new ZellijSampleDiagnosticsProcessSnapshot(
+            ManagedMemoryBytes: GC.GetTotalMemory(forceFullCollection: false),
+            Gen0Collections: GC.CollectionCount(0),
+            Gen1Collections: GC.CollectionCount(1),
+            Gen2Collections: GC.CollectionCount(2),
+            ThreadCount: process.Threads.Count,
+            ProcessUptime: DateTimeOffset.Now - new DateTimeOffset(process.StartTime));
+    }
+#endif
+
     private async Task ShowModalMessageAsync(ZellijSampleModalMessage message)
     {
         if (ModalDialogForTesting is { } showForTesting)
@@ -3078,6 +3297,14 @@ public sealed class MainWindow : Window
             return;
         }
 
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        _diagnostics.Increment("render.request.total");
+        _diagnostics.IncrementCategory("render.request.reason", ZellijSampleLiveDiagnosticsRecorder.CanonicalizeReason(reason));
+        if (_pendingRenderRequest is not null)
+        {
+            _diagnostics.Increment("render.request.pending-overwrite");
+        }
+#endif
         var generation = unchecked(++_renderGeneration);
         var resolvedFocusedTarget = focusedTarget ?? CaptureFocusedRestoreTarget();
         var previousHydrationCts = _renderHydrationCts;
@@ -3110,11 +3337,22 @@ public sealed class MainWindow : Window
                 IReadOnlyList<RenderHydrationItem> hydrationItems;
                 try
                 {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    var placeholderStart = Stopwatch.GetTimestamp();
+#endif
                     hydrationItems = CommitRenderPlaceholders(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    _diagnostics.Increment("render.placeholder.commit.total");
+                    _diagnostics.Add("render.placeholder.item.total", hydrationItems.Count);
+                    _diagnostics.RecordDuration("render.placeholder", ZellijSampleLiveDiagnosticsRecorder.CanonicalizeReason(request.Reason), Stopwatch.GetElapsedTime(placeholderStart), hydrationItems.Count, slowThresholdMs: 16);
+#endif
                 }
                 catch
                 {
                     hydrationCts.Dispose();
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    _diagnostics.Increment("render.placeholder.commit.failed");
+#endif
                     throw;
                 }
 
@@ -3125,6 +3363,10 @@ public sealed class MainWindow : Window
                 }
 
                 _renderHydrationCts = hydrationCts;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("render.hydration.started");
+                _diagnostics.Add("render.hydration.item.total", hydrationItems.Count);
+#endif
                 _renderHydrationTask = HydrateRenderAsync(request.Generation, request.Reason, hydrationItems, hydrationCts.Token);
             }
         }
@@ -4244,6 +4486,9 @@ public sealed class MainWindow : Window
 
     private async Task HydrateRenderAsync(long generation, string reason, IReadOnlyList<RenderHydrationItem> items, CancellationToken cancellationToken)
     {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        var hydrationStart = Stopwatch.GetTimestamp();
+#endif
         try
         {
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
@@ -4252,6 +4497,9 @@ public sealed class MainWindow : Window
                 if (!IsLatestRenderGeneration(generation, cancellationToken))
                 {
                     StaleHydrationDropCountForTesting++;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    _diagnostics.Increment("render.hydration.stale-drop");
+#endif
                     return;
                 }
 
@@ -4261,6 +4509,9 @@ public sealed class MainWindow : Window
                     if (!IsLatestRenderGeneration(generation, cancellationToken))
                     {
                         StaleHydrationDropCountForTesting++;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                        _diagnostics.Increment("render.hydration.stale-drop");
+#endif
                         return;
                     }
                 }
@@ -4279,11 +4530,18 @@ public sealed class MainWindow : Window
             {
                 RestoreFocus(_lastRenderFocusRestoreTarget);
                 HydratedRenderGenerationForTesting = generation;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("render.hydration.completed");
+                _diagnostics.RecordDuration("render.hydration", ZellijSampleLiveDiagnosticsRecorder.CanonicalizeReason(reason), Stopwatch.GetElapsedTime(hydrationStart), items.Count, slowThresholdMs: 50);
+#endif
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             StaleHydrationDropCountForTesting++;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("render.hydration.canceled");
+#endif
         }
     }
 
@@ -4932,12 +5190,23 @@ public sealed class MainWindow : Window
 
     private void MarkPaneAsSourceCandidate(ZellijSamplePane pane)
     {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        var inputStart = Stopwatch.GetTimestamp();
+#endif
         if (TryFindPaneOwner(pane, out var ownerTab)
             && string.Equals(ownerTab.Id, ActiveTab.Id, StringComparison.Ordinal)
             && IsPaneVisibleInActiveArrangement(pane))
         {
             _lastInteractedPaneId = pane.Id;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.RecordInputSourceCandidate(true, Stopwatch.GetElapsedTime(inputStart), CurrentArrangement.VisiblePanes.Count);
+#endif
+            return;
         }
+
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        _diagnostics.RecordInputSourceCandidate(false, Stopwatch.GetElapsedTime(inputStart), 0);
+#endif
     }
 
     private static ZellijSampleRunTargetState? ToRunTargetState(OpenCodeRunTarget? target)
@@ -8227,6 +8496,9 @@ public sealed class MainWindow : Window
         };
         pane.Control.PromptSubmitted += (_, _) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.prompt-submitted.total");
+#endif
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasSubmittedPromptInCurrentRun = true;
             var promptDraftChanged = SyncPromptDraftAfterSubmittedPrompt(pane);
@@ -8243,6 +8515,9 @@ public sealed class MainWindow : Window
         };
         pane.Control.RecordedUserMessageStateChanged += (_, _) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.recorded-user-message-state-changed.total");
+#endif
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
             if (pane.IsStarted)
@@ -8260,12 +8535,34 @@ public sealed class MainWindow : Window
         };
         pane.Control.SessionNavigationRequested += (_, args) => RouteSessionNavigationRequest(pane, args.Request);
         pane.Control.PermissionDebugInfoRequested += (_, args) => PopulatePermissionDebugInfo(pane, args);
-        pane.Control.ChildSessionsChanged += (_, args) => ObserveSourcePaneChildSessions(pane, args.ChildSessions);
-        pane.Control.TaskStarted += (_, args) => ObserveSourcePaneTaskStarted(pane, args.Task);
-        pane.Control.TaskFinished += (_, args) => ObserveSourcePaneTaskFinished(pane, args.Task);
+        pane.Control.ChildSessionsChanged += (_, args) =>
+        {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.child-sessions-changed.total");
+            _diagnostics.Add("control.child-sessions.observed.total", args.ChildSessions.Count);
+#endif
+            ObserveSourcePaneChildSessions(pane, args.ChildSessions);
+        };
+        pane.Control.TaskStarted += (_, args) =>
+        {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.task-started.total");
+#endif
+            ObserveSourcePaneTaskStarted(pane, args.Task);
+        };
+        pane.Control.TaskFinished += (_, args) =>
+        {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.task-finished.total");
+#endif
+            ObserveSourcePaneTaskFinished(pane, args.Task);
+        };
         pane.Control.PendingInteractionStateChanged += (_, args) => ApplyPanePassivePendingInteractionState(pane, args);
         pane.Control.UnreadOperatorInputStateChanged += (_, args) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.unread-operator-input-state-changed.total");
+#endif
             if (pane.HasUnreadOperatorInput == args.HasUnreadOperatorInput)
             {
                 return;
@@ -8276,6 +8573,10 @@ public sealed class MainWindow : Window
         };
         pane.Control.SessionStateChanged += (_, args) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.session-state-changed.total");
+            _diagnostics.IncrementCategory("control.session-state", args.State.ToString());
+#endif
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.LastKnownSessionState = args.State;
             pane.LastKnownSessionStatusText = args.StatusText;
@@ -8296,6 +8597,10 @@ public sealed class MainWindow : Window
         };
         pane.Control.ApprovalRequested += (_, args) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.approval-requested.total");
+            _diagnostics.IncrementCategory("control.pending-interaction.kind", args.Question is not null ? "question" : args.Approval is not null ? "approval" : "none");
+#endif
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasPendingApprovalRequest = args.Approval is not null;
             pane.HasPendingQuestionRequest = args.Question is not null;
@@ -8309,6 +8614,9 @@ public sealed class MainWindow : Window
         };
         pane.Control.ErrorRaised += (_, args) =>
         {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("control.error-raised.total");
+#endif
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.HasRaisedError = true;
             pane.LastRaisedErrorMessage = args.Message;
@@ -8323,6 +8631,10 @@ public sealed class MainWindow : Window
 
     private void ApplyPanePassivePendingInteractionState(ZellijSamplePane pane, OpenCodeControl.OpenCodePendingInteractionStateChangedEventArgs args)
     {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        _diagnostics.Increment("control.pending-interaction-state-changed.total");
+        _diagnostics.IncrementCategory("control.pending-interaction.passive-kind", args.HasPendingQuestionRequest ? "question" : args.HasPendingApprovalRequest ? "approval" : "none");
+#endif
         var activityFingerprint = CreatePaneActivityFingerprint(pane);
         pane.HasPendingApprovalRequest = args.HasPendingApprovalRequest;
         pane.HasPendingQuestionRequest = args.HasPendingQuestionRequest;
@@ -9257,17 +9569,32 @@ public sealed class MainWindow : Window
             return Dispatcher.UIThread.InvokeAsync(() => CapturePromptDraftSnapshots(force)).GetAwaiter().GetResult();
         }
 
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        var draftStart = Stopwatch.GetTimestamp();
+        _diagnostics.Increment("prompt-draft.tick.total");
+        if (force)
+        {
+            _diagnostics.Increment("prompt-draft.force-capture.total");
+        }
+#endif
         var now = PromptDraftClockForTesting();
         var livePaneIds = new HashSet<string>(StringComparer.Ordinal);
         var changed = false;
+        var scanned = 0;
+        var eligible = 0;
+        var ineligible = 0;
+        var changedCount = 0;
         foreach (var pane in _tabs.SelectMany(static tab => tab.Panes))
         {
+            scanned++;
             if (!IsPromptDraftPersistenceEligible(pane))
             {
+                ineligible++;
                 ClearPromptDraftSnapshot(pane);
                 continue;
             }
 
+            eligible++;
             livePaneIds.Add(pane.Id);
             var liveDraft = NormalizePromptDraftText(pane.Control.GetDraftText());
             var state = GetPromptDraftPersistenceState(pane.Id, liveDraft, now);
@@ -9289,12 +9616,27 @@ public sealed class MainWindow : Window
                 || now - state.LastChangedAt >= PromptDraftIdleThresholdForTesting
                 || now - state.FirstUnsavedAt.Value >= PromptDraftMaxUnsavedAgeForTesting)
             {
-                changed |= SetPromptDraftSnapshot(pane, liveDraft);
+                if (SetPromptDraftSnapshot(pane, liveDraft))
+                {
+                    changed = true;
+                    changedCount++;
+                }
+
                 state.FirstUnsavedAt = null;
             }
         }
 
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        var staleRemoved = RemoveStalePromptDraftPersistenceStates(livePaneIds);
+        _diagnostics.Add("prompt-draft.scanned-pane.total", scanned);
+        _diagnostics.Add("prompt-draft.eligible-pane.total", eligible);
+        _diagnostics.Add("prompt-draft.ineligible-pane.total", ineligible);
+        _diagnostics.Add("prompt-draft.changed.total", changedCount);
+        _diagnostics.Add("prompt-draft.stale-state-removed.total", staleRemoved);
+        _diagnostics.RecordDuration("prompt-draft.tick", force ? "force" : "timer", Stopwatch.GetElapsedTime(draftStart), scanned, slowThresholdMs: 25);
+#else
         RemoveStalePromptDraftPersistenceStates(livePaneIds);
+#endif
         return changed;
     }
 
@@ -9310,15 +9652,19 @@ public sealed class MainWindow : Window
         return state;
     }
 
-    private void RemoveStalePromptDraftPersistenceStates(HashSet<string> livePaneIds)
+    private int RemoveStalePromptDraftPersistenceStates(HashSet<string> livePaneIds)
     {
+        var removed = 0;
         foreach (var paneId in _promptDraftPersistenceStates.Keys.ToArray())
         {
             if (!livePaneIds.Contains(paneId))
             {
                 _promptDraftPersistenceStates.Remove(paneId);
+                removed++;
             }
         }
+
+        return removed;
     }
 
     private bool SetPromptDraftSnapshot(ZellijSamplePane pane, string? draft)
@@ -9404,6 +9750,11 @@ public sealed class MainWindow : Window
 
     private void MarkShellStateDirty(string reason, ShellStateSaveUrgency urgency = ShellStateSaveUrgency.Debounced)
     {
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+        _diagnostics.Increment("shell-state.dirty.total");
+        _diagnostics.IncrementCategory("shell-state.dirty.reason", ZellijSampleLiveDiagnosticsRecorder.CanonicalizeReason(reason));
+        _diagnostics.Increment(urgency == ShellStateSaveUrgency.Immediate ? "shell-state.dirty.immediate" : "shell-state.dirty.debounced");
+#endif
         if (_shutdownStarted || !_settings.ShellStateEnabled || string.IsNullOrWhiteSpace(_settings.ShellStatePath))
         {
             return;
@@ -9420,6 +9771,9 @@ public sealed class MainWindow : Window
         if (_shellStateSaveLoopRunning)
         {
             _shellStateSaveRequested = true;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+            _diagnostics.Increment("shell-state.save.reentry-requested");
+#endif
             return;
         }
 
@@ -9482,10 +9836,16 @@ public sealed class MainWindow : Window
             if (forceSnapshot)
             {
                 _shellStateSaveForceSnapshot = true;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("shell-state.save.force-snapshot-requested");
+#endif
             }
             else
             {
                 _shellStateSaveRequested = true;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("shell-state.save.reentry-requested");
+#endif
             }
 
             return _shellStateSaveDrainTask;
@@ -9536,19 +9896,44 @@ public sealed class MainWindow : Window
                 }
 
                 var saveGeneration = _shellStateSaveGeneration;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                var exportStart = Stopwatch.GetTimestamp();
+#endif
                 var state = ExportShellState();
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("shell-state.save.loop-iteration");
+                if (forceSnapshot)
+                {
+                    _diagnostics.Increment("shell-state.save.force-snapshot");
+                }
+
+                _diagnostics.RecordDuration("shell-state.export", forceSnapshot ? "force" : "dirty", Stopwatch.GetElapsedTime(exportStart), state.Tabs.Sum(static tab => tab.Panes.Count), slowThresholdMs: 50);
+#endif
                 var filePath = _settings.ShellStatePath!;
                 var previousFingerprint = _lastSavedShellStateFingerprint;
                 var result = await Task.Run(() => SaveShellStateSnapshot(filePath, state, previousFingerprint)).ConfigureAwait(true);
                 if (result.AttemptedWrite)
                 {
                     ShellStateSaveAttemptCountForTesting++;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    _diagnostics.Increment("shell-state.save.attempted-write");
+#endif
                 }
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                else
+                {
+                    _diagnostics.Increment("shell-state.save.unchanged-fingerprint");
+                }
+#endif
 
                 if (!result.Success)
                 {
                     _shellStateDirty = true;
                     _lastShellStateSaveError = result.Error;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                    _diagnostics.Increment("shell-state.save.failed");
+                    _diagnostics.IncrementCategory("shell-state.save.failure-kind", ZellijSampleLiveDiagnosticsRecorder.ClassifyException(result.Error));
+#endif
                     if (reportBackgroundFailure)
                     {
                         _statusText = $"Background shell-state save failed; changes remain pending and will retry on the next save. {result.Error?.Message}";
@@ -9558,6 +9943,9 @@ public sealed class MainWindow : Window
                 }
 
                 _lastShellStateSaveError = null;
+#if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
+                _diagnostics.Increment("shell-state.save.succeeded");
+#endif
                 _lastSavedShellStateFingerprint = result.Fingerprint;
                 _shellStateDirty = saveGeneration != _shellStateSaveGeneration || _shellStateSaveRequested;
                 if (!_shellStateDirty && !_shellStateSaveForceSnapshot)

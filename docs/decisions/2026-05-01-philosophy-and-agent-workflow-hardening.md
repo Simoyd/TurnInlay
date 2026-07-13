@@ -5,6 +5,8 @@ Date: 2026-05-01
 ## Status
 Accepted
 
+Supersession note, 2026-07-12: the foundational-review, planning, and lane-count consequences below are narrowed by `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`. Risk-triggered review and proportional planning replace fixed or category-only ceremony; the authority, read-only, safety, and evidence principles remain accepted.
+
 ## Context
 The repository was initially transcribed from prior repo patterns with weaker reasoning than the workflow now requires. The user requested a source-backed review of DayTrading, BurnWindow, PnL-Drive, this repo's docs, and current online agent-practice guidance so OpenCodeAvalonia can keep the best philosophy without becoming subordinate to older repos.
 
@@ -28,6 +30,6 @@ The repository was initially transcribed from prior repo patterns with weaker re
 ## Consequences
 - Future agents should not treat older sibling repos as live authority when they conflict with this repo.
 - Read-only review playbooks must not ask agents to fetch or run commands that write outputs.
-- Active-plan blocker ledgers are required when the Planning Default in `AGENTS.md` requires an active plan; read-only reviews report recommended ledger rows in the response.
+- Active-plan blocker ledgers are required when the proportional planning triggers in `AGENTS.md` require an active plan; read-only reviews report recommended ledger rows in the response.
 - Larger user-requested audits may use more than the normal agent count, but lanes must remain bounded and run in waves when needed.
 - Docs should keep current truth compact and route detailed chronology to dated plans.

@@ -875,9 +875,14 @@ public sealed partial class OpenCodeRuntimeSession
                 };
                 return true;
             case "reasoning":
+                var reasoningStartedAt = ParseReasoningTime(part, "start");
                 messagePart = new OpenCodeReasoningMessagePart(
                     GetOptionalString(part, "text") ?? string.Empty,
-                    ParseTextFormat(part, OpenCodeTextFormat.PlainText));
+                    ParseTextFormat(part, OpenCodeTextFormat.PlainText))
+                {
+                    StartedAt = reasoningStartedAt,
+                    CompletedAt = reasoningStartedAt is null ? null : ParseReasoningTime(part, "end"),
+                };
                 return true;
             case "compaction":
                 messagePart = new OpenCodeCompactionMessagePart(
@@ -943,6 +948,28 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return defaultFormat;
+    }
+
+    private static DateTimeOffset? ParseReasoningTime(JsonElement part, string propertyName)
+    {
+        if (!part.TryGetProperty("time", out var time)
+            || time.ValueKind != JsonValueKind.Object
+            || !time.TryGetProperty(propertyName, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out var unixMilliseconds)
+            || unixMilliseconds < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyDictionary<string, string> ParseTextPartMetadata(JsonElement part)

@@ -263,6 +263,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         }));
 
         Assert.Contains("Managed WSL acquisition requires an explicit WSL distro/authority", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("matching exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, leaseProvider.AcquireCount);
     }
 

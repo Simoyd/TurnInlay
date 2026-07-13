@@ -27,12 +27,13 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Worktree allocation model | `worktreeAllocationModel: dynamic-task-worktrees` |
 | Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
 | Protected root branch | local `dev` |
-| Protected-root sync after authorized `origin/dev` push | OpenCodeAvalonia opts into guarded fast-forward of `/home/operator/source/repos/OpenCodeAvalonia` local `dev` only when the root is clean, on `dev`, and ancestor-safe; otherwise skip/report |
+| Protected-root sync after authorized `origin/dev` closeout | After equal/already-contained proof or a successful authorized push, OpenCodeAvalonia opts into guarded fast-forward of `/home/operator/source/repos/OpenCodeAvalonia` local `dev` only when the root is clean, on `dev`, and ancestor-safe; otherwise skip/report |
 | Task worktree parent | `/home/operator/source/repos/worktrees` |
 | Integration authority | `origin/dev` |
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
-| Bare `push it` after this agent created a task commit | merge/fast-forward task branch to `origin/dev`; do not push `ai/...`; then run guarded root-sync review/update per repo opt-in and clean up the completed task worktree plus contained local task branch unless blocked |
+| Bare `push it` after this agent created a task commit | classify both ancestry directions; equal/already-contained needs no push, task-ahead may fast-forward push to `origin/dev`, and divergence stops for intent review; never push `ai/...`; then run guarded root-sync/cleanup unless blocked |
+| Initialized-submodule cleanup | After clean-state, artifact, ownership/path, registration, and `origin/dev` reachability checks pass, normal removal may retry once automatically with `git worktree remove --force` only when that task had an initialized clean submodule; never repeat force for locks or use raw recursive deletion; verify protected-root submodule alignment afterward |
 | Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
 
 When generic workflow procedure is needed, use the `worktree-flow` skill instead of copying rules into this file. Keep repo docs focused on OpenCodeAvalonia-specific facts, validation commands, product boundaries, helper-script caveats, and current implementation truth.
@@ -51,7 +52,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
    git status --short
    ```
 4. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
-5. For nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery handoff, or any task with manual blockers/bypasses, create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger`.
+5. Create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger` for broad/cross-cutting/multi-phase work, hard-risk security/filesystem/destructive/publication work, multiple writers or branch integration, upstream/runtime sidecar or artifact work, release work, explicit durable-plan requests, or any task with real manual blockers/bypasses. Ordinary bounded work may use a lightweight todo/acceptance check.
 6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout plus guarded root-sync/cleanup; do not push the task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Routes
@@ -67,7 +68,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 | Windows app smoke | Manual/operator route only. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for DebugHost/Zellij SampleHost, or other GUI/app launch commands from an agent unless the user explicitly authorizes that exact UI launch. | Side-effecting; may open desktop windows and interfere with the operator. UI validation is manual unless explicitly delegated. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | Write-mode validation only; use timeout guidance from `docs/playbooks/test-selection.md`. |
 | Sidecar-aware slow suite | `bash scripts/run-slow-tests-with-sidecar.sh` | Write-mode validation only; builds DebugHost without launching it, provisions/verifies the current portable artifact-RID app-local sidecar, and then runs `Speed=Slow`. |
-| Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>" -m:1` | Run the matching risk group or exact slow test when touched code can affect it. |
+| Risk-targeted slow tests | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=<area>"` | Run the matching slow risk group or exact slow test when touched code can affect it; see the Windows lifecycle exception in `docs/playbooks/test-selection.md`. |
 | Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required when product/build/runtime/contracts are untouched. |
 
 Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`; test selection lives in `docs/playbooks/test-selection.md`; docs validation lives in `docs/playbooks/docs-maintenance.md`.
@@ -77,7 +78,7 @@ Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`;
 - Read-only investigations do not run build, test, restore, sidecar setup, submodule init, fetch, or worktree-creation commands.
 - Docs-only writes use `docs/playbooks/docs-maintenance.md`. Semantic workflow-policy docs also need the foundational review gate and agreement checks. Product tests are `not applicable` only when product code/contracts/build/test/runtime behavior are untouched.
 - Normal code writes build when appropriate, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`, rerun failed tests by exact name after fixing, and run every matching `Risk=<area>` slow group or exact slow test.
-- For the all-slow suite or `Risk=RuntimeSidecar`, prefer `bash scripts/run-slow-tests-with-sidecar.sh` so the current portable artifact-RID DebugHost app-local sidecar artifact is provisioned and `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is set for the test run.
+- Run slow risk groups, exact slow tests, and the all-slow suite through `bash scripts/run-slow-tests-with-sidecar.sh` so the current portable artifact-RID DebugHost app-local sidecar artifact is provisioned and `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is set. Use the documented Windows-host route only for `Risk=RuntimeWslLifecycle`.
 - Runtime route/event/sidecar claims require live proof against the repo-selected current-RID custom sidecar path, or explicit capability-gated/fail-closed behavior. Fake servers and source tests are supplemental only.
 - Agents must not launch interactive app/UI validation by default. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for `DebugHost`/`ZellijSampleHost`, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact launch for the current task. UI validation for this app is manual/operator-owned unless explicitly delegated; report it as `not run` or `blocked on manual UI validation` rather than opening windows from background/parallel agents.
 - Report validation exactly as `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`. Do not imply skipped validation passed.
@@ -130,23 +131,23 @@ Apply the shared primary-agent current-scope/public-contract guidance with these
 ## Planning, Ledgers, And Completion Integrity
 
 - Docs must stay current on every substantive response. If scope, boundaries, architecture, contracts, workflow, or validation expectations change, update repo docs in the same turn.
-- Every active plan required by the Planning Default must include a flat done ledger and `Manual Blocker And Bypass Ledger`, even when clear.
+- Every active plan required by the proportional planning triggers must include a flat done ledger and `Manual Blocker And Bypass Ledger`, even when clear. Ordinary bounded work still needs a lightweight acceptance/done check.
 - Missing credentials, tools, custom sidecar artifacts, provider accounts, manual validation, external mutations, product decisions, and fallback/bypass behavior must be recorded durably when they affect completion.
 - Source-only proof, fake-server proof, local fixtures, dev-only paths, capability gates, skipped tests, fallback behavior, or bypasses do not satisfy runtime/artifact/provider/manual-proof requirements unless the active plan records the narrowed proof as explicitly accepted scope.
 - Clean completion wording is allowed only when every requested item is implemented and validated, explicitly out of scope, or blocked with the blocker named; docs are current; validation is honestly reported; and required local handoff is complete.
 - Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must end with one single-sentence state line stating the current quality/state and where the work lives now.
 
-## Foundational Workflow Policy Change Gate
+## Risk-Triggered Workflow Policy Review
 
-Semantic changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy require `2` to `3` read-only `investigate` review lanes using `gpt-5.5` with `xhigh` reasoning before implementation unless the user explicitly scopes a smaller emergency fix.
+Independent read-only review is required when workflow-policy work materially affects a named hard-risk boundary: security/secrets, destructive cleanup or data loss, publication/outgoing history, filesystem/protected-root/worktree/branch authority, parallel-writer integration, broad cross-cutting policy, locked external contracts, or an equivalent current risk required by the user or repo authority. Ordinary bounded policy edits do not require independent review solely because they are semantic.
 
-Record the lane count, lane scopes, task/session identifiers when available, and synthesis notes in the active plan before implementing semantic workflow-policy changes. The coordinating agent owns synthesis and implementation; subagent reports are evidence, not authority to bypass validation, docs, or handoff requirements.
+Use one review lane per materially distinct risk/evidence seam rather than a fixed count; honor explicit user-requested counts. Complete one initial wave, consolidate by mechanism, repair through the informed write owner, and use targeted re-review unless a named material invalidation requires a new cumulative pass. When review is triggered, record scopes, task/session identifiers when available, and synthesis in the required active plan. Review evidence never bypasses validation, docs, or handoff requirements.
 
 ## Subagent Defaults
 
 - When the user explicitly asks for subagents in this repo, default to `gpt-5.5`.
-- Use `xhigh` reasoning for product planning, architecture, contract design, high-uncertainty bug diagnosis, workflow policy, branch/worktree authority, completion integrity, filesystem boundaries, merge/cleanup, and subagent dispatch policy.
-- Treat `xhigh agent`, `high-reasoning agent`, or `xhigh review lane` as a request for a read-only `investigate` subagent unless the user explicitly asks for a write-capable implementation lane.
+- Choose role by purpose and reach: the write owner implements/validates/commits, `scout` answers one bounded evidence gap or light review, and `investigate` handles deep/comprehensive/root-cause/max-confidence or hard-risk read-only work.
+- Choose model/reasoning depth separately from role. Use `xhigh` reasoning for high-uncertainty planning, architecture, contracts, workflow authority, completion integrity, filesystem boundaries, merge/cleanup, and similarly difficult work when available; `xhigh` wording alone does not select an agent role.
 - Read-only subagents may share current repo state for audits. Write-capable parallel implementation requires separate agent threads with separate task worktrees and task branches.
 - The coordinator remains responsible for synthesis, durable docs, validation, commits, blocker/ledger reconciliation, and final completion integrity.
 

@@ -4,7 +4,7 @@
 
 > Active project. I plan to triage issues quickly, fix regressions fast, and keep the repo state transparent.
 
-OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
+OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current recorded runtime-sidecar proof includes the selected Linux/current-RID dev path, while Windows/WU11 and release-platform claims remain unmade unless a later evidence record says otherwise.
 
 Current product, sample, and test projects target `.NET 10` only; earlier target framework baselines are not retained.
 
@@ -141,7 +141,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
 From Windows PowerShell, when running the WSL checkout through its UNC path:
@@ -150,7 +150,7 @@ From Windows PowerShell, when running the WSL checkout through its UNC path:
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`.
+`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\<route>\...`; canonical WSL UNC identity, mapped-drive rejection, and a fail-closed atomic identity stamp prevent protected-root and task-worktree builds from sharing compiled `obj`/AXAML or final `bin` output.
 
 Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
 
@@ -226,8 +226,11 @@ Use a `.NET 10` SDK.
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-slow-tests-with-sidecar.sh
 ```
+
+The `dotnet test` command is the canonical fast suite. Running both test commands is the supported full local validation route; the slow helper provisions and verifies the repo-selected current-RID sidecar without launching a GUI.
 
 ## Run The Sample Host
 

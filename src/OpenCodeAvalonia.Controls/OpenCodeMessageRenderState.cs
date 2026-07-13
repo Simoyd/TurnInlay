@@ -328,12 +328,17 @@ internal sealed class OpenCodeMessageRenderState
 
                     pendingTextParts.Add(textPart);
                     break;
-                case OpenCodeReasoningMessagePart reasoningPart when options.ShowReasoning && !string.IsNullOrWhiteSpace(reasoningPart.Text):
-                    FlushPendingTextParts();
-                    reasoningSegments.Add(reasoningPart.Text);
-                    var reasoning = new OpenCodeReasoningViewItem(message.Id, reasoningOrdinal, reasoningPart.Text);
-                    restoreTranscriptDetailExpansionOverride(reasoning);
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, reasoningOrdinal++, reasoning));
+                case OpenCodeReasoningMessagePart reasoningPart when options.ShowReasoning:
+                    var sourceReasoningOrdinal = reasoningOrdinal++;
+                    var presentation = OpenCodeReasoningPresentation.Create(reasoningPart);
+                    if (presentation is not null)
+                    {
+                        FlushPendingTextParts();
+                        reasoningSegments.Add(reasoningPart.Text);
+                        var reasoning = new OpenCodeReasoningViewItem(message.Id, sourceReasoningOrdinal, presentation);
+                        restoreTranscriptDetailExpansionOverride(reasoning);
+                        blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, sourceReasoningOrdinal, reasoning));
+                    }
                     break;
                 case OpenCodeToolMessagePart toolPart:
                     FlushPendingTextParts();
@@ -690,6 +695,8 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(2);
                     hash.Add(reasoning.Text, StringComparer.Ordinal);
                     hash.Add((int)reasoning.Format);
+                    hash.Add(reasoning.StartedAt?.UtcTicks ?? 0L);
+                    hash.Add(reasoning.CompletedAt?.UtcTicks ?? 0L);
                     break;
                 case OpenCodeCompactionMessagePart compaction when options.ShowCompactionMarkers:
                     hash.Add(3);

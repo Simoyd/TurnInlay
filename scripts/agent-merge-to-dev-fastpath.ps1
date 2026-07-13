@@ -193,7 +193,9 @@ function Remove-FastPathWorktree {
         [string]$CoordinatorRoot,
         [int]$RetryCount,
         [int]$RetryDelaySeconds,
-        [string]$ExpectedOriginDev
+        [string]$ExpectedOriginDev,
+        [string]$WorktreeParent,
+        [string]$ProtectedRoot
     )
 
     $script:FastPathState.cleanupAttempted = "yes"
@@ -215,7 +217,8 @@ function Remove-FastPathWorktree {
     Write-WorkflowStep "Cleanup artifact classification: $artifactSummary"
 
     $submoduleRoot = Get-WorkflowSubmodulePath $TaskRoot
-    if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
+    $hadInitializedSubmodule = Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")
+    if ($hadInitializedSubmodule) {
         $submoduleTracked = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "cleanup-submodule-status" "Unable to inspect upstream/opencode tracked source status before cleanup."
         if (-not [string]::IsNullOrWhiteSpace($submoduleTracked)) {
             Stop-FastPath "cleanup-submodule-status" "upstream/opencode has tracked source changes; refusing task-worktree cleanup." @{
@@ -228,40 +231,14 @@ function Remove-FastPathWorktree {
         Invoke-WorkflowGit @("-C", $TaskRoot, "submodule", "deinit", "-f", "--", "upstream/opencode") $CoordinatorRoot "cleanup-submodule-deinit" "Unable to deinitialize upstream/opencode in the completed task worktree." | Out-Null
     }
 
-    $git = Resolve-WorkflowGit
-    $removeArguments = @("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)
-    for ($attempt = 0; $attempt -le $RetryCount; $attempt++) {
-        $removeResult = Invoke-WorkflowNativeResult $git $removeArguments $CoordinatorRoot -StayInWorkingDirectory
-        if ($removeResult.ExitCode -eq 0) {
-            Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-prune" "Unable to prune stale worktree metadata." | Out-Null
-            return "task worktree removed; metadata pruned"
-        }
-
-        if ($attempt -lt $RetryCount -and $RetryDelaySeconds -gt 0) {
-            Start-Sleep -Seconds $RetryDelaySeconds
-        }
-    }
-
-    if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        $normalizedTaskRoot = (ConvertTo-FullPath $TaskRoot).Replace('/', '\')
-        $longPath = "\\?\$normalizedTaskRoot"
-        $removeResult = Invoke-WorkflowNativeResult "cmd" @("/c", "rmdir", "/s", "/q", $longPath) $CoordinatorRoot -StayInWorkingDirectory
-        if ($removeResult.ExitCode -ne 0) {
-            Stop-FastPath "cleanup-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." @{
-                command = $removeResult.Command
-                output = $removeResult.Output
-                resume = "Close processes holding files under $TaskRoot, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
-            }
-        }
-    }
-    else {
-        Stop-FastPath "cleanup-worktree-remove" "Unable to remove completed task worktree and no platform fallback is available." @{
-            resume = "Remove the blocker, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
-        }
-    }
+    $removal = Remove-WorkflowTaskWorktree $TaskRoot $CoordinatorRoot $hadInitializedSubmodule $RetryCount $RetryDelaySeconds
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $TaskRoot $ProtectedRoot $WorktreeParent "cleanup-worktree-remove"
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-prune" "Unable to prune stale worktree metadata." | Out-Null
-    return "task worktree removed with fallback; metadata pruned"
+    return [pscustomobject]@{
+        Cleanup = $(if ($removal.UsedForce) { "task worktree removed with guarded Git force; metadata pruned" } else { "task worktree removed normally; metadata pruned" })
+        RootVerification = $rootCleanupVerification
+    }
 }
 
 $taskWorktreeLocation = $TaskWorktree
@@ -283,7 +260,7 @@ if (-not [string]::IsNullOrWhiteSpace($context.Status)) {
 }
 if ([string]::IsNullOrWhiteSpace($PriorValidationEvidence)) {
     Stop-FastPath "validation-evidence" "Fast-path closeout requires explicit prior validation evidence and never runs default validation." @{
-        resume = "Pass -PriorValidationEvidence with exact prior validation, or use scripts/agent-merge-to-dev.ps1 for full validation."
+        resume = "Pass -PriorValidationEvidence with exact prior validation, or use scripts/agent-merge-to-dev.ps1 for default build/fast validation."
     }
 }
 Assert-WorkflowNoUnmergedPaths $context.RepoRoot
@@ -313,24 +290,36 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
     }
 }
 
-if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "origin/dev", "HEAD") $context.RepoRoot)) {
-    Stop-FastPath "ancestor-gate" "origin/dev is not already an ancestor of the task branch; fastpath will not auto-integrate." @{
-        resume = "Run scripts/agent-merge-to-dev.ps1, or integrate origin/dev inside the task worktree, validate, commit, then rerun fastpath."
+$ancestry = Get-WorkflowAncestryRelationship $context.RepoRoot "HEAD" "origin/dev" "ancestry-classification"
+$closeoutDecision = Get-WorkflowCloseoutDecision $ancestry.Relationship
+if ($closeoutDecision.StopForDivergence) {
+    Stop-FastPath "ancestry-diverged" "Task branch and origin/dev have diverged; fastpath will not integrate or push." @{
+        taskCommit = $ancestry.TaskCommit
+        originDevCommit = $ancestry.IntegrationCommit
+        resume = "Review both sides' intent, integrate origin/dev inside the task worktree if appropriate, validate, commit, then rerun closeout."
     }
 }
 
-$sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
-
-Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
-$script:FastPathState.pushAttempted = "yes"
-Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
-$script:FastPathState.pushSucceeded = "yes"
-Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-after-push" "Unable to fetch origin after push." | Out-Null
+if ($closeoutDecision.ShouldPush) {
+    $sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
+    Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
+    $script:FastPathState.pushAttempted = "yes"
+    Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
+    $script:FastPathState.pushSucceeded = "yes"
+    Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-after-push" "Unable to fetch origin after push." | Out-Null
+    $integrationState = "pushed task-ahead tip to origin/dev"
+}
+else {
+    $sidecarProofSummary = "NotApplicable; task tip already contained by origin/dev"
+    $integrationState = "no push needed: $($ancestry.Relationship)"
+}
 $remoteCommit = Get-ShortWorkflowCommit $context.RepoRoot "origin/dev" "remote-commit"
 $script:FastPathState.originDev = $remoteCommit
 
 $rootSyncState = Sync-FastPathProtectedRoot $ProtectedRoot $remoteCommit
-$cleanupState = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit
+$cleanupResult = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit $WorktreeParent $ProtectedRoot
+$cleanupState = $cleanupResult.Cleanup
+$rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$($context.Branch)") $ProtectedRoot) {
     if (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $context.Branch, "origin/dev") $ProtectedRoot) {
         Invoke-WorkflowGit @("branch", "-d", $context.Branch) $ProtectedRoot "cleanup-branch-delete" "Unable to delete the local task branch after successful origin/dev update." | Out-Null
@@ -348,5 +337,7 @@ Write-WorkflowSummary @{
     validation = "caller-supplied: $PriorValidationEvidence"
     sidecarProofState = $sidecarProofSummary
     rootSync = $rootSyncState
+    rootCleanupVerification = $rootCleanupVerification
     cleanup = $cleanupState
+    integration = $integrationState
 }
