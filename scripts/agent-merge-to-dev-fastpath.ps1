@@ -245,18 +245,14 @@ function Remove-FastPathWorktree {
     }
 
     if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        $rawDeletionTarget = Get-WorkflowWindowsRawDeletionTarget $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
-        if ($null -eq $rawDeletionTarget) {
-            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; skipping raw deletion."
+        $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
+        if ($null -eq $resolvedCleanupTarget) {
+            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; continuing with metadata pruning."
         }
         else {
-            $removeResult = Invoke-WorkflowNativeResult "cmd" @("/c", "rmdir", "/s", "/q", $rawDeletionTarget) $CoordinatorRoot -StayInWorkingDirectory
-            if ($removeResult.ExitCode -ne 0) {
-                Stop-FastPath "cleanup-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." @{
-                    command = $removeResult.Command
-                    output = $removeResult.Output
-                    resume = "Close processes holding files under $TaskRoot, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
-                }
+            Stop-FastPath "cleanup-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because path validation cannot bind a later path-based deletion to the same filesystem object." @{
+                resolvedTarget = $resolvedCleanupTarget
+                resume = "Close processes holding files under $TaskRoot, then run scripts/agent-recover-merge-closeout.ps1 -TaskWorktree `"$TaskRoot`" -TaskBranch $TaskBranch -ExpectedOriginDevCommit $ExpectedOriginDev"
             }
         }
     }
@@ -320,7 +316,8 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
 }
 
 $ancestry = Get-WorkflowAncestryRelationship $context.RepoRoot "HEAD" "origin/dev" "ancestry-classification"
-if ($ancestry.Relationship -eq "Diverged") {
+$closeoutDecision = Get-WorkflowCloseoutDecision $ancestry.Relationship
+if ($closeoutDecision.StopForDivergence) {
     Stop-FastPath "ancestry-diverged" "Task branch and origin/dev have diverged; fastpath will not integrate or push." @{
         taskCommit = $ancestry.TaskCommit
         originDevCommit = $ancestry.IntegrationCommit
@@ -328,7 +325,7 @@ if ($ancestry.Relationship -eq "Diverged") {
     }
 }
 
-if ($ancestry.Relationship -eq "TaskAhead") {
+if ($closeoutDecision.ShouldPush) {
     $sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
     Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
     $script:FastPathState.pushAttempted = "yes"

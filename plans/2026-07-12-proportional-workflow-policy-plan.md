@@ -11,7 +11,7 @@ Implement the user-approved repository workflow updates as one coherent candidat
 - reserve dated plans for broad, hard-risk, multi-owner, runtime/sidecar, release/publication, or genuinely blocked/manual work;
 - route write owners, `scout`, and `investigate` by purpose and reach rather than by `high`/`xhigh` wording alone;
 - classify equal, already-contained, task-ahead, and divergent Git histories explicitly in merge helpers;
-- add a narrow resolved-path/reparse-point guard before Windows raw-directory cleanup fallbacks;
+- validate resolved path/reparse identity after Windows normal-removal failure, then fail closed instead of issuing an agent-run raw recursive deletion;
 - make the upstream OpenCode `/commit` command commit-only while preserving explicit `PublishCurrent` publication before the parent gitlink commit;
 - standardize fast validation on `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` and route slow/full validation through `scripts/run-slow-tests-with-sidecar.sh`;
 - reconcile current authority, decisions, playbooks, README, CI, tests, and implementation records.
@@ -41,10 +41,21 @@ The pre-implementation gate ran three independent read-only `investigate` lanes 
 - Accept purpose-first role routing and retain model/reasoning choice as a separate concern.
 - Accept proportional planning while retaining lightweight acceptance/done checks, honest blocker reporting, documentation, validation, completion audit, and local task commits for ordinary work.
 - Accept the four-way ancestry classifier and fail-closed shallow/error handling. Divergence must stop for intent review rather than being auto-merged.
-- Accept a shared fail-closed Windows raw-deletion guard, but retain the user-approved P1 classification because normal paths are already strongly guarded and the risky fallback has unusual preconditions.
+- Accept a shared fail-closed Windows path-identity guard. Final cumulative review identified an unavoidable path-check/use race in a later `rmdir`, so agent-run raw recursive deletion is removed rather than retaining the fallback.
 - Accept the upstream command change only with the existing explicit sequence: submodule commit, task-scoped `PublishCurrent`, parent pin/gitlink alignment and validation, parent local commit. Do not change the publication helper's standing authorization.
 - Accept fast-command serialization drift fixes. Define full validation as the canonical fast suite plus helper-driven slow coverage; retain the specialized Windows lifecycle exception.
 - Reject lane suggestions to change excluded Effect/package/LSP surfaces. Do not rewrite historical plan bodies merely to remove historical fixed-count evidence.
+
+## Final Cumulative Review
+
+Read-only comprehensive review task `session-id-0285` inspected committed candidate `4bdba278fb216ca310abbf6946a5e02fe633ed2b` and returned four P1 findings, all accepted:
+
+1. remove agent-run raw recursive deletion because final-path validation could not bind a later `rmdir` to the same filesystem object;
+2. require `-SidecarProofState` to be explicitly supplied whenever a changed gitlink is published, while retaining explicit `NotApplicable` for verified non-runtime source changes;
+3. expand the harness with a pure closeout decision, explicit changed-gitlink posture cases, and real shallow-history fail-closed coverage, and run it under both PowerShell 7 and Windows PowerShell 5.1 in manual CI;
+4. reconcile the README fast-suite sentence, CI release-readiness description, and plan commit ledger.
+
+Targeted re-review of these mechanisms is required after repair; no unrelated P2 expansion is accepted.
 
 ## Flat Done Ledger
 
@@ -55,12 +66,12 @@ The pre-implementation gate ran three independent read-only `investigate` lanes 
 | Record active plan and blocker ledger | Done | This plan. |
 | Add proportional workflow coordination decision and supersede conflicting policy | Done | New accepted decision plus current authority, supersession notes, indexes, and derivative playbooks updated. |
 | Implement four-way ancestry handling | Done | Shared classifier drives full/fast helper equal, contained, ahead, and divergence behavior; PowerShell test harness added. |
-| Harden Windows raw-deletion fallback | Done | Shared handle-resolved identity/reparse/protected-root guard now fronts all four raw `rmdir` sites; Windows runtime proof remains in the blocker ledger. |
+| Harden Windows cleanup fallback | Done | Shared handle-resolved identity/reparse/protected-root guard now diagnoses all four former raw-delete paths, which fail closed without invoking recursive deletion; Windows runtime proof remains in the blocker ledger. |
 | Standardize validation routes | Done | README, CI, merge helper, AGENTS/current-state, test-selection, release, and script docs reconciled. |
 | Make upstream `/commit` commit-only | Done | Upstream commit `41d309a55549038fe99669670735ffda34584d79` published for fetchability on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`; generic command now stops after the local commit. |
 | Align parent gitlink and selected-source pins | Done | Candidate commit `7148253` records gitlink and both pins at published `41d309a55549038fe99669670735ffda34584d79`. |
-| Run static/parser/agreement validation | In progress | PowerShell parser passed 5 files; YAML parsed with PyYAML; `actionlint` unavailable; final diff/stale/conflict scans remain. |
-| Run focused helper tests | Blocked | Harness covers four ancestry states and Windows path identity; local execution is blocked because WSL has no `pwsh` and Windows PowerShell cannot run the fixed-drive/NTFS cases from this checkout. CI now runs it on `windows-latest`. |
+| Run static/parser/agreement validation | In progress | PowerShell parser passed 5 files; Windows PowerShell 5.1 pure closeout/explicit-proof-state checks passed; YAML parsed with PyYAML; `actionlint` unavailable; final diff/stale/conflict scans remain. |
+| Run focused helper tests | Blocked | Harness covers closeout decisions, explicit changed-gitlink proof posture, four ancestry states, shallow fail-closed behavior, and Windows path identity; local execution is blocked because WSL has no `pwsh` and Windows PowerShell cannot run fixed-drive/NTFS cases from this checkout. CI now runs it under PowerShell 7 and Windows PowerShell 5.1 on `windows-latest`. |
 | Run required product validation | Done | SidecarEnsure 323 passed/1 Windows skip; forced exact-source build passed after adding existing `$HOME/.bun/bin` to `PATH`; first fast run had one unrelated dispatcher ownership failure, exact rerun passed, final fast passed 1,986/1 skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. |
 | Review final tree, outgoing upstream state, and task diff | Pending | Confirm exclusions untouched, no secrets/conflicts/noise, upstream SHA reachable. |
 | Commit parent task branch | Pending | Local durable handoff after validation and publication checks. |
@@ -80,7 +91,7 @@ The pre-implementation gate ran three independent read-only `investigate` lanes 
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Windows reparse-path proof | Real NTFS proof that raw cleanup rejects junction/symlink/alias targets while accepting ordinary long paths | A sanctioned Windows NTFS checkout with Windows PowerShell 5.1/PowerShell 7 | Current agent workspace is WSL/Linux and repository policy does not authorize use of the obsolete Windows checkout | Implement fail-closed API checks, parser/source tests, and current-platform tests; do not claim Windows runtime proof | Not requested | Open | Complete implementation and report Windows proof as blocked unless a supported resource becomes available. |
+| Windows reparse-path proof | Real NTFS proof that cleanup-target diagnosis rejects junction/symlink/alias targets, accepts ordinary/long paths, and never performs raw recursive deletion | A sanctioned Windows NTFS checkout with Windows PowerShell 5.1/PowerShell 7 | Current agent workspace is WSL/Linux and repository policy does not authorize use of the obsolete Windows checkout | Implement fail-closed identity checks and disable agent-run raw recursive deletion; parser/source tests only do not prove NTFS behavior | Not requested | Open | Run the committed harness on a supported fixed-drive Windows checkout or through manual CI. |
 | Workflow helper integration test execution | Execute the committed PowerShell ancestry/path harness against the final scripts | A fixed-drive Windows checkout with Git on `PATH`, or a future manual CI run | WSL has no `pwsh`; Windows PowerShell parser is available but the WSL checkout is not a fixed NTFS drive and Windows Git cannot execute the harness through the current UNC route | Parser validation plus source review; CI now runs `tests/WorkflowScripts.Tests.ps1` on `windows-latest`; do not claim the harness passed locally | Not requested | Open | Run the manual CI workflow or the harness from a supported fixed-drive Windows checkout. |
 
 Manual blocker/bypass ledger: 2 open items.

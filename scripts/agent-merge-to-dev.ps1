@@ -192,13 +192,17 @@ function Remove-CompletedTaskWorktree {
     $removedNormally = ($removeResult.ExitCode -eq 0)
 
     if (-not $removedNormally -and [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        Write-WorkflowStep "Normal worktree removal failed; attempting Windows long-path-safe removal for the completed task worktree only."
-        $rawDeletionTarget = Get-WorkflowWindowsRawDeletionTarget $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
-        if ($null -eq $rawDeletionTarget) {
-            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; skipping raw deletion."
+        Write-WorkflowStep "Normal worktree removal failed; validating the Windows cleanup target before failing closed."
+        $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $TaskRoot $WorktreeParent $ProtectedRoot "cleanup-path-identity"
+        if ($null -eq $resolvedCleanupTarget) {
+            Write-WorkflowStep "Task worktree path disappeared after normal removal failed; continuing with metadata pruning."
         }
         else {
-            Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", $rawDeletionTarget) $CoordinatorRoot "cleanup-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback."
+            Stop-Workflow "cleanup-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because path validation cannot bind a later path-based deletion to the same filesystem object." @{
+                taskRoot = $TaskRoot
+                resolvedTarget = $resolvedCleanupTarget
+                next = "Remove the file/process blocker and rerun normal cleanup, or use an explicitly reviewed operator-owned cleanup route."
+            }
         }
     }
     elseif (-not $removedNormally) {
@@ -236,7 +240,8 @@ Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-origin" "Unable
 Invoke-WorkflowGit @("rev-parse", "--verify", "origin/dev") $context.RepoRoot "origin-dev" "Remote origin/dev is unavailable."
 
 $ancestry = Get-WorkflowAncestryRelationship $context.RepoRoot "HEAD" "origin/dev" "ancestry-classification"
-if ($ancestry.Relationship -eq "Diverged") {
+$closeoutDecision = Get-WorkflowCloseoutDecision $ancestry.Relationship
+if ($closeoutDecision.StopForDivergence) {
     Stop-Workflow "ancestry-diverged" "Task branch and origin/dev have diverged; inspect both sides' intent and integrate only inside the task worktree before rerunning closeout." @{
         branch = $context.Branch
         taskCommit = $ancestry.TaskCommit
@@ -245,19 +250,15 @@ if ($ancestry.Relationship -eq "Diverged") {
     }
 }
 
-if ($ancestry.Relationship -eq "Equal" -or $ancestry.Relationship -eq "TaskContained") {
+if (-not $closeoutDecision.ShouldPush) {
     $gitlinkState = "unchanged or already published; publication gate not applicable"
     $validationEvidence = "not run: task tip is already contained by origin/dev"
     $pushState = "not needed: $($ancestry.Relationship)"
 }
 else {
     $gitlinkState = Assert-GitlinkReachable $context.RepoRoot $ExpectedSubmoduleRemote
-    if ($gitlinkState -ne "unchanged" -and $SidecarProofState -eq "Blocked") {
-        Stop-Workflow "sidecar-proof" "Changed upstream/opencode gitlink has blocked sidecar proof; refusing merge-to-dev." @{
-            gitlink = $gitlinkState
-            sidecarProofState = $SidecarProofState
-            next = "Provide live current-RID custom sidecar proof, mark the feature CapabilityGated, or report the runtime artifact blocker."
-        }
+    if ($gitlinkState -ne "unchanged") {
+        Assert-WorkflowChangedGitlinkProofState ($PSBoundParameters.ContainsKey("SidecarProofState")) $SidecarProofState $gitlinkState | Out-Null
     }
 
     if ($SkipValidation) {

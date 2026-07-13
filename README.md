@@ -230,7 +230,7 @@ dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 bash scripts/run-slow-tests-with-sidecar.sh
 ```
 
-The first command is the canonical fast suite. Running both test commands is the supported full local validation route; the slow helper provisions and verifies the repo-selected current-RID sidecar without launching a GUI.
+The `dotnet test` command is the canonical fast suite. Running both test commands is the supported full local validation route; the slow helper provisions and verifies the repo-selected current-RID sidecar without launching a GUI.
 
 ## Run The Sample Host
 

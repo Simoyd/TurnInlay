@@ -146,12 +146,16 @@ function Remove-RecoveryResidualDirectory {
     $artifactSummary = Assert-WorkflowResidualDirectoryArtifactsSafe $Root "recovery-residual-artifacts"
     Write-WorkflowStep "Residual cleanup artifact classification: $artifactSummary"
 
-    $rawDeletionTarget = Get-WorkflowWindowsRawDeletionTarget $Root $WorktreeParent $ProtectedRoot "recovery-residual-path-identity"
-    if ($null -ne $rawDeletionTarget) {
-        Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", $rawDeletionTarget) $CoordinatorRoot "recovery-residual-remove" "Unable to remove residual completed task directory with Windows long-path-safe fallback." | Out-Null
+    $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $Root $WorktreeParent $ProtectedRoot "recovery-residual-path-identity"
+    if ($null -ne $resolvedCleanupTarget) {
+        Stop-Workflow "recovery-raw-delete-disabled" "Residual task directory passed path checks, but agent-run raw recursive deletion is disabled because the later path-based operation cannot be bound to the same validated filesystem object." @{
+            taskWorktree = $Root
+            resolvedTarget = $resolvedCleanupTarget
+            next = "Use an explicitly reviewed operator-owned cleanup route, then rerun recovery to prune metadata and delete the contained branch."
+        }
     }
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
-    return "residual non-Git task directory removed; pruned metadata"
+    return "residual task directory already absent; pruned metadata"
 }
 
 function Remove-RecoveryWorktree {
@@ -227,9 +231,13 @@ function Remove-RecoveryWorktree {
     $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $Root)) $CoordinatorRoot -StayInWorkingDirectory
     if ($removeResult.ExitCode -ne 0) {
         if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-            $rawDeletionTarget = Get-WorkflowWindowsRawDeletionTarget $Root $WorktreeParent $ProtectedRoot "recovery-path-identity"
-            if ($null -ne $rawDeletionTarget) {
-                Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", $rawDeletionTarget) $CoordinatorRoot "recovery-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." | Out-Null
+            $resolvedCleanupTarget = Resolve-WorkflowWindowsCleanupTargetIdentity $Root $WorktreeParent $ProtectedRoot "recovery-path-identity"
+            if ($null -ne $resolvedCleanupTarget) {
+                Stop-Workflow "recovery-raw-delete-disabled" "Normal worktree removal failed and agent-run raw recursive deletion is disabled because the later path-based operation cannot be bound to the same validated filesystem object." @{
+                    taskWorktree = $Root
+                    resolvedTarget = $resolvedCleanupTarget
+                    next = "Remove the file/process blocker and rerun normal cleanup, or use an explicitly reviewed operator-owned cleanup route."
+                }
             }
         }
         else {

@@ -19,7 +19,7 @@ This note records the current pre-release packaging and validation stance.
 
 ## CI
 - `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
-- When manually dispatched, the workflow runs restore, Release build, fast tests, and product pack smoke on Windows.
+- When manually dispatched, the workflow runs restore, Release build, serialized fast tests, workflow-helper integration tests under PowerShell 7 and Windows PowerShell 5.1, and product pack smoke on Windows.
 - Slow risk groups, live custom-sidecar proof, and multi-platform/manual sample smoke are not part of this first CI workflow.
 - Current sidecar proof is local-only; CI does not build, publish, download, sign, or validate the custom sidecar matrix.
 

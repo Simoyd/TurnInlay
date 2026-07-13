@@ -157,7 +157,7 @@ function ConvertFrom-WorkflowWindowsDevicePath {
     return $Path
 }
 
-function Get-WorkflowWindowsRawDeletionTarget {
+function Resolve-WorkflowWindowsCleanupTargetIdentity {
     param(
         [string]$TaskRoot,
         [string]$WorktreeParent,
@@ -166,7 +166,7 @@ function Get-WorkflowWindowsRawDeletionTarget {
     )
 
     if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        Stop-Workflow $Stage "Raw long-path deletion fallback is available only on Windows."
+        Stop-Workflow $Stage "Resolved Windows cleanup-target identity is available only on Windows."
     }
 
     $lexicalTaskRoot = (ConvertTo-FullPath $TaskRoot).TrimEnd('\')
@@ -410,6 +410,74 @@ function Get-WorkflowAncestryRelationship {
         TaskCommit = $taskCommit
         IntegrationCommit = $integrationCommit
     }
+}
+
+function Get-WorkflowCloseoutDecision {
+    param(
+        [ValidateSet("Equal", "TaskContained", "TaskAhead", "Diverged")]
+        [string]$Relationship
+    )
+
+    switch ($Relationship) {
+        "Equal" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $false
+            }
+        }
+        "TaskContained" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $false
+            }
+        }
+        "TaskAhead" {
+            return [pscustomobject]@{
+                ShouldPush = $true
+                RequiresPublicationProof = $true
+                RequiresValidation = $true
+                StopForDivergence = $false
+            }
+        }
+        "Diverged" {
+            return [pscustomobject]@{
+                ShouldPush = $false
+                RequiresPublicationProof = $false
+                RequiresValidation = $false
+                StopForDivergence = $true
+            }
+        }
+    }
+}
+
+function Assert-WorkflowChangedGitlinkProofState {
+    param(
+        [bool]$WasExplicitlySupplied,
+        [ValidateSet("NotApplicable", "Proven", "CapabilityGated", "Blocked")]
+        [string]$ProofState,
+        [string]$Gitlink,
+        [string]$Stage = "sidecar-proof"
+    )
+
+    if (-not $WasExplicitlySupplied) {
+        Stop-Workflow $Stage "Changed upstream/opencode gitlink requires an explicitly supplied -SidecarProofState; the default value is not evidence that applicability was assessed." @{
+            gitlink = $Gitlink
+            next = "Rerun with explicit Proven, CapabilityGated, NotApplicable for a verified non-runtime source change, or Blocked."
+        }
+    }
+    if ($ProofState -eq "Blocked") {
+        Stop-Workflow $Stage "Changed upstream/opencode gitlink has blocked sidecar proof; refusing merge-to-dev." @{
+            gitlink = $Gitlink
+            sidecarProofState = $ProofState
+            next = "Provide live current-RID custom sidecar proof, mark the feature CapabilityGated, or report the runtime artifact blocker."
+        }
+    }
+
+    return $ProofState
 }
 
 function Get-WorkflowRepoRoot {
