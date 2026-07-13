@@ -16,6 +16,27 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeRuntimeSessionTests
 {
+    [Theory]
+    [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
+    public void RuntimeSessionAppliesExactManagedWslDistroGrammarBeforeStartup(string distro, bool expected)
+    {
+        var configuration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+            ExecutionTarget = new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, distro, "/home/test/workspace"),
+        };
+
+        if (expected)
+        {
+            var session = new OpenCodeRuntimeSession(configuration);
+            Assert.Equal(distro, session.ExecutionTarget.Authority);
+            return;
+        }
+
+        Assert.Throws<ArgumentException>(() => new OpenCodeRuntimeSession(configuration));
+    }
+
     [Fact]
     public void RuntimeSessionConstructorsAreAdvancedWhileStartFactoryRemainsMainline()
     {
@@ -138,6 +159,220 @@ public sealed class OpenCodeRuntimeSessionTests
             () => session.Messages.Any(message => message.Id == "msg-stream"
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "lowercase session id event")),
             TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task ReasoningRouteParsingAcceptsOnlySafeNestedUnixMilliseconds()
+    {
+        using var server = new FakeOpenCodeServer();
+        const long startedAt = 1_750_000_000_000;
+        const long completedAt = startedAt + 13_700;
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-reasoning-times",
+                    role = "assistant",
+                    time = new { created = startedAt, start = 99L, end = 100L },
+                },
+                parts = new object[]
+                {
+                    new { id = "valid", type = "reasoning", text = "valid", time = new { start = (object)startedAt, end = (object)completedAt } },
+                    new { id = "active", type = "reasoning", text = "active", time = new { start = (object)startedAt, end = (object?)null } },
+                    new { id = "negative", type = "reasoning", text = "negative", time = new { start = (object)(-1L), end = (object)(-1L) } },
+                    new { id = "fractional", type = "reasoning", text = "fractional", time = new { start = (object)1.5, end = (object)2.5 } },
+                    new { id = "string", type = "reasoning", text = "string", time = new { start = (object)startedAt.ToString(CultureInfo.InvariantCulture), end = (object)completedAt.ToString(CultureInfo.InvariantCulture) } },
+                    new { id = "range", type = "reasoning", text = "range", time = new { start = (object)long.MaxValue, end = (object)long.MaxValue } },
+                    new { id = "missing", type = "reasoning", text = "missing" },
+                    new { id = "end-only", type = "reasoning", text = "end-only", time = new { end = (object)completedAt } },
+                    new { id = "invalid-end", type = "reasoning", text = "invalid-end", time = new { start = (object)startedAt, end = (object)"invalid" } },
+                    new { id = "inverted", type = "reasoning", text = "inverted", time = new { start = (object)completedAt, end = (object)startedAt } },
+                },
+            },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-reasoning-times"), TimeSpan.FromSeconds(3));
+
+        var parts = session.Messages.Single(message => message.Id == "msg-reasoning-times").Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .ToArray();
+        Assert.Equal(10, parts.Length);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), parts[0].StartedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(completedAt), parts[0].CompletedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), parts[1].StartedAt);
+        Assert.Null(parts[1].CompletedAt);
+        Assert.All(parts.Skip(2).Take(6), part =>
+        {
+            Assert.Null(part.StartedAt);
+            Assert.Null(part.CompletedAt);
+        });
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), parts[8].StartedAt);
+        Assert.Null(parts[8].CompletedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(completedAt), parts[9].StartedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), parts[9].CompletedAt);
+    }
+
+    [Fact]
+    public async Task ReasoningSseAndStaleRefreshPreserveLongestTextAndRicherTiming()
+    {
+        using var server = new FakeOpenCodeServer();
+        const long startedAt = 1_750_000_000_000;
+        const long completedAt = startedAt + 3_100;
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-live", "short", "msg-user", startedAt: startedAt),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-reasoning-live"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            time = completedAt,
+            part = new
+            {
+                id = "0",
+                messageID = "msg-reasoning-live",
+                type = "reasoning",
+                text = "longer live reasoning",
+                time = new { start = startedAt },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Single(message => message.Id == "msg-reasoning-live").Parts
+                .OfType<OpenCodeReasoningMessagePart>()
+                .Single().Text == "longer live reasoning",
+            TimeSpan.FromSeconds(3));
+
+        var active = session.Messages.Single(message => message.Id == "msg-reasoning-live").Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Single();
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), active.StartedAt);
+        Assert.Null(active.CompletedAt);
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-live", "short route", "msg-user", startedAt: startedAt, completedAt: completedAt),
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        var completed = session.Messages.Single(message => message.Id == "msg-reasoning-live").Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Single();
+        Assert.Equal("longer live reasoning", completed.Text);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), completed.StartedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(completedAt), completed.CompletedAt);
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-live", "stale route", "msg-user"),
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        var afterStaleRefresh = session.Messages.Single(message => message.Id == "msg-reasoning-live").Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Single();
+        Assert.Equal("longer live reasoning", afterStaleRefresh.Text);
+        Assert.Equal(completed.StartedAt, afterStaleRefresh.StartedAt);
+        Assert.Equal(completed.CompletedAt, afterStaleRefresh.CompletedAt);
+
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-reasoning-live",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    time = new { created = startedAt },
+                },
+                parts = Array.Empty<object>(),
+            },
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        var afterMissingPartRefresh = session.Messages.Single(message => message.Id == "msg-reasoning-live").Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Single();
+        Assert.Equal("longer live reasoning", afterMissingPartRefresh.Text);
+        Assert.Equal(completed.StartedAt, afterMissingPartRefresh.StartedAt);
+        Assert.Equal(completed.CompletedAt, afterMissingPartRefresh.CompletedAt);
+    }
+
+    [Fact]
+    public async Task ReasoningPendingCompletionSurvivesCaughtUpStaleRefreshTimingConflicts()
+    {
+        using var server = new FakeOpenCodeServer();
+        const long startedAt = 1_750_000_000_000;
+        const long completedAt = startedAt + 3_100;
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-pending", "reason", "msg-user", startedAt: startedAt),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-reasoning-pending"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-reasoning-pending",
+            partID = "0",
+            field = "text",
+            delta = "ing",
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
+                .OfType<OpenCodeReasoningMessagePart>().Single().Text == "reasoning",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "0",
+                messageID = "msg-reasoning-pending",
+                type = "reasoning",
+                text = "reasoning",
+                time = new { start = startedAt, end = completedAt },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
+                .OfType<OpenCodeReasoningMessagePart>().Single().CompletedAt is not null,
+            TimeSpan.FromSeconds(3));
+        Assert.True(GetPendingLivePartCount(session) > 0);
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-pending", "reasoning", "msg-user", startedAt: startedAt, completedAt: completedAt),
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        Assert.Equal(0, GetPendingLivePartCount(session));
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-pending", "reasoning", "msg-user", startedAt: startedAt + 50_000, completedAt: completedAt + 50_000),
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        var afterConflict = session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
+            .OfType<OpenCodeReasoningMessagePart>().Single();
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), afterConflict.StartedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(completedAt), afterConflict.CompletedAt);
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateReasoningMessage("msg-reasoning-pending", "reasoning", "msg-user"),
+        ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        var afterMissingTiming = session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
+            .OfType<OpenCodeReasoningMessagePart>().Single();
+        Assert.Equal(afterConflict.StartedAt, afterMissingTiming.StartedAt);
+        Assert.Equal(afterConflict.CompletedAt, afterMissingTiming.CompletedAt);
     }
 
     [Fact]
@@ -11069,6 +11304,13 @@ public sealed class OpenCodeRuntimeSessionTests
 
         var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
         Assert.Equal("Loaded archive", range.Notice);
+        Assert.Equal("marker-1", range.Reference.MarkerId);
+        Assert.Equal("tail-1", range.Reference.TailStartMessageId);
+        Assert.Equal("msg-compact", range.Reference.SourceMessageId);
+        Assert.NotNull(server.LastCompactedRangePathAndQuery);
+        Assert.Contains("marker=marker-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("tail_start_id=tail-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("message_id=msg-compact", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
         Assert.True(session.Capabilities.SupportsCompactionRecall);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
@@ -11101,6 +11343,66 @@ public sealed class OpenCodeRuntimeSessionTests
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
         Assert.Equal("DELETE", server.LastRuntimeActionMethod);
         Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallUsesRequestedMarkerSpecificPayload()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload("marker-2", new
+        {
+            reference = new { markerID = "marker-2", tailStartID = "tail-2", messageID = "msg-compact-2" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive-2", "second archive") },
+        });
+        server.SetCompactedRangePayload("marker-3", new
+        {
+            reference = new { markerID = "marker-3", tailStartID = "tail-3", messageID = "msg-compact-3" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive-3", "third archive") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-3", "tail-3", "msg-compact-3"));
+
+        Assert.Equal("marker-3", range.Reference.MarkerId);
+        Assert.Equal("tail-3", range.Reference.TailStartMessageId);
+        Assert.Equal("msg-compact-3", range.Reference.SourceMessageId);
+        Assert.Equal("third archive", Assert.Single(range.Messages).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+        Assert.NotNull(server.LastCompactedRangePathAndQuery);
+        Assert.Contains("marker=marker-3", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.DoesNotContain("marker=marker-2", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallRejectsMismatchedReferenceEcho()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload(new
+        {
+            reference = new { markerID = "marker-other", tailStartID = "tail-1", messageID = "msg-compact" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive", "wrong archive") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
+
+        Assert.Contains("different compaction row", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallRequiresReferenceEchoForRequestedIdentity()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload(new
+        {
+            messages = new[] { server.CreateAssistantMessage("msg-archive", "archive without echo") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
+
+        Assert.Contains("echo", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -12301,6 +12603,36 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(snapshot.Messages.Count, importSession.Messages.Count);
         Assert.Contains(importSession.Messages, message =>
             message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY"));
+    }
+
+    [Fact]
+    public async Task ReasoningTimingSurvivesSessionSnapshotExportAndImport()
+    {
+        const long startedAt = 1_750_000_000_000;
+        const long completedAt = startedAt + 13_700;
+        using var exportServer = new FakeOpenCodeServer();
+        exportServer.SetMessages(exportServer.SessionId,
+        [
+            exportServer.CreateReasoningMessage("msg-reasoning-snapshot", "snapshot reasoning", "msg-user", startedAt: startedAt, completedAt: completedAt),
+        ]);
+        await using var exportSession = await exportServer.CreateSessionAsync();
+        await WaitUntilAsync(() => exportSession.Messages.Any(message => message.Id == "msg-reasoning-snapshot"), TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+        var exportedPart = snapshot.Messages.Single(message => message.Id == "msg-reasoning-snapshot").Parts
+            .OfType<OpenCodeReasoningMessagePart>().Single();
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(startedAt), exportedPart.StartedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(completedAt), exportedPart.CompletedAt);
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        var importedPart = importSession.Messages.Single(message => message.Id == "msg-reasoning-snapshot").Parts
+            .OfType<OpenCodeReasoningMessagePart>().Single();
+        Assert.Equal(exportedPart.Text, importedPart.Text);
+        Assert.Equal(exportedPart.StartedAt, importedPart.StartedAt);
+        Assert.Equal(exportedPart.CompletedAt, importedPart.CompletedAt);
     }
 
     [Fact]
@@ -14372,6 +14704,15 @@ public sealed class OpenCodeRuntimeSessionTests
         return InvokeRefreshAllAsync(session, kind, cancellationToken, "manual-refresh", direct: true);
     }
 
+    private static int GetPendingLivePartCount(OpenCodeRuntimeSession session)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "CountPendingLivePartIds",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsType<int>(method!.Invoke(session, Array.Empty<object?>()));
+    }
+
     private static Task InvokeRefreshAllAsync(
         OpenCodeRuntimeSession session,
         OpenCodeSessionChangeKind kind,
@@ -14563,6 +14904,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _sessionCatalogPayload;
         private JsonElement _childrenPayload;
         private JsonElement _compactedRangePayload;
+        private readonly Dictionary<string, JsonElement> _compactedRangePayloadsByMarker = new(StringComparer.Ordinal);
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private string? _revertMessageId;
         private Uri? _shareUri;
@@ -14705,6 +15047,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastRuntimeActionMethod { get; private set; }
 
         public string? LastRuntimeActionBodyJson { get; private set; }
+
+        public string? LastCompactedRangePathAndQuery { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
 
@@ -14873,7 +15217,13 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateReasoningMessage(string id, string text, string? parentId = null, string? finish = null)
+        public object CreateReasoningMessage(
+            string id,
+            string text,
+            string? parentId = null,
+            string? finish = null,
+            long? startedAt = null,
+            long? completedAt = null)
         {
             return new
             {
@@ -14898,8 +15248,12 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     new
                     {
+                        id = "0",
                         type = "reasoning",
                         text,
+                        time = startedAt is null && completedAt is null
+                            ? null
+                            : new { start = startedAt, end = completedAt },
                     },
                 },
             };
@@ -15522,6 +15876,14 @@ public sealed class OpenCodeRuntimeSessionTests
             lock (_sync)
             {
                 _compactedRangePayload = SerializeToElement(payload);
+            }
+        }
+
+        public void SetCompactedRangePayload(string markerId, object payload)
+        {
+            lock (_sync)
+            {
+                _compactedRangePayloadsByMarker[markerId] = SerializeToElement(payload);
             }
         }
 
@@ -16220,12 +16582,19 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
+                    LastCompactedRangePathAndQuery = request.RequestUri?.PathAndQuery ?? path;
                     if (!_compactionRecallRouteSupported)
                     {
                         return new HttpResponseMessage(HttpStatusCode.NotFound)
                         {
                             Content = new StringContent(path),
                         };
+                    }
+
+                    var markerId = GetQueryValue(request.RequestUri, "marker");
+                    if (!string.IsNullOrWhiteSpace(markerId) && _compactedRangePayloadsByMarker.TryGetValue(markerId, out var markerPayload))
+                    {
+                        return JsonResponse(markerPayload.Clone());
                     }
 
                     return JsonResponse(_compactedRangePayload.Clone());

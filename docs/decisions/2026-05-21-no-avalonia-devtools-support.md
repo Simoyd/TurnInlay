@@ -2,7 +2,9 @@
 
 Date: 2026-05-21
 
-Status: Accepted
+Status: Superseded by `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md`
+
+This record remains historical evidence of the earlier repository posture. The current authority permits the supported DiagnosticsSupport/global-tool direction for sample hosts with exactly one DEBUG-only attachment route; use the superseding decision rather than the rejection below.
 
 ## Decision
 

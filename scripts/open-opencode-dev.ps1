@@ -2,6 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("Windows", "Wsl")]
     [string]$Target,
+    [Parameter(Mandatory = $true)]
+    [string]$RepoSourceRoot,
     [switch]$Cli,
     [string]$Distro,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -11,11 +13,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Get-DevArtifactTargetDirectory {
-    $artifactBase = $env:TEMP
-    if ([string]::IsNullOrWhiteSpace($artifactBase)) { $artifactBase = $env:TMP }
-    if ([string]::IsNullOrWhiteSpace($artifactBase)) { $artifactBase = Join-Path $env:USERPROFILE "AppData/Local/Temp" }
-    if ([string]::IsNullOrWhiteSpace($artifactBase)) { throw "Unable to resolve a Windows temp directory for source-dev launcher artifacts." }
-    return Join-Path $artifactBase "OpenCodeAvalonia/dotnet-artifacts/run-windows/bin/OpenCodeAvalonia.ZellijSampleHost/debug"
+    $resolver = Join-Path $PSScriptRoot "resolve-windows-dev-artifact-root.ps1"
+    $artifactRoot = & $resolver -RepoSourceRoot $RepoSourceRoot -Route "run-windows" -Ensure
+    return Join-Path $artifactRoot "bin/OpenCodeAvalonia.ZellijSampleHost/debug"
 }
 
 function Read-LauncherOutputMap {

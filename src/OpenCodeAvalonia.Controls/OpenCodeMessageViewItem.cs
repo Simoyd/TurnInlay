@@ -104,6 +104,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _showHeader = renderState.ShowHeader;
         _textSegments = renderState.TextSegments;
         _textBlocks = renderState.TextBlocks;
+        PreserveVolatileExpansionState(_blocks, renderState.Blocks);
         _blocks = renderState.Blocks;
         _reasoningSegments = renderState.ReasoningSegments;
         _toolSegments = MergeToolExpansionState(_toolSegments, renderState.ToolSegments);
@@ -161,6 +162,66 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanHostAssistantActivityIndicator));
         OnPropertyChanged(nameof(CanHostPendingPromptActivityIndicator));
         return true;
+    }
+
+    private static void PreserveVolatileExpansionState(
+        IReadOnlyList<OpenCodeTranscriptBlockViewItem> currentBlocks,
+        IReadOnlyList<OpenCodeTranscriptBlockViewItem> nextBlocks)
+    {
+        if (currentBlocks.Count == 0 || nextBlocks.Count == 0)
+        {
+            return;
+        }
+
+        var currentByKey = currentBlocks.ToDictionary(block => block.Key, StringComparer.Ordinal);
+        foreach (var nextBlock in nextBlocks)
+        {
+            if (!currentByKey.TryGetValue(nextBlock.Key, out var currentBlock))
+            {
+                continue;
+            }
+
+            PreserveExpansion(currentBlock.Reasoning, nextBlock.Reasoning);
+            PreserveExpansion(currentBlock.GeneratedContext, nextBlock.GeneratedContext);
+            PreserveExpansion(currentBlock.Working, nextBlock.Working);
+            PreserveExpansion(currentBlock.CompactionSummary, nextBlock.CompactionSummary);
+
+            if (currentBlock.Working is { } currentWorking && nextBlock.Working is { } nextWorking)
+            {
+                PreserveNestedMessageExpansion(currentWorking.Messages, nextWorking.Messages);
+            }
+
+            if (currentBlock.CompactionSummary is { IsExpanded: true } currentSummary
+                && nextBlock.CompactionSummary is { } nextSummary)
+            {
+                nextSummary.RestoreExpansionState(true, currentSummary.HasOperatorExpansionState);
+                PreserveNestedMessageExpansion(currentSummary.Messages, nextSummary.Messages);
+            }
+        }
+    }
+
+    private static void PreserveExpansion(
+        IOpenCodeExpandableTranscriptDetail? current,
+        IOpenCodeExpandableTranscriptDetail? next)
+    {
+        if (current is not null && next is not null && current.HasOperatorExpansionState)
+        {
+            next.RestoreExpansionState(current.IsExpanded, hasOperatorExpansionState: true);
+        }
+    }
+
+    private static void PreserveNestedMessageExpansion(
+        IReadOnlyList<OpenCodeMessageViewItem> current,
+        IReadOnlyList<OpenCodeMessageViewItem> next)
+    {
+        var currentById = current.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        foreach (var nextMessage in next)
+        {
+            if (currentById.TryGetValue(nextMessage.Id, out var currentMessage))
+            {
+                PreserveVolatileExpansionState(currentMessage.Blocks, nextMessage.Blocks);
+            }
+        }
     }
 
     public void SetRuntimeSourceActions(bool canFork, bool canRevert)

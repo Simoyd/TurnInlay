@@ -822,7 +822,12 @@ public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat For
     }
 }
 
-public sealed record OpenCodeReasoningMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart;
+public sealed record OpenCodeReasoningMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart
+{
+    public DateTimeOffset? StartedAt { get; init; }
+
+    public DateTimeOffset? CompletedAt { get; init; }
+}
 
 public sealed record OpenCodeCompactionMessagePart(bool IsAutomatic, bool IsOverflow) : OpenCodeMessagePart
 {

@@ -303,7 +303,7 @@ public partial class OpenCodeControl
             EnsureApprovalActionSurface("Approval response");
             EnsureSession();
             var activeSession = _activeSession!;
-            var request = ResolveActionablePendingApproval(activeSession);
+            var request = ResolveActionablePendingSnapshot(activeSession).Approval;
             if (request is null || !OpenCodeControlSubmissionRules.SamePendingApproval(request, clickedRequest))
             {
                 QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State);
@@ -354,16 +354,6 @@ public partial class OpenCodeControl
         {
             RaiseError(ex);
         }
-    }
-
-    private OpenCodeApprovalRequest? ResolveActionablePendingApproval(IOpenCodeSession session)
-    {
-        if (IsInteractive)
-        {
-            return OpenCodeControlSubmissionRules.ResolvePendingApproval(session);
-        }
-
-        return AllowsMonitorChildSessionApprovalActions ? session.PendingApproval : null;
     }
 
     private void EnsureApprovalActionSurface(string operationName)
@@ -491,8 +481,10 @@ public partial class OpenCodeControl
                 return;
             }
 
-            var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
-            if (request is null || !string.Equals(request.RequestId, response.RequestId, StringComparison.Ordinal))
+            var request = ResolveActionablePendingSnapshot(activeSession).Question;
+            if (request is null
+                || !string.Equals(request.SessionId, _viewModel.PendingQuestion?.SessionId, StringComparison.Ordinal)
+                || !string.Equals(request.RequestId, response.RequestId, StringComparison.Ordinal))
             {
                 return;
             }
@@ -520,9 +512,16 @@ public partial class OpenCodeControl
             EnsureInteractiveOperation("Question rejection");
             EnsureSession();
             var activeSession = _activeSession!;
-            var request = OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession);
-            if (request is null)
+            var renderedQuestion = sender is Button { CommandParameter: OpenCodeQuestionRequestViewItem question }
+                ? question
+                : null;
+            var request = ResolveActionablePendingSnapshot(activeSession).Question;
+            if (renderedQuestion is null
+                || request is null
+                || !string.Equals(request.SessionId, renderedQuestion.SessionId, StringComparison.Ordinal)
+                || !string.Equals(request.RequestId, renderedQuestion.RequestId, StringComparison.Ordinal))
             {
+                QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State);
                 return;
             }
 

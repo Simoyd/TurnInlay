@@ -12,12 +12,13 @@ This index routes agents to current durable decisions. Decision records are hist
 | Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
 | Manual blocker and bypass ledger | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
-| Avalonia DevTools support | Rejected by `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` |
+| Avalonia DevTools support | DEBUG-only single attachment route in `docs/decisions/2026-07-10-avalonia-devtools-debug-support.md`; supersedes the historical blanket rejection in `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` |
 | Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
+| Proportional review/planning and purpose-based agent routing | `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
 | Upstream submodule task-branch publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
-| Baseline agent policy tweaks | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` |
-| Philosophy and workflow hardening | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+| Baseline agent policy history | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, narrowed by the proportional-workflow decision |
+| Philosophy and workflow hardening history | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md`, narrowed by the proportional-workflow decision |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` |
 
 ## Current Product And Runtime Decisions

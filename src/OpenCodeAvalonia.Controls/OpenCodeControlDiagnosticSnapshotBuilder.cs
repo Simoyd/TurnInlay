@@ -92,6 +92,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             {
                 Text = OpenCodeDiagnosticTextRedactor.RedactText(reasoning.Text, options),
                 Format = reasoning.Format.ToString(),
+                ReasoningStartedAt = reasoning.StartedAt,
+                ReasoningCompletedAt = reasoning.CompletedAt,
             },
             OpenCodeToolMessagePart tool => new OpenCodeMessagePartDiagnosticView(index, "tool")
             {

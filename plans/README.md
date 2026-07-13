@@ -11,6 +11,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction archive projection restoration | `plans/2026-04-30-compaction-archive-restore-plan.md` |
 | Compaction replay/summary projection correction | `plans/2026-04-30-compaction-replay-summary-projection-plan.md` |
 | Multiple compaction archive projection correction | `plans/2026-04-30-multiple-compaction-archives-plan.md` |
+| Multiple compaction region-local expansion correction | `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` |
 | Compaction archive nested summary/replay prompt correction | `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` |
 | Compaction archive carry-forward correction | `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` |
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
@@ -21,6 +22,8 @@ Plans are dated execution records. They are not automatically current authority 
 | Sidecar tool environment isolation | `plans/2026-06-09-sidecar-tool-environment-isolation-plan.md` |
 | Packaged SampleHost Windows skill registry mismatch | `plans/2026-06-12-samplehost-skill-registry-investigation.md` |
 | Windows Bun build workspace clean install | `plans/2026-06-11-windows-bun-workspace-clean-install-plan.md` records the SidecarEnsure fix for stale/corrupt `%TEMP%\oca-b` `node_modules` reuse during Windows-local dev sidecar builds. |
+| GPT-5.6 OAuth source/pin integration | `plans/2026-07-10-gpt56-oauth-limit-plan.md` records local merge `b49bd35920761a1d119f7e431086ef772521c75e` with parents `d524aa5140a016e7a8c43c96723145271b2adee0` then `77fa9bc6c8dadc01eb052cbf9a40d04f080c4e29`. The merge is content-preserving relative to the accepted and validated candidate, so its cumulative product evidence remains applicable. The earlier task-specific no-push restriction and local-only terminal state are historical; the user's explicit bare `push` authorization on 2026-07-12 superseded them for normal closeout. The commit containing this update is the authorized integration payload: push task `HEAD` to `origin/dev` without publishing `ai/gpt56-oauth-limit`, then perform guarded protected-root fast-forward/gitlink alignment and dynamic-worktree/task-branch cleanup if safe. Exact closeout results are reported in the external Git handoff, not embedded prospectively. |
+| Lock-authoritative selected-source sidecar builds | Current behavior lives in `docs/architecture/current-state.md` and the sidecar sections of `docs/playbooks/agent-workflow-scripts.md` and `docs/playbooks/test-selection.md`; `plans/2026-07-11-frozen-sidecar-lock-drift-plan.md` records implementation and validation evidence without replacing those current authorities. |
 | Avalonia MCP RC/main hardening sequence | `plans/2026-05-21-avalonia-mcp-audit-improvement-plan.md`; public customization, broad architecture, and power-user follow-up lives in `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` |
 | Parallel control startup coordinator gap | `plans/2026-05-19-parallel-control-startup-coordinator-plan.md` |
 | Desktop parity seam posture and first-release scope | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `plans/2026-05-03-desktop-parity-seams-capture-plan.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md` |
@@ -38,6 +41,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Runtime session-level fork at current tail | `plans/2026-06-23-fork-at-end-plan.md` |
 | Transcript activity and todo output parity | `plans/2026-06-09-transcript-activity-todo-parity-plan.md` |
 | Transcript tool/task/todo replacement doodads | `plans/2026-06-10-transcript-tool-row-replacement-plan.md` |
+| Reasoning-line OpenCode CLI parity planning | `plans/2026-07-10-reasoning-lines-cli-parity-max-confidence-plan.md` |
 | Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
 | Virtualized compaction recall UI implementation | `plans/2026-04-28-virtualized-compaction-recall-plan.md` |
 | Virtualized compaction recall gap analysis | `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` |
@@ -45,13 +49,13 @@ Plans are dated execution records. They are not automatically current authority 
 | Code-reduction options, with `/turns` now treated as landed for current-RID dev | `plans/2026-04-27-code-reduction-deknot-options-plan.md` |
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
-| Agent workflow/documentation authority | `AGENTS.md`, the `worktree-flow` skill, `docs/README.md`, `docs/architecture/current-state.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/playbooks/docs-maintenance.md`, `docs/playbooks/test-selection.md`, and current decisions under `docs/decisions/` |
+| Agent workflow/documentation authority | `AGENTS.md`, the `worktree-flow` skill, `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/playbooks/docs-maintenance.md`, `docs/playbooks/test-selection.md`, and current decisions under `docs/decisions/`; current implementation record in `plans/2026-07-12-proportional-workflow-policy-plan.md` |
 | C# task-worktree LSP broker workflow | `docs/playbooks/csharp-lsp-broker.md` and implementation record in `plans/2026-05-22-csharp-lsp-broker-workflow-plan.md` |
 | Agent documentation optimization implementation records | Historical execution evidence in `plans/2026-05-08-agent-docs-optimization-rc-plan.md`, `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`, `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`, and `plans/2026-05-08-accepted-agent-workflow-doc-cleanup-plan.md` |
-| Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
+| Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`; historical implementation record in `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent preflight workflow and helper scripts | Current WSL workflow parameters in `AGENTS.md`, reusable procedure in `worktree-flow`, script caveats in `docs/playbooks/agent-workflow-scripts.md`, and safety rationale in `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`; current migration record in `plans/2026-05-15-wsl-agent-workflow-migration-plan.md`; historical implementation evidence in `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`, `plans/2026-04-28-agent-workflow-tooling-plan.md`, `plans/2026-04-30-fast-merge-closeout-plan.md`, `plans/2026-04-30-fastpath-cleanup-hardening-plan.md`, and `plans/2026-04-30-fastpath-root-launch-plan.md` |
-| Philosophy and workflow hardening | `plans/2026-05-01-philosophy-workflow-hardening-plan.md` and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+| Philosophy and workflow hardening | Current proportional policy in `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`; historical evidence in `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` and `plans/2026-05-01-philosophy-workflow-hardening-plan.md` |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`, `docs/playbooks/future-consideration-promotion-gate.md`, and `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` |
 | DebugHost project rename | `plans/2026-05-03-debug-host-rename-plan.md` |
 | DebugHost usability/layout pass | `plans/2026-05-03-debug-host-usability-pass-plan.md` |
@@ -90,7 +94,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
-| OpenCodeControl unread operator-input attention dot | `plans/2026-06-11-unread-turn-attention-dot-plan.md` |
+| OpenCodeControl unread operator-input attention dot | Base implementation record in `plans/2026-06-11-unread-turn-attention-dot-plan.md`; current max-confidence follow-up for missing parent-routed and controlled-monitor approval workspace dots in `plans/2026-07-10-workspace-approval-unread-dot-plan.md` |
 | Runtime persistence boundary investigation | `plans/2026-05-28-runtime-persistence-boundary-investigation-plan.md` |
 | Managed sidecar process containment planning | `plans/2026-05-28-managed-sidecar-containment-plan.md` |
 | Mapped-drive global event routing fix | `plans/2026-05-25-mapped-drive-event-routing-plan.md` |
@@ -104,7 +108,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Streaming root-cause diagnostics | `plans/2026-05-20-streaming-root-cause-diagnostics-plan.md` |
 | Streaming cadence research brief | `plans/2026-05-20-streaming-cadence-research-brief.md` |
 | Refresh route performance and streaming fast path | `plans/2026-05-20-refresh-route-performance-plan.md` |
-| Hidden-subagent UI input starvation investigation | `plans/2026-06-18-ui-input-starvation-investigation-plan.md` records the current no-implementation investigation handoff for Windows not-responding/input-starvation while hidden subagents continue to drive tiny visible parent task-subheading updates. |
+| Hidden-subagent UI input starvation investigation | `plans/2026-06-18-ui-input-starvation-investigation-plan.md` records the current no-implementation investigation handoff for Windows not-responding/input-starvation while hidden subagents continue to drive tiny visible parent task-subheading updates. Follow-up Zellij SampleHost live diagnostics capture route is `plans/2026-07-06-samplehost-live-diagnostics-plan.md`. |
 | Node/Vite sidecar build blocker | `plans/2026-05-20-node-vite-sidecar-build-blocker.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
@@ -144,7 +148,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Remaining code reduction | `plans/2026-04-27-code-reduction-deknot-options-plan.md` plus the post-route gap ledger | Treat `/turns` as landed for the current-RID dev slice, and do not route work toward session-scoped event cursor replay as a retained repo obligation. |
 | Visible context sample path | `plans/2026-04-27-visible-context-history-remediation-plan.md` for semantics, plus current sidecar decisions for runtime proof | Official-sidecar validation text in the plan body is historical only. |
 | Provider-only staged context | `docs/reference/control-contract.md` and the post-route gap ledger | Staged-context plans are advanced/custom-artifact history, not the sample/debug context button path. |
-| Compaction collapse | `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical; use the transcript projection reference before dated compaction plans. |
+| Compaction collapse | `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `plans/2026-04-28-post-route-boundary-gap-check-plan.md`, and current multiple-compaction region-local expansion planning in `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical; use the transcript projection reference before dated compaction plans. |
 | Live compaction summary UI | `docs/reference/transcript-projection.md` plus `plans/2026-05-01-compaction-convergence-fixes-plan.md`, `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md`, and `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` for execution history | `plans/2026-04-30-compaction-normal-message-plan.md` and earlier minimal-trigger/self-nesting wording are superseded for projection shape. Current behavior is summarized in `docs/reference/transcript-projection.md`. |
 | Virtualized compaction recall UI | `plans/2026-04-28-virtualized-compaction-recall-plan.md` plus `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` | Local compacted detail is primary; runtime recall is a row-local secondary source only when safe local archive detail is absent, and neither normal UI nor direct public recall appends recalled messages to the transcript, but row-local runtime-recall tests, snapshot import/reprojection proof, and slow-risk validation remain incomplete. |
 | Overflow compaction rendering | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` plus the post-route gap ledger | Raw overflow rendering is closed for complete route facts; snapshot reprojection remains separate. |
@@ -182,8 +186,8 @@ High-risk historical areas that need visible caution before reuse:
 - official-sidecar or old runtime-cache validation matrices from before custom-sidecar-only policy
 
 ## Adding Plans
-- Create a dated plan for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or tasks with manual blockers/bypasses. Read-only investigations report recommended edits without creating plans unless the user asks for implementation or a durable handoff artifact.
-- Small mechanical multi-file edits that do not change semantics, commands, workflow policy, public contracts, validation obligations, build/test files, runtime behavior, sidecar expectations, or product boundaries do not require a dated plan, but still need scoped diff review, appropriate validation, a safe local task-branch commit, and completion-integrity audit.
+- Create a dated plan for broad/cross-cutting/multi-phase work, named hard-risk boundaries, multiple writers or branch integration, upstream/runtime sidecar or artifact work, releases, explicit durable-plan requests, or tasks with real manual blockers/bypasses. Read-only investigations report recommended edits without creating plans unless the user asks for implementation or a durable handoff artifact.
+- Ordinary bounded work may use a lightweight acceptance/done check instead of a dated plan, but still needs scoped diff review, appropriate docs and validation, honest blocker reporting, a safe local task-branch commit, and completion-integrity audit.
 - Include a flat done ledger in each dated plan.
 - Include a `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, even when clear, when a dated plan is required.
 - If user manual QA is used as validation evidence, ask and record the explicit checkpoint from `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`.

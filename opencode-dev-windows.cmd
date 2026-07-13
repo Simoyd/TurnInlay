@@ -14,7 +14,7 @@ if not exist "%REPO_ROOT%\OpenCodeAvalonia.sln" (
     exit /b 1
 )
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\open-opencode-dev.ps1" -Target Windows %*
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\open-opencode-dev.ps1" -Target Windows -RepoSourceRoot "%~dp0." %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 popd >nul

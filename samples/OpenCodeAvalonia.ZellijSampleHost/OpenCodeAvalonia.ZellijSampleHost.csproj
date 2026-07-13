@@ -15,11 +15,14 @@
     <OpenCodeAvaloniaPackageManagedWslSidecar Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == '' And '$(RuntimeIdentifier)' == 'win-x64'">true</OpenCodeAvaloniaPackageManagedWslSidecar>
     <OpenCodeAvaloniaPackageManagedWslSidecar Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == ''">false</OpenCodeAvaloniaPackageManagedWslSidecar>
     <OpenCodeAvaloniaManagedWslBuildDistro Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' == ''">$([System.Environment]::GetEnvironmentVariable('OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO'))</OpenCodeAvaloniaManagedWslBuildDistro>
+    <OpenCodeAvaloniaZellijSampleHostDiagnosticsEnabled Condition="'$(OpenCodeAvaloniaZellijSampleHostDiagnosticsEnabled)' == ''">true</OpenCodeAvaloniaZellijSampleHostDiagnosticsEnabled>
+    <DefineConstants Condition="'$(OpenCodeAvaloniaZellijSampleHostDiagnosticsEnabled)' == 'true'">$(DefineConstants);OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.0.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.1" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,15 +47,30 @@
           StandardErrorImportance="High" />
   </Target>
 
+  <Target Name="ValidateOpenCodeManagedWslBuildDistro">
+    <PropertyGroup>
+      <OpenCodeAvaloniaManagedWslBuildDistroIsSupported>$([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenCodeAvaloniaManagedWslBuildDistro)', '\AUbuntu(?:-[A-Za-z0-9._-]+)?\z'))</OpenCodeAvaloniaManagedWslBuildDistroIsSupported>
+    </PropertyGroup>
+    <Error Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != '' And '$(OpenCodeAvaloniaManagedWslBuildDistroIsSupported)' != 'true'" Text="OpenCodeAvaloniaManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen." />
+  </Target>
+
+  <Target Name="ValidateOpenCodeManagedWslBuildDistroForBuild"
+          BeforeTargets="PackageOpenCodeManagedWslSidecar"
+          DependsOnTargets="ValidateOpenCodeManagedWslBuildDistro"
+          Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'" />
+
+  <Target Name="ValidateOpenCodeManagedWslBuildDistroForPublish"
+          BeforeTargets="PackagePublishedOpenCodeManagedWslSidecar"
+          DependsOnTargets="ValidateOpenCodeManagedWslBuildDistro"
+          Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(PublishDir)' != ''" />
+
   <Target Name="PackageOpenCodeManagedWslSidecar" AfterTargets="Build" Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <OpenCodeAvaloniaSidecarEnsureToolPath>@(OpenCodeAvaloniaSidecarEnsureTool-&gt;'%(FullPath)')</OpenCodeAvaloniaSidecarEnsureToolPath>
       <OpenCodeAvaloniaManagedWslPackageSourceArg Condition="'$(OpenCodeAvaloniaManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(OpenCodeAvaloniaManagedWslPackageSource)&quot;</OpenCodeAvaloniaManagedWslPackageSourceArg>
-      <OpenCodeAvaloniaManagedWslBuildDistroIsSupported Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' == 'Ubuntu' Or $([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenCodeAvaloniaManagedWslBuildDistro)', '^Ubuntu-[A-Za-z0-9._-]+$'))">true</OpenCodeAvaloniaManagedWslBuildDistroIsSupported>
       <OpenCodeAvaloniaManagedWslBuildDistroEnvironment Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != ''">OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO=$(OpenCodeAvaloniaManagedWslBuildDistro)</OpenCodeAvaloniaManagedWslBuildDistroEnvironment>
     </PropertyGroup>
     <Error Condition="'$(OpenCodeAvaloniaSidecarEnsureToolPath)' == ''" Text="Unable to resolve OpenCodeAvalonia.SidecarEnsure build output for managed WSL sidecar packaging." />
-    <Error Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != '' And '$(OpenCodeAvaloniaManagedWslBuildDistroIsSupported)' != 'true'" Text="OpenCodeAvaloniaManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen." />
     <Exec Command="dotnet &quot;$(OpenCodeAvaloniaSidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(OpenCodeAvaloniaManagedWslPackageSourceArg)"
           EnvironmentVariables="$(OpenCodeAvaloniaManagedWslBuildDistroEnvironment)"
           StandardOutputImportance="High"
@@ -63,11 +81,9 @@
     <PropertyGroup>
       <OpenCodeAvaloniaSidecarEnsureToolPath>@(OpenCodeAvaloniaSidecarEnsureTool-&gt;'%(FullPath)')</OpenCodeAvaloniaSidecarEnsureToolPath>
       <OpenCodeAvaloniaManagedWslPackageSourceArg Condition="'$(OpenCodeAvaloniaManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(OpenCodeAvaloniaManagedWslPackageSource)&quot;</OpenCodeAvaloniaManagedWslPackageSourceArg>
-      <OpenCodeAvaloniaManagedWslBuildDistroIsSupported Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' == 'Ubuntu' Or $([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenCodeAvaloniaManagedWslBuildDistro)', '^Ubuntu-[A-Za-z0-9._-]+$'))">true</OpenCodeAvaloniaManagedWslBuildDistroIsSupported>
       <OpenCodeAvaloniaManagedWslBuildDistroEnvironment Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != ''">OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO=$(OpenCodeAvaloniaManagedWslBuildDistro)</OpenCodeAvaloniaManagedWslBuildDistroEnvironment>
     </PropertyGroup>
     <Error Condition="'$(OpenCodeAvaloniaSidecarEnsureToolPath)' == ''" Text="Unable to resolve OpenCodeAvalonia.SidecarEnsure build output for managed WSL sidecar publish packaging." />
-    <Error Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != '' And '$(OpenCodeAvaloniaManagedWslBuildDistroIsSupported)' != 'true'" Text="OpenCodeAvaloniaManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen." />
     <Exec Command="dotnet &quot;$(OpenCodeAvaloniaSidecarEnsureToolPath)&quot; --target-dir &quot;$(PublishDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(OpenCodeAvaloniaManagedWslPackageSourceArg)"
           EnvironmentVariables="$(OpenCodeAvaloniaManagedWslBuildDistroEnvironment)"
           StandardOutputImportance="High"

@@ -41,9 +41,9 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 
 ## Semantic Workflow-Policy Edits
 - Semantic changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy are not routine docs-only cleanup.
-- Before implementation, run the foundational workflow-policy gate in `AGENTS.md`: `2` to `3` read-only `gpt-5.5`/`xhigh` investigate lanes unless the user explicitly narrows an emergency fix.
-- Record the lane count, scopes, task/session identifiers when available, synthesis, flat done ledger, and `Manual Blocker And Bypass Ledger` in the active dated plan before editing.
-- Preserve the merge-conflict branch-intent investigation requirement and the foundational gate unless the user explicitly narrows the current task as an emergency fix.
+- Before implementation, apply the risk-triggered workflow-policy review in `AGENTS.md`. Ordinary bounded edits need no independent lane solely because they are semantic; security, destructive cleanup, publication, filesystem/worktree/branch authority, parallel integration, broad cross-cutting policy, locked contracts, and equivalent hard-risk changes require one read-only lane per distinct risk/evidence seam.
+- When review is triggered, record scopes, task/session identifiers when available, synthesis, flat done ledger, and `Manual Blocker And Bypass Ledger` in the required active dated plan before editing. Honor explicit user-requested lane counts.
+- Preserve merge-conflict branch-intent investigation, protected-root/publication constraints, one initial review wave, direct owner remediation, and targeted re-review unless a named material invalidation requires a cumulative pass.
 
 ## First-RC Sidecar Wording
 Use this canonical wording when relevant:
@@ -93,5 +93,5 @@ Product build/tests are `not applicable` for wording-only docs updates when prod
 - Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?
 - Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?
 - Does any long current-behavior detail belong in a dedicated reference doc instead of `AGENTS.md`, `current-state.md`, or `plans/README.md`?
-- For nontrivial active work, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?
+- When proportional planning triggers apply, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?
 - Could any future-looking, deferred, research-only, historical, external/upstream-owned, or transient item silently alter current scope, routing, validation, API promises, or completion criteria? If yes, use the future-consideration promotion gate.

@@ -28,7 +28,11 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         string? wslExecutablePath = null,
         OpenCodeManagedWslStateScope? managedWslStateScope = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(distro);
+        if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
+        {
+            throw new ArgumentException("Managed WSL runner distro must be exactly 'Ubuntu' or 'Ubuntu-' followed by ASCII letters, digits, dot, underscore, or hyphen.", nameof(distro));
+        }
+
         ArgumentException.ThrowIfNullOrWhiteSpace(linuxExecutablePath);
 
         if (port <= 0 || port > 65535)

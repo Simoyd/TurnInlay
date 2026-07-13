@@ -1473,6 +1473,25 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void CompactionSummaryRejectsFallbackRecallForDifferentRowReference()
+    {
+        var summary = CreateCompactionSummaryViewItem(canRecall: true, localMessages: []);
+
+        summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+        var generation = summary.BeginFallbackRecall();
+        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactedTranscriptRange(
+            new OpenCodeCompactionRangeReference("marker-other", "tail-1", "msg-compact"),
+            [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
+            true,
+            null));
+
+        Assert.False(applied);
+        Assert.False(summary.IsRecallLoading);
+        Assert.True(summary.HasRecallError);
+        Assert.Empty(summary.Messages);
+    }
+
+    [Fact]
     public async Task TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow()
     {
         await _session.Dispatch(async () =>
@@ -3034,9 +3053,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(thirdCarriedPrompt, thirdCompactedMessages[1]);
             Assert.Equal("Replay prompt two", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(thirdCarriedPrompt)), "OriginalPrompt"), "Text"));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-3", StringComparison.Ordinal));
+            Assert.Contains(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-pre-3", StringComparison.Ordinal)
+                || ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-pre-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-final-1", StringComparison.Ordinal));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-2", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-pre-2", StringComparison.Ordinal));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue-2", StringComparison.Ordinal));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-2", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-final-2", StringComparison.Ordinal));
             Assert.Equal(3, ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks).Count(block => IsTranscriptBlockKind(block, "CompactionSummary")));
 
             window.Close();

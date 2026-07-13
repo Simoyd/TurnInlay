@@ -5,7 +5,7 @@ Date: 2026-04-28
 Status: Accepted
 
 ## Decision
-Every work unit that requires an active dated plan under the Planning Default in `AGENTS.md` must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in that plan.
+Every work unit that requires an active dated plan under the proportional planning triggers in `AGENTS.md` must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in that plan.
 
 Agents must not quietly route around a requested requirement because a credential, tool, sidecar artifact, provider account, manual validation step, external mutation, or user decision is missing. If the agent cannot satisfy a write/handoff requirement exactly, it must record that fact in a `Manual Blocker And Bypass Ledger` before reporting status. Read-only investigations should report recommended ledger rows in the response instead of creating or editing plans.
 
