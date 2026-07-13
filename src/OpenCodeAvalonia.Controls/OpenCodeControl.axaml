@@ -517,10 +517,11 @@
                                   ToolTip.Tip="{Binding Tool.ToolTipText}"
                                   automation:AutomationProperties.Name="{Binding Tool.AutomationName}"
                                   automation:AutomationProperties.HelpText="{Binding Tool.AutomationHelpText}">
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                              <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ToggleGlyph}" />
-                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Header}" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Grid.Column="1" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
+                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                              <TextBlock Grid.Column="0" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ToggleGlyph}" />
+                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                              <TextBlock Grid.Column="2" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextTrimming="None" TextWrapping="NoWrap" />
+                              <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                             </Grid>
                           </Button>
                           <Border x:Name="ToolTodoDetails"
@@ -555,7 +556,7 @@
                             </Grid>
                             <Grid ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
-                              <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Classes="transcriptSelectableHitArea" Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.ExpandedStatusText}" TextWrapping="Wrap" />
                             </Grid>
                             <Button Classes="ocaChrome ghost"
                                     HorizontalAlignment="Left"

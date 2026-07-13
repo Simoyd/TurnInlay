@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -281,7 +282,39 @@ public sealed record OpenCodeSessionReference(
     string? SourceToolCallId)
 {
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? SessionId : Title.Trim();
+
+    [JsonIgnore]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public OpenCodeTaskOrigin? TaskOrigin { get; init; }
+
+    [JsonIgnore]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TaskOriginAmbiguous { get; init; }
 }
+
+public enum OpenCodeTaskBindingAuthority
+{
+    Inferred,
+    ExactLiveOrigin,
+    VerifiedCompletedReceipt,
+}
+
+public enum OpenCodeTaskInputClassification
+{
+    Unknown,
+    Fresh,
+    Supplied,
+    Malformed,
+    Ambiguous,
+}
+
+public sealed record OpenCodeTaskOrigin(
+    string ParentSessionId,
+    string SourceMessageId,
+    string ToolCallId,
+    string ChildSessionId,
+    string Agent,
+    bool Background);
 
 public sealed record OpenCodeChildTaskLifecycle(
     OpenCodeSessionReference ChildSession,
@@ -291,9 +324,28 @@ public sealed record OpenCodeChildTaskLifecycle(
     OpenCodeToolStatus Status,
     DateTimeOffset Timestamp)
 {
+    public OpenCodeTaskBindingAuthority Authority { get; init; } = OpenCodeTaskBindingAuthority.Inferred;
+
+    public string? OriginAgent { get; init; }
+
+    public bool? OriginBackground { get; init; }
+
+    public string? VerifiedDescription { get; init; }
+
+    public OpenCodeTaskInputClassification InputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
+
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
     public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+
+    public bool IsExactLiveOrigin => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin;
+
+    public bool IsVerifiedCompletedReceipt => Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
+
+    public bool IsFreshForegroundInvocation => IsExactLiveOrigin
+        && !string.IsNullOrWhiteSpace(OriginAgent)
+        && OriginBackground == false
+        && InputClassification == OpenCodeTaskInputClassification.Fresh;
 }
 
 public enum OpenCodeTaskActivitySummaryKind
@@ -345,11 +397,23 @@ public sealed record OpenCodeTaskActivitySummary(
 
         var builder = new StringBuilder(value.Length);
         var pendingSpace = false;
-        foreach (var character in value)
+        foreach (var rune in value.EnumerateRunes())
         {
-            if (char.IsControl(character) || char.IsWhiteSpace(character))
+            if (Rune.IsWhiteSpace(rune))
             {
                 pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            var category = Rune.GetUnicodeCategory(rune);
+            if (category == UnicodeCategory.Control)
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (category == UnicodeCategory.Format)
+            {
                 continue;
             }
 
@@ -359,7 +423,7 @@ public sealed record OpenCodeTaskActivitySummary(
                 pendingSpace = false;
             }
 
-            builder.Append(character);
+            builder.Append(rune.ToString());
         }
 
         var normalized = builder.ToString().Trim();
@@ -368,12 +432,14 @@ public sealed record OpenCodeTaskActivitySummary(
             return null;
         }
 
-        if (normalized.Length <= MaxSingleLineTextLength)
+        var indexes = StringInfo.ParseCombiningCharacters(normalized);
+        if (indexes.Length <= MaxSingleLineTextLength)
         {
             return normalized;
         }
 
-        return normalized[..(MaxSingleLineTextLength - 1)].TrimEnd() + "…";
+        var end = indexes[MaxSingleLineTextLength - 1];
+        return normalized[..end].TrimEnd() + "…";
     }
 }
 
@@ -382,7 +448,85 @@ public sealed record OpenCodeSessionBoundTaskKey(
     string SourceMessageId,
     string ToolCallId)
 {
-    public string StableId => $"{ParentSessionId}\u001f{SourceMessageId}\u001f{ToolCallId}";
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    public string StableId => $"v2:{EncodeComponent(ParentSessionId)}.{EncodeComponent(SourceMessageId)}.{EncodeComponent(ToolCallId)}";
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public string LegacyStableId => $"{ParentSessionId}\u001f{SourceMessageId}\u001f{ToolCallId}";
+
+    public static bool TryParseStableId(string? value, out OpenCodeSessionBoundTaskKey key)
+    {
+        key = null!;
+        if (string.IsNullOrEmpty(value) || !value.StartsWith("v2:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var components = value.AsSpan(3).ToString().Split('.', StringSplitOptions.None);
+        if (components.Length != 3
+            || !TryDecodeComponent(components[0], out var parentSessionId)
+            || !TryDecodeComponent(components[1], out var sourceMessageId)
+            || !TryDecodeComponent(components[2], out var toolCallId))
+        {
+            return false;
+        }
+
+        key = new OpenCodeSessionBoundTaskKey(parentSessionId, sourceMessageId, toolCallId);
+        return true;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static bool TryParseLegacyStableId(string? value, out OpenCodeSessionBoundTaskKey key)
+    {
+        key = null!;
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        var components = value.Split('\u001f', StringSplitOptions.None);
+        if (components.Length != 3 || components.Any(string.IsNullOrEmpty))
+        {
+            return false;
+        }
+
+        key = new OpenCodeSessionBoundTaskKey(components[0], components[1], components[2]);
+        return true;
+    }
+
+    private static string EncodeComponent(string value)
+    {
+        var encoded = Convert.ToBase64String(StrictUtf8.GetBytes(value ?? string.Empty));
+        return encoded.TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    private static bool TryDecodeComponent(string encoded, out string value)
+    {
+        value = string.Empty;
+        if (encoded.Length == 0
+            || encoded.Length % 4 == 1
+            || encoded.Any(static character => !((character >= 'A' && character <= 'Z')
+                || (character >= 'a' && character <= 'z')
+                || (character >= '0' && character <= '9')
+                || character is '-' or '_')))
+        {
+            return false;
+        }
+
+        try
+        {
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+            value = StrictUtf8.GetString(Convert.FromBase64String(base64));
+            return value.Length > 0 && string.Equals(EncodeComponent(value), encoded, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is FormatException or DecoderFallbackException)
+        {
+            value = string.Empty;
+            return false;
+        }
+    }
 }
 
 public sealed record OpenCodeSessionBoundTask(
@@ -396,6 +540,16 @@ public sealed record OpenCodeSessionBoundTask(
     DateTimeOffset Timestamp,
     OpenCodeTaskActivitySummary? ActivitySummary = null)
 {
+    public OpenCodeTaskBindingAuthority Authority { get; init; } = OpenCodeTaskBindingAuthority.Inferred;
+
+    public string? OriginAgent { get; init; }
+
+    public bool? OriginBackground { get; init; }
+
+    public string? VerifiedDescription { get; init; }
+
+    public OpenCodeTaskInputClassification InputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
+
     public string ParentSessionId => TaskKey.ParentSessionId;
 
     public string SourceMessageId => TaskKey.SourceMessageId;
@@ -405,6 +559,15 @@ public sealed record OpenCodeSessionBoundTask(
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
     public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+
+    public bool CanNavigate => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+        && !string.IsNullOrWhiteSpace(OriginAgent)
+        && OriginBackground == false;
+
+    public bool CanPublishTaskEvents => Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+        && !string.IsNullOrWhiteSpace(OriginAgent)
+        && OriginBackground == false
+        && InputClassification == OpenCodeTaskInputClassification.Fresh;
 }
 
 public sealed record OpenCodeSessionNavigationRequest(
@@ -854,6 +1017,43 @@ public sealed record OpenCodeToolPatchProgressDescriptor(string? PhaseText, stri
 
 public sealed record OpenCodeToolPatchProgressFileDescriptor(string Path, string? Action, int? Additions, int? Deletions);
 
+public sealed record OpenCodeToolPresentationFacts
+{
+    public string? Description { get; init; }
+
+    public string? Command { get; init; }
+
+    public string? Pattern { get; init; }
+
+    public string? Path { get; init; }
+
+    public string? Url { get; init; }
+
+    public string? Query { get; init; }
+
+    public string? SearchProvider { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? SubagentType { get; init; }
+
+    public long? Offset { get; init; }
+
+    public long? Limit { get; init; }
+
+    public int? MatchCount { get; init; }
+
+    public int? QuestionCount { get; init; }
+
+    public bool? ReplaceAll { get; init; }
+
+    public bool? Background { get; init; }
+
+    public bool BackgroundMalformed { get; init; }
+
+    public OpenCodeTaskInputClassification TaskInputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
+}
+
 public sealed record OpenCodeToolMessagePart(
     string CallId,
     string ToolName,
@@ -867,6 +1067,9 @@ public sealed record OpenCodeToolMessagePart(
     public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
 
     public OpenCodeToolDisplayDescriptor? DisplayDescriptor { get; init; }
+
+    [JsonIgnore]
+    public OpenCodeToolPresentationFacts? PresentationFacts { get; init; }
 }
 
 public sealed record OpenCodeChildSessionMessagePart(OpenCodeSessionReference Reference) : OpenCodeMessagePart;
@@ -1180,7 +1383,7 @@ public interface IOpenCodeChildTaskLifecycleSession
 [EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeChildTaskActivitySession
 {
-    IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; }
+    IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; }
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

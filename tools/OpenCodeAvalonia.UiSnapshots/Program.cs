@@ -374,6 +374,7 @@ internal static class SnapshotTargetCatalog
             new("control-constrained-width", "OpenCodeControl at narrow widths with sanitized composer selectors visible.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ConstrainedWidth)),
             new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
+            new("control-tool-projection", "OpenCodeControl with sanitized known-tool grammar and exact foreground Task states.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ToolProjection)),
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
             new("control-run-target-model-dropdown-open", "OpenCodeControl run-target flyout plus nested model dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetModelDropdownOpen), RequiresPopupProof: true),
@@ -403,6 +404,7 @@ internal enum ControlFixtureKind
     ConstrainedWidth,
     MixedTranscript,
     ReasoningLines,
+    ToolProjection,
 }
 
 internal sealed class ControlSnapshotScene : ISnapshotScene
@@ -452,6 +454,8 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 return PopupProof.NotApplicable;
             case ControlFixtureKind.ReasoningLines:
                 return await ExpandReasoningLineAsync();
+            case ControlFixtureKind.ToolProjection:
+                return await PrepareToolProjectionAsync();
             default:
                 return PopupProof.NotApplicable;
         }
@@ -473,6 +477,46 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Program.PumpRenderedFrameAsync(2);
         return PopupProof.Open("Expanded reasoning fixture opened through the existing disclosure click path.");
+    }
+
+    private async Task<PopupProof> PrepareToolProjectionAsync()
+    {
+        var toolButtons = _control.GetVisualDescendants()
+            .OfType<Button>()
+            .Where(candidate => candidate.Name == "ToolDetailToggleButton")
+            .ToArray();
+        var expectedStatuses = new[] { " — Pending", " — Running", " — Completed", " — Error" };
+        var observedStatuses = toolButtons
+            .Select(button => button.CommandParameter?.GetType().GetProperty("StatusText")?.GetValue(button.CommandParameter) as string)
+            .Where(static status => status is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        if (toolButtons.Length < 12 || expectedStatuses.Any(status => !observedStatuses.Contains(status)))
+        {
+            return PopupProof.Failed($"Expected at least 12 realized tool rows and all literal statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
+        }
+
+        var bash = toolButtons.FirstOrDefault(button =>
+            button.CommandParameter?.GetType().GetProperty("BodyText")?.GetValue(button.CommandParameter) is string body
+            && body.StartsWith("Bash —", StringComparison.Ordinal));
+        if (bash is null)
+        {
+            return PopupProof.Failed("Bash fixture disclosure was not found.");
+        }
+
+        bash.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Program.PumpRenderedFrameAsync(2);
+        if (bash.CommandParameter?.GetType().GetProperty("IsExpanded")?.GetValue(bash.CommandParameter) is not true)
+        {
+            return PopupProof.Failed("Bash fixture did not expand through the existing disclosure path.");
+        }
+
+        if (_control.FindControl<ScrollViewer>("TranscriptScrollViewer") is { } scroller)
+        {
+            scroller.Offset = new Vector(0, 0);
+        }
+
+        await Program.PumpRenderedFrameAsync(2);
+        return PopupProof.Open("Sanitized known-tool and exact Task rows realized with all four literal statuses; Bash raw details expanded and transcript positioned at the first row.");
     }
 
     public async ValueTask DisposeAsync()
@@ -656,7 +700,7 @@ internal sealed class DeferredScene : ISnapshotScene
     }
 }
 
-internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession
+internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession
 {
     private static readonly DateTimeOffset FixtureTime = DateTimeOffset.UnixEpoch.AddDays(20_000);
 
@@ -682,6 +726,10 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private init; } = Array.Empty<OpenCodeToolActivity>();
 
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; private init; } = Array.Empty<OpenCodeChildTaskLifecycle>();
+
+    public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private init; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
+
     public OpenCodeApprovalRequest? PendingApproval => null;
 
     public OpenCodeQuestionRequest? PendingQuestion => null;
@@ -696,19 +744,25 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     {
         var session = new SnapshotFakeSession
         {
-            State = kind == ControlFixtureKind.ReasoningLines ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready,
-            StatusText = kind == ControlFixtureKind.ReasoningLines ? "Thinking" : "Ready",
-            CanCancel = kind == ControlFixtureKind.ReasoningLines,
+            State = kind is ControlFixtureKind.ReasoningLines or ControlFixtureKind.ToolProjection ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready,
+            StatusText = kind == ControlFixtureKind.ReasoningLines ? "Thinking" : kind == ControlFixtureKind.ToolProjection ? "Running tools" : "Ready",
+            CanCancel = kind is ControlFixtureKind.ReasoningLines or ControlFixtureKind.ToolProjection,
             Messages = kind switch
             {
                 ControlFixtureKind.MixedTranscript => MixedMessages(),
                 ControlFixtureKind.ReasoningLines => ReasoningMessages(),
+                ControlFixtureKind.ToolProjection => ToolProjectionMessages(),
                 _ => BaselineMessages(),
             },
-            ToolActivities =
-            [
-                new OpenCodeToolActivity("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Running, "Checking fixture", "Synthetic activity", FixtureTime),
-            ],
+            ToolActivities = kind == ControlFixtureKind.ToolProjection
+                ? Array.Empty<OpenCodeToolActivity>()
+                : [new OpenCodeToolActivity("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Running, "Checking fixture", "Synthetic activity", FixtureTime)],
+            ChildTaskLifecycles = kind == ControlFixtureKind.ToolProjection
+                ? ToolProjectionLifecycles()
+                : Array.Empty<OpenCodeChildTaskLifecycle>(),
+            ChildTaskActivitySummaries = kind == ControlFixtureKind.ToolProjection
+                ? ToolProjectionActivity()
+                : new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(),
         };
         session.Capabilities = RichCapabilities(kind);
         return session;
@@ -821,6 +875,10 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
             SupportsShellCommands = true,
             SupportsRuntimeActions = true,
             SupportsTaskProgress = true,
+            SupportsChildSessions = kind == ControlFixtureKind.ToolProjection,
+            ChildSessions = kind == ControlFixtureKind.ToolProjection
+                ? ToolProjectionLifecycles().Select(static lifecycle => lifecycle.ChildSession).ToArray()
+                : Array.Empty<OpenCodeSessionReference>(),
             AvailableModels = models,
             CurrentModel = new OpenCodeModelSelection("fixture-alpha", "model-north", "low"),
             AvailableVariants = ["low", "high"],
@@ -895,6 +953,111 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                 OpenCodeMessageActionAvailability.Copy),
             Message("fixture-user-tail", OpenCodeMessageRole.User, "Continue with sanitized snapshot capture."),
         ];
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> ToolProjectionMessages()
+    {
+        var longPath = "fixture/" + new string('x', 190) + "/result.txt";
+        return
+        [
+            Message("fixture-user-tools", OpenCodeMessageRole.User, "Inspect sanitized known-tool and exact foreground Task projection."),
+            new OpenCodeMessage(
+                "fixture-assistant-tools",
+                OpenCodeMessageRole.Assistant,
+                FixtureTime.AddMinutes(1),
+                [
+                    Tool("task-active", "task", OpenCodeToolStatus.Running, "Active task", facts: new() { Description = "inspect projection", SubagentType = "explore", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
+                    Tool("task-completed", "task", OpenCodeToolStatus.Completed, "Completed task", facts: new() { Description = "mutable description", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
+                    Tool("task-error", "task", OpenCodeToolStatus.Error, "Error task", error: "Synthetic fixture error", facts: new() { Description = "check error path", SubagentType = "reviewer", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
+                    Tool("task-resumed", "task", OpenCodeToolStatus.Completed, "Resumed task", facts: new() { Description = "resume prior child", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Supplied }),
+                    Tool("tool-bash", "bash", OpenCodeToolStatus.Running, "Compile fixture", input: "{\"command\":\"dotnet build Fixture.sln\"}", output: "Synthetic build output", facts: new() { Description = "compile fixture", Command = "dotnet build Fixture.sln" }),
+                    Tool("tool-glob-zero", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "**/*.axaml", Path = "fixture", MatchCount = 0 }),
+                    Tool("tool-glob-one", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "*.cs", Path = "fixture", MatchCount = 1 }),
+                    Tool("tool-grep-many", "grep", OpenCodeToolStatus.Completed, facts: new() { Pattern = "TODO", Path = "fixture", MatchCount = 12 }),
+                    Tool("tool-read", "read", OpenCodeToolStatus.Pending, facts: new() { Path = "fixture/README.md", Offset = 4, Limit = 20 }),
+                    Tool("tool-webfetch", "webfetch", OpenCodeToolStatus.Completed, facts: new() { Url = "https://example.test/fixture" }),
+                    Tool("tool-websearch", "websearch", OpenCodeToolStatus.Completed, facts: new() { Query = "sanitized fixture query", SearchProvider = "Parallel Web Search" }),
+                    Tool("tool-edit", "edit", OpenCodeToolStatus.Completed, facts: new() { Path = longPath, ReplaceAll = false }),
+                    Tool("tool-patch", "apply_patch", OpenCodeToolStatus.Completed),
+                    Tool("tool-todos", "todowrite", OpenCodeToolStatus.Running),
+                    Tool("tool-question", "question", OpenCodeToolStatus.Completed, facts: new() { QuestionCount = 3 }),
+                    Tool("tool-skill", "skill", OpenCodeToolStatus.Completed, facts: new() { Name = "fixture-skill" }),
+                    Tool("tool-generic", "plugin.fixture", OpenCodeToolStatus.Completed, "Safe fixture title", input: "{\"secret\":\"must-not-project\"}"),
+                ],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("fixture-alpha", "model-north", "low"), "VISION_AGENT_ALPHA") { FinishReason = "tool-calls" },
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy),
+        ];
+    }
+
+    private static OpenCodeToolMessagePart Tool(
+        string callId,
+        string name,
+        OpenCodeToolStatus status,
+        string? title = null,
+        string? input = null,
+        string? output = null,
+        string? error = null,
+        OpenCodeToolPresentationFacts? facts = null)
+    {
+        return new OpenCodeToolMessagePart(callId, name, status, title, output, error)
+        {
+            Input = input,
+            PresentationFacts = facts,
+        };
+    }
+
+    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ToolProjectionLifecycles()
+    {
+        return
+        [
+            TaskLifecycle("task-active", "child-active", OpenCodeToolStatus.Running, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "explore", OpenCodeTaskInputClassification.Fresh),
+            TaskLifecycle("task-completed", "child-completed", OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, "general", OpenCodeTaskInputClassification.Fresh, "verify fixture"),
+            TaskLifecycle("task-error", "child-error", OpenCodeToolStatus.Error, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "reviewer", OpenCodeTaskInputClassification.Fresh),
+            TaskLifecycle("task-resumed", "child-resumed", OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", OpenCodeTaskInputClassification.Supplied),
+        ];
+    }
+
+    private static OpenCodeChildTaskLifecycle TaskLifecycle(
+        string callId,
+        string childId,
+        OpenCodeToolStatus status,
+        OpenCodeTaskBindingAuthority authority,
+        string agent,
+        OpenCodeTaskInputClassification classification,
+        string? verifiedDescription = null)
+    {
+        return new OpenCodeChildTaskLifecycle(
+            new OpenCodeSessionReference(childId, "vision-fixture-session", childId, null, agent, null, "fixture-assistant-tools", callId),
+            "vision-fixture-session",
+            "fixture-assistant-tools",
+            callId,
+            status,
+            FixtureTime.AddMinutes(1))
+        {
+            Authority = authority,
+            OriginAgent = agent,
+            OriginBackground = false,
+            VerifiedDescription = verifiedDescription,
+            InputClassification = classification,
+        };
+    }
+
+    private static IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ToolProjectionActivity()
+    {
+        return new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>
+        {
+            [new("vision-fixture-session", "fixture-assistant-tools", "task-active")] = new("glob", OpenCodeToolStatus.Running, "Scanning fixture files", FixtureTime)
+            {
+                Kind = OpenCodeTaskActivitySummaryKind.Tool,
+            },
+            [new("vision-fixture-session", "fixture-assistant-tools", "task-completed")] = new("task", OpenCodeToolStatus.Completed, null, FixtureTime)
+            {
+                Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
+                ToolCallCount = 12,
+                Duration = TimeSpan.FromSeconds(65),
+            },
+        };
     }
 
     private static IReadOnlyList<OpenCodeMessage> ReasoningMessages()

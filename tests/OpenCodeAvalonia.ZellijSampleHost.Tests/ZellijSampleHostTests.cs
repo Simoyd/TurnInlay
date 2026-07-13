@@ -6407,7 +6407,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var sourceSession = new ZellijTestSession(parentSessionId);
             source.Control.Session = sourceSession;
             var child = new OpenCodeSessionReference("child-controlled", parentSessionId, "Child Controlled", null, "agent", null, "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
 
             sourceSession.ChildTaskLifecycles = [running];
@@ -6455,7 +6455,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = sourceSession;
             source.RestoredSessionId = parentSessionId;
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
-            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            sourceSession.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
 
             await WaitUntilAsync(() => childPane.IsControlledSubagentNavigationPane);
@@ -6488,7 +6488,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.RestoredSessionId = parentSessionId;
             var child = new OpenCodeSessionReference("child-controlled-reset", parentSessionId, "Child Reset", null, "agent", null, "msg-1", "tool-1");
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
-            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            sourceSession.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
 
@@ -6532,7 +6532,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.RestoredSessionId = parentSessionId;
             var child = new OpenCodeSessionReference("child-controlled-fork", parentSessionId, "Child Fork", null, "agent", new OpenCodeModelSelection("provider", "model"), "msg-1", "tool-1");
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
-            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            sourceSession.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
 
@@ -6558,7 +6558,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, sibling.Control.InteractionMode);
             Assert.True(sibling.Control.AllowUserInput);
 
-            var completed = new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow);
+            var completed = CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow);
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Completed));
             sourceSession.ChildTaskLifecycles = [completed];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
@@ -6986,6 +6986,22 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public void SubagentActivationKeysAcceptCanonicalAndLegacyShapesButRejectMalformedOrAmbiguousValues()
+    {
+        var method = typeof(MainWindow).GetMethod(
+            "IsStableSubagentActivationKey",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var key = new OpenCodeSessionBoundTaskKey("parent", "message", "call");
+
+        Assert.True((bool)method.Invoke(null, new object[] { key.StableId })!);
+        Assert.True((bool)method.Invoke(null, new object[] { key.LegacyStableId })!);
+        Assert.False((bool)method.Invoke(null, new object[] { "v2:YQ.Yg" })!);
+        Assert.False((bool)method.Invoke(null, new object[] { "v2:YQ==.Yg.Yw" })!);
+        Assert.False((bool)method.Invoke(null, new object[] { "parent\u001fmessage" })!);
+        Assert.False((bool)method.Invoke(null, new object[] { "parent\u001fmessage\u001fcall\u001fextra" })!);
+    }
+
+    [Fact]
     public async Task RestoredFixedRecentTaskStartForSameChildDoesNotDuplicateOrPromoteActivation()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -7042,6 +7058,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             Assert.Equal([stableKey], source.SubagentActivationRegistry.Keys.ToArray());
             Assert.Equal(["child-1", null], slots.Select(slot => slot.SubagentSessionReference?.SessionId).ToArray());
+            var canonicalActivation = Assert.Single(source.SubagentActivationRegistry.Values);
+            var legacyKey = new OpenCodeSessionBoundTaskKey("parent-1", "msg-1", "tool-1").LegacyStableId;
+            source.SubagentActivationRegistry[legacyKey] = canonicalActivation with { ActivationOrdinal = 7 };
 
             recovered.ObserveTaskStartedForTesting(source.Id, CreateSessionBoundTask(child, "parent-1", "msg-1", "tool-1"));
             await Task.Delay(50);
@@ -7679,7 +7698,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -7738,7 +7757,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -7800,7 +7819,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -7873,7 +7892,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = sourceSession;
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -8134,7 +8153,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var source = window.ActiveTab.Panes[0];
             var session = new ZellijTestSession("parent-1");
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             session.ChildTaskLifecycles = [running];
             session.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
             source.Control.Session = session;
@@ -8174,9 +8193,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var child3 = new OpenCodeSessionReference("child-3", "parent-1", "Child Three", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
             window.ObserveChildTaskLifecyclesForTesting(
                 source.Id,
-                new OpenCodeChildTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
-                new OpenCodeChildTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
-                new OpenCodeChildTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
+                CreateExactTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
+                CreateExactTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
+                CreateExactTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
 
             await WaitUntilAsync(() =>
                 window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)) == 3
@@ -8299,7 +8318,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             window.ObserveChildTaskLifecyclesForTesting(
                 source.Id,
-                new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
+                CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
 
             await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
 
@@ -8437,7 +8456,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await Task.Delay(50);
             Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
 
-            var running = new OpenCodeChildTaskLifecycle(child with { Title = "Child One Live" }, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child with { Title = "Child One Live" }, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             sourceSession.ChildTaskLifecycles = [running];
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
             sourceSession.SetCapabilities(OpenCodeSessionCapabilities.Empty with
@@ -8595,7 +8614,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var sourceSession = new ZellijTestSession("parent-1");
             source.Control.Session = sourceSession;
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
 
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -8646,7 +8665,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -8686,7 +8705,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -8751,7 +8770,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
             var unsupported = running with { ChildSession = child with { ParentSessionId = "other-parent" } };
 
@@ -8822,9 +8841,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var child1 = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var child2 = new OpenCodeSessionReference("child-2", "parent-1", "Child Two", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
             var child3 = new OpenCodeSessionReference("child-3", "parent-1", "Child Three", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
-            var running1 = new OpenCodeChildTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var running2 = new OpenCodeChildTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var running3 = new OpenCodeChildTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running1 = CreateExactTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running2 = CreateExactTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running3 = CreateExactTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed1 = running1 with { Status = OpenCodeToolStatus.Completed };
             var completed2 = running2 with { Status = OpenCodeToolStatus.Completed };
             var completed3 = running3 with { Status = OpenCodeToolStatus.Completed };
@@ -8894,7 +8913,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -8957,7 +8976,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9030,7 +9049,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -9097,7 +9116,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -9169,7 +9188,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -9230,7 +9249,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9292,7 +9311,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9363,7 +9382,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9439,8 +9458,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var olderChild = new OpenCodeSessionReference("child-older", "parent-1", "Older Child", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var newerChild = new OpenCodeSessionReference("child-newer", "parent-1", "Newer Child", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
-            var olderRunning = new OpenCodeChildTaskLifecycle(olderChild, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var newerRunning = new OpenCodeChildTaskLifecycle(newerChild, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var olderRunning = CreateExactTaskLifecycle(olderChild, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var newerRunning = CreateExactTaskLifecycle(newerChild, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var olderCompleted = olderRunning with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, olderRunning, newerRunning);
@@ -9514,8 +9533,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var child1 = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var child2 = new OpenCodeSessionReference("child-2", "parent-1", "Child Two", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
-            var running1 = new OpenCodeChildTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var running2 = new OpenCodeChildTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running1 = CreateExactTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running2 = CreateExactTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running1);
             await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal)));
@@ -9569,9 +9588,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var child1 = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
             var child2 = new OpenCodeSessionReference("child-2", "parent-1", "Child Two", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-2", "tool-2");
             var child3 = new OpenCodeSessionReference("child-3", "parent-1", "Child Three", null, "agent-c", new OpenCodeModelSelection("provider", "model-c"), "msg-3", "tool-3");
-            var running1 = new OpenCodeChildTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var running2 = new OpenCodeChildTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
-            var running3 = new OpenCodeChildTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running1 = CreateExactTaskLifecycle(child1, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running2 = CreateExactTaskLifecycle(child2, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running3 = CreateExactTaskLifecycle(child3, "parent-1", "msg-3", "tool-3", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running1, running2);
             await WaitUntilAsync(() => window.ActiveTab.Panes.Count(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal)) == 2
@@ -9635,7 +9654,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
 
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var completed = running with { Status = OpenCodeToolStatus.Completed };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9690,7 +9709,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             source.Control.Session = new ZellijTestSession("parent-1");
             Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child One", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", "tool-1");
-            var running = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var errored = running with { Status = OpenCodeToolStatus.Error };
 
             window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
@@ -9730,8 +9749,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             window.ObserveChildTaskLifecyclesForTesting(
                 source.Id,
-                new OpenCodeChildTaskLifecycle(missingChildParent, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
-                new OpenCodeChildTaskLifecycle(mismatchedChildParent, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
+                CreateExactTaskLifecycle(missingChildParent, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow),
+                CreateExactTaskLifecycle(mismatchedChildParent, "parent-1", "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow));
             await Task.Delay(50);
 
             Assert.DoesNotContain(window.ActiveTab.Panes, pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
@@ -12958,6 +12977,23 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
         method.Invoke(control, [setter]);
     }
 
+    private static OpenCodeChildTaskLifecycle CreateExactTaskLifecycle(
+        OpenCodeSessionReference child,
+        string parentSessionId,
+        string sourceMessageId,
+        string toolCallId,
+        OpenCodeToolStatus status,
+        DateTimeOffset timestamp)
+    {
+        return new OpenCodeChildTaskLifecycle(child, parentSessionId, sourceMessageId, toolCallId, status, timestamp)
+        {
+            Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+            OriginAgent = "general",
+            OriginBackground = false,
+            InputClassification = OpenCodeTaskInputClassification.Fresh,
+        };
+    }
+
     private static OpenCodeMessage CreateAssistantTaskMessage(string messageId, string toolCallId, OpenCodeToolStatus status, string? metadata = null)
     {
         var details = string.IsNullOrWhiteSpace(metadata)
@@ -13003,7 +13039,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             childSession.Description,
             null,
             null,
-            timestamp ?? DateTimeOffset.UtcNow);
+            timestamp ?? DateTimeOffset.UtcNow)
+        {
+            Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+            OriginAgent = "general",
+            OriginBackground = false,
+            InputClassification = OpenCodeTaskInputClassification.Fresh,
+        };
     }
 
     private static OpenCodeSessionCapabilities CreateCapabilities(OpenCodeModelSelection model, string? agent = null)

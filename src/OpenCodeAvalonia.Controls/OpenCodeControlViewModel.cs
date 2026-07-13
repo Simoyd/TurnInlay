@@ -708,11 +708,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
         if (requiresFullMessageSync)
         {
-            SyncMessages(session, GetWorkBoundaries(session), toggles, diagnosticsEnabled);
+            SyncMessages(session, GetWorkBoundaries(session), sessionBoundTasks, toggles, diagnosticsEnabled);
         }
         else if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
-            SyncTaskActivityTranscriptRows(session, GetWorkBoundaries(session), toggles, diagnosticsEnabled);
+            SyncTaskActivityTranscriptRows(session, GetWorkBoundaries(session), sessionBoundTasks, toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -920,11 +920,52 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return;
         }
 
+        var tools = Messages.SelectMany(EnumerateToolDetails).ToArray();
+        var canonicalImportedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var promotedAliasTargets = new HashSet<string>(StringComparer.Ordinal);
+        var ambiguousAliasTargets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var detailState in state.DetailExpansionStates)
         {
             if (OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detailState.DetailKey))
             {
                 _detailExpansionOverrides[detailState.DetailKey] = detailState;
+                canonicalImportedKeys.Add(detailState.DetailKey);
+                continue;
+            }
+
+            if (!detailState.IsExpanded || !OpenCodeTranscriptProjectionKeys.IsLegacyToolExpansionKey(detailState.DetailKey))
+            {
+                continue;
+            }
+
+            var matches = tools
+                .Where(tool => tool.LegacyExpansionKeys.Contains(detailState.DetailKey, StringComparer.Ordinal))
+                .ToArray();
+            if (matches.Length != 1)
+            {
+                continue;
+            }
+
+            var canonicalKey = matches[0].ExpansionKey;
+            if (canonicalImportedKeys.Contains(canonicalKey))
+            {
+                continue;
+            }
+
+            if (!promotedAliasTargets.Add(canonicalKey))
+            {
+                ambiguousAliasTargets.Add(canonicalKey);
+                continue;
+            }
+
+            _detailExpansionOverrides[canonicalKey] = detailState with { DetailKey = canonicalKey };
+        }
+
+        foreach (var ambiguousKey in ambiguousAliasTargets)
+        {
+            if (!canonicalImportedKeys.Contains(ambiguousKey))
+            {
+                _detailExpansionOverrides.Remove(ambiguousKey);
             }
         }
 
@@ -1384,6 +1425,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private void SyncMessages(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled)
     {
@@ -1396,7 +1438,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
-            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities)),
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
         var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
@@ -1433,6 +1475,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private void SyncTaskActivityTranscriptRows(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled)
     {
@@ -1445,14 +1488,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
         if (!HasSameMessageOrder(projected))
         {
-            SyncMessages(session, workBoundaries, toggles, diagnosticsEnabled);
+            SyncMessages(session, workBoundaries, sessionBoundTasks, toggles, diagnosticsEnabled);
             return;
         }
 
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
-            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities)),
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
         var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
@@ -1793,23 +1836,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         var messages = new List<OpenCodeMessage>();
-        var activeTasks = ProjectActiveTranscriptTasks(session);
-        var activeTaskCallIds = activeTasks
-            .Select(task => task.ToolCallId)
-            .ToHashSet(StringComparer.Ordinal);
-
-        foreach (var task in activeTasks)
-        {
-            var title = string.IsNullOrWhiteSpace(task.Title) ? task.ChildSession.DisplayTitle : task.Title.Trim();
-            var detail = string.IsNullOrWhiteSpace(task.Input) ? task.ChildSession.Description : task.Input;
-            messages.Add(CreateActivityMessage(
-                $"task:{task.TaskKey.StableId}",
-                "Task",
-                title,
-                FormatToolStatus(task.Status),
-                detail));
-        }
-
+        // Task activity is rendered only through the canonical SessionBoundTasks projection.
         foreach (var activity in session.ToolActivities
                      .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
                      .GroupBy(static activity => activity.CallId, StringComparer.Ordinal)
@@ -1818,11 +1845,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (IsTaskToolName(activity.ToolName))
             {
-                if (!activeTaskCallIds.Contains(activity.CallId))
-                {
-                    continue;
-                }
-
                 continue;
             }
 
@@ -1848,79 +1870,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
-    }
-
-    private static IReadOnlyList<OpenCodeSessionBoundTask> ProjectActiveTranscriptTasks(IOpenCodeSession session)
-    {
-        if (session is not IOpenCodeChildTaskLifecycleSession lifecycleSession
-            || lifecycleSession.ChildTaskLifecycles.Count == 0
-            || string.IsNullOrWhiteSpace(session.SessionId))
-        {
-            return Array.Empty<OpenCodeSessionBoundTask>();
-        }
-
-        var taskTools = new Dictionary<string, OpenCodeToolMessagePart>(StringComparer.Ordinal);
-        foreach (var message in session.Messages)
-        {
-            foreach (var tool in message.Parts.OfType<OpenCodeToolMessagePart>())
-            {
-                if (IsTaskToolName(tool.ToolName) && !string.IsNullOrWhiteSpace(tool.CallId))
-                {
-                    taskTools[$"{message.Id.Trim()}\u001f{tool.CallId.Trim()}"] = tool;
-                }
-            }
-        }
-
-        return lifecycleSession.ChildTaskLifecycles
-            .Where(static lifecycle => lifecycle.IsActive)
-            .Select(lifecycle => TryCreateActiveTranscriptTask(session.SessionId, lifecycle, taskTools, out var task) ? task : null)
-            .Where(static task => task is not null)
-            .Select(static task => task!)
-            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
-            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
-            .Select(static group => group.Last())
-            .OrderBy(static task => task.Timestamp)
-            .ToArray();
-    }
-
-    private static bool TryCreateActiveTranscriptTask(
-        string sessionId,
-        OpenCodeChildTaskLifecycle lifecycle,
-        IReadOnlyDictionary<string, OpenCodeToolMessagePart> taskTools,
-        out OpenCodeSessionBoundTask? task)
-    {
-        task = null;
-        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
-            || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
-            || !string.Equals(lifecycle.ParentSessionId.Trim(), sessionId.Trim(), StringComparison.Ordinal)
-            || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
-                && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
-        {
-            return false;
-        }
-
-        if (!taskTools.TryGetValue($"{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}", out var tool)
-            || tool.Status != lifecycle.Status)
-        {
-            return false;
-        }
-
-        var key = new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId.Trim(), lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim());
-        var child = lifecycle.ChildSession with
-        {
-            SessionId = lifecycle.ChildSession.SessionId.Trim(),
-            ParentSessionId = key.ParentSessionId,
-            SourceMessageId = key.SourceMessageId,
-            SourceToolCallId = key.ToolCallId,
-        };
-        task = new OpenCodeSessionBoundTask(key, child, tool.Status, tool.Title, tool.Input, tool.Summary, tool.ErrorText, lifecycle.Timestamp);
-        return true;
     }
 
     private static bool IsTaskToolName(string? toolName)
@@ -2435,8 +2384,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool showChildSessionNavigation)
     {
         var childSessionsByTaskKey = sessionBoundTasks
-            .Where(static task => task.IsActive)
-            .ToDictionary(static task => task.TaskKey.StableId, static task => task.ChildSession, StringComparer.Ordinal);
+            .Where(static task => task.IsActive && task.CanNavigate)
+            .ToDictionary(static task => task.TaskKey, static task => task.ChildSession);
         var chips = new List<OpenCodeToolActivityChipViewItem>();
         var transcriptToolCallIds = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2455,7 +2404,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 && !string.IsNullOrWhiteSpace(toolCallId))
             {
                 childSessionsByTaskKey.TryGetValue(
-                    new OpenCodeSessionBoundTaskKey(session.SessionId.Trim(), messageId.Trim(), toolCallId).StableId,
+                    new OpenCodeSessionBoundTaskKey(session.SessionId.Trim(), messageId.Trim(), toolCallId),
                     out childSession);
             }
 
@@ -2499,7 +2448,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool showChildSessionNavigation)
     {
         var childSessionsBySourceToolKey = sessionBoundTasks
-            .ToDictionary(static task => CreateSourceToolKey(task.SourceMessageId, task.ToolCallId), static task => task.ChildSession, StringComparer.Ordinal);
+            .Where(static task => task.CanNavigate)
+            .ToDictionary(static task => CreateSourceToolKey(task.SourceMessageId, task.ToolCallId), static task => task.ChildSession);
 
         foreach (var tool in Messages.SelectMany(EnumerateToolDetails))
         {
@@ -2516,9 +2466,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
-    private static string CreateSourceToolKey(string sourceMessageId, string toolCallId)
+    private static OpenCodeToolKey CreateSourceToolKey(string sourceMessageId, string toolCallId)
     {
-        return $"{sourceMessageId.Trim()}\u001f{toolCallId.Trim()}";
+        return new OpenCodeToolKey(sourceMessageId.Trim(), toolCallId.Trim());
     }
 
     private static IEnumerable<OpenCodeToolDetailViewItem> EnumerateToolDetails(OpenCodeMessageViewItem message)

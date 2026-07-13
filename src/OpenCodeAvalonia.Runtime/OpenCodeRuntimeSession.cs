@@ -156,8 +156,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private IReadOnlyList<OpenCodeApprovalRequest> _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
     private IReadOnlyList<OpenCodeQuestionRequest> _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
     private IReadOnlyList<RuntimeRoutedPendingInteraction> _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
-    private readonly Dictionary<string, OpenCodeTaskActivitySummary> _retainedChildTaskActivitySummaries = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, OpenCodeTaskActivitySummary> _retryChildTaskActivitySummaries = new(StringComparer.Ordinal);
+    private readonly Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> _retainedChildTaskActivitySummaries = [];
+    private readonly Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> _retryChildTaskActivitySummaries = [];
+    private readonly Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskObservedActivityState> _observedChildTaskActivity = [];
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
     private IReadOnlyList<OpenCodeApprovalHistoryRecord> _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
@@ -352,8 +353,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
-        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(
-            new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal));
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(
+            new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>());
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
         Capabilities = OpenCodeSessionCapabilities.Empty;
@@ -548,9 +549,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
 
-    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => ExtractChildTaskLifecycles(Messages, SessionId, Capabilities.ChildSessions);
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles => GetChildTaskLifecycles();
 
-    public IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private set; }
+    public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private set; }
 
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
@@ -740,7 +741,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 null,
                 null,
                 null,
-                lifecycle.Timestamp))
+                lifecycle.Timestamp)
+            {
+                Authority = lifecycle.Authority,
+                OriginAgent = lifecycle.OriginAgent,
+                OriginBackground = lifecycle.OriginBackground,
+                InputClassification = lifecycle.InputClassification,
+            })
             .ToArray();
         var safeCandidateCount = targetTasks.Count(IsSafeActiveChildTask);
         var selectedSafeTaskCount = GetSafeActiveChildTasksInOrder()
@@ -756,6 +763,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             if (!task.IsActive)
             {
                 reasons.Add("inactive");
+            }
+
+            if (!task.CanNavigate)
+            {
+                reasons.Add(task.ChildSession.TaskOriginAmbiguous ? "ambiguous-task-origin" : "non-exact-task-origin");
             }
 
             if (task.IsFinished)
@@ -790,7 +802,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        if (targetTasks.GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal).Any(static group => group.Count() > 1))
+        if (targetTasks.GroupBy(static task => task.TaskKey).Any(static group => group.Count() > 1))
         {
             reasons.Add("ambiguous-task-key");
         }
@@ -1082,6 +1094,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         eventLoopCts?.Dispose();
         catalogGlobalEventCts?.Dispose();
+        await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
 
         _httpClient?.Dispose();
         _httpClient = null;
@@ -3096,13 +3109,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 null,
                 null,
                 null,
-                lifecycle.Timestamp))
+                lifecycle.Timestamp)
+            {
+                Authority = lifecycle.Authority,
+                OriginAgent = lifecycle.OriginAgent,
+                OriginBackground = lifecycle.OriginBackground,
+                InputClassification = lifecycle.InputClassification,
+            })
             .Where(IsSafeActiveChildTask)
             .OrderBy(static task => task.Timestamp)
             .ToArray();
 
         return tasks
-            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .GroupBy(static task => task.TaskKey)
             .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
             .Select(static group => group.Last())
             .GroupBy(static task => task.ChildSession.SessionId, StringComparer.Ordinal)
@@ -3115,6 +3134,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool IsSafeActiveChildTask(OpenCodeSessionBoundTask task)
     {
         return task.IsActive
+            && task.CanPublishTaskEvents
             && !string.IsNullOrWhiteSpace(SessionId)
             && !string.IsNullOrWhiteSpace(task.ChildSession.SessionId)
             && !string.Equals(task.ChildSession.SessionId, SessionId, StringComparison.Ordinal)
@@ -3172,6 +3192,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _disposed = true;
         _disposeCts.Cancel();
         await DrainScheduledStreamingDeltaFlushAsync().ConfigureAwait(false);
+        await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
 
         if (_globalEventSubscription is not null)
         {
@@ -4461,13 +4482,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var normalizedChildSessionId = childSessionId.Trim();
+        ChildTaskActivityObservation? observation = null;
         OpenCodeTaskActivitySummary? summary = null;
         UpstreamSessionStatus? childStatus = null;
         var hasActivityFact = type switch
         {
             "message.part.updated" => properties.TryGetProperty("part", out var part)
-                                      && TryReadChildTaskActivitySummaryFromPart(part, out summary),
-            "message.updated" => TryReadChildTaskActivitySummaryFromMessageEvent(properties, out summary),
+                                      && TryReadChildTaskActivityObservationFromPart(part, out observation),
+            "message.updated" => TryReadChildTaskActivityObservationFromMessageEvent(properties, out observation),
             _ => false,
         };
         if (type == "session.status" && TryParseUpstreamStatusFromProperties(properties, out var status))
@@ -4487,17 +4509,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var safeMatches = GetSafeActiveChildTasksInOrder()
                 .Where(task => string.Equals(task.ChildSession.SessionId, normalizedChildSessionId, StringComparison.Ordinal))
                 .ToArray();
-            if (safeMatches.Length != 1)
+            if (safeMatches.Length != 1 || !safeMatches[0].CanPublishTaskEvents)
             {
-                return ClearChildTaskActivityState(normalizedChildSessionId);
+                return ClearChildTaskActivityStateForChild(normalizedChildSessionId);
             }
 
-            if (hasActivityFact)
+            var taskKey = safeMatches[0].TaskKey;
+            if (hasActivityFact && observation is not null)
             {
-                return SetRetainedChildTaskActivitySummary(normalizedChildSessionId, summary);
+                return SetRetainedChildTaskActivitySummary(
+                    taskKey,
+                    ApplyChildTaskActivityObservation(taskKey, observation));
             }
 
-            return SetRetryChildTaskActivitySummary(normalizedChildSessionId, summary);
+            return SetRetryChildTaskActivitySummary(taskKey, summary);
         }
         finally
         {
@@ -4516,72 +4541,124 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             : null;
     }
 
-    private static bool TryReadChildTaskActivitySummaryFromMessageEvent(JsonElement properties, out OpenCodeTaskActivitySummary? summary)
+    private static bool TryReadChildTaskActivityObservationFromMessageEvent(
+        JsonElement properties,
+        out ChildTaskActivityObservation? observation)
     {
-        summary = null;
+        observation = null;
+        if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var messageId = GetOptionalString(info, "id");
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return false;
+        }
+
         if (properties.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
         {
-            return TryReadChildTaskActivitySummaryFromParts(parts, out summary);
+            return TryReadChildTaskActivityObservationFromParts(messageId.Trim(), parts, out observation);
         }
 
-        if (properties.TryGetProperty("info", out var info)
-            && info.ValueKind == JsonValueKind.Object
-            && info.TryGetProperty("parts", out var infoParts)
-            && infoParts.ValueKind == JsonValueKind.Array)
-        {
-            return TryReadChildTaskActivitySummaryFromParts(infoParts, out summary);
-        }
-
-        return false;
+        return info.TryGetProperty("parts", out var infoParts)
+            && infoParts.ValueKind == JsonValueKind.Array
+            && TryReadChildTaskActivityObservationFromParts(messageId.Trim(), infoParts, out observation);
     }
 
-    private static bool TryReadChildTaskActivitySummaryFromParts(JsonElement parts, out OpenCodeTaskActivitySummary? summary)
+    private static bool TryReadChildTaskActivityObservationFromParts(
+        string messageId,
+        JsonElement parts,
+        out ChildTaskActivityObservation? observation)
     {
-        summary = null;
-        var toolCallCount = 0;
+        var tools = new List<ObservedChildToolPart>();
         foreach (var part in parts.EnumerateArray())
         {
-            if (!IsToolPart(part))
+            if (!TryReadObservedChildToolPart(part, messageId, out var observed))
             {
                 continue;
             }
 
-            toolCallCount++;
-            if (TryReadTitledChildTaskActivitySummaryFromToolPart(part, out var candidate))
-            {
-                summary = candidate;
-            }
+            tools.Add(observed);
         }
 
-        if (summary is not null)
-        {
-            return true;
-        }
-
-        if (toolCallCount > 0)
-        {
-            summary = CreateToolCallCountSummary(toolCallCount, OpenCodeToolStatus.Running);
-            return true;
-        }
-
-        return false;
+        observation = tools.Count == 0 ? null : new ChildTaskActivityObservation(tools.ToArray());
+        return observation is not null;
     }
 
-    private static bool TryReadChildTaskActivitySummaryFromPart(JsonElement part, out OpenCodeTaskActivitySummary? summary)
+    private static bool TryReadChildTaskActivityObservationFromPart(
+        JsonElement part,
+        out ChildTaskActivityObservation? observation)
     {
-        summary = null;
+        observation = null;
+        var messageId = GetOptionalString(part, "messageID") ?? GetOptionalString(part, "messageId");
+        if (string.IsNullOrWhiteSpace(messageId)
+            || !TryReadObservedChildToolPart(part, messageId.Trim(), out var observed))
+        {
+            return false;
+        }
+
+        observation = new ChildTaskActivityObservation([observed]);
+        return true;
+    }
+
+    private static bool TryReadObservedChildToolPart(
+        JsonElement part,
+        string expectedMessageId,
+        out ObservedChildToolPart observed)
+    {
+        observed = default;
         if (!IsToolPart(part))
         {
             return false;
         }
 
-        if (TryReadTitledChildTaskActivitySummaryFromToolPart(part, out summary))
+        var partId = GetOptionalString(part, "id");
+        var partMessageId = GetOptionalString(part, "messageID") ?? GetOptionalString(part, "messageId");
+        if (string.IsNullOrWhiteSpace(partId)
+            || !string.IsNullOrWhiteSpace(partMessageId)
+                && !string.Equals(partMessageId.Trim(), expectedMessageId, StringComparison.Ordinal))
         {
-            return true;
+            return false;
         }
 
-        summary = CreateToolCallCountSummary(1, OpenCodeToolStatus.Running);
+        TryReadTitledChildTaskActivitySummaryFromToolPart(part, out var titledSummary);
+        observed = new ObservedChildToolPart(
+            HashStructuralIdentity(expectedMessageId, partId.Trim()),
+            titledSummary);
         return true;
+    }
+
+    private OpenCodeTaskActivitySummary? ApplyChildTaskActivityObservation(
+        OpenCodeSessionBoundTaskKey taskKey,
+        ChildTaskActivityObservation observation)
+    {
+        if (!_observedChildTaskActivity.TryGetValue(taskKey, out var state))
+        {
+            state = new ChildTaskObservedActivityState();
+            _observedChildTaskActivity.Add(taskKey, state);
+        }
+
+        foreach (var tool in observation.Tools)
+        {
+            var alreadyObserved = state.ToolIdentityHashes.Contains(tool.IdentityHash);
+            if (!alreadyObserved && state.ToolIdentityHashes.Count >= ChildTaskMaxParts)
+            {
+                continue;
+            }
+
+            state.ToolIdentityHashes.Add(tool.IdentityHash);
+            if (tool.TitledSummary is not null)
+            {
+                state.LatestTitledSummary = tool.TitledSummary;
+            }
+        }
+
+        return state.LatestTitledSummary
+            ?? (state.ToolIdentityHashes.Count > 0
+                ? CreateToolCallCountSummary(state.ToolIdentityHashes.Count, OpenCodeToolStatus.Running)
+                : null);
     }
 
     private static bool IsToolPart(JsonElement part)
@@ -4708,18 +4785,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return null;
     }
 
-    private bool SetRetainedChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
+    private bool SetRetainedChildTaskActivitySummary(OpenCodeSessionBoundTaskKey taskKey, OpenCodeTaskActivitySummary? summary)
     {
         if (summary is { Kind: OpenCodeTaskActivitySummaryKind.ToolCallCount }
-            && _retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var retained)
+            && _retainedChildTaskActivitySummaries.TryGetValue(taskKey, out var retained)
             && IsTitledToolActivitySummary(retained))
         {
             return false;
         }
 
         var changed = summary is null
-            ? _retainedChildTaskActivitySummaries.Remove(childSessionId)
-            : !_retainedChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
+            ? _retainedChildTaskActivitySummaries.Remove(taskKey)
+            : !_retainedChildTaskActivitySummaries.TryGetValue(taskKey, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
         if (!changed)
         {
             return false;
@@ -4727,7 +4804,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (summary is not null)
         {
-            _retainedChildTaskActivitySummaries[childSessionId] = summary;
+            _retainedChildTaskActivitySummaries[taskKey] = summary;
         }
 
         return RebuildChildTaskActivitySummaries();
@@ -4741,11 +4818,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                && !string.IsNullOrWhiteSpace(summary.Title);
     }
 
-    private bool SetRetryChildTaskActivitySummary(string childSessionId, OpenCodeTaskActivitySummary? summary)
+    private bool SetRetryChildTaskActivitySummary(OpenCodeSessionBoundTaskKey taskKey, OpenCodeTaskActivitySummary? summary)
     {
         var changed = summary is null
-            ? _retryChildTaskActivitySummaries.Remove(childSessionId)
-            : !_retryChildTaskActivitySummaries.TryGetValue(childSessionId, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
+            ? _retryChildTaskActivitySummaries.Remove(taskKey)
+            : !_retryChildTaskActivitySummaries.TryGetValue(taskKey, out var existing) || !TaskActivitySummariesVisiblyEqual(existing, summary);
         if (!changed)
         {
             return false;
@@ -4753,46 +4830,80 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (summary is not null)
         {
-            _retryChildTaskActivitySummaries[childSessionId] = summary;
+            _retryChildTaskActivitySummaries[taskKey] = summary;
         }
 
         return RebuildChildTaskActivitySummaries();
     }
 
-    private bool ClearChildTaskActivityState(string childSessionId)
+    private bool ClearChildTaskActivityStateForChild(string childSessionId)
     {
-        var changed = _retainedChildTaskActivitySummaries.Remove(childSessionId);
-        changed |= _retryChildTaskActivitySummaries.Remove(childSessionId);
+        var matchingKeys = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions)
+            .Where(lifecycle => string.Equals(lifecycle.ChildSession.SessionId, childSessionId, StringComparison.Ordinal))
+            .Select(lifecycle => new OpenCodeSessionBoundTaskKey(
+                lifecycle.ParentSessionId,
+                lifecycle.SourceMessageId,
+                lifecycle.ToolCallId))
+            .ToHashSet();
+        var changed = false;
+        foreach (var key in matchingKeys)
+        {
+            changed |= _retainedChildTaskActivitySummaries.Remove(key);
+            changed |= _retryChildTaskActivitySummaries.Remove(key);
+            changed |= _observedChildTaskActivity.Remove(key);
+        }
+
         return changed && RebuildChildTaskActivitySummaries();
     }
 
     private OpenCodeSessionChangeKind PruneChildTaskActivitySummariesToSafeActiveTasks()
     {
-        if (_retainedChildTaskActivitySummaries.Count == 0 && _retryChildTaskActivitySummaries.Count == 0 && ChildTaskActivitySummaries.Count == 0)
+        if (_retainedChildTaskActivitySummaries.Count == 0
+            && _retryChildTaskActivitySummaries.Count == 0
+            && _observedChildTaskActivity.Count == 0
+            && ChildTaskActivitySummaries.Count == 0)
         {
             return OpenCodeSessionChangeKind.None;
         }
 
-        var safeActiveChildSessionIds = GetSafeActiveChildTasksInOrder()
-            .Select(static task => task.ChildSession.SessionId)
-            .ToHashSet(StringComparer.Ordinal);
-        var changed = RemoveInactiveChildActivitySummaries(_retainedChildTaskActivitySummaries, safeActiveChildSessionIds);
-        changed |= RemoveInactiveChildActivitySummaries(_retryChildTaskActivitySummaries, safeActiveChildSessionIds);
+        var safeActiveTaskKeys = GetSafeActiveChildTasksInOrder()
+            .Where(static task => task.CanPublishTaskEvents)
+            .Select(static task => task.TaskKey)
+            .ToHashSet();
+        var changed = RemoveInactiveChildActivitySummaries(_retainedChildTaskActivitySummaries, safeActiveTaskKeys);
+        changed |= RemoveInactiveChildActivitySummaries(_retryChildTaskActivitySummaries, safeActiveTaskKeys);
+        changed |= RemoveInactiveObservedChildActivity(_observedChildTaskActivity, safeActiveTaskKeys);
         return changed && RebuildChildTaskActivitySummaries()
             ? OpenCodeSessionChangeKind.ToolActivity
             : OpenCodeSessionChangeKind.None;
     }
 
     private static bool RemoveInactiveChildActivitySummaries(
-        Dictionary<string, OpenCodeTaskActivitySummary> summaries,
-        HashSet<string> safeActiveChildSessionIds)
+        Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> summaries,
+        HashSet<OpenCodeSessionBoundTaskKey> safeActiveTaskKeys)
     {
         var changed = false;
-        foreach (var childSessionId in summaries.Keys.ToArray())
+        foreach (var taskKey in summaries.Keys.ToArray())
         {
-            if (!safeActiveChildSessionIds.Contains(childSessionId))
+            if (!safeActiveTaskKeys.Contains(taskKey))
             {
-                changed |= summaries.Remove(childSessionId);
+                changed |= summaries.Remove(taskKey);
+            }
+        }
+
+        return changed;
+    }
+
+    private static bool RemoveInactiveObservedChildActivity(
+        Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskObservedActivityState> observations,
+        HashSet<OpenCodeSessionBoundTaskKey> safeActiveTaskKeys)
+    {
+        var changed = false;
+        foreach (var taskKey in observations.Keys.ToArray())
+        {
+            if (!safeActiveTaskKeys.Contains(taskKey))
+            {
+                changed |= observations.Remove(taskKey);
             }
         }
 
@@ -4801,10 +4912,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private bool RebuildChildTaskActivitySummaries()
     {
-        var next = new Dictionary<string, OpenCodeTaskActivitySummary>(_retainedChildTaskActivitySummaries, StringComparer.Ordinal);
+        var next = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(_retainedChildTaskActivitySummaries);
         foreach (var pair in _retryChildTaskActivitySummaries)
         {
             next[pair.Key] = pair.Value;
+        }
+
+        foreach (var receipt in SnapshotVerifiedCompletedTaskReceipts())
+        {
+            if (receipt.Summary is not null)
+            {
+                next[receipt.TaskKey] = receipt.Summary;
+            }
         }
 
         if (ChildTaskActivitySummaryDictionariesEqual(ChildTaskActivitySummaries, next))
@@ -4812,13 +4931,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(next);
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(next);
         return true;
     }
 
     private static bool ChildTaskActivitySummaryDictionariesEqual(
-        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> left,
-        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> right)
+        IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> left,
+        IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> right)
     {
         return left.Count == right.Count
                && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && TaskActivitySummariesVisiblyEqual(pair.Value, candidate));
@@ -7914,6 +8033,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(_liveMessages, SessionId)),
         };
+        ReconcileChildTaskAcquisitionQueue();
 
         var changedKind = OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.Capabilities | RefilterRoutedChildPendingState();
         return (changedKind, childrenResult.StartCatalogSubscription);
@@ -11446,7 +11566,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? parentSessionId = null,
         IReadOnlyList<OpenCodeSessionReference>? childSessions = null)
     {
-        var candidatesByTaskCall = new Dictionary<string, Dictionary<string, OpenCodeChildTaskLifecycle>>(StringComparer.Ordinal);
+        var candidatesByTaskCall = new Dictionary<OpenCodeSessionBoundTaskKey, Dictionary<string, OpenCodeChildTaskLifecycle>>();
         var messagesSnapshot = messages as IReadOnlyList<OpenCodeMessage> ?? messages.ToArray();
         var childSessionEnrichmentById = childSessions is null
             ? null
@@ -11472,7 +11592,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (TryCreateExactOriginChildSessionLifecycle(childSession, taskToolPartsByKey, parentSessionId, out var lifecycle))
                 {
-                    AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: false);
+                    AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: true);
                 }
             }
         }
@@ -11483,42 +11603,34 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .ToReadOnly();
     }
 
-    private static IReadOnlyDictionary<string, TaskToolPartReference> BuildTaskToolPartIndex(
+    private static IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, TaskToolPartReference> BuildTaskToolPartIndex(
         IReadOnlyList<OpenCodeMessage> messages,
         string? expectedParentSessionId)
     {
         if (string.IsNullOrWhiteSpace(expectedParentSessionId))
         {
-            return new Dictionary<string, TaskToolPartReference>(StringComparer.Ordinal);
+            return new Dictionary<OpenCodeSessionBoundTaskKey, TaskToolPartReference>();
         }
 
-        var index = new Dictionary<string, TaskToolPartReference>(StringComparer.Ordinal);
         var parentSessionId = expectedParentSessionId.Trim();
-        foreach (var message in messages)
-        {
-            if (string.IsNullOrWhiteSpace(message.Id))
-            {
-                continue;
-            }
-
-            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
-            {
-                if (!IsTaskToolPart(toolPart) || string.IsNullOrWhiteSpace(toolPart.CallId))
+        return messages
+            .Where(static message => !string.IsNullOrWhiteSpace(message.Id))
+            .SelectMany(message => message.Parts
+                .OfType<OpenCodeToolMessagePart>()
+                .Where(static toolPart => IsTaskToolPart(toolPart) && !string.IsNullOrWhiteSpace(toolPart.CallId))
+                .Select(toolPart => new
                 {
-                    continue;
-                }
-
-                var key = $"{parentSessionId}\u001f{message.Id.Trim()}\u001f{toolPart.CallId.Trim()}";
-                index.TryAdd(key, new TaskToolPartReference(message, toolPart));
-            }
-        }
-
-        return index;
+                    Key = new OpenCodeSessionBoundTaskKey(parentSessionId, message.Id.Trim(), toolPart.CallId.Trim()),
+                    Value = new TaskToolPartReference(message, toolPart),
+                }))
+            .GroupBy(static candidate => candidate.Key)
+            .Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.Single().Value);
     }
 
     private static bool TryCreateExactOriginChildSessionLifecycle(
         OpenCodeSessionReference childSession,
-        IReadOnlyDictionary<string, TaskToolPartReference> taskToolPartsByKey,
+        IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, TaskToolPartReference> taskToolPartsByKey,
         string? expectedParentSessionId,
         out OpenCodeChildTaskLifecycle lifecycle)
     {
@@ -11540,8 +11652,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var sourceMessageId = childSession.SourceMessageId.Trim();
         var sourceToolCallId = childSession.SourceToolCallId.Trim();
-        if (!taskToolPartsByKey.TryGetValue($"{parentSessionId}\u001f{sourceMessageId}\u001f{sourceToolCallId}", out var taskTool)
-            || IsBackgroundTaskToolPart(taskTool.ToolPart))
+        var origin = childSession.TaskOrigin;
+        var taskKey = new OpenCodeSessionBoundTaskKey(parentSessionId, sourceMessageId, sourceToolCallId);
+        if (childSession.TaskOriginAmbiguous
+            || origin is null
+            || origin.Background
+            || string.IsNullOrEmpty(NormalizeTaskAgent(origin.Agent))
+            || !string.Equals(origin.ParentSessionId, parentSessionId, StringComparison.Ordinal)
+            || !string.Equals(origin.SourceMessageId, sourceMessageId, StringComparison.Ordinal)
+            || !string.Equals(origin.ToolCallId, sourceToolCallId, StringComparison.Ordinal)
+            || !string.Equals(origin.ChildSessionId, childSession.SessionId.Trim(), StringComparison.Ordinal)
+            || !taskToolPartsByKey.TryGetValue(taskKey, out var taskTool)
+            || IsBackgroundTaskToolPart(taskTool.ToolPart)
+            || taskTool.ToolPart.PresentationFacts is not { } presentationFacts
+            || presentationFacts.BackgroundMalformed
+            || presentationFacts.Background == true
+            || !string.IsNullOrWhiteSpace(presentationFacts.SubagentType)
+                && !string.Equals(
+                    NormalizeTaskAgent(presentationFacts.SubagentType),
+                    NormalizeTaskAgent(origin.Agent),
+                    StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -11559,7 +11689,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             sourceMessageId,
             sourceToolCallId,
             taskTool.ToolPart.Status,
-            taskTool.Message.CreatedAt);
+            taskTool.Message.CreatedAt)
+        {
+            Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+            OriginAgent = origin.Agent.Trim(),
+            OriginBackground = false,
+            InputClassification = presentationFacts.TaskInputClassification,
+        };
         return true;
     }
 
@@ -11605,12 +11741,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 Model = enrichment.Model ?? lifecycle.ChildSession.Model,
                 SourceMessageId = lifecycle.SourceMessageId,
                 SourceToolCallId = lifecycle.ToolCallId,
+                TaskOrigin = enrichment.TaskOrigin,
+                TaskOriginAmbiguous = enrichment.TaskOriginAmbiguous,
             },
         };
     }
 
     private static void AddChildTaskLifecycleCandidate(
-        Dictionary<string, Dictionary<string, OpenCodeChildTaskLifecycle>> candidatesByTaskCall,
+        Dictionary<OpenCodeSessionBoundTaskKey, Dictionary<string, OpenCodeChildTaskLifecycle>> candidatesByTaskCall,
         OpenCodeChildTaskLifecycle lifecycle,
         bool replaceExistingChildCandidate)
     {
@@ -11641,9 +11779,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private static bool TryCreateChildTaskCallKey(OpenCodeChildTaskLifecycle lifecycle, out string key)
+    private static bool TryCreateChildTaskCallKey(OpenCodeChildTaskLifecycle lifecycle, out OpenCodeSessionBoundTaskKey key)
     {
-        key = string.Empty;
+        key = null!;
         if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
             || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
             || string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
@@ -11651,7 +11789,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        key = $"{lifecycle.ParentSessionId.Trim()}\u001f{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}";
+        key = new OpenCodeSessionBoundTaskKey(
+            lifecycle.ParentSessionId.Trim(),
+            lifecycle.SourceMessageId.Trim(),
+            lifecycle.ToolCallId.Trim());
         return true;
     }
 
@@ -11710,7 +11851,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             sourceMessageId,
             toolCallId,
             toolPart.Status,
-            message.CreatedAt);
+            message.CreatedAt)
+        {
+            Authority = OpenCodeTaskBindingAuthority.Inferred,
+            OriginAgent = reference.Agent,
+            OriginBackground = null,
+            InputClassification = toolPart.PresentationFacts?.TaskInputClassification ?? OpenCodeTaskInputClassification.Unknown,
+        };
         return true;
     }
 
@@ -11830,6 +11977,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static OpenCodeSessionReference MergeChildSessionReference(OpenCodeSessionReference current, OpenCodeSessionReference next)
     {
+        var taskOriginAmbiguous = current.TaskOriginAmbiguous
+            || next.TaskOriginAmbiguous
+            || current.TaskOrigin is not null && next.TaskOrigin is not null && current.TaskOrigin != next.TaskOrigin;
         return current with
         {
             ParentSessionId = SelectRicherString(current.ParentSessionId, next.ParentSessionId),
@@ -11839,6 +11989,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             Model = next.Model ?? current.Model,
             SourceMessageId = SelectRicherString(current.SourceMessageId, next.SourceMessageId),
             SourceToolCallId = SelectRicherString(current.SourceToolCallId, next.SourceToolCallId),
+            TaskOrigin = taskOriginAmbiguous ? null : next.TaskOrigin ?? current.TaskOrigin,
+            TaskOriginAmbiguous = taskOriginAmbiguous,
         };
     }
 
@@ -12025,11 +12177,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         PendingApproval = _restoredPendingApproval ?? _livePendingApproval;
         PendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
         ToolActivities = ExtractToolActivities(Messages);
+        ReconcileChildTaskAcquisitionQueue();
     }
 
     private void ClearActiveSessionState()
     {
         CancelEventLoopForSessionChange();
+        CancelAllChildTaskAcquisition();
+        _childTaskParentGeneration++;
+        ClearVerifiedCompletedTaskReceipts();
         _refreshGeneration++;
         SessionId = string.Empty;
         Title = null;
@@ -12116,14 +12272,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         _retainedChildTaskActivitySummaries.Clear();
         _retryChildTaskActivitySummaries.Clear();
+        _observedChildTaskActivity.Clear();
         if (ChildTaskActivitySummaries.Count == 0)
         {
             return;
         }
 
-        ChildTaskActivitySummaries = new ReadOnlyDictionary<string, OpenCodeTaskActivitySummary>(
-            new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal));
+        ChildTaskActivitySummaries = new ReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(
+            new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>());
     }
+
+    private sealed class ChildTaskObservedActivityState
+    {
+        public HashSet<string> ToolIdentityHashes { get; } = new(StringComparer.Ordinal);
+
+        public OpenCodeTaskActivitySummary? LatestTitledSummary { get; set; }
+    }
+
+    private sealed record ChildTaskActivityObservation(IReadOnlyList<ObservedChildToolPart> Tools);
+
+    private readonly record struct ObservedChildToolPart(
+        string IdentityHash,
+        OpenCodeTaskActivitySummary? TitledSummary);
 
     private static IReadOnlyList<OpenCodeToolActivity> ExtractToolActivities(IEnumerable<OpenCodeMessage> messages)
     {

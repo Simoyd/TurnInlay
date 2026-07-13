@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -8,23 +7,32 @@ internal static class OpenCodeTaskActivitySummaryProjection
 {
     public static OpenCodeTaskActivitySummary? SelectForTask(
         OpenCodeChildTaskLifecycle lifecycle,
-        string childSessionId,
-        OpenCodeToolMessagePart sourceTool,
-        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> activitySummariesByChildSessionId)
+        IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> activitySummariesByTaskKey)
     {
-        if (lifecycle.IsActive
-            && activitySummariesByChildSessionId.TryGetValue(childSessionId, out var activitySummary)
-            && IsDisplayableActiveActivitySummary(activitySummary))
+        if (lifecycle.InputClassification != OpenCodeTaskInputClassification.Fresh)
         {
-            return activitySummary;
+            return null;
         }
 
-        if (lifecycle.IsFinished && TryCreateFinalSummary(sourceTool, out var finalSummary))
+        var key = new OpenCodeSessionBoundTaskKey(
+            lifecycle.ParentSessionId.Trim(),
+            lifecycle.SourceMessageId.Trim(),
+            lifecycle.ToolCallId.Trim());
+        if (!activitySummariesByTaskKey.TryGetValue(key, out var summary))
         {
-            return finalSummary;
+            return null;
         }
 
-        return null;
+        if (lifecycle.IsActive && summary.Kind != OpenCodeTaskActivitySummaryKind.FinalSummary)
+        {
+            return IsDisplayableActivitySummary(summary) ? summary : null;
+        }
+
+        return lifecycle.Status == OpenCodeToolStatus.Completed
+            && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary
+            && IsDisplayableActivitySummary(summary)
+                ? summary
+                : null;
     }
 
     public static bool IsDisplayableActivitySummary(OpenCodeTaskActivitySummary? summary)
@@ -43,7 +51,7 @@ internal static class OpenCodeTaskActivitySummaryProjection
                                                      && summary.RetryAttempt is > 0,
             OpenCodeTaskActivitySummaryKind.ToolCallCount => summary.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running
                                                              && summary.ToolCallCount is > 0,
-            OpenCodeTaskActivitySummaryKind.FinalSummary => summary.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error
+            OpenCodeTaskActivitySummaryKind.FinalSummary => summary.Status == OpenCodeToolStatus.Completed
                                                             && (summary.ToolCallCount is > 0 || summary.Duration is not null),
             _ => false,
         };
@@ -65,175 +73,34 @@ internal static class OpenCodeTaskActivitySummaryProjection
         };
     }
 
-    private static bool IsDisplayableActiveActivitySummary(OpenCodeTaskActivitySummary summary)
+    internal static string FormatDuration(TimeSpan duration)
     {
-        return summary.Kind != OpenCodeTaskActivitySummaryKind.FinalSummary
-               && IsDisplayableActivitySummary(summary);
-    }
-
-    private static bool TryCreateFinalSummary(OpenCodeToolMessagePart sourceTool, out OpenCodeTaskActivitySummary summary)
-    {
-        summary = null!;
-        if (sourceTool.Status is not (OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error))
+        var totalMilliseconds = Math.Max(0L, (long)Math.Floor(duration.TotalMilliseconds));
+        if (totalMilliseconds < 1000)
         {
-            return false;
+            return $"{totalMilliseconds.ToString(CultureInfo.InvariantCulture)}ms";
         }
 
-        var toolCallCount = TryReadToolCallCount(sourceTool.Details);
-        var duration = TryReadDuration(sourceTool.Details);
-        if (toolCallCount is not > 0 && duration is null)
+        if (totalMilliseconds < 60_000)
         {
-            return false;
+            var flooredTenths = totalMilliseconds / 100;
+            return $"{(flooredTenths / 10d).ToString("0.0", CultureInfo.InvariantCulture)}s";
         }
 
-        summary = new OpenCodeTaskActivitySummary("task", sourceTool.Status, null, DateTimeOffset.UtcNow)
+        var totalSeconds = totalMilliseconds / 1000;
+        if (totalSeconds < 3600)
         {
-            Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
-            ToolCallCount = toolCallCount,
-            Duration = duration,
-        };
-        return true;
-    }
-
-    private static int? TryReadToolCallCount(IReadOnlyDictionary<string, string> details)
-    {
-        foreach (var detail in details.Values)
-        {
-            if (TryParseJson(detail, out var document))
-            {
-                using (document)
-                {
-                    if (TryReadToolCallCount(document.RootElement) is { } count)
-                    {
-                        return count;
-                    }
-                }
-            }
+            return $"{(totalSeconds / 60).ToString(CultureInfo.InvariantCulture)}m {(totalSeconds % 60).ToString(CultureInfo.InvariantCulture)}s";
         }
 
-        return null;
-    }
-
-    private static int? TryReadToolCallCount(JsonElement element)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
+        var totalMinutes = totalSeconds / 60;
+        if (totalMinutes < 1440)
         {
-            return null;
+            return $"{(totalMinutes / 60).ToString(CultureInfo.InvariantCulture)}h {(totalMinutes % 60).ToString(CultureInfo.InvariantCulture)}m";
         }
 
-        foreach (var propertyName in new[] { "toolCallCount", "toolCalls", "toolcalls", "tool_call_count", "tool_calls", "count" })
-        {
-            if (element.TryGetProperty(propertyName, out var value) && TryReadPositiveInt(value) is { } count)
-            {
-                return count;
-            }
-        }
-
-        foreach (var property in element.EnumerateObject())
-        {
-            if (property.Value.ValueKind == JsonValueKind.Object
-                && TryReadToolCallCount(property.Value) is { } nestedCount)
-            {
-                return nestedCount;
-            }
-        }
-
-        return null;
-    }
-
-    private static TimeSpan? TryReadDuration(IReadOnlyDictionary<string, string> details)
-    {
-        foreach (var key in new[] { "time", "metadata" })
-        {
-            if (details.TryGetValue(key, out var value)
-                && TryParseJson(value, out var document))
-            {
-                using (document)
-                {
-                    if (TryReadDuration(document.RootElement) is { } duration)
-                    {
-                        return duration;
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static TimeSpan? TryReadDuration(JsonElement element)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        foreach (var propertyName in new[] { "durationMs", "durationMS", "elapsedMs", "milliseconds", "ms" })
-        {
-            if (element.TryGetProperty(propertyName, out var value) && TryReadPositiveDouble(value) is { } milliseconds)
-            {
-                return TimeSpan.FromMilliseconds(milliseconds);
-            }
-        }
-
-        if (element.TryGetProperty("duration", out var durationValue))
-        {
-            if (TryReadPositiveDouble(durationValue) is { } durationNumber)
-            {
-                return TimeSpan.FromMilliseconds(durationNumber);
-            }
-
-            if (durationValue.ValueKind == JsonValueKind.String
-                && TimeSpan.TryParse(durationValue.GetString(), CultureInfo.InvariantCulture, out var parsedDuration)
-                && parsedDuration > TimeSpan.Zero)
-            {
-                return parsedDuration;
-            }
-        }
-
-        foreach (var property in element.EnumerateObject())
-        {
-            if (property.Value.ValueKind == JsonValueKind.Object
-                && TryReadDuration(property.Value) is { } nestedDuration)
-            {
-                return nestedDuration;
-            }
-        }
-
-        return null;
-    }
-
-    private static int? TryReadPositiveInt(JsonElement value)
-    {
-        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) && count > 0
-            ? count
-            : null;
-    }
-
-    private static double? TryReadPositiveDouble(JsonElement value)
-    {
-        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && number > 0
-            ? number
-            : null;
-    }
-
-    private static bool TryParseJson(string value, out JsonDocument document)
-    {
-        document = null!;
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        try
-        {
-            document = JsonDocument.Parse(value);
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        var totalHours = totalMinutes / 60;
+        return $"{(totalHours / 24).ToString(CultureInfo.InvariantCulture)}d {(totalHours % 24).ToString(CultureInfo.InvariantCulture)}h";
     }
 
     private static string FormatRetry(OpenCodeTaskActivitySummary summary)
@@ -253,27 +120,7 @@ internal static class OpenCodeTaskActivitySummaryProjection
 
     private static string FormatToolCallCount(int count)
     {
-        return count == 1 ? "1 toolcall" : $"{count.ToString(CultureInfo.InvariantCulture)} toolcalls";
-    }
-
-    private static string FormatDuration(TimeSpan duration)
-    {
-        if (duration.TotalMilliseconds < 1000)
-        {
-            return $"{Math.Max(1, (int)Math.Round(duration.TotalMilliseconds)).ToString(CultureInfo.InvariantCulture)}ms";
-        }
-
-        if (duration.TotalMinutes < 1)
-        {
-            return $"{duration.TotalSeconds.ToString(duration.TotalSeconds >= 10 ? "0" : "0.#", CultureInfo.InvariantCulture)}s";
-        }
-
-        if (duration.TotalHours < 1)
-        {
-            return $"{((int)duration.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m {duration.Seconds.ToString(CultureInfo.InvariantCulture)}s";
-        }
-
-        return $"{((int)duration.TotalHours).ToString(CultureInfo.InvariantCulture)}h {duration.Minutes.ToString(CultureInfo.InvariantCulture)}m";
+        return count == 1 ? "1 tool call" : $"{count.ToString(CultureInfo.InvariantCulture)} tool calls";
     }
 
     private static string FormatActivityToolName(string? toolName)

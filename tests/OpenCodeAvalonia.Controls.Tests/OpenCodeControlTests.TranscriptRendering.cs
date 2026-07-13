@@ -1943,7 +1943,7 @@ Safe paragraph.
             toolWindow.Show();
             await WaitForLayoutAsync(4);
 
-            var toolToggle = FindToolDetailToggle(toolWindow, "Tool");
+            var toolToggle = FindToolDetailToggle(toolWindow, "Bash");
             Assert.NotNull(toolToggle);
             Assert.DoesNotContain(toolToggle!.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
             Assert.All(
@@ -2364,7 +2364,7 @@ Safe paragraph.
             var toolSegments = ReadProperty<IEnumerable<object>>(mixedMessage, "ToolSegments").ToArray();
             var toolSegment = Assert.Single(toolSegments);
             Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
-            Assert.Equal("Completed", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal(" — Completed", ReadProperty<string>(toolSegment, "StatusText"));
             Assert.Equal("git status --short", ReadProperty<string>(toolSegment, "Output"));
             Assert.Contains("git status --short", ReadProperty<string>(toolSegment, "Input"));
             Assert.True(ReadBoolProperty(toolSegment, "HasOutput"));
@@ -2763,7 +2763,7 @@ Safe paragraph.
 
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
             Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
-            Assert.Equal("Running", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal(" — Running", ReadProperty<string>(toolSegment, "StatusText"));
             Assert.False(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
 
             var toolToggle = FindToolDetailToggle(window, "bash");
@@ -2848,7 +2848,7 @@ Safe paragraph.
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
             Assert.Equal("apply_patch", ReadProperty<string>(toolSegment, "ToolName"));
-            Assert.Equal("Tool — apply_patch: Patch - Applying patch - 3 files, +3/-1 — Running", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Patch — Running", ReadProperty<string>(toolSegment, "Header"));
             Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
 
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
@@ -2929,9 +2929,10 @@ Safe paragraph.
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
-            Assert.Equal("Tool — apply_patch: Descriptor title — Half done", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Patch — Running", ReadProperty<string>(toolSegment, "Header"));
             Assert.Equal("Descriptor title", ReadProperty<string>(toolSegment, "Title"));
-            Assert.Equal("Half done", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal(" — Running", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal("Half done", ReadProperty<string>(toolSegment, "ExpandedStatusText"));
             Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
 
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
@@ -2985,7 +2986,7 @@ Safe paragraph.
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
-            Assert.Equal("Tool — apply_patch: Patch - Applying patch - 3 files, +3/-1 — Running", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Patch — Running", ReadProperty<string>(toolSegment, "Header"));
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
             Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
             Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
@@ -3005,11 +3006,16 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            var externalFocus = new Button { Content = "External focus target" };
+            var host = new DockPanel();
+            DockPanel.SetDock(externalFocus, Dock.Bottom);
+            host.Children.Add(externalFocus);
+            host.Children.Add(control);
             var window = new Window
             {
                 Width = 900,
                 Height = 700,
-                Content = control,
+                Content = host,
             };
 
             window.Show();
@@ -3024,6 +3030,8 @@ Safe paragraph.
 
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
+            Assert.True(toolToggle.Focus());
+            await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
 
             var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
@@ -3039,6 +3047,13 @@ Safe paragraph.
             toolToggle = FindToolDetailToggle(window, "bash");
             Assert.NotNull(toolToggle);
             Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+            await WaitUntilAsync(() => toolToggle!.IsFocused, TimeSpan.FromSeconds(2));
+
+            Assert.True(externalFocus.Focus());
+            await WaitUntilAsync(() => externalFocus.IsFocused, TimeSpan.FromSeconds(2));
+            fakeSession.UpdateToolOnlyOutput("A second source-only refresh");
+            await Task.Delay(150);
+            Assert.True(externalFocus.IsFocused);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -3075,8 +3090,21 @@ Safe paragraph.
             var snapshot = await exportControl.ExportSessionSnapshotAsync();
             var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
             Assert.True(detailState.IsExpanded);
+            Assert.Equal(
+                OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-tool-only", "tool-1"),
+                detailState.DetailKey);
             Assert.DoesNotContain("ls ..", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("command", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
+            var legacySnapshot = snapshot with
+            {
+                TranscriptPresentationState = new OpenCodeTranscriptPresentationState(
+                [
+                    detailState with
+                    {
+                        DetailKey = OpenCodeTranscriptProjectionKeys.CreateLegacyToolCallExpansionKey("msg-tool-only", "tool-1"),
+                    },
+                ]),
+            };
 
             exportWindow.Close();
 
@@ -3093,7 +3121,7 @@ Safe paragraph.
             };
 
             importWindow.Show();
-            await importControl.ImportSessionSnapshotAsync(snapshot);
+            await importControl.ImportSessionSnapshotAsync(legacySnapshot);
             await Task.Delay(150);
 
             var importedToggle = FindToolDetailToggle(importWindow, "bash");
@@ -3101,6 +3129,10 @@ Safe paragraph.
             var importedMessage = Assert.Single(ReadViewModelMessages(importControl));
             var importedToolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(importedMessage, "ToolSegments"));
             Assert.True(ReadBoolProperty(importedToolSegment, "IsExpanded"));
+            var promotedSnapshot = await importControl.ExportSessionSnapshotAsync();
+            var promotedState = Assert.Single(promotedSnapshot.TranscriptPresentationState!.DetailExpansionStates);
+            Assert.Equal(detailState.DetailKey, promotedState.DetailKey);
+            Assert.True(promotedState.IsExpanded);
 
             importWindow.Close();
             await exportSession.DisposeAsync();

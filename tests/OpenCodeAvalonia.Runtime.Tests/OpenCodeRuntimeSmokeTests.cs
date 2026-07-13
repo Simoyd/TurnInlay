@@ -86,6 +86,185 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactProvesExactTaskReceiptResumeIsolationAndPagination()
+    {
+        var testName = nameof(CustomSidecarArtifactProvesExactTaskReceiptResumeIsolationAndPagination);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        File.WriteAllText(Path.Combine(workspace, "artifact-task-proof.cs"), "internal sealed class ArtifactTaskProof;");
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarLease? lease = null;
+        IOpenCodeSession? session = null;
+        HttpClient? authenticatedClient = null;
+        TaskParityProviderScript? script = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri, buildSteps: 4);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, testName);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
+                CancellationToken.None);
+            authenticatedClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+
+            var freshParentPrompt = $"OCA_TASK_PARENT_FRESH_{Guid.NewGuid():N}";
+            var freshChildPrompt = $"OCA_TASK_CHILD_FRESH_{Guid.NewGuid():N}";
+            var resumeParentPrompt = $"OCA_TASK_PARENT_RESUME_{Guid.NewGuid():N}";
+            var resumeChildPrompt = $"OCA_TASK_CHILD_RESUME_{Guid.NewGuid():N}";
+            script = provider.ConfigureTaskParityProof(
+                freshParentPrompt,
+                freshChildPrompt,
+                resumeParentPrompt,
+                resumeChildPrompt);
+
+            session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                    SessionTitle = "Artifact task parity proof",
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                },
+                GetRuntimeStorageRoot(environmentRoot));
+            var lifecycleSession = Assert.IsAssignableFrom<IOpenCodeChildTaskLifecycleSession>(session);
+            var activitySession = Assert.IsAssignableFrom<IOpenCodeChildTaskActivitySession>(session);
+
+            await session.SubmitAsync(freshParentPrompt);
+            await script.WaitForFreshChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
+            await WaitUntilAsync(
+                () => lifecycleSession.ChildTaskLifecycles.Any(static lifecycle => lifecycle.IsFreshForegroundInvocation),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+
+            var freshLifecycle = Assert.Single(
+                lifecycleSession.ChildTaskLifecycles,
+                static lifecycle => lifecycle.IsFreshForegroundInvocation);
+            var freshKey = new OpenCodeSessionBoundTaskKey(
+                freshLifecycle.ParentSessionId,
+                freshLifecycle.SourceMessageId,
+                freshLifecycle.ToolCallId);
+            var childSessionId = freshLifecycle.ChildSession.SessionId;
+            Assert.False(string.IsNullOrWhiteSpace(childSessionId));
+            Assert.Equal("general", freshLifecycle.OriginAgent, ignoreCase: true);
+            Assert.False(freshLifecycle.OriginBackground);
+
+            await AppendNoReplyMessagesAsync(authenticatedClient, childSessionId, count: 101);
+            using (var firstPage = await authenticatedClient.GetAsync(
+                $"/session/{Uri.EscapeDataString(childSessionId)}/message?limit=100"))
+            {
+                Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+                Assert.True(firstPage.Headers.TryGetValues("X-Next-Cursor", out var cursors));
+                Assert.Single(cursors);
+            }
+
+            script.ReleaseFreshChildToolFollowUp();
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                TimeSpan.FromSeconds(90),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var summary)
+                    && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+
+            var freshSummary = activitySession.ChildTaskActivitySummaries[freshKey];
+            Assert.Equal(1, freshSummary.ToolCallCount);
+            Assert.NotNull(freshSummary.Duration);
+            Assert.True(freshSummary.Duration >= TimeSpan.Zero);
+
+            script.SetResumeTaskId(childSessionId);
+            await session.SubmitAsync(resumeParentPrompt);
+            await WaitUntilAsync(
+                () => lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
+                    !Equals(
+                        new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                        freshKey)
+                    && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied
+                    && lifecycle.Status == OpenCodeToolStatus.Completed),
+                TimeSpan.FromSeconds(90),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                    && lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
+                        lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+                        && Equals(
+                            new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                            freshKey)),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
+
+            var resumedLifecycle = Assert.Single(
+                lifecycleSession.ChildTaskLifecycles,
+                lifecycle => !Equals(
+                    new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                    freshKey));
+            var resumedKey = new OpenCodeSessionBoundTaskKey(
+                resumedLifecycle.ParentSessionId,
+                resumedLifecycle.SourceMessageId,
+                resumedLifecycle.ToolCallId);
+            Assert.Equal(childSessionId, resumedLifecycle.ChildSession.SessionId);
+            Assert.Equal(OpenCodeTaskBindingAuthority.ExactLiveOrigin, resumedLifecycle.Authority);
+            Assert.Equal(OpenCodeTaskInputClassification.Supplied, resumedLifecycle.InputClassification);
+            Assert.False(activitySession.ChildTaskActivitySummaries.ContainsKey(resumedKey));
+            Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
+        }
+        finally
+        {
+            script?.ReleaseFreshChildToolFollowUp();
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+
+            authenticatedClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
@@ -1732,6 +1911,26 @@ public sealed class OpenCodeRuntimeSmokeTests
         return client;
     }
 
+    private static async Task AppendNoReplyMessagesAsync(HttpClient client, string sessionId, int count)
+    {
+        var path = $"/session/{Uri.EscapeDataString(sessionId)}/message";
+        for (var index = 0; index < count; index++)
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                model = new { providerID = "test", modelID = "test-model" },
+                agent = "general",
+                noReply = true,
+                parts = new[] { new { type = "text", text = $"artifact paginator seed {index}" } },
+            });
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(path, content).ConfigureAwait(false);
+            Assert.True(
+                response.IsSuccessStatusCode,
+                $"Selected sidecar rejected no-reply paginator seed {index}; status was {(int)response.StatusCode} {response.StatusCode}.");
+        }
+    }
+
     private static async Task AssertRejectedWithoutAuthenticationAsync(
         HttpClient client,
         HttpMethod method,
@@ -1839,7 +2038,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         return sentinel + new string('A', byteCount - sentinel.Length);
     }
 
-    private static string BuildOpenAICompatibleConfig(Uri baseUri)
+    private static string BuildOpenAICompatibleConfig(Uri baseUri, int buildSteps = 1)
     {
         var model = new Dictionary<string, object?>
         {
@@ -1883,7 +2082,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 ["build"] = new Dictionary<string, object?>
                 {
                     ["model"] = "test/test-model",
-                    ["steps"] = 1,
+                    ["steps"] = buildSteps,
                 },
             },
         };
@@ -1891,13 +2090,13 @@ public sealed class OpenCodeRuntimeSmokeTests
         return JsonSerializer.Serialize(config);
     }
 
-    private static void WriteOpenAICompatibleConfig(string sidecarEnvironmentRoot, Uri baseUri)
+    private static void WriteOpenAICompatibleConfig(string sidecarEnvironmentRoot, Uri baseUri, int buildSteps = 1)
     {
         var configDirectory = Path.Combine(sidecarEnvironmentRoot, "config");
         Directory.CreateDirectory(configDirectory);
         File.WriteAllText(
             Path.Combine(configDirectory, "opencode.json"),
-            BuildOpenAICompatibleConfig(baseUri),
+            BuildOpenAICompatibleConfig(baseUri, buildSteps),
             Encoding.UTF8);
     }
 
@@ -1996,6 +2195,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         private string? _delayedBodyNeedle;
         private TimeSpan _delayedChatCompletionDuration;
         private string? _reasoningBodyNeedle;
+        private TaskParityProviderScript? _taskParityScript;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -2032,6 +2232,25 @@ public sealed class OpenCodeRuntimeSmokeTests
             {
                 _reasoningBodyNeedle = bodyNeedle;
             }
+        }
+
+        public TaskParityProviderScript ConfigureTaskParityProof(
+            string freshParentPrompt,
+            string freshChildPrompt,
+            string resumeParentPrompt,
+            string resumeChildPrompt)
+        {
+            var script = new TaskParityProviderScript(
+                freshParentPrompt,
+                freshChildPrompt,
+                resumeParentPrompt,
+                resumeChildPrompt);
+            lock (_sync)
+            {
+                _taskParityScript = script;
+            }
+
+            return script;
         }
 
         public static Task<OpenAICompatibleCaptureServer> StartAsync()
@@ -2129,6 +2348,32 @@ public sealed class OpenCodeRuntimeSmokeTests
                 if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
+                    var taskParityResponse = ResolveTaskParityResponse(body);
+                    if (taskParityResponse is not null)
+                    {
+                        if (taskParityResponse.WaitForRelease is not null)
+                        {
+                            await taskParityResponse.WaitForRelease.WaitAsync(_cts.Token).ConfigureAwait(false);
+                        }
+
+                        if (taskParityResponse.ToolName is not null
+                            && taskParityResponse.CallId is not null
+                            && taskParityResponse.Arguments is not null)
+                        {
+                            await WriteSseToolCallAsync(
+                                context.Response,
+                                taskParityResponse.CallId,
+                                taskParityResponse.ToolName,
+                                taskParityResponse.Arguments).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await WriteSseChatCompletionAsync(context.Response, emitReasoning: false).ConfigureAwait(false);
+                        }
+
+                        return;
+                    }
+
                     var delay = GetChatCompletionDelay(body);
                     if (delay > TimeSpan.Zero)
                     {
@@ -2153,6 +2398,17 @@ public sealed class OpenCodeRuntimeSmokeTests
                 {
                 }
             }
+        }
+
+        private TaskParityProviderResponse? ResolveTaskParityResponse(string body)
+        {
+            TaskParityProviderScript? script;
+            lock (_sync)
+            {
+                script = _taskParityScript;
+            }
+
+            return script?.Resolve(body);
         }
 
         private TimeSpan GetChatCompletionDelay(string body)
@@ -2213,6 +2469,75 @@ public sealed class OpenCodeRuntimeSmokeTests
             response.Close();
         }
 
+        private static async Task WriteSseToolCallAsync(
+            HttpListenerResponse response,
+            string callId,
+            string toolName,
+            IReadOnlyDictionary<string, object?> arguments)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var roleChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tool",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { role = "assistant" }, finish_reason = (string?)null } },
+            });
+            var toolChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tool",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[]
+                {
+                    new
+                    {
+                        index = 0,
+                        delta = (object)new
+                        {
+                            tool_calls = new[]
+                            {
+                                new
+                                {
+                                    index = 0,
+                                    id = callId,
+                                    type = "function",
+                                    function = new { name = toolName, arguments = JsonSerializer.Serialize(arguments) },
+                                },
+                            },
+                        },
+                        finish_reason = (string?)null,
+                    },
+                },
+            });
+            var finishChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tool",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { }, finish_reason = "tool_calls" } },
+                usage = new { prompt_tokens = 1, completion_tokens = 1, total_tokens = 2 },
+            });
+            var chunks = new[]
+            {
+                $"data: {roleChunk}",
+                $"data: {toolChunk}",
+                $"data: {finishChunk}",
+                "data: [DONE]",
+                string.Empty,
+            };
+            var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
+            response.StatusCode = 200;
+            response.ContentType = "text/event-stream";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+            response.Close();
+        }
+
         private static int GetFreeTcpPort()
         {
             var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
@@ -2222,4 +2547,132 @@ public sealed class OpenCodeRuntimeSmokeTests
             return port;
         }
     }
+
+    private sealed class TaskParityProviderScript(
+        string freshParentPrompt,
+        string freshChildPrompt,
+        string resumeParentPrompt,
+        string resumeChildPrompt)
+    {
+        private readonly object _sync = new();
+        private readonly TaskCompletionSource _freshChildToolFollowUpEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFreshChildToolFollowUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _freshParentRequests;
+        private int _freshChildRequests;
+        private int _resumeParentRequests;
+        private int _resumeChildRequests;
+        private string? _resumeTaskId;
+
+        public async Task WaitForFreshChildToolFollowUpAsync(TimeSpan timeout)
+        {
+            await _freshChildToolFollowUpEntered.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+
+        public void ReleaseFreshChildToolFollowUp()
+        {
+            _releaseFreshChildToolFollowUp.TrySetResult();
+        }
+
+        public void SetResumeTaskId(string taskId)
+        {
+            lock (_sync)
+            {
+                _resumeTaskId = taskId;
+            }
+        }
+
+        public TaskParityProviderResponse? Resolve(string body)
+        {
+            lock (_sync)
+            {
+                if (body.Contains(resumeParentPrompt, StringComparison.Ordinal))
+                {
+                    _resumeParentRequests++;
+                    if (_resumeParentRequests == 1)
+                    {
+                        if (string.IsNullOrWhiteSpace(_resumeTaskId))
+                        {
+                            throw new InvalidOperationException("Resume task id was not configured before the provider request.");
+                        }
+
+                        return ToolCall(
+                            "call_oca_task_resume",
+                            "task",
+                            new Dictionary<string, object?>
+                            {
+                                ["description"] = "Resume artifact proof",
+                                ["prompt"] = resumeChildPrompt,
+                                ["subagent_type"] = "general",
+                                ["task_id"] = _resumeTaskId,
+                            });
+                    }
+
+                    return Text();
+                }
+
+                if (body.Contains(freshParentPrompt, StringComparison.Ordinal))
+                {
+                    _freshParentRequests++;
+                    return _freshParentRequests == 1
+                        ? ToolCall(
+                            "call_oca_task_fresh",
+                            "task",
+                            new Dictionary<string, object?>
+                            {
+                                ["description"] = "Inspect artifact proof",
+                                ["prompt"] = freshChildPrompt,
+                                ["subagent_type"] = "general",
+                            })
+                        : Text();
+                }
+
+                if (body.Contains(resumeChildPrompt, StringComparison.Ordinal))
+                {
+                    _resumeChildRequests++;
+                    return Text();
+                }
+
+                if (body.Contains(freshChildPrompt, StringComparison.Ordinal))
+                {
+                    _freshChildRequests++;
+                    if (_freshChildRequests == 1)
+                    {
+                        return ToolCall(
+                            "call_oca_glob_fresh",
+                            "glob",
+                            new Dictionary<string, object?> { ["pattern"] = "*.cs" });
+                    }
+
+                    if (_freshChildRequests == 2)
+                    {
+                        _freshChildToolFollowUpEntered.TrySetResult();
+                        return Text(_releaseFreshChildToolFollowUp.Task);
+                    }
+
+                    return Text();
+                }
+
+                return null;
+            }
+        }
+
+        private static TaskParityProviderResponse ToolCall(
+            string callId,
+            string toolName,
+            IReadOnlyDictionary<string, object?> arguments)
+        {
+            return new TaskParityProviderResponse(callId, toolName, arguments, WaitForRelease: null);
+        }
+
+        private static TaskParityProviderResponse Text(Task? waitForRelease = null)
+        {
+            return new TaskParityProviderResponse(CallId: null, ToolName: null, Arguments: null, waitForRelease);
+        }
+    }
+
+    private sealed record TaskParityProviderResponse(
+        string? CallId,
+        string? ToolName,
+        IReadOnlyDictionary<string, object?>? Arguments,
+        Task? WaitForRelease);
 }

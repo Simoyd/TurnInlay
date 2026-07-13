@@ -295,8 +295,10 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("v1:compaction-summary|message:msg", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey("msg"));
         Assert.Equal("v1:generated-context|message:msg|part:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg", 2));
         Assert.Equal("v1:reasoning|message:msg|part:3", OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg", 3));
-        Assert.Equal("v1:tool|message:msg|call:call-1", OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg", "call-1"));
-        Assert.Equal("v1:tool|message:unknown|ordinal:4|hash:abcdef", OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
+        Assert.Equal("v2:tool|m:bXNn|c:Y2FsbC0x", OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg", "call-1"));
+        Assert.Equal("v2:tool|m:dW5rbm93bg|o:4|n:YWJjZGVm", OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
+        Assert.Equal("v1:tool|message:msg|call:call-1", OpenCodeTranscriptProjectionKeys.CreateLegacyToolCallExpansionKey("msg", "call-1"));
+        Assert.Equal("v1:tool|message:unknown|ordinal:4|hash:abcdef", OpenCodeTranscriptProjectionKeys.CreateLegacyToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
         Assert.Equal("msg:working", OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey("msg"));
         Assert.Equal("msg:compaction-summary", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey("msg"));
         Assert.Equal("msg:generated-context:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey("msg", 2));
@@ -313,7 +315,14 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("copy-tool-input", OpenCodeTranscriptProjectionKeys.CopyToolInputAction);
         Assert.Equal("copy-tool-output", OpenCodeTranscriptProjectionKeys.CopyToolOutputAction);
         Assert.Equal("copy-tool-error", OpenCodeTranscriptProjectionKeys.CopyToolErrorAction);
-        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:tool|message:msg|call:call-1"));
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|c:Y2FsbC0x"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:|c:Y2FsbC0x"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|c:Y2FsbC0x="));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:-1|n:YmFzaA"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:01|n:YmFzaA"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:1|n:"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:tool|message:msg|call:call-1"));
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsLegacyToolExpansionKey("v1:tool|message:msg|call:call-1"));
         Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:working|message:msg"));
         Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:generated-context|message:msg|part:2"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:compaction-summary|message:msg"));
@@ -582,7 +591,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", "Investigate", "agent", new OpenCodeModelSelection("provider", "model"), "msg-task", "tool-1");
-            var runningLifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var runningLifecycle = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var session = FakeSession.CreateReady("parent-1");
             var control = new OpenCodeControl { Session = session };
             var started = new List<OpenCodeSessionBoundTask>();
@@ -624,12 +633,84 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task VerifiedCompletedReceiptFinishesPreviouslyStartedTaskWithoutNavigation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
+            var running = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            var finished = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            control.TaskFinished += (_, args) => finished.Add(args.Task);
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Work", "input", null, null)];
+            session.ChildTaskLifecycles = [running];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Work", "input", "done", null)];
+            session.ChildTaskLifecycles =
+            [
+                running with
+                {
+                    Status = OpenCodeToolStatus.Completed,
+                    Authority = OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt,
+                    VerifiedDescription = "frozen work",
+                },
+            ];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Single(started);
+            var completed = Assert.Single(finished);
+            Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, completed.Authority);
+            Assert.False(completed.CanNavigate);
+            Assert.Equal("frozen work", completed.VerifiedDescription);
+            Assert.Equal(completed, Assert.Single(control.SessionBoundTasks));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DuplicateParentTaskToolIdentityFailsClosed()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
+            var lifecycle = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var message = CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "First", "input", null, null);
+            var tool = Assert.IsType<OpenCodeToolMessagePart>(Assert.Single(message.Parts));
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            var started = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            session.Messages =
+            [
+                message with
+                {
+                    Parts = new OpenCodeMessagePart[] { tool, tool with { Title = "Conflicting duplicate" } },
+                },
+            ];
+            session.ChildTaskLifecycles = [lifecycle];
+
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Empty(started);
+            Assert.Empty(control.SessionBoundTasks);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SessionBoundTaskDuplicateStartsUpdateSnapshotWithoutRepromotingEvent()
     {
         await _session.Dispatch(async () =>
         {
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
-            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var lifecycle = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var session = FakeSession.CreateReady("parent-1");
             var control = new OpenCodeControl { Session = session };
             var started = new List<OpenCodeSessionBoundTask>();
@@ -658,7 +739,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
-            var lifecycle = new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var lifecycle = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
             var session = FakeSession.CreateReady("parent-1");
             var control = new OpenCodeControl { Session = session };
             var started = new List<OpenCodeSessionBoundTask>();
@@ -713,8 +794,8 @@ public sealed partial class OpenCodeControlTests
             ];
             session.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(childLaterInTranscript, "parent-1", "msg-a", "tool-a", OpenCodeToolStatus.Running, timestamp),
-                new OpenCodeChildTaskLifecycle(childFirstInTranscript, "parent-1", "msg-z", "tool-z", OpenCodeToolStatus.Running, timestamp),
+                CreateExactTaskLifecycle(childLaterInTranscript, "parent-1", "msg-a", "tool-a", OpenCodeToolStatus.Running, timestamp),
+                CreateExactTaskLifecycle(childFirstInTranscript, "parent-1", "msg-z", "tool-z", OpenCodeToolStatus.Running, timestamp),
             ];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(50);
@@ -758,7 +839,7 @@ public sealed partial class OpenCodeControlTests
             toolCallId);
         return (
             child,
-            new OpenCodeChildTaskLifecycle(child, parentSessionId, messageId, toolCallId, status, DateTimeOffset.UtcNow.AddTicks(index)),
+            CreateExactTaskLifecycle(child, parentSessionId, messageId, toolCallId, status, DateTimeOffset.UtcNow.AddTicks(index)),
             CreateTaskMessage(messageId, toolCallId, status, title ?? $"Child {index}", $"input-{index}", output, error));
     }
 
@@ -774,8 +855,8 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Ambiguous", "input", null, null)];
             session.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(childA, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
-                new OpenCodeChildTaskLifecycle(childB, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
+                CreateExactTaskLifecycle(childA, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
+                CreateExactTaskLifecycle(childB, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
             ];
             session.Capabilities = session.Capabilities with
             {
@@ -809,8 +890,8 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Duplicate", "input", null, null)];
             session.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
-                new OpenCodeChildTaskLifecycle(child with { Title = "Child updated" }, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
+                CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp),
+                CreateExactTaskLifecycle(child with { Title = "Child updated" }, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, timestamp.AddTicks(1)),
             ];
             session.Capabilities = session.Capabilities with
             {
@@ -1008,7 +1089,7 @@ public sealed partial class OpenCodeControlTests
             var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "other-message", "tool-task");
             var session = FakeSession.CreateReady("parent-1");
             session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Running, "Child", "input", null, null)];
-            session.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            session.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-task", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             session.Capabilities = session.Capabilities with
             {
                 SupportsChildSessions = true,

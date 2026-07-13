@@ -518,14 +518,30 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles =>
             _includeAmbiguousAcceptedChild
                 ? [
-                    new OpenCodeChildTaskLifecycle(_acceptedChild, SessionId, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(1)),
-                    new OpenCodeChildTaskLifecycle(_ambiguousAcceptedChild, SessionId, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(2)),
-                    new OpenCodeChildTaskLifecycle(_statusMismatchChild, SessionId, "raw-message-status-secret", "raw-call-status-secret", OpenCodeToolStatus.Completed, Now.AddSeconds(3)),
+                    CreateExactLifecycle(_acceptedChild, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(1)),
+                    CreateExactLifecycle(_ambiguousAcceptedChild, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(2)),
+                    CreateExactLifecycle(_statusMismatchChild, "raw-message-status-secret", "raw-call-status-secret", OpenCodeToolStatus.Completed, Now.AddSeconds(3)),
                 ]
                 : [
-                    new OpenCodeChildTaskLifecycle(_acceptedChild, SessionId, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(1)),
-                    new OpenCodeChildTaskLifecycle(_statusMismatchChild, SessionId, "raw-message-status-secret", "raw-call-status-secret", OpenCodeToolStatus.Completed, Now.AddSeconds(2)),
+                    CreateExactLifecycle(_acceptedChild, "raw-message-task-truth-secret", "raw-call-task-truth-secret", OpenCodeToolStatus.Running, Now.AddSeconds(1)),
+                    CreateExactLifecycle(_statusMismatchChild, "raw-message-status-secret", "raw-call-status-secret", OpenCodeToolStatus.Completed, Now.AddSeconds(2)),
                 ];
+
+        private OpenCodeChildTaskLifecycle CreateExactLifecycle(
+            OpenCodeSessionReference child,
+            string sourceMessageId,
+            string toolCallId,
+            OpenCodeToolStatus status,
+            DateTimeOffset timestamp)
+        {
+            return new OpenCodeChildTaskLifecycle(child, SessionId, sourceMessageId, toolCallId, status, timestamp)
+            {
+                Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+                OriginAgent = "general",
+                OriginBackground = false,
+                InputClassification = OpenCodeTaskInputClassification.Fresh,
+            };
+        }
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
         {

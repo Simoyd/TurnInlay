@@ -900,8 +900,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetSessionInfo("ses-cross", otherWorkspace);
         server.SetSessionInfo("child-live", workspace);
         server.SetMessages("ses-parent", [server.CreateTaskMessage("msg-task-parent", "call-task-parent", "child-live", "ses-parent")]);
+        server.SetExactTaskChildSession("ses-parent", "msg-task-parent", "call-task-parent", "child-live", workspace);
         server.SetMessages("ses-unbound", [server.CreateAssistantMessage("msg-unbound", "UNBOUND")]);
         server.SetMessages("ses-cross", [server.CreateTaskMessage("msg-task-cross", "call-task-cross", "child-live", "ses-cross")]);
+        server.SetExactTaskChildSession("ses-cross", "msg-task-cross", "call-task-cross", "child-live", otherWorkspace);
         await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -955,7 +957,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
 
         await WaitUntilAsync(
-            () => parent.ChildTaskActivitySummaries.TryGetValue("child-live", out var summary)
+            () => parent.ChildTaskActivitySummaries.TryGetValue(
+                    new OpenCodeSessionBoundTaskKey("ses-parent", "msg-task-parent", "call-task-parent"),
+                    out var summary)
                 && summary.ToolName == "bash"
                 && summary.Status == OpenCodeToolStatus.Running
                 && summary.Title == "Inventory workspace"
@@ -990,8 +994,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetSessionInfo("ses-cross", otherWorkspace);
         server.SetSessionInfo(childSessionId, workspace);
         server.SetMessages("ses-parent", [server.CreateTaskMessage("msg-task-parent-operator", "call-task-parent-operator", childSessionId, "ses-parent")]);
+        server.SetExactTaskChildSession("ses-parent", "msg-task-parent-operator", "call-task-parent-operator", childSessionId, workspace);
         server.SetMessages("ses-unbound", [server.CreateAssistantMessage("msg-unbound-operator", "UNBOUND")]);
         server.SetMessages("ses-cross", [server.CreateTaskMessage("msg-task-cross-operator", "call-task-cross-operator", childSessionId, "ses-cross")]);
+        server.SetExactTaskChildSession("ses-cross", "msg-task-cross-operator", "call-task-cross-operator", childSessionId, otherWorkspace);
         await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1101,6 +1107,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(parent.ChildTaskLifecycles);
 
         server.SetMessages(parentSessionId, [server.CreateTaskMessage("msg-task-refresh-operator", "call-task-refresh-operator", childSessionId, parentSessionId)]);
+        server.SetExactTaskChildSession(parentSessionId, "msg-task-refresh-operator", "call-task-refresh-operator", childSessionId, workspace);
         var parentRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(parent);
         if (permissionEvent)
         {
@@ -1149,6 +1156,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             server.SetSessionInfo(parentSessionId, workspace);
             server.SetSessionInfo(childSessionId, workspace);
             server.SetMessages(parentSessionId, [server.CreateTaskMessage("msg-task-stale-approval-safe", "call-task-stale-approval-safe", childSessionId, parentSessionId)]);
+            server.SetExactTaskChildSession(parentSessionId, "msg-task-stale-approval-safe", "call-task-stale-approval-safe", childSessionId, workspace);
             server.SetPermissions(childSessionId, [server.CreateApproval(childSessionId, "perm-child-stale-seed", "edit")]);
 
             await using var parent = CreateSession(
@@ -3412,6 +3420,38 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             };
         }
 
+        public void SetExactTaskChildSession(
+            string parentSessionId,
+            string sourceMessageId,
+            string toolCallId,
+            string childSessionId,
+            string directory)
+        {
+            SetChildSessions(parentSessionId,
+            new object[]
+            {
+                new
+                {
+                    id = childSessionId,
+                    parentID = parentSessionId,
+                    title = "Task child",
+                    directory,
+                    metadata = new
+                    {
+                        taskOrigin = new
+                        {
+                            parentSessionId,
+                            sourceMessageId,
+                            toolCallId,
+                            childSessionId,
+                            agent = "general",
+                            background = false,
+                        },
+                    },
+                },
+            });
+        }
+
         public object CreateTaskMessage(
             string id,
             string callId,
@@ -3447,6 +3487,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                         {
                             status,
                             title = "Task",
+                            input = new
+                            {
+                                description = "Task",
+                                subagent_type = "general",
+                            },
                             output = status == "completed" ? "done" : null,
                             metadata = new
                             {

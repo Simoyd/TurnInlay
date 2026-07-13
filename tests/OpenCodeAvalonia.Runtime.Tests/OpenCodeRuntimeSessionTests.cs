@@ -536,6 +536,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(() => server.EventRequestPaths.Any(path => path == "/event"), TimeSpan.FromSeconds(3));
 
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task", "call-task-live", "child-live", session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task", "call-task-live", "child-live", session.SessionId));
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
         await WaitUntilAsync(() => session.ChildTaskLifecycles.Count == 1, TimeSpan.FromSeconds(3));
 
@@ -576,12 +577,28 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
 
-        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey("child-live"), TimeSpan.FromSeconds(3));
-        var summary = session.ChildTaskActivitySummaries["child-live"];
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries.ContainsKey(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")), TimeSpan.FromSeconds(3));
+        var summary = session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")];
         Assert.Equal(OpenCodeTaskActivitySummaryKind.ToolCallCount, summary.Kind);
         Assert.Equal(1, summary.ToolCallCount);
         Assert.Equal(OpenCodeToolStatus.Running, summary.Status);
         Assert.Null(summary.Title);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "unknown-child-after-summary",
+            part = new
+            {
+                id = "unknown-part-after-summary",
+                messageID = "unknown-message-after-summary",
+                type = "tool",
+                callID = "unknown-call-after-summary",
+                tool = "bash",
+                state = new { status = "running", title = "Must not clear another task" },
+            },
+        });
+        await Task.Delay(100);
+        Assert.Equal(summary, session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")]);
 
         server.PushEvent("message.updated", new
         {
@@ -621,9 +638,9 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var aggregateCount)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var aggregateCount)
                 && aggregateCount.Kind == OpenCodeTaskActivitySummaryKind.ToolCallCount
-                && aggregateCount.ToolCallCount == 2,
+                && aggregateCount.ToolCallCount == 3,
             TimeSpan.FromSeconds(3));
 
         var longCommand = "first line\n" + new string('x', 220) + "\tlast\u0001";
@@ -645,8 +662,8 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
 
-        await WaitUntilAsync(() => session.ChildTaskActivitySummaries["child-live"].ToolName == "bash helper", TimeSpan.FromSeconds(3));
-        summary = session.ChildTaskActivitySummaries["child-live"];
+        await WaitUntilAsync(() => session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")].ToolName == "bash helper", TimeSpan.FromSeconds(3));
+        summary = session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")];
         Assert.Equal("bash helper", summary.ToolName);
         Assert.NotNull(summary.Title);
         Assert.DoesNotContain('\n', summary.Title!);
@@ -673,7 +690,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var completed)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var completed)
                 && completed.Status == OpenCodeToolStatus.Completed
                 && completed.Title == "Finished should persist",
             TimeSpan.FromSeconds(3));
@@ -687,7 +704,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await Task.Delay(100);
-        Assert.True(session.ChildTaskActivitySummaries.TryGetValue("child-live", out summary));
+        Assert.True(session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out summary));
         Assert.Equal(OpenCodeToolStatus.Completed, summary.Status);
         Assert.Equal("Finished should persist", summary.Title);
 
@@ -702,7 +719,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var retry)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var retry)
                 && retry.Kind == OpenCodeTaskActivitySummaryKind.Retry
                 && retry.RetryAttempt == 2
                 && retry.Title == "warming provider",
@@ -717,7 +734,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var retained)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var retained)
                 && retained.Status == OpenCodeToolStatus.Completed
                 && retained.Title == "Finished should persist",
             TimeSpan.FromSeconds(3));
@@ -740,7 +757,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var active)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var active)
                 && active.Kind == OpenCodeTaskActivitySummaryKind.Tool
                 && active.Status == OpenCodeToolStatus.Running
                 && active.Title == "Back to active",
@@ -810,7 +827,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue("child-live", out var aggregateTitled)
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var aggregateTitled)
                 && aggregateTitled.Kind == OpenCodeTaskActivitySummaryKind.Tool
                 && aggregateTitled.Status == OpenCodeToolStatus.Completed
                 && aggregateTitled.ToolName == "edit"
@@ -835,7 +852,7 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await Task.Delay(150);
-        Assert.True(session.ChildTaskActivitySummaries.TryGetValue("child-live", out summary));
+        Assert.True(session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out summary));
         Assert.Equal(OpenCodeTaskActivitySummaryKind.Tool, summary.Kind);
         Assert.Equal(OpenCodeToolStatus.Completed, summary.Status);
         Assert.Equal("edit", summary.ToolName);
@@ -863,6 +880,182 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         await WaitUntilAsync(() => session.ChildTaskActivitySummaries.Count == 0, TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task CompletedFreshExactTaskFreezesReceiptAndResumedReuseCannotInheritSummary()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string childSessionId = "child-receipt";
+        var firstKey = new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task-first", "call-task-first");
+        server.SetMessages(childSessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "child-user",
+                    role = "user",
+                    sessionID = childSessionId,
+                    time = new { created = 1_000L },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "child-user-text",
+                        type = "text",
+                        messageID = "child-user",
+                        sessionID = childSessionId,
+                    },
+                },
+            },
+            new
+            {
+                info = new
+                {
+                    id = "child-assistant",
+                    role = "assistant",
+                    sessionID = childSessionId,
+                    time = new { created = 2_000L, completed = 4_000L },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "child-tool-glob",
+                        type = "tool",
+                        tool = "glob",
+                        messageID = "child-assistant",
+                        sessionID = childSessionId,
+                    },
+                },
+            },
+        ]);
+        server.SetMessages(
+            session.SessionId,
+            [server.CreateTaskMessage("msg-task-first", "call-task-first", childSessionId, session.SessionId, status: "completed")]);
+        server.SetExactTaskChildSessions(("msg-task-first", "call-task-first", childSessionId, session.SessionId));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        var exactLifecycle = Assert.Single(session.ChildTaskLifecycles, lifecycle =>
+            lifecycle.SourceMessageId == firstKey.SourceMessageId && lifecycle.ToolCallId == firstKey.ToolCallId);
+        Assert.Equal(OpenCodeTaskBindingAuthority.ExactLiveOrigin, exactLifecycle.Authority);
+        Assert.Equal(OpenCodeTaskInputClassification.Fresh, exactLifecycle.InputClassification);
+        Assert.Equal(OpenCodeToolStatus.Completed, exactLifecycle.Status);
+        Assert.Equal("general", exactLifecycle.OriginAgent);
+        Assert.False(exactLifecycle.OriginBackground);
+        var exactChild = Assert.Single(session.Capabilities.ChildSessions, child => child.SessionId == childSessionId);
+        Assert.Equal(firstKey.ParentSessionId, exactChild.TaskOrigin?.ParentSessionId);
+        Assert.Equal(firstKey.SourceMessageId, exactChild.TaskOrigin?.SourceMessageId);
+        Assert.Equal(firstKey.ToolCallId, exactChild.TaskOrigin?.ToolCallId);
+        Assert.Equal("general", exactChild.TaskOrigin?.Agent);
+        Assert.False(exactChild.TaskOrigin?.Background);
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{childSessionId}/message") > 0,
+            TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue(firstKey, out var summary)
+                && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+            TimeSpan.FromSeconds(3));
+
+        var frozen = session.ChildTaskActivitySummaries[firstKey];
+        Assert.Equal(1, frozen.ToolCallCount);
+        Assert.Equal(TimeSpan.FromSeconds(3), frozen.Duration);
+        Assert.Null(session.LastError);
+        var childMessageRequests = server.CountRequests($"/session/{childSessionId}/message");
+        Assert.Equal(1, childMessageRequests);
+
+        var resumedMessage = new
+        {
+            info = new
+            {
+                id = "msg-task-resumed",
+                role = "assistant",
+                agent = "assistant",
+                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                model = new { providerID = "opencode", modelID = "gpt-5-nano" },
+            },
+            parts = new object[]
+            {
+                new
+                {
+                    type = "tool",
+                    callID = "call-task-resumed",
+                    tool = "task",
+                    state = new
+                    {
+                        status = "completed",
+                        title = "Resumed task",
+                        input = new
+                        {
+                            description = "resume existing child",
+                            subagent_type = "general",
+                            task_id = childSessionId,
+                        },
+                        output = "done",
+                        metadata = new
+                        {
+                            sessionID = childSessionId,
+                            parentSessionID = session.SessionId,
+                            foreground = true,
+                        },
+                    },
+                },
+            },
+        };
+        var resumedKey = new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task-resumed", "call-task-resumed");
+        server.SetMessages(
+            childSessionId,
+            [
+                new
+                {
+                    info = new
+                    {
+                        id = "child-mutated",
+                        role = "assistant",
+                        sessionID = childSessionId,
+                        time = new { created = 5_000L, completed = 6_000L },
+                    },
+                    parts = new object[]
+                    {
+                        new { id = "mutated-one", type = "tool", tool = "bash", messageID = "child-mutated", sessionID = childSessionId },
+                        new { id = "mutated-two", type = "tool", tool = "read", messageID = "child-mutated", sessionID = childSessionId },
+                    },
+                },
+            ]);
+        server.SetMessages(
+            session.SessionId,
+            [
+                server.CreateTaskMessage("msg-task-first", "call-task-first", childSessionId, session.SessionId, status: "completed"),
+                resumedMessage,
+            ]);
+        server.SetExactTaskChildSessions(("msg-task-resumed", "call-task-resumed", childSessionId, session.SessionId));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        await Task.Delay(150);
+
+        Assert.Equal(childMessageRequests, server.CountRequests($"/session/{childSessionId}/message"));
+        Assert.Equal(frozen, session.ChildTaskActivitySummaries[firstKey]);
+        Assert.False(session.ChildTaskActivitySummaries.ContainsKey(resumedKey));
+        Assert.Contains(session.ChildTaskLifecycles, lifecycle =>
+            lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+            && lifecycle.SourceMessageId == firstKey.SourceMessageId
+            && lifecycle.ToolCallId == firstKey.ToolCallId);
+        Assert.Contains(session.ChildTaskLifecycles, lifecycle =>
+            lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+            && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied
+            && lifecycle.SourceMessageId == resumedKey.SourceMessageId
+            && lifecycle.ToolCallId == resumedKey.ToolCallId);
+
+        server.SetMessages(session.SessionId, [resumedMessage]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.False(session.ChildTaskActivitySummaries.ContainsKey(firstKey));
+        Assert.DoesNotContain(session.ChildTaskLifecycles, lifecycle =>
+            lifecycle.SourceMessageId == firstKey.SourceMessageId
+            && lifecycle.ToolCallId == firstKey.ToolCallId);
     }
 
     [Fact]
@@ -1156,6 +1349,7 @@ public sealed class OpenCodeRuntimeSessionTests
                         sourceMessageId = "msg-task",
                         toolCallId = "call-task-live",
                         childSessionId = "child-live",
+                        agent = "general",
                     },
                 },
             },
@@ -1666,6 +1860,7 @@ public sealed class OpenCodeRuntimeSessionTests
                         sourceMessageId = "msg-task",
                         toolCallId = "call-task-live",
                         childSessionId = "child-one",
+                        agent = "general",
                     },
                 },
             },
@@ -1682,6 +1877,7 @@ public sealed class OpenCodeRuntimeSessionTests
                         sourceMessageId = "msg-task",
                         toolCallId = "call-task-live",
                         childSessionId = "child-two",
+                        agent = "general",
                     },
                 },
             },
@@ -2172,6 +2368,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-approval";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-approval", "call-child-approval", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-approval", "call-child-approval", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId, [server.CreateApproval("perm-child", "edit", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
@@ -2198,6 +2395,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-multiple-approvals";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-multiple-approvals", "call-child-multiple-approvals", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-multiple-approvals", "call-child-multiple-approvals", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId,
         [
             server.CreateApproval("perm-child-first", "edit", "call-child-first", "msg-child-first", sessionId: childSessionId),
@@ -2238,6 +2436,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-mismatched-permission-origin";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-parent-task-origin", "call-parent-task-origin", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-parent-task-origin", "call-parent-task-origin", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-mismatched-origin", "edit", "call-child-internal-origin", "msg-child-internal-origin", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
@@ -2264,6 +2463,9 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateTaskMessage("msg-task-duplicate-active-a", "call-child-duplicate-active-a", childSessionId, session.SessionId),
             server.CreateTaskMessage("msg-task-duplicate-active-b", "call-child-duplicate-active-b", childSessionId, session.SessionId),
         ]);
+        server.SetExactTaskChildSessions(
+            ("msg-task-duplicate-active-a", "call-child-duplicate-active-a", childSessionId, session.SessionId),
+            ("msg-task-duplicate-active-b", "call-child-duplicate-active-b", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-duplicate-active", "edit", "call-child-duplicate-active", "msg-child-duplicate-active", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
@@ -2276,9 +2478,9 @@ public sealed class OpenCodeRuntimeSessionTests
         var projection = session.ExportPermissionDebugProjection("perm-child-duplicate-active", childSessionId);
         Assert.True(projection.PermissionRouteContainedTarget);
         Assert.False(projection.RoutedSelectedContainedTarget);
-        Assert.Equal(2, projection.TargetSafeTask.SafeCandidateCount);
+        Assert.Equal(0, projection.TargetSafeTask.SafeCandidateCount);
         Assert.Equal(0, projection.TargetSafeTask.SelectedSafeTaskCount);
-        Assert.Contains(projection.TargetSafeTask.RejectionReasonCounts, count => count.Id == "duplicate-child-session" && count.Count == 1);
+        Assert.Contains(projection.TargetSafeTask.RejectionReasonCounts, count => count.Id == "ambiguous-task-origin" && count.Count == 2);
     }
 
     [Fact]
@@ -2288,6 +2490,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-routed-separate";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-routed-separate", "call-child-routed-separate", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-routed-separate", "call-child-routed-separate", childSessionId, session.SessionId));
         server.SetPermissions(session.SessionId, [server.CreateApproval("perm-parent-direct", "edit", sessionId: session.SessionId)]);
         server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child-routed-separate", childSessionId, "call-child-question", "msg-child-question")]);
 
@@ -2329,6 +2532,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-question";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-question", "call-child-question", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-question", "call-child-question", childSessionId, session.SessionId));
         server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child", childSessionId, "call-child-internal-question", "msg-child-internal-question")]);
 
         await InvokeRefreshAllAsync(
@@ -2365,6 +2569,7 @@ public sealed class OpenCodeRuntimeSessionTests
                              restoreLatestAutosaveOnStart: false))
             {
                 server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-seed-safe", "call-task-seed-safe", childSessionId, session.SessionId)]);
+                server.SetExactTaskChildSessions(("msg-task-seed-safe", "call-task-seed-safe", childSessionId, session.SessionId));
                 server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-seed-safe", "edit", "call-child-seed-safe", "msg-child-seed-safe", sessionId: childSessionId)]);
 
                 await InvokeRefreshAllAsync(
@@ -2382,6 +2587,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
             var replyCountBeforeRestart = server.PermissionReplyCount;
             server.SetMessages(server.SessionId, [server.CreateTaskMessage("msg-task-reuse-safe", "call-task-reuse-safe", childSessionId, server.SessionId)]);
+            server.SetExactTaskChildSessions(("msg-task-reuse-safe", "call-task-reuse-safe", childSessionId, server.SessionId));
             server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-reuse-safe", "edit", "call-child-reuse-safe", "msg-child-reuse-safe", sessionId: childSessionId)]);
 
             await using (var restarted = await server.CreateSessionAsync(
@@ -2433,6 +2639,7 @@ public sealed class OpenCodeRuntimeSessionTests
                              restoreLatestAutosaveOnStart: false))
             {
                 server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-seed", "call-task-seed", childSessionId, session.SessionId)]);
+                server.SetExactTaskChildSessions(("msg-task-seed", "call-task-seed", childSessionId, session.SessionId));
                 server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-seed", "edit", "call-child-seed", "msg-child-seed", sessionId: childSessionId)]);
 
                 await InvokeRefreshAllAsync(
@@ -2485,6 +2692,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-reset";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-reset", "call-task-reset", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-reset", "call-task-reset", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-reset", "edit", "call-child-reset", "msg-child-reset", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
@@ -2508,6 +2716,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var childSessionId = "ses-child-stale-binding";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale", "call-task-stale", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-stale", "call-task-stale", childSessionId, session.SessionId));
         server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-stale", "edit", "call-child-stale", "msg-child-stale", sessionId: childSessionId)]);
 
         await InvokeRefreshAllAsync(
@@ -2543,6 +2752,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         var childSessionId = "ses-child-operator-event";
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-operator-event", "call-task-operator-event", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-operator-event", "call-task-operator-event", childSessionId, session.SessionId));
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
         var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
@@ -15064,7 +15274,15 @@ public sealed class OpenCodeRuntimeSessionTests
                 RestoreLatestAutosaveOnStart = restoreLatestAutosaveOnStart,
                 ServerEndpoint = serverEndpoint,
                 ServerWorkspacePath = serverWorkspacePath,
-            }, client, storageRoot, persistenceOptions);
+            },
+                client,
+                storageRoot,
+                persistenceOptions,
+                httpClientFactory: endpoint => new HttpClient(_handler, disposeHandler: false)
+                {
+                    BaseAddress = endpoint,
+                    Timeout = Timeout.InfiniteTimeSpan,
+                });
             await session.InitializeAsync();
             if (!string.IsNullOrWhiteSpace(session.SessionId))
             {
@@ -15357,6 +15575,11 @@ public sealed class OpenCodeRuntimeSessionTests
                         {
                             status,
                             title = "Task",
+                            input = new
+                            {
+                                description = "Task",
+                                subagent_type = "general",
+                            },
                             output = status == "completed" ? "done" : null,
                             metadata = new
                             {
@@ -15750,6 +15973,29 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 _sessionCatalogPayload = SerializeToElement(payload);
             }
+        }
+
+        public void SetExactTaskChildSessions(
+            params (string SourceMessageId, string ToolCallId, string ChildSessionId, string ParentSessionId)[] origins)
+        {
+            SetChildrenPayload(origins.Select(origin => new
+            {
+                id = origin.ChildSessionId,
+                parentSessionId = origin.ParentSessionId,
+                title = "Task child",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = origin.ParentSessionId,
+                        sourceMessageId = origin.SourceMessageId,
+                        toolCallId = origin.ToolCallId,
+                        childSessionId = origin.ChildSessionId,
+                        agent = "general",
+                        background = false,
+                    },
+                },
+            }).ToArray());
         }
 
         public void SetChildrenPayload(object payload)
@@ -16393,6 +16639,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(GetMessages(SessionId));
             }
 
+            if (request.Method == HttpMethod.Get
+                && path.StartsWith("/session/", StringComparison.Ordinal)
+                && path.EndsWith("/message", StringComparison.Ordinal))
+            {
+                var encodedSessionId = path["/session/".Length..^"/message".Length].Trim('/');
+                return JsonResponse(GetMessages(Uri.UnescapeDataString(encodedSessionId)));
+            }
+
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/todo")
             {
                 lock (_sync)
@@ -16830,9 +17084,11 @@ public sealed class OpenCodeRuntimeSessionTests
 
         private sealed class FakeOpenCodeHttpHandler(FakeOpenCodeServer server) : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                return server.HandleAsync(request, cancellationToken);
+                var response = await server.HandleAsync(request, cancellationToken).ConfigureAwait(false);
+                response.RequestMessage ??= request;
+                return response;
             }
         }
 

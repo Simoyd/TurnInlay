@@ -6,19 +6,19 @@ namespace OpenCodeAvalonia.Controls;
 
 internal sealed class OpenCodeTranscriptToolReplacementContext
 {
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<OpenCodeTodoItem>> EmptyTodoMap =
-        new Dictionary<string, IReadOnlyList<OpenCodeTodoItem>>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>> EmptyTodoMap =
+        new Dictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>>();
 
-    private static readonly IReadOnlyDictionary<string, OpenCodeSessionBoundTask> EmptyTaskMap =
-        new Dictionary<string, OpenCodeSessionBoundTask>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<OpenCodeToolKey, OpenCodeSessionBoundTask> EmptyTaskMap =
+        new Dictionary<OpenCodeToolKey, OpenCodeSessionBoundTask>();
 
-    private static readonly IReadOnlyDictionary<string, string> EmptyFingerprintMap =
-        new Dictionary<string, string>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<OpenCodeToolKey, string> EmptyFingerprintMap =
+        new Dictionary<OpenCodeToolKey, string>();
 
     private OpenCodeTranscriptToolReplacementContext(
-        IReadOnlyDictionary<string, IReadOnlyList<OpenCodeTodoItem>> todoItemsByToolKey,
-        IReadOnlyDictionary<string, OpenCodeSessionBoundTask> tasksByToolKey,
-        IReadOnlyDictionary<string, string> fingerprintsByToolKey)
+        IReadOnlyDictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>> todoItemsByToolKey,
+        IReadOnlyDictionary<OpenCodeToolKey, OpenCodeSessionBoundTask> tasksByToolKey,
+        IReadOnlyDictionary<OpenCodeToolKey, string> fingerprintsByToolKey)
     {
         TodoItemsByToolKey = todoItemsByToolKey;
         TasksByToolKey = tasksByToolKey;
@@ -27,20 +27,21 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
 
     public static OpenCodeTranscriptToolReplacementContext Empty { get; } = new(EmptyTodoMap, EmptyTaskMap, EmptyFingerprintMap);
 
-    private IReadOnlyDictionary<string, IReadOnlyList<OpenCodeTodoItem>> TodoItemsByToolKey { get; }
+    private IReadOnlyDictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>> TodoItemsByToolKey { get; }
 
-    private IReadOnlyDictionary<string, OpenCodeSessionBoundTask> TasksByToolKey { get; }
+    private IReadOnlyDictionary<OpenCodeToolKey, OpenCodeSessionBoundTask> TasksByToolKey { get; }
 
-    private IReadOnlyDictionary<string, string> FingerprintsByToolKey { get; }
+    private IReadOnlyDictionary<OpenCodeToolKey, string> FingerprintsByToolKey { get; }
 
     public static OpenCodeTranscriptToolReplacementContext Create(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeMessage> projectedMessages,
-        bool canShowTaskProgress)
+        bool canShowTaskProgress,
+        IReadOnlyList<OpenCodeSessionBoundTask> canonicalTasks)
     {
         var todoItems = canShowTaskProgress ? GetTaskProgressItems(session) : Array.Empty<OpenCodeTodoItem>();
         var todoItemsByToolKey = CreateTodoItemsByToolKey(projectedMessages, todoItems);
-        var tasksByToolKey = CreateTasksByToolKey(session, projectedMessages);
+        var tasksByToolKey = CreateTasksByToolKey(session.SessionId, projectedMessages, canonicalTasks);
         if (todoItemsByToolKey.Count == 0 && tasksByToolKey.Count == 0)
         {
             return Empty;
@@ -72,7 +73,8 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
 
                 builder ??= new StringBuilder();
                 var key = CreateToolKey(candidate.Id, tool.CallId);
-                AppendFingerprintValue(builder, key);
+                AppendFingerprintValue(builder, key.MessageId);
+                AppendFingerprintValue(builder, key.CallId);
                 AppendFingerprintValue(builder, FingerprintsByToolKey.TryGetValue(key, out var fingerprint) ? fingerprint : null);
             }
         }
@@ -90,7 +92,7 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         return TasksByToolKey.TryGetValue(CreateToolKey(messageId, callId), out task!);
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<OpenCodeTodoItem>> CreateTodoItemsByToolKey(
+    private static IReadOnlyDictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>> CreateTodoItemsByToolKey(
         IReadOnlyList<OpenCodeMessage> projectedMessages,
         IReadOnlyList<OpenCodeTodoItem> todoItems)
     {
@@ -113,49 +115,45 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             return EmptyTodoMap;
         }
 
-        return new Dictionary<string, IReadOnlyList<OpenCodeTodoItem>>(StringComparer.Ordinal)
+        return new Dictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>>()
         {
             [CreateToolKey(latestTodoTool.MessageId, latestTodoTool.Tool.CallId)] = todoItems.ToArray(),
         };
     }
 
-    private static IReadOnlyDictionary<string, OpenCodeSessionBoundTask> CreateTasksByToolKey(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeMessage> projectedMessages)
+    private static IReadOnlyDictionary<OpenCodeToolKey, OpenCodeSessionBoundTask> CreateTasksByToolKey(
+        string activeSessionId,
+        IReadOnlyList<OpenCodeMessage> projectedMessages,
+        IReadOnlyList<OpenCodeSessionBoundTask> canonicalTasks)
     {
-        if (session is not IOpenCodeChildTaskLifecycleSession lifecycleSession
-            || lifecycleSession.ChildTaskLifecycles.Count == 0
-            || string.IsNullOrWhiteSpace(session.SessionId))
+        if (canonicalTasks.Count == 0 || string.IsNullOrWhiteSpace(activeSessionId))
         {
             return EmptyTaskMap;
         }
 
-        var activitySummariesByChildSessionId = session is IOpenCodeChildTaskActivitySession activitySession
-            ? activitySession.ChildTaskActivitySummaries
-            : new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
         var taskTools = EnumerateMessagesDepthFirst(projectedMessages)
             .SelectMany(message => message.Parts
                 .OfType<OpenCodeToolMessagePart>()
-                .Where(static tool => IsTaskToolName(tool.ToolName) && !string.IsNullOrWhiteSpace(tool.CallId))
+                .Where(static tool => IsTaskToolName(tool.ToolName))
                 .Select(tool => (Message: message, Tool: tool)))
-            .GroupBy(item => CreateToolKey(item.Message.Id, item.Tool.CallId), StringComparer.Ordinal)
+            .Where(static item => OpenCodeToolKey.TryCreate(item.Message.Id, item.Tool.CallId, out _))
+            .GroupBy(item => new OpenCodeToolKey(item.Message.Id.Trim(), item.Tool.CallId.Trim()))
             .Where(static group => group.Count() == 1)
-            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.Ordinal);
+            .ToDictionary(static group => group.Key, static group => group.Single());
 
-        var candidates = new List<OpenCodeSessionBoundTask>();
-        foreach (var lifecycle in lifecycleSession.ChildTaskLifecycles)
-        {
-            if (TryCreateSessionBoundTask(session.SessionId, lifecycle, taskTools, activitySummariesByChildSessionId, out var task))
-            {
-                candidates.Add(task);
-            }
-        }
+        var candidates = canonicalTasks
+            .Where(task => task.Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
+            .Where(task => string.Equals(task.ParentSessionId, activeSessionId.Trim(), StringComparison.Ordinal))
+            .Where(task => OpenCodeToolKey.TryCreate(task.SourceMessageId, task.ToolCallId, out _))
+            .Where(task => taskTools.TryGetValue(new OpenCodeToolKey(task.SourceMessageId.Trim(), task.ToolCallId.Trim()), out var source)
+                && source.Tool.Status == task.Status)
+            .ToArray();
 
         var mapped = candidates
-            .GroupBy(static task => CreateToolKey(task.SourceMessageId, task.ToolCallId), StringComparer.Ordinal)
+            .GroupBy(static task => new OpenCodeToolKey(task.SourceMessageId.Trim(), task.ToolCallId.Trim()))
             .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
             .Select(static group => group.OrderBy(task => task.Timestamp).Last())
-            .ToDictionary(static task => CreateToolKey(task.SourceMessageId, task.ToolCallId), static task => task, StringComparer.Ordinal);
+            .ToDictionary(static task => new OpenCodeToolKey(task.SourceMessageId.Trim(), task.ToolCallId.Trim()), static task => task);
 
         return mapped.Count == 0 ? EmptyTaskMap : mapped;
     }
@@ -181,60 +179,6 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
                    && !part.IsSynthetic
                    && !part.IsCompactionContinue
                    && !part.IsCompactionReplay);
-    }
-
-    private static bool TryCreateSessionBoundTask(
-        string activeSessionId,
-        OpenCodeChildTaskLifecycle lifecycle,
-        IReadOnlyDictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart Tool)> taskTools,
-        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> activitySummariesByChildSessionId,
-        out OpenCodeSessionBoundTask task)
-    {
-        task = null!;
-        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
-            || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
-            || !string.Equals(lifecycle.ParentSessionId.Trim(), activeSessionId.Trim(), StringComparison.Ordinal)
-            || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
-                && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
-        {
-            return false;
-        }
-
-        if (!taskTools.TryGetValue(CreateToolKey(lifecycle.SourceMessageId, lifecycle.ToolCallId), out var source)
-            || source.Tool.Status != lifecycle.Status)
-        {
-            return false;
-        }
-
-        var key = new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId.Trim(), lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim());
-        var child = lifecycle.ChildSession with
-        {
-            SessionId = lifecycle.ChildSession.SessionId.Trim(),
-            ParentSessionId = key.ParentSessionId,
-            SourceMessageId = key.SourceMessageId,
-            SourceToolCallId = key.ToolCallId,
-        };
-        task = new OpenCodeSessionBoundTask(
-            key,
-            child,
-            source.Tool.Status,
-            source.Tool.Title,
-            source.Tool.Input,
-            source.Tool.Summary,
-            source.Tool.ErrorText,
-            lifecycle.Timestamp,
-            OpenCodeTaskActivitySummaryProjection.SelectForTask(
-                lifecycle,
-                child.SessionId,
-                source.Tool,
-                activitySummariesByChildSessionId));
-        return true;
     }
 
     private static IEnumerable<OpenCodeMessage> EnumerateMessagesDepthFirst(IReadOnlyList<OpenCodeMessage> messages)
@@ -274,16 +218,16 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             : session.Capabilities.TodoItems;
     }
 
-    private static IReadOnlyDictionary<string, string> CreateFingerprintsByToolKey(
-        IReadOnlyDictionary<string, IReadOnlyList<OpenCodeTodoItem>> todoItemsByToolKey,
-        IReadOnlyDictionary<string, OpenCodeSessionBoundTask> tasksByToolKey)
+    private static IReadOnlyDictionary<OpenCodeToolKey, string> CreateFingerprintsByToolKey(
+        IReadOnlyDictionary<OpenCodeToolKey, IReadOnlyList<OpenCodeTodoItem>> todoItemsByToolKey,
+        IReadOnlyDictionary<OpenCodeToolKey, OpenCodeSessionBoundTask> tasksByToolKey)
     {
         if (todoItemsByToolKey.Count == 0 && tasksByToolKey.Count == 0)
         {
             return EmptyFingerprintMap;
         }
 
-        var fingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
+        var fingerprints = new Dictionary<OpenCodeToolKey, string>();
         foreach (var pair in todoItemsByToolKey)
         {
             fingerprints[pair.Key] = CreateTodoFingerprint(pair.Value);
@@ -314,10 +258,24 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
     private static string CreateTaskFingerprint(OpenCodeSessionBoundTask task)
     {
         var builder = new StringBuilder();
+        AppendFingerprintValue(builder, task.ParentSessionId);
+        AppendFingerprintValue(builder, task.SourceMessageId);
+        AppendFingerprintValue(builder, task.ToolCallId);
         AppendFingerprintValue(builder, task.ChildSession.SessionId);
+        AppendFingerprintValue(builder, task.ChildSession.ParentSessionId);
+        AppendFingerprintValue(builder, task.ChildSession.SourceMessageId);
+        AppendFingerprintValue(builder, task.ChildSession.SourceToolCallId);
         AppendFingerprintValue(builder, task.ChildSession.DisplayTitle);
+        AppendFingerprintValue(builder, task.Title);
         AppendFingerprintValue(builder, task.Input);
+        AppendFingerprintValue(builder, task.Output);
+        AppendFingerprintValue(builder, task.ErrorText);
         AppendFingerprintValue(builder, ((int)task.Status).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, ((int)task.Authority).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, task.OriginAgent);
+        AppendFingerprintValue(builder, task.OriginBackground?.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, task.VerifiedDescription);
+        AppendFingerprintValue(builder, ((int)task.InputClassification).ToString(CultureInfo.InvariantCulture));
         AppendActivitySummaryFingerprint(builder, task.ActivitySummary);
         return builder.ToString();
     }
@@ -348,9 +306,9 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         builder.Append(value);
     }
 
-    private static string CreateToolKey(string messageId, string callId)
+    private static OpenCodeToolKey CreateToolKey(string messageId, string callId)
     {
-        return $"{messageId.Trim()}\u001f{callId.Trim()}";
+        return new OpenCodeToolKey(messageId.Trim(), callId.Trim());
     }
 
     private static bool IsTodoWriteToolName(string? toolName)

@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Text;
 
 namespace OpenCodeAvalonia.Controls;
 
 internal static class OpenCodeTranscriptProjectionKeys
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     public const string SyntheticWorkingMessagePrefix = "oca-working:";
     public const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
     public const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
@@ -94,20 +96,36 @@ internal static class OpenCodeTranscriptProjectionKeys
 
     public static string CreateToolCallExpansionKey(string messageId, string callId)
     {
+        return $"v2:tool|m:{EncodeComponent(NormalizeMessageId(messageId))}|c:{EncodeComponent(callId)}";
+    }
+
+    public static string CreateToolOrdinalExpansionKey(string messageId, int ordinal, string normalizedToolName)
+    {
+        return $"v2:tool|m:{EncodeComponent(NormalizeMessageId(messageId))}|o:{FormatOrdinal(Math.Max(0, ordinal))}|n:{EncodeComponent(normalizedToolName)}";
+    }
+
+    public static string CreateLegacyToolCallExpansionKey(string messageId, string callId)
+    {
         return $"v1:tool|message:{NormalizeMessageId(messageId)}|call:{callId}";
     }
 
-    public static string CreateToolOrdinalExpansionKey(string messageId, int ordinal, string hash)
+    public static string CreateLegacyToolOrdinalExpansionKey(string messageId, int ordinal, string hash)
     {
         return $"v1:tool|message:{NormalizeMessageId(messageId)}|ordinal:{FormatOrdinal(ordinal)}|hash:{hash}";
+    }
+
+    public static bool IsLegacyToolExpansionKey(string? expansionKey)
+    {
+        return !string.IsNullOrWhiteSpace(expansionKey)
+            && expansionKey.StartsWith("v1:tool|", StringComparison.Ordinal);
     }
 
     public static bool IsPersistentExpansionKey(string? expansionKey)
     {
         return !string.IsNullOrWhiteSpace(expansionKey)
-               && (expansionKey.StartsWith("v1:tool|", StringComparison.Ordinal)
-                   || expansionKey.StartsWith("v1:working|", StringComparison.Ordinal)
-                   || expansionKey.StartsWith("v1:generated-context|", StringComparison.Ordinal));
+               && (IsCanonicalToolExpansionKey(expansionKey)
+                    || expansionKey.StartsWith("v1:working|", StringComparison.Ordinal)
+                    || expansionKey.StartsWith("v1:generated-context|", StringComparison.Ordinal));
     }
 
     public static string CreateWorkingBlockKey(string workId)
@@ -168,6 +186,63 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static string CreateActivityBlockKey(string messageId)
     {
         return $"{messageId}:activity";
+    }
+
+    private static bool IsCanonicalToolExpansionKey(string expansionKey)
+    {
+        var components = expansionKey.Split('|', StringSplitOptions.None);
+        if (components.Length == 3
+            && string.Equals(components[0], "v2:tool", StringComparison.Ordinal)
+            && components[1].StartsWith("m:", StringComparison.Ordinal)
+            && components[2].StartsWith("c:", StringComparison.Ordinal))
+        {
+            return IsCanonicalEncodedComponent(components[1][2..])
+                && IsCanonicalEncodedComponent(components[2][2..]);
+        }
+
+        return components.Length == 4
+            && string.Equals(components[0], "v2:tool", StringComparison.Ordinal)
+            && components[1].StartsWith("m:", StringComparison.Ordinal)
+            && components[2].StartsWith("o:", StringComparison.Ordinal)
+            && components[3].StartsWith("n:", StringComparison.Ordinal)
+            && IsCanonicalEncodedComponent(components[1][2..])
+            && int.TryParse(components[2][2..], NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal)
+            && ordinal >= 0
+            && string.Equals(ordinal.ToString(CultureInfo.InvariantCulture), components[2][2..], StringComparison.Ordinal)
+            && IsCanonicalEncodedComponent(components[3][2..]);
+    }
+
+    private static bool IsCanonicalEncodedComponent(string encoded)
+    {
+        if (encoded.Length == 0
+            || encoded.Length % 4 == 1
+            || encoded.Any(static character => !((character >= 'A' && character <= 'Z')
+                || (character >= 'a' && character <= 'z')
+                || (character >= '0' && character <= '9')
+                || character is '-' or '_')))
+        {
+            return false;
+        }
+
+        try
+        {
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+            var value = StrictUtf8.GetString(Convert.FromBase64String(base64));
+            return value.Length > 0 && string.Equals(EncodeComponent(value), encoded, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is FormatException or DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    private static string EncodeComponent(string value)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? string.Empty))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
     }
 
     private static string NormalizeMessageId(string messageId)

@@ -288,8 +288,8 @@ public sealed partial class OpenCodeControlTests
             var messages = ReadViewModelMessages(control).ToArray();
             var genericTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-generic"))), "Tool");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-task"))), "Tool");
-            Assert.Equal("Tool — bash: Inspect — Running", ReadProperty<string>(genericTool, "Header"));
-            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("Bash — Running", ReadProperty<string>(genericTool, "Header"));
+            Assert.Equal("Tool — task: Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
             Assert.False(ReadProperty<bool>(genericTool, "HasTodoDetails"));
             Assert.False(ReadProperty<bool>(taskTool, "HasTodoDetails"));
             Assert.DoesNotContain("# Todos", VisibleText(window));
@@ -712,7 +712,7 @@ public sealed partial class OpenCodeControlTests
             var nestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             Assert.Equal("msg-tool", ReadProperty<string>(nestedMessage, "Id"));
             var nestedTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedMessage)), "Tool");
-            Assert.Equal("Tool — bash: Checking repo — Running", ReadProperty<string>(nestedTool, "Header"));
+            Assert.Equal("Bash — Running", ReadProperty<string>(nestedTool, "Header"));
 
             var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(IncludeText: true));
             Assert.Contains(diagnostics.Projection.Decisions, decision => decision.Contains("work-tool: accepted", StringComparison.Ordinal));
@@ -829,14 +829,14 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-one", "parent-session", "Review task", "subagent", null, null, "msg-task-one", "call-task-one"),
                     "parent-session",
                     "msg-task-one",
                     "call-task-one",
                     OpenCodeToolStatus.Running,
                     now),
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-two", "parent-session", "Test task", "subagent", null, null, "msg-task-two", "call-task-two"),
                     "parent-session",
                     "msg-task-two",
@@ -844,10 +844,10 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeToolStatus.Running,
                     now),
             ];
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-one"] = new("bash", OpenCodeToolStatus.Running, "initial one", now),
-                ["child-two"] = new("bash", OpenCodeToolStatus.Running, "initial two", now),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task-one", "call-task-one")] = new("bash", OpenCodeToolStatus.Running, "initial one", now),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task-two", "call-task-two")] = new("bash", OpenCodeToolStatus.Running, "initial two", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
 
@@ -858,10 +858,10 @@ public sealed partial class OpenCodeControlTests
 
             var firstBefore = ReadRenderFingerprint(control, "msg-task-one");
             var secondBefore = ReadRenderFingerprint(control, "msg-task-two");
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-one"] = new("bash", OpenCodeToolStatus.Running, "updated one", now.AddSeconds(1)),
-                ["child-two"] = new("bash", OpenCodeToolStatus.Running, "initial two", now.AddSeconds(1)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task-one", "call-task-one")] = new("bash", OpenCodeToolStatus.Running, "updated one", now.AddSeconds(1)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task-two", "call-task-two")] = new("bash", OpenCodeToolStatus.Running, "initial two", now.AddSeconds(1)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             var inputCheckpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -909,7 +909,7 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
                     "parent-session",
                     "msg-task",
@@ -917,9 +917,9 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeToolStatus.Running,
                     now),
             ];
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "initial hidden", now),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "initial hidden", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
 
@@ -939,9 +939,9 @@ public sealed partial class OpenCodeControlTests
                 .DefaultIfEmpty()
                 .Max();
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "updated hidden", now.AddSeconds(1)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "updated hidden", now.AddSeconds(1)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
 
@@ -985,7 +985,7 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
                     "parent-session",
                     "msg-task",
@@ -993,9 +993,9 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeToolStatus.Running,
                     now),
             ];
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "same visible text", now),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "same visible text", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
 
@@ -1011,9 +1011,9 @@ public sealed partial class OpenCodeControlTests
                 .Select(static entry => entry.Sequence)
                 .DefaultIfEmpty()
                 .Max();
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash", OpenCodeToolStatus.Running, "same visible text", now.AddSeconds(30)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "same visible text", now.AddSeconds(30)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await WaitForLayoutAsync(4);
@@ -1145,7 +1145,7 @@ public sealed partial class OpenCodeControlTests
             fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", now)]);
             fakeSession.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
                     "parent-session",
                     "msg-task",
@@ -1161,7 +1161,7 @@ public sealed partial class OpenCodeControlTests
 
             var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
-            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("General Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
 
             fakeSession.ChildTaskLifecycles =
@@ -1198,7 +1198,7 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.ChildTaskLifecycles =
             [
-                new OpenCodeChildTaskLifecycle(
+                CreateExactTaskLifecycle(
                     new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
                     "parent-session",
                     "msg-task",
@@ -1206,9 +1206,9 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeToolStatus.Running,
                     now),
             ];
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["other-child"] = new("bash", OpenCodeToolStatus.Running, "Should not show", now),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "other-message", "other-call")] = new("bash", OpenCodeToolStatus.Running, "Should not show", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -1218,7 +1218,7 @@ public sealed partial class OpenCodeControlTests
 
             var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
-            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("General Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
             Assert.False(ReadProperty<bool>(taskTool, "HasActivitySummary"));
             Assert.DoesNotContain("Should not show", VisibleText(window));
 
@@ -1227,16 +1227,16 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
             Assert.True(ReadProperty<bool>(taskTool, "IsExpanded"));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, "Shows\ncurrent\tworking\u0001directory " + new string('x', 220), now.AddMilliseconds(1)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, "Shows\ncurrent\tworking\u0001directory " + new string('x', 220), now.AddMilliseconds(1)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(100);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
-            Assert.Equal("Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("General Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
             var activitySummaryText = ReadProperty<string>(taskTool, "ActivitySummaryText");
             Assert.StartsWith("↳ Bash helper: Shows current working directory ", activitySummaryText, StringComparison.Ordinal);
@@ -1250,13 +1250,13 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
-            Assert.Equal("Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
+            Assert.Equal("General Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
             Assert.Contains($"Current child activity: {activitySummaryText}.", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
-            Assert.Equal($"Task — Review implementation — Running\n{activitySummaryText}", ToolTip.GetTip(toolToggle));
+            Assert.Equal($"General Task — Review implementation — Running\n{activitySummaryText}", ToolTip.GetTip(toolToggle));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("bash", OpenCodeToolStatus.Completed, "Finished should hide", now.AddMilliseconds(2)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Completed, "Finished should hide", now.AddMilliseconds(2)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(100);
@@ -1266,9 +1266,9 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
             Assert.Equal("↳ Bash: Finished should hide", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(3))
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(3))
                 {
                     Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
                     ToolCallCount = 3,
@@ -1280,11 +1280,11 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 tool calls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(4))
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("toolcalls", OpenCodeToolStatus.Running, null, now.AddMilliseconds(4))
                 {
                     Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
                     ToolCallCount = 4,
@@ -1296,11 +1296,11 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 4 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 4 tool calls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(5))
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(5))
                 {
                     Kind = OpenCodeTaskActivitySummaryKind.Retry,
                     RetryAttempt = 2,
@@ -1314,9 +1314,9 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
             Assert.Equal("↳ Retrying (attempt 2) · warming provider", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
-            fakeSession.ChildTaskActivitySummaries = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal)
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                ["child-session"] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(6))
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("retry", OpenCodeToolStatus.Running, "warming provider", now.AddMilliseconds(6))
                 {
                     Kind = OpenCodeTaskActivitySummaryKind.Retry,
                     RetryAttempt = 3,
@@ -1330,6 +1330,15 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
             Assert.Equal("↳ Retrying (attempt 3) · warming provider", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
+            {
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("task", OpenCodeToolStatus.Completed, null, now.AddMilliseconds(7))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
+                    ToolCallCount = 3,
+                    Duration = TimeSpan.FromMilliseconds(1500),
+                },
+            };
             fakeSession.Messages =
             [
                 fakeSession.Messages[0],
@@ -1355,9 +1364,18 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 toolcalls · 1.5s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 tool calls · 1.5s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
             Assert.DoesNotContain("warming provider", VisibleText(window));
 
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
+            {
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("task", OpenCodeToolStatus.Completed, null, now.AddMilliseconds(8))
+                {
+                    Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
+                    ToolCallCount = 3,
+                    Duration = TimeSpan.FromMilliseconds(2400),
+                },
+            };
             fakeSession.Messages =
             [
                 fakeSession.Messages[0],
@@ -1379,7 +1397,7 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 toolcalls · 2.4s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 tool calls · 2.4s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
             window.Close();
             await fakeSession.DisposeAsync();

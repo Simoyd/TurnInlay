@@ -34,6 +34,12 @@ Capture the dedicated reasoning-line target at its required normal and narrow si
 dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
 ```
 
+Capture the dedicated known-tool/exact-Task projection target at normal and narrow sizes:
+
+```bash
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700
+```
+
 The runner initializes Avalonia.Headless with Skia rendering and writes artifacts under `.ui-snapshots/run-local/` by default.
 
 Snapshots compile and render the current source checkout, so they prove candidate AXAML shape but not the provenance of a separately staged Windows launcher executable. When operator live UI disagrees with an accepted snapshot, treat the live mismatch as failed evidence, verify the launcher's checkout-scoped artifact root/identity, and rerun the exact operator route; do not dismiss it as a visual-only discrepancy.
@@ -62,6 +68,7 @@ Available first-pass targets:
 - `control-constrained-width`: narrow/control composer layout proof.
 - `control-mixed-transcript`: mixed sanitized transcript density proof.
 - `control-reasoning-lines`: sanitized collapsed/expanded completed reasoning rows, active `Thinking`, long-title trimming, title-free expanded body, visible sibling copy, and generic inline activity-indicator coexistence.
+- `control-tool-projection`: sanitized exact active/completed/error/resumed Task rows, known-tool zero/one/many/long/unknown grammar, all four literal status tokens, bounded narrow-width body trimming, Task activity/final summary lines, and an expanded Bash row preserving raw detail/actions.
 
 Deferred first-pass target:
 
@@ -70,6 +77,8 @@ Deferred first-pass target:
 ## Review And Reporting
 
 Review `index.html` first, then open individual PNGs when needed. For popup/flyout targets, verify the marker dropdown or flyout labels are visible in the PNG, not merely that the base control rendered.
+
+For `control-tool-projection`, inspect both required PNGs. Confirm the caret and body can trim while each complete literal status remains visible, active and final Task secondary lines stay subordinate, the resumed row has no inherited summary, the expanded row retains raw fields/actions, no arbitrary generic payload value appears, and no extra disclosure/focus target or standalone activity row was introduced.
 
 Report snapshot validation as `passed`, `failed`, `timed out`, `blocked`, or `not run`. If PNGs were generated but not visually inspected, say snapshot generation `passed` and visual acceptance `not run` or `not claimed`.
 

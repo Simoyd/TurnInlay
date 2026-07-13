@@ -398,6 +398,13 @@ public partial class OpenCodeControl
             reasoningFocusRequest = GetFocusedReasoningRestoreRequest();
         }
 
+        var toolFocusGeneration = ++_toolFocusRestoreGeneration;
+        var toolFocusRequest = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
+                ? GetFocusedToolRestoreRequest()
+                : null;
+
         var activeSession = _activeSession;
         if (activeSession is null)
         {
@@ -423,6 +430,7 @@ public partial class OpenCodeControl
 
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
         RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
+        RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -529,6 +537,61 @@ public partial class OpenCodeControl
             }
         }
     }
+
+    private ToolFocusRestoreRequest? GetFocusedToolRestoreRequest()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        return focused is Button
+        {
+            CommandParameter: OpenCodeToolDetailViewItem tool,
+            Name: "ToolDetailToggleButton",
+        }
+            ? new ToolFocusRestoreRequest(tool.ExpansionKey, focused)
+            : null;
+    }
+
+    private void RestoreToolFocus(ToolFocusRestoreRequest? request, long generation)
+    {
+        if (request is null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _toolFocusRestoreGeneration)
+            {
+                return;
+            }
+
+            var target = this.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(candidate => candidate.Name == "ToolDetailToggleButton"
+                    && candidate.CommandParameter is OpenCodeToolDetailViewItem tool
+                    && string.Equals(tool.ExpansionKey, request.ExpansionKey, StringComparison.Ordinal));
+            if (target is null)
+            {
+                return;
+            }
+
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (ReferenceEquals(focused, target))
+            {
+                return;
+            }
+
+            if (focused is not null && !ReferenceEquals(focused, request.OriginalFocusedElement))
+            {
+                return;
+            }
+
+            target.Focus();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private sealed record ToolFocusRestoreRequest(
+        string ExpansionKey,
+        IInputElement OriginalFocusedElement);
 
     private ReasoningFocusRestoreRequest? GetFocusedReasoningRestoreRequest()
     {
@@ -835,6 +898,11 @@ public partial class OpenCodeControl
                 AppendFingerprintValue(builder, lifecycle.SourceMessageId);
                 AppendFingerprintValue(builder, lifecycle.ToolCallId);
                 AppendFingerprintValue(builder, ((int)lifecycle.Status).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, ((int)lifecycle.Authority).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, lifecycle.OriginAgent);
+                AppendFingerprintValue(builder, lifecycle.OriginBackground?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, lifecycle.VerifiedDescription);
+                AppendFingerprintValue(builder, ((int)lifecycle.InputClassification).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.ChildSession.SessionId);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.ParentSessionId);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.Title);
@@ -845,15 +913,30 @@ public partial class OpenCodeControl
                 AppendFingerprintValue(builder, lifecycle.ChildSession.Model?.Variant);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.SourceMessageId);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.SourceToolCallId);
+                AppendFingerprintValue(builder, lifecycle.ChildSession.TaskOriginAmbiguous.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (lifecycle.ChildSession.TaskOrigin is { } origin)
+                {
+                    AppendFingerprintValue(builder, origin.ParentSessionId);
+                    AppendFingerprintValue(builder, origin.SourceMessageId);
+                    AppendFingerprintValue(builder, origin.ToolCallId);
+                    AppendFingerprintValue(builder, origin.ChildSessionId);
+                    AppendFingerprintValue(builder, origin.Agent);
+                    AppendFingerprintValue(builder, origin.Background.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
             }
         }
 
         AppendFingerprintValue(builder, "child-summaries");
         if (session is IOpenCodeChildTaskActivitySession activitySession)
         {
-            foreach (var pair in activitySession.ChildTaskActivitySummaries.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            foreach (var pair in activitySession.ChildTaskActivitySummaries
+                         .OrderBy(static pair => pair.Key.ParentSessionId, StringComparer.Ordinal)
+                         .ThenBy(static pair => pair.Key.SourceMessageId, StringComparer.Ordinal)
+                         .ThenBy(static pair => pair.Key.ToolCallId, StringComparer.Ordinal))
             {
-                AppendFingerprintValue(builder, pair.Key);
+                AppendFingerprintValue(builder, pair.Key.ParentSessionId);
+                AppendFingerprintValue(builder, pair.Key.SourceMessageId);
+                AppendFingerprintValue(builder, pair.Key.ToolCallId);
                 AppendTaskActivitySummaryFingerprint(builder, pair.Value);
             }
         }
@@ -930,7 +1013,9 @@ public partial class OpenCodeControl
                 && !string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
                 && !string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
                 && !string.IsNullOrWhiteSpace(lifecycle.ToolCallId))
-            .GroupBy(static lifecycle => $"{lifecycle.ParentSessionId}\u001f{lifecycle.ToolCallId}\u001f{lifecycle.ChildSession.SessionId}", StringComparer.Ordinal)
+            .GroupBy(static lifecycle => (
+                TaskKey: new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId.Trim(), lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()),
+                ChildSessionId: lifecycle.ChildSession.SessionId.Trim()))
             .Select(static group => group.Last())
             .ToArray();
         if (!force && ChildTaskLifecycleListsEqual(_lastPublishedChildTaskLifecycles, normalized))
@@ -954,7 +1039,12 @@ public partial class OpenCodeControl
             && string.Equals(left.ParentSessionId, right.ParentSessionId, StringComparison.Ordinal)
             && string.Equals(left.SourceMessageId, right.SourceMessageId, StringComparison.Ordinal)
             && string.Equals(left.ToolCallId, right.ToolCallId, StringComparison.Ordinal)
-            && left.Status == right.Status;
+            && left.Status == right.Status
+            && left.Authority == right.Authority
+            && string.Equals(left.OriginAgent, right.OriginAgent, StringComparison.Ordinal)
+            && left.OriginBackground == right.OriginBackground
+            && string.Equals(left.VerifiedDescription, right.VerifiedDescription, StringComparison.Ordinal)
+            && left.InputClassification == right.InputClassification;
     }
 
     private void PublishSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> tasks, bool force)
@@ -974,12 +1064,12 @@ public partial class OpenCodeControl
 
         foreach (var task in normalized)
         {
-            var key = task.TaskKey.StableId;
-            if (task.IsActive && _startedSessionBoundTaskKeys.Add(key))
+            var key = task.TaskKey;
+            if (task.CanPublishTaskEvents && task.IsActive && _startedSessionBoundTaskKeys.Add(key))
             {
                 RaiseOnUiThread(TaskStarted, new OpenCodeTaskStartedEventArgs(task));
             }
-            else if (task.IsFinished && _startedSessionBoundTaskKeys.Contains(key) && _finishedSessionBoundTaskKeys.Add(key))
+            else if (task.CanPublishTaskEvents && task.IsFinished && _startedSessionBoundTaskKeys.Contains(key) && _finishedSessionBoundTaskKeys.Add(key))
             {
                 RaiseOnUiThread(TaskFinished, new OpenCodeTaskFinishedEventArgs(task));
             }
@@ -989,8 +1079,9 @@ public partial class OpenCodeControl
     private static IReadOnlyList<OpenCodeSessionBoundTask> NormalizeSessionBoundTasks(IReadOnlyList<OpenCodeSessionBoundTask> tasks)
     {
         return tasks
-            .Where(static task => IsValidSessionBoundTask(task))
-            .GroupBy(static task => task.TaskKey.StableId, StringComparer.Ordinal)
+            .Where(static task => IsValidSessionBoundTask(task)
+                && task.Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
+            .GroupBy(static task => task.TaskKey)
             .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
             .Select(static group => group.Last())
             .OrderBy(static task => task.Timestamp)
@@ -1006,11 +1097,12 @@ public partial class OpenCodeControl
             return Array.Empty<OpenCodeSessionBoundTask>();
         }
 
-        var activitySummariesByChildSessionId = session is IOpenCodeChildTaskActivitySession activitySession
+        var activitySummariesByTaskKey = session is IOpenCodeChildTaskActivitySession activitySession
             ? activitySession.ChildTaskActivitySummaries
-            : new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
-        var toolPartsByKey = new Dictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)>(StringComparer.Ordinal);
-        var toolPartOrderByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            : new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
+        var toolPartsByKey = new Dictionary<OpenCodeToolKey, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)>();
+        var toolPartOrderByKey = new Dictionary<OpenCodeToolKey, int>();
+        var ambiguousToolKeys = new HashSet<OpenCodeToolKey>();
         var toolPartOrder = 0;
         foreach (var message in session.Messages)
         {
@@ -1027,8 +1119,22 @@ public partial class OpenCodeControl
                     continue;
                 }
 
-                var key = $"{message.Id.Trim()}\u001f{toolPart.CallId.Trim()}";
-                toolPartsByKey[key] = (message, toolPart);
+                var key = new OpenCodeToolKey(message.Id.Trim(), toolPart.CallId.Trim());
+                if (ambiguousToolKeys.Contains(key))
+                {
+                    toolPartOrder++;
+                    continue;
+                }
+
+                if (!toolPartsByKey.TryAdd(key, (message, toolPart)))
+                {
+                    toolPartsByKey.Remove(key);
+                    toolPartOrderByKey.Remove(key);
+                    ambiguousToolKeys.Add(key);
+                    toolPartOrder++;
+                    continue;
+                }
+
                 toolPartOrderByKey[key] = toolPartOrder++;
             }
         }
@@ -1036,7 +1142,7 @@ public partial class OpenCodeControl
         var projected = new List<OpenCodeSessionBoundTask>();
         foreach (var lifecycle in childTaskLifecycles)
         {
-            if (!TryCreateSessionBoundTask(session.SessionId, lifecycle, toolPartsByKey, activitySummariesByChildSessionId, out var task))
+            if (!TryCreateSessionBoundTask(session.SessionId, lifecycle, toolPartsByKey, activitySummariesByTaskKey, out var task))
             {
                 continue;
             }
@@ -1049,9 +1155,9 @@ public partial class OpenCodeControl
             .ToArray();
     }
 
-    private static int GetSessionBoundTaskSourceOrder(OpenCodeSessionBoundTask task, IReadOnlyDictionary<string, int> toolPartOrderByKey)
+    private static int GetSessionBoundTaskSourceOrder(OpenCodeSessionBoundTask task, IReadOnlyDictionary<OpenCodeToolKey, int> toolPartOrderByKey)
     {
-        return toolPartOrderByKey.TryGetValue($"{task.SourceMessageId}\u001f{task.ToolCallId}", out var order)
+        return toolPartOrderByKey.TryGetValue(new OpenCodeToolKey(task.SourceMessageId, task.ToolCallId), out var order)
             ? order
             : int.MaxValue;
     }
@@ -1059,12 +1165,15 @@ public partial class OpenCodeControl
     private static bool TryCreateSessionBoundTask(
         string activeSessionId,
         OpenCodeChildTaskLifecycle lifecycle,
-        IReadOnlyDictionary<string, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)> toolPartsByKey,
-        IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> activitySummariesByChildSessionId,
+        IReadOnlyDictionary<OpenCodeToolKey, (OpenCodeMessage Message, OpenCodeToolMessagePart ToolPart)> toolPartsByKey,
+        IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> activitySummariesByTaskKey,
         out OpenCodeSessionBoundTask task)
     {
         task = null!;
-        if (string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
+        if (lifecycle.Authority is not (OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
+            || string.IsNullOrWhiteSpace(lifecycle.OriginAgent)
+            || lifecycle.OriginBackground != false
+            || string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
             || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
             || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
             || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
@@ -1079,7 +1188,7 @@ public partial class OpenCodeControl
             return false;
         }
 
-        if (!toolPartsByKey.TryGetValue($"{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}", out var source))
+        if (!toolPartsByKey.TryGetValue(new OpenCodeToolKey(lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()), out var source))
         {
             return false;
         }
@@ -1090,6 +1199,26 @@ public partial class OpenCodeControl
             return false;
         }
 
+        var facts = OpenCodeToolPresentation.ResolveFacts(source.ToolPart);
+        var normalizedOriginAgent = OpenCodeToolPresentation.BoundText(
+            lifecycle.OriginAgent,
+            OpenCodeToolPresentation.MaxFieldTextElements);
+        var normalizedInputAgent = OpenCodeToolPresentation.BoundText(
+            facts.SubagentType,
+            OpenCodeToolPresentation.MaxFieldTextElements);
+        if (string.IsNullOrEmpty(normalizedOriginAgent)
+            || lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+                && (facts.BackgroundMalformed
+                    || facts.Background == true
+                    || !string.IsNullOrEmpty(normalizedInputAgent)
+                        && !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var inputClassification = lifecycle.InputClassification != OpenCodeTaskInputClassification.Unknown
+            ? lifecycle.InputClassification
+            : facts.TaskInputClassification;
         var taskKey = new OpenCodeSessionBoundTaskKey(
             lifecycle.ParentSessionId.Trim(),
             lifecycle.SourceMessageId.Trim(),
@@ -1110,11 +1239,14 @@ public partial class OpenCodeControl
             source.ToolPart.Summary,
             source.ToolPart.ErrorText,
             lifecycle.Timestamp,
-            OpenCodeTaskActivitySummaryProjection.SelectForTask(
-                lifecycle,
-                childSession.SessionId,
-                source.ToolPart,
-                activitySummariesByChildSessionId));
+            OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, activitySummariesByTaskKey))
+        {
+            Authority = lifecycle.Authority,
+            OriginAgent = lifecycle.OriginAgent,
+            OriginBackground = lifecycle.OriginBackground,
+            VerifiedDescription = lifecycle.VerifiedDescription,
+            InputClassification = inputClassification,
+        };
         return true;
     }
 

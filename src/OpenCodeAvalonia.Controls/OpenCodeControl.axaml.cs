@@ -276,8 +276,8 @@ public partial class OpenCodeControl : UserControl
     private IReadOnlyList<OpenCodeChildTaskLifecycle> _lastPublishedChildTaskLifecycles = Array.AsReadOnly(Array.Empty<OpenCodeChildTaskLifecycle>());
     private IReadOnlyList<OpenCodeSessionBoundTask> _lastPublishedSessionBoundTasks = Array.AsReadOnly(Array.Empty<OpenCodeSessionBoundTask>());
     private string? _lastToolActivityPresentationFingerprint;
-    private readonly HashSet<string> _startedSessionBoundTaskKeys = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _finishedSessionBoundTaskKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<OpenCodeSessionBoundTaskKey> _startedSessionBoundTaskKeys = [];
+    private readonly HashSet<OpenCodeSessionBoundTaskKey> _finishedSessionBoundTaskKeys = [];
     private OpenCodeSessionState _lastPublishedState;
     private string? _lastPublishedStatusText;
     private string? _lastRaisedErrorText;
@@ -310,6 +310,7 @@ public partial class OpenCodeControl : UserControl
     private Vector _pendingTranscriptSelectableTextFocusOffset;
     private long _transcriptSelectableTextFocusGeneration;
     private long _reasoningFocusRestoreGeneration;
+    private long _toolFocusRestoreGeneration;
     private int _thinkingAnimationFrame;
     private Bitmap? _startupBackdropBitmap;
     private bool _startupBackdropRefreshQueued;

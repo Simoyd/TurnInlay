@@ -1,0 +1,1235 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Runtime;
+
+public sealed partial class OpenCodeRuntimeSession
+{
+    private const int ChildTaskPageLimit = 100;
+    private const int ChildTaskMaxPages = 20;
+    private const int ChildTaskMaxMessages = 2000;
+    private const int ChildTaskMaxParts = 10_000;
+    private const long ChildTaskMaxBytes = 8L * 1024 * 1024;
+    private const int ChildTaskSchedulerCapacity = 64;
+    private static readonly TimeSpan ChildTaskAcquisitionDeadline = TimeSpan.FromSeconds(10);
+
+    private readonly object _childTaskSchedulerSync = new();
+    private readonly Queue<OpenCodeSessionBoundTaskKey> _childTaskSchedulerQueue = new();
+    private readonly Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskScheduledState> _childTaskScheduledStates = [];
+    private readonly Dictionary<OpenCodeSessionBoundTaskKey, VerifiedCompletedTaskReceipt> _verifiedCompletedTaskReceipts = [];
+    private readonly SemaphoreSlim _childTaskSchedulerSignal = new(0);
+    private readonly List<Task> _childTaskSchedulerWorkers = [];
+    private CancellationTokenSource? _childTaskSchedulerCts;
+    private HttpClient? _childTaskHttpClient;
+    private long _childTaskParentGeneration;
+
+    private IReadOnlyList<OpenCodeChildTaskLifecycle> GetChildTaskLifecycles()
+    {
+        var current = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions);
+        var receipts = SnapshotVerifiedCompletedTaskReceipts();
+        if (receipts.Count == 0)
+        {
+            return current;
+        }
+
+        var currentKeys = current
+            .Where(static lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin)
+            .Select(static lifecycle => new OpenCodeSessionBoundTaskKey(
+                lifecycle.ParentSessionId,
+                lifecycle.SourceMessageId,
+                lifecycle.ToolCallId))
+            .ToHashSet();
+        var result = current.ToList();
+        foreach (var receipt in receipts.OrderBy(static receipt => receipt.Timestamp))
+        {
+            if (currentKeys.Contains(receipt.TaskKey))
+            {
+                continue;
+            }
+
+            result.RemoveAll(lifecycle => string.Equals(lifecycle.ParentSessionId, receipt.TaskKey.ParentSessionId, StringComparison.Ordinal)
+                && string.Equals(lifecycle.SourceMessageId, receipt.TaskKey.SourceMessageId, StringComparison.Ordinal)
+                && string.Equals(lifecycle.ToolCallId, receipt.TaskKey.ToolCallId, StringComparison.Ordinal));
+            result.Add(new OpenCodeChildTaskLifecycle(
+                receipt.ChildSession,
+                receipt.TaskKey.ParentSessionId,
+                receipt.TaskKey.SourceMessageId,
+                receipt.TaskKey.ToolCallId,
+                OpenCodeToolStatus.Completed,
+                receipt.Timestamp)
+            {
+                Authority = OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt,
+                OriginAgent = receipt.Agent,
+                OriginBackground = false,
+                VerifiedDescription = receipt.Description,
+                InputClassification = OpenCodeTaskInputClassification.Fresh,
+            });
+        }
+
+        return result.ToReadOnly();
+    }
+
+    private void ReconcileChildTaskAcquisitionQueue()
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(SessionId) || _httpClient?.BaseAddress is null)
+        {
+            CancelAllChildTaskAcquisition();
+            return;
+        }
+
+        PruneVerifiedCompletedTaskReceiptsToLiveTasks();
+        var eligible = new Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskAcquisitionRequest>();
+        foreach (var lifecycle in ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions))
+        {
+            if (lifecycle.Status != OpenCodeToolStatus.Completed
+                || lifecycle.Authority != OpenCodeTaskBindingAuthority.ExactLiveOrigin
+                || lifecycle.OriginBackground != false
+                || lifecycle.InputClassification != OpenCodeTaskInputClassification.Fresh
+                || string.IsNullOrWhiteSpace(lifecycle.OriginAgent)
+                || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId))
+            {
+                continue;
+            }
+
+            var key = new OpenCodeSessionBoundTaskKey(
+                lifecycle.ParentSessionId.Trim(),
+                lifecycle.SourceMessageId.Trim(),
+                lifecycle.ToolCallId.Trim());
+            if (HasVerifiedCompletedTaskReceipt(key)
+                || !TryFindLiveTaskTool(key, out var sourceMessage, out var sourceTool)
+                || sourceTool.Status != OpenCodeToolStatus.Completed
+                || sourceTool.PresentationFacts is not { } facts
+                || facts.TaskInputClassification != OpenCodeTaskInputClassification.Fresh
+                || facts.BackgroundMalformed
+                || facts.Background == true)
+            {
+                continue;
+            }
+
+            eligible[key] = new ChildTaskAcquisitionRequest(
+                key,
+                lifecycle.ChildSession.SessionId.Trim(),
+                NormalizeTaskAgent(lifecycle.OriginAgent),
+                facts.Description ?? sourceTool.Title ?? "task",
+                _requestWorkspacePath,
+                _childTaskParentGeneration,
+                CreateTaskRevision(lifecycle, sourceMessage, sourceTool),
+                DateTimeOffset.UtcNow);
+        }
+
+        CancelChildTaskAcquisitionExcept(eligible.Keys);
+        foreach (var request in eligible.Values)
+        {
+            EnqueueChildTaskAcquisition(request);
+        }
+    }
+
+    private bool TryFindLiveTaskTool(
+        OpenCodeSessionBoundTaskKey key,
+        out OpenCodeMessage message,
+        out OpenCodeToolMessagePart tool)
+    {
+        message = null!;
+        tool = null!;
+        var matches = _liveMessages
+            .Where(candidate => string.Equals(candidate.Id, key.SourceMessageId, StringComparison.Ordinal))
+            .SelectMany(candidate => candidate.Parts
+                .OfType<OpenCodeToolMessagePart>()
+                .Where(part => string.Equals(part.CallId, key.ToolCallId, StringComparison.Ordinal)
+                    && string.Equals(part.ToolName, "task", StringComparison.OrdinalIgnoreCase))
+                .Select(part => (Message: candidate, Tool: part)))
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            return false;
+        }
+
+        (message, tool) = matches[0];
+        return true;
+    }
+
+    private static ChildTaskRevision CreateTaskRevision(
+        OpenCodeChildTaskLifecycle lifecycle,
+        OpenCodeMessage message,
+        OpenCodeToolMessagePart tool)
+    {
+        return new ChildTaskRevision(
+            lifecycle.ChildSession.SessionId.Trim(),
+            lifecycle.OriginAgent?.Trim(),
+            lifecycle.OriginBackground,
+            lifecycle.InputClassification,
+            tool.Status,
+            tool.PresentationFacts?.TaskInputClassification ?? OpenCodeTaskInputClassification.Unknown,
+            tool.PresentationFacts?.Background,
+            tool.PresentationFacts?.BackgroundMalformed ?? false,
+            message.CreatedAt);
+    }
+
+    private void EnqueueChildTaskAcquisition(ChildTaskAcquisitionRequest request)
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            if (_disposed || _disposeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            EnsureChildTaskSchedulerStartedUnderLock();
+            if (_childTaskScheduledStates.TryGetValue(request.TaskKey, out var existing))
+            {
+                var wasCancelled = existing.Cancelled;
+                var latest = request with { EnqueuedAtUtc = existing.Latest.EnqueuedAtUtc };
+                var revisionChanged = latest != existing.Latest;
+                existing.Latest = latest;
+                if (existing.Running)
+                {
+                    existing.Cancelled = false;
+                    existing.Dirty |= wasCancelled || revisionChanged;
+                }
+
+                return;
+            }
+
+            if (_childTaskScheduledStates.Count >= ChildTaskSchedulerCapacity)
+            {
+                return;
+            }
+
+            _childTaskScheduledStates.Add(request.TaskKey, new ChildTaskScheduledState(request) { Queued = true });
+            _childTaskSchedulerQueue.Enqueue(request.TaskKey);
+            _childTaskSchedulerSignal.Release();
+        }
+    }
+
+    private void EnsureChildTaskSchedulerStartedUnderLock()
+    {
+        if (_childTaskSchedulerCts is not null)
+        {
+            return;
+        }
+
+        _childTaskSchedulerCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        for (var index = 0; index < OpenCodeSlowLaneLimiter.DefaultLimit; index++)
+        {
+            _childTaskSchedulerWorkers.Add(Task.Run(() => RunChildTaskSchedulerWorkerAsync(_childTaskSchedulerCts.Token)));
+        }
+    }
+
+    private async Task RunChildTaskSchedulerWorkerAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await _childTaskSchedulerSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            ChildTaskScheduledState? state = null;
+            ChildTaskAcquisitionRequest request = default!;
+            CancellationTokenSource? activeCts = null;
+            lock (_childTaskSchedulerSync)
+            {
+                while (_childTaskSchedulerQueue.Count > 0)
+                {
+                    var key = _childTaskSchedulerQueue.Dequeue();
+                    if (!_childTaskScheduledStates.TryGetValue(key, out state) || !state.Queued)
+                    {
+                        state = null;
+                        continue;
+                    }
+
+                    if (state.Cancelled)
+                    {
+                        _childTaskScheduledStates.Remove(key);
+                        state = null;
+                        continue;
+                    }
+
+                    state.Queued = false;
+                    state.Running = true;
+                    request = state.Latest;
+                    activeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    state.ActiveCts = activeCts;
+                    break;
+                }
+            }
+
+            if (state is null || activeCts is null)
+            {
+                continue;
+            }
+
+            var remaining = ChildTaskAcquisitionDeadline - (DateTimeOffset.UtcNow - request.EnqueuedAtUtc);
+            if (remaining <= TimeSpan.Zero)
+            {
+                activeCts.Cancel();
+            }
+            else
+            {
+                activeCts.CancelAfter(remaining);
+            }
+
+            try
+            {
+                await AcquireCompletedTaskReceiptAsync(request, activeCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ChildTaskAcquisitionException)
+            {
+            }
+            catch
+            {
+                // Privacy boundary: acquisition failure is intentionally omitted rather than promoted to LastError.
+            }
+            finally
+            {
+                activeCts.Dispose();
+                lock (_childTaskSchedulerSync)
+                {
+                    state.ActiveCts = null;
+                    state.Running = false;
+                    if (!state.Cancelled && state.Dirty && !cancellationToken.IsCancellationRequested)
+                    {
+                        state.Dirty = false;
+                        state.Queued = true;
+                        _childTaskSchedulerQueue.Enqueue(state.Latest.TaskKey);
+                        _childTaskSchedulerSignal.Release();
+                    }
+                    else
+                    {
+                        _childTaskScheduledStates.Remove(request.TaskKey);
+                    }
+                }
+            }
+        }
+    }
+
+    private void CancelChildTaskAcquisitionExcept(IEnumerable<OpenCodeSessionBoundTaskKey> eligibleKeys)
+    {
+        var eligible = eligibleKeys.ToHashSet();
+        lock (_childTaskSchedulerSync)
+        {
+            var remove = new List<OpenCodeSessionBoundTaskKey>();
+            foreach (var pair in _childTaskScheduledStates)
+            {
+                if (eligible.Contains(pair.Key))
+                {
+                    continue;
+                }
+
+                pair.Value.Cancelled = true;
+                pair.Value.Dirty = false;
+                pair.Value.ActiveCts?.Cancel();
+                if (!pair.Value.Running)
+                {
+                    remove.Add(pair.Key);
+                }
+            }
+
+            foreach (var key in remove)
+            {
+                _childTaskScheduledStates.Remove(key);
+            }
+        }
+    }
+
+    private void CancelAllChildTaskAcquisition()
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            var remove = new List<OpenCodeSessionBoundTaskKey>();
+            foreach (var pair in _childTaskScheduledStates)
+            {
+                pair.Value.Cancelled = true;
+                pair.Value.Dirty = false;
+                pair.Value.ActiveCts?.Cancel();
+                if (!pair.Value.Running)
+                {
+                    remove.Add(pair.Key);
+                }
+            }
+
+            foreach (var key in remove)
+            {
+                _childTaskScheduledStates.Remove(key);
+            }
+        }
+    }
+
+    private IReadOnlyList<VerifiedCompletedTaskReceipt> SnapshotVerifiedCompletedTaskReceipts()
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            return _verifiedCompletedTaskReceipts.Values.ToArray();
+        }
+    }
+
+    private bool HasVerifiedCompletedTaskReceipt(OpenCodeSessionBoundTaskKey taskKey)
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            return _verifiedCompletedTaskReceipts.ContainsKey(taskKey);
+        }
+    }
+
+    private bool TryAddVerifiedCompletedTaskReceipt(VerifiedCompletedTaskReceipt receipt)
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            return _verifiedCompletedTaskReceipts.TryAdd(receipt.TaskKey, receipt);
+        }
+    }
+
+    private void ClearVerifiedCompletedTaskReceipts()
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            _verifiedCompletedTaskReceipts.Clear();
+        }
+    }
+
+    private void PruneVerifiedCompletedTaskReceiptsToLiveTasks()
+    {
+        var validKeys = SnapshotVerifiedCompletedTaskReceipts()
+            .Where(receipt => TryFindLiveTaskTool(receipt.TaskKey, out _, out var tool)
+                && tool.Status == OpenCodeToolStatus.Completed
+                && tool.PresentationFacts is { } facts
+                && facts.TaskInputClassification == OpenCodeTaskInputClassification.Fresh
+                && !facts.BackgroundMalformed
+                && facts.Background != true)
+            .Select(static receipt => receipt.TaskKey)
+            .ToHashSet();
+        var changed = false;
+        lock (_childTaskSchedulerSync)
+        {
+            foreach (var key in _verifiedCompletedTaskReceipts.Keys.ToArray())
+            {
+                if (!validKeys.Contains(key))
+                {
+                    changed |= _verifiedCompletedTaskReceipts.Remove(key);
+                }
+            }
+        }
+
+        if (changed)
+        {
+            RebuildChildTaskActivitySummaries();
+        }
+    }
+
+    private async Task DisposeChildTaskAcquisitionAsync()
+    {
+        Task[] workers;
+        HttpClient? client;
+        lock (_childTaskSchedulerSync)
+        {
+            _childTaskSchedulerCts?.Cancel();
+            foreach (var state in _childTaskScheduledStates.Values)
+            {
+                state.Cancelled = true;
+                state.ActiveCts?.Cancel();
+            }
+
+            workers = _childTaskSchedulerWorkers.ToArray();
+            client = _childTaskHttpClient;
+            _childTaskHttpClient = null;
+        }
+
+        if (workers.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(workers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        client?.Dispose();
+        lock (_childTaskSchedulerSync)
+        {
+            _childTaskSchedulerWorkers.Clear();
+            _childTaskScheduledStates.Clear();
+            _childTaskSchedulerQueue.Clear();
+            _childTaskSchedulerCts?.Dispose();
+            _childTaskSchedulerCts = null;
+        }
+    }
+
+    private async Task AcquireCompletedTaskReceiptAsync(ChildTaskAcquisitionRequest request, CancellationToken cancellationToken)
+    {
+        var preflight = await FetchExactTaskOriginAsync(request, cancellationToken).ConfigureAwait(false);
+        var aggregate = await FetchCompleteChildAggregateAsync(request.ChildSessionId, cancellationToken).ConfigureAwait(false);
+        var postflight = await FetchExactTaskOriginAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!Equals(preflight, postflight))
+        {
+            throw new ChildTaskAcquisitionException("origin-changed");
+        }
+
+        var summary = aggregate.ToolCallCount > 0 || aggregate.Duration is not null
+            ? new OpenCodeTaskActivitySummary("task", OpenCodeToolStatus.Completed, null, DateTimeOffset.UtcNow)
+            {
+                Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
+                ToolCallCount = aggregate.ToolCallCount > 0 ? aggregate.ToolCallCount : null,
+                Duration = aggregate.Duration,
+            }
+            : null;
+        var changed = false;
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_childTaskParentGeneration != request.ParentGeneration
+                || !TryFindLiveTaskTool(request.TaskKey, out var sourceMessage, out var sourceTool)
+                || sourceTool.Status != OpenCodeToolStatus.Completed
+                || !string.Equals(
+                    sourceTool.PresentationFacts?.Description ?? sourceTool.Title ?? "task",
+                    request.Description,
+                    StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var current = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions)
+                .Where(lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+                    && string.Equals(lifecycle.ParentSessionId, request.TaskKey.ParentSessionId, StringComparison.Ordinal)
+                    && string.Equals(lifecycle.SourceMessageId, request.TaskKey.SourceMessageId, StringComparison.Ordinal)
+                    && string.Equals(lifecycle.ToolCallId, request.TaskKey.ToolCallId, StringComparison.Ordinal))
+                .ToArray();
+            if (current.Length != 1
+                || !string.Equals(current[0].ChildSession.SessionId, request.ChildSessionId, StringComparison.Ordinal)
+                || !string.Equals(NormalizeTaskAgent(current[0].OriginAgent), request.Agent, StringComparison.OrdinalIgnoreCase)
+                || CreateTaskRevision(current[0], sourceMessage, sourceTool) != request.Revision)
+            {
+                return;
+            }
+
+            var receipt = new VerifiedCompletedTaskReceipt(
+                request.TaskKey,
+                current[0].ChildSession with
+                {
+                    TaskOrigin = null,
+                    TaskOriginAmbiguous = false,
+                },
+                request.Agent,
+                request.Description,
+                summary,
+                DateTimeOffset.UtcNow,
+                request.ParentGeneration,
+                request.Revision);
+            if (!TryAddVerifiedCompletedTaskReceipt(receipt))
+            {
+                return;
+            }
+
+            RebuildChildTaskActivitySummaries();
+            changed = true;
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        if (changed)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+        }
+    }
+
+    private async Task<ExactTaskOriginReceipt> FetchExactTaskOriginAsync(
+        ChildTaskAcquisitionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var path = $"/session/{Uri.EscapeDataString(request.TaskKey.ParentSessionId)}/children";
+        using var document = await SendChildTaskJsonRequestAsync(path, remainingBytes: ChildTaskMaxBytes, cancellationToken).ConfigureAwait(false);
+        var references = ParseSessionReferences(
+            document.RootElement,
+            request.TaskKey.ParentSessionId,
+            sourceMessageId: null,
+            sourceToolCallId: null,
+            _requestWorkspacePath,
+            _workspaceIdentityComparer,
+            _usesExplicitServerWorkspacePath);
+        var childRows = references
+            .Where(reference => string.Equals(reference.SessionId, request.ChildSessionId, StringComparison.Ordinal))
+            .ToArray();
+        if (childRows.Length != 1
+            || childRows[0].TaskOrigin is not { } origin
+            || !string.Equals(origin.ParentSessionId, request.TaskKey.ParentSessionId, StringComparison.Ordinal)
+            || !string.Equals(origin.SourceMessageId, request.TaskKey.SourceMessageId, StringComparison.Ordinal)
+            || !string.Equals(origin.ToolCallId, request.TaskKey.ToolCallId, StringComparison.Ordinal)
+            || !string.Equals(origin.ChildSessionId, request.ChildSessionId, StringComparison.Ordinal)
+            || !string.Equals(NormalizeTaskAgent(origin.Agent), request.Agent, StringComparison.OrdinalIgnoreCase)
+            || origin.Background)
+        {
+            throw new ChildTaskAcquisitionException("origin-unavailable");
+        }
+
+        return new ExactTaskOriginReceipt(
+            request.TaskKey,
+            request.ChildSessionId,
+            request.Agent,
+            Background: false,
+            WorkspaceTarget: request.WorkspaceTarget);
+    }
+
+    private async Task<ChildTaskAggregate> FetchCompleteChildAggregateAsync(
+        string childSessionId,
+        CancellationToken cancellationToken)
+    {
+        var messages = new Dictionary<string, ChildAggregateMessage>(StringComparer.Ordinal);
+        var cursorSet = new HashSet<string>(StringComparer.Ordinal);
+        var totalBytes = 0L;
+        var totalMessages = 0;
+        var totalParts = 0;
+        string? cursor = null;
+        for (var page = 1; page <= ChildTaskMaxPages; page++)
+        {
+            var escapedChild = Uri.EscapeDataString(childSessionId);
+            var path = cursor is null
+                ? $"/session/{escapedChild}/message?limit={ChildTaskPageLimit.ToString(CultureInfo.InvariantCulture)}"
+                : $"/session/{escapedChild}/message?limit={ChildTaskPageLimit.ToString(CultureInfo.InvariantCulture)}&before={Uri.EscapeDataString(cursor)}";
+            using var pageResult = await SendChildTaskPageRequestAsync(path, ChildTaskMaxBytes - totalBytes, cancellationToken).ConfigureAwait(false);
+            totalBytes += pageResult.BytesRead;
+            var root = pageResult.Document.RootElement;
+            if (root.ValueKind != JsonValueKind.Array)
+            {
+                throw new ChildTaskAcquisitionException("page-shape");
+            }
+
+            foreach (var element in root.EnumerateArray())
+            {
+                totalMessages++;
+                if (totalMessages > ChildTaskMaxMessages)
+                {
+                    throw new ChildTaskAcquisitionException("aggregate-cap");
+                }
+
+                var message = ParseAggregateMessage(element, childSessionId, ref totalParts);
+                if (messages.TryGetValue(message.Id, out var existing) && !AggregateMessageEquals(existing, message))
+                {
+                    throw new ChildTaskAcquisitionException("message-conflict");
+                }
+
+                messages.TryAdd(message.Id, message);
+            }
+
+            var next = pageResult.NextCursor;
+            if (next is null)
+            {
+                return AggregateMessages(messages.Values);
+            }
+
+            if (page == ChildTaskMaxPages || !cursorSet.Add(next))
+            {
+                throw new ChildTaskAcquisitionException(page == ChildTaskMaxPages ? "page-cap" : "cursor-cycle");
+            }
+
+            cursor = next;
+        }
+
+        throw new ChildTaskAcquisitionException("page-cap");
+    }
+
+    private static ChildAggregateMessage ParseAggregateMessage(JsonElement element, string childSessionId, ref int totalParts)
+    {
+        if (element.ValueKind != JsonValueKind.Object
+            || !TryGetSingleProperty(element, "info", out var info, out var duplicateInfo)
+            || duplicateInfo
+            || info.ValueKind != JsonValueKind.Object
+            || !TryGetSingleProperty(element, "parts", out var parts, out var duplicateParts)
+            || duplicateParts
+            || parts.ValueKind != JsonValueKind.Array)
+        {
+            throw new ChildTaskAcquisitionException("message-shape");
+        }
+
+        if (!TryGetRequiredSingleString(info, "id", out var id)
+            || !TryGetRequiredSingleString(info, "role", out var roleText)
+            || !TryGetOptionalAggregateString(info, "sessionID", out var owner)
+            || roleText is not ("user" or "assistant")
+            || !string.IsNullOrWhiteSpace(owner) && !string.Equals(owner.Trim(), childSessionId, StringComparison.Ordinal))
+        {
+            throw new ChildTaskAcquisitionException("message-identity");
+        }
+
+        var created = TryReadAggregateTime(info, "created");
+        var completed = TryReadAggregateTime(info, "completed");
+        var normalizedParts = new List<ChildAggregatePart>();
+        var ordinal = 0;
+        foreach (var part in parts.EnumerateArray())
+        {
+            totalParts++;
+            if (totalParts > ChildTaskMaxParts)
+            {
+                throw new ChildTaskAcquisitionException("aggregate-cap");
+            }
+
+            if (part.ValueKind != JsonValueKind.Object
+                || !TryGetRequiredSingleString(part, "id", out var partId)
+                || !TryGetRequiredSingleString(part, "type", out var type)
+                || !TryGetOptionalAggregateString(part, "messageID", out var partMessageId)
+                || !TryGetOptionalAggregateString(part, "sessionID", out var partOwner)
+                || !string.IsNullOrWhiteSpace(partMessageId)
+                    && !string.Equals(partMessageId.Trim(), id.Trim(), StringComparison.Ordinal)
+                || !string.IsNullOrWhiteSpace(partOwner)
+                    && !string.Equals(partOwner.Trim(), childSessionId, StringComparison.Ordinal))
+            {
+                throw new ChildTaskAcquisitionException("part-identity");
+            }
+
+            string? toolName = null;
+            if (type == "tool"
+                && (!TryGetRequiredSingleString(part, "tool", out toolName) || string.IsNullOrWhiteSpace(toolName)))
+            {
+                throw new ChildTaskAcquisitionException("tool-identity");
+            }
+
+            normalizedParts.Add(new ChildAggregatePart(
+                HashStructuralIdentity(partId.Trim()),
+                HashStructuralIdentity(id.Trim()),
+                type,
+                toolName,
+                ordinal++));
+        }
+
+        return new ChildAggregateMessage(
+            id.Trim(),
+            roleText == "user" ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+            string.IsNullOrWhiteSpace(owner) ? null : owner.Trim(),
+            created,
+            completed,
+            normalizedParts.ToArray());
+    }
+
+    private static bool TryGetOptionalAggregateString(JsonElement source, string propertyName, out string? value)
+    {
+        value = null;
+        if (!TryGetSingleProperty(source, propertyName, out var element, out var duplicate))
+        {
+            return true;
+        }
+
+        if (duplicate || element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        value = element.GetString();
+        return true;
+    }
+
+    private static DateTimeOffset? TryReadAggregateTime(JsonElement info, string name)
+    {
+        if (!TryGetSingleProperty(info, "time", out var time, out var duplicateTime))
+        {
+            return null;
+        }
+
+        if (duplicateTime)
+        {
+            throw new ChildTaskAcquisitionException("time-conflict");
+        }
+
+        if (time.ValueKind != JsonValueKind.Object
+            || !TryGetSingleProperty(time, name, out var value, out var duplicateValue))
+        {
+            return null;
+        }
+
+        if (duplicateValue)
+        {
+            throw new ChildTaskAcquisitionException("time-conflict");
+        }
+
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out var milliseconds)
+            || milliseconds < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static ChildTaskAggregate AggregateMessages(IEnumerable<ChildAggregateMessage> source)
+    {
+        var messages = source
+            .OrderBy(static message => message.CreatedAt ?? DateTimeOffset.MaxValue)
+            .ThenBy(static message => message.Id, StringComparer.Ordinal)
+            .ToArray();
+        var identifiedParts = new Dictionary<string, ChildAggregatePartFact>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var part in message.Parts.OrderBy(static part => part.Ordinal))
+            {
+                var fact = new ChildAggregatePartFact(part.MessageIdentityHash, part.Type, part.ToolName);
+                if (identifiedParts.TryGetValue(part.IdentityHash, out var existing) && existing != fact)
+                {
+                    throw new ChildTaskAcquisitionException("part-conflict");
+                }
+
+                identifiedParts.TryAdd(part.IdentityHash, fact);
+            }
+        }
+
+        TimeSpan? duration = null;
+        var firstUser = messages.FirstOrDefault(static message => message.Role == OpenCodeMessageRole.User);
+        var latestAssistant = messages.LastOrDefault(static message => message.Role == OpenCodeMessageRole.Assistant);
+        if (messages.All(static message => message.CreatedAt is not null)
+            && firstUser is not null
+            && latestAssistant?.CompletedAt is { } completed
+            && latestAssistant.CreatedAt is { } latestAssistantCreated
+            && firstUser.CreatedAt is { } created
+            && completed >= latestAssistantCreated
+            && completed >= created)
+        {
+            duration = completed - created;
+        }
+
+        return new ChildTaskAggregate(identifiedParts.Values.Count(static part => part.Type == "tool"), duration);
+    }
+
+    private async Task<JsonDocument> SendChildTaskJsonRequestAsync(
+        string path,
+        long remainingBytes,
+        CancellationToken cancellationToken)
+    {
+        using var result = await SendChildTaskPageRequestAsync(path, remainingBytes, cancellationToken).ConfigureAwait(false);
+        if (result.NextCursor is not null)
+        {
+            throw new ChildTaskAcquisitionException("unexpected-continuation");
+        }
+
+        return JsonDocument.Parse(result.Document.RootElement.GetRawText());
+    }
+
+    private async Task<ChildTaskPageResult> SendChildTaskPageRequestAsync(
+        string path,
+        long remainingBytes,
+        CancellationToken cancellationToken)
+    {
+        if (remainingBytes < 0)
+        {
+            throw new ChildTaskAcquisitionException("byte-cap");
+        }
+
+        var client = GetOrCreateChildTaskHttpClient();
+        var expectedUri = new Uri(client.BaseAddress!, path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var limiterLease = await ResolveSlowLaneLimiter().AcquireAsync(cancellationToken).ConfigureAwait(false);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        ValidateChildTaskResponse(response, expectedUri);
+        if (response.Content.Headers.ContentLength is { } contentLength && contentLength > remainingBytes)
+        {
+            throw new ChildTaskAcquisitionException("byte-cap");
+        }
+
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using var limited = new CountingLimitStream(source, remainingBytes);
+        JsonDocument document;
+        try
+        {
+            document = await JsonDocument.ParseAsync(limited, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            throw new ChildTaskAcquisitionException("json-malformed");
+        }
+        catch (InvalidDataException)
+        {
+            throw new ChildTaskAcquisitionException("byte-cap");
+        }
+
+        var nextCursor = ValidatePaginationHeaders(response, expectedUri);
+        return new ChildTaskPageResult(document, limited.BytesRead, nextCursor);
+    }
+
+    private HttpClient GetOrCreateChildTaskHttpClient()
+    {
+        lock (_childTaskSchedulerSync)
+        {
+            if (_childTaskHttpClient is not null)
+            {
+                return _childTaskHttpClient;
+            }
+
+            var endpoint = _httpClient?.BaseAddress ?? throw new ChildTaskAcquisitionException("transport-unavailable");
+            HttpClient client;
+            if (_httpClientFactory is not null)
+            {
+                client = _httpClientFactory(endpoint);
+            }
+            else
+            {
+                client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+            }
+
+            client.BaseAddress = endpoint;
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, _sidecarCredentials);
+            client.DefaultRequestHeaders.Remove("x-opencode-directory");
+            client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_requestWorkspacePath));
+            _childTaskHttpClient = client;
+            return client;
+        }
+    }
+
+    private static void ValidateChildTaskResponse(HttpResponseMessage response, Uri expectedUri)
+    {
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            throw new ChildTaskAcquisitionException("http-status", (int)response.StatusCode);
+        }
+
+        var finalUri = response.RequestMessage?.RequestUri;
+        if (finalUri is null
+            || !SameOrigin(finalUri, expectedUri)
+            || finalUri.UserInfo.Length != 0
+            || finalUri.Fragment.Length != 0
+            || !string.Equals(finalUri.GetComponents(UriComponents.PathAndQuery, UriFormat.UriEscaped), expectedUri.GetComponents(UriComponents.PathAndQuery, UriFormat.UriEscaped), StringComparison.Ordinal))
+        {
+            throw new ChildTaskAcquisitionException("origin-or-route");
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.IsNullOrWhiteSpace(mediaType)
+            || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
+            || response.Content.Headers.ContentRange is not null
+            || response.Content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ChildTaskAcquisitionException("response-headers");
+        }
+    }
+
+    private static string? ValidatePaginationHeaders(HttpResponseMessage response, Uri expectedUri)
+    {
+        var cursorValues = response.Headers.TryGetValues("X-Next-Cursor", out var values)
+            ? values.ToArray()
+            : Array.Empty<string>();
+        if (cursorValues.Length > 1)
+        {
+            throw new ChildTaskAcquisitionException("cursor-duplicate");
+        }
+
+        var cursor = cursorValues.Length == 0 ? null : cursorValues[0];
+        if (cursor is not null && !IsValidCursor(cursor))
+        {
+            throw new ChildTaskAcquisitionException("cursor-malformed");
+        }
+
+        var linkValues = response.Headers.TryGetValues("Link", out var links) ? links.ToArray() : Array.Empty<string>();
+        if (linkValues.Length > 0)
+        {
+            if (cursor is null || linkValues.Length != 1 || !TryParseExactNextLink(linkValues[0], out var linkUri))
+            {
+                throw new ChildTaskAcquisitionException("link-malformed");
+            }
+
+            var expectedNext = AppendBeforeCursor(expectedUri, cursor);
+            if (!SameOrigin(linkUri, expectedNext)
+                || linkUri.UserInfo.Length != 0
+                || linkUri.Fragment.Length != 0
+                || !string.Equals(linkUri.GetComponents(UriComponents.PathAndQuery, UriFormat.UriEscaped), expectedNext.GetComponents(UriComponents.PathAndQuery, UriFormat.UriEscaped), StringComparison.Ordinal))
+            {
+                throw new ChildTaskAcquisitionException("link-disagreement");
+            }
+        }
+
+        return cursor;
+    }
+
+    private static bool IsValidCursor(string cursor)
+    {
+        return cursor.Length is > 0 and <= 1024
+            && cursor.All(static character => character <= 0x7f
+                && ((character >= 'A' && character <= 'Z')
+                    || (character >= 'a' && character <= 'z')
+                    || (character >= '0' && character <= '9')
+                    || character is '-' or '_'));
+    }
+
+    private static bool TryParseExactNextLink(string value, out Uri uri)
+    {
+        uri = null!;
+        if (value.Length > 4096 || value.Contains(','))
+        {
+            return false;
+        }
+
+        var separator = value.IndexOf('>');
+        if (value.Length < 3 || value[0] != '<' || separator <= 1)
+        {
+            return false;
+        }
+
+        var attributes = value[(separator + 1)..].Trim();
+        if (!string.Equals(attributes, "; rel=next", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(attributes, "; rel=\"next\"", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(value[1..separator], UriKind.Absolute, out var parsed) || parsed is null)
+        {
+            return false;
+        }
+
+        uri = parsed;
+        return true;
+    }
+
+    private static Uri AppendBeforeCursor(Uri current, string cursor)
+    {
+        var builder = new UriBuilder(current);
+        var query = builder.Query.TrimStart('?');
+        if (query.Contains("before=", StringComparison.Ordinal))
+        {
+            var parts = query.Split('&')
+                .Where(static part => !part.StartsWith("before=", StringComparison.Ordinal))
+                .ToArray();
+            query = string.Join("&", parts);
+        }
+
+        builder.Query = string.IsNullOrEmpty(query)
+            ? $"before={Uri.EscapeDataString(cursor)}"
+            : $"{query}&before={Uri.EscapeDataString(cursor)}";
+        return builder.Uri;
+    }
+
+    private static bool SameOrigin(Uri left, Uri right)
+    {
+        return string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(left.Host, right.Host, StringComparison.OrdinalIgnoreCase)
+            && EffectivePort(left) == EffectivePort(right);
+    }
+
+    private static int EffectivePort(Uri uri)
+    {
+        if (!uri.IsDefaultPort)
+        {
+            return uri.Port;
+        }
+
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? 443 : 80;
+    }
+
+    private static bool AggregateMessageEquals(ChildAggregateMessage left, ChildAggregateMessage right)
+    {
+        return left.Role == right.Role
+            && string.Equals(left.OwnerSessionId, right.OwnerSessionId, StringComparison.Ordinal)
+            && left.CreatedAt == right.CreatedAt
+            && left.CompletedAt == right.CompletedAt
+            && left.Parts.Count == right.Parts.Count
+            && left.Parts.Zip(right.Parts).All(static pair => pair.First == pair.Second);
+    }
+
+    private static string NormalizeTaskAgent(string? agent)
+    {
+        if (string.IsNullOrWhiteSpace(agent))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(agent.Length);
+        var pendingSpace = false;
+        foreach (var rune in agent.EnumerateRunes())
+        {
+            var category = Rune.GetUnicodeCategory(rune);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format)
+            {
+                continue;
+            }
+
+            if (Rune.IsWhiteSpace(rune))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(rune.ToString());
+        }
+
+        return builder.ToString().Trim();
+    }
+
+    private static string HashStructuralIdentity(params string[] components)
+    {
+        var builder = new StringBuilder();
+        foreach (var component in components)
+        {
+            var value = component ?? string.Empty;
+            builder.Append(value.Length.ToString(CultureInfo.InvariantCulture));
+            builder.Append(':');
+            builder.Append(value);
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    private sealed class ChildTaskScheduledState(ChildTaskAcquisitionRequest latest)
+    {
+        public ChildTaskAcquisitionRequest Latest { get; set; } = latest;
+        public bool Queued { get; set; }
+        public bool Running { get; set; }
+        public bool Dirty { get; set; }
+        public bool Cancelled { get; set; }
+        public CancellationTokenSource? ActiveCts { get; set; }
+    }
+
+    private sealed record ChildTaskAcquisitionRequest(
+        OpenCodeSessionBoundTaskKey TaskKey,
+        string ChildSessionId,
+        string Agent,
+        string Description,
+        string WorkspaceTarget,
+        long ParentGeneration,
+        ChildTaskRevision Revision,
+        DateTimeOffset EnqueuedAtUtc);
+
+    private sealed record ChildTaskRevision(
+        string ChildSessionId,
+        string? Agent,
+        bool? OriginBackground,
+        OpenCodeTaskInputClassification OriginInputClassification,
+        OpenCodeToolStatus Status,
+        OpenCodeTaskInputClassification InputClassification,
+        bool? InputBackground,
+        bool BackgroundMalformed,
+        DateTimeOffset SourceCreatedAt);
+
+    private sealed record ExactTaskOriginReceipt(
+        OpenCodeSessionBoundTaskKey TaskKey,
+        string ChildSessionId,
+        string Agent,
+        bool Background,
+        string WorkspaceTarget);
+
+    private sealed record VerifiedCompletedTaskReceipt(
+        OpenCodeSessionBoundTaskKey TaskKey,
+        OpenCodeSessionReference ChildSession,
+        string Agent,
+        string Description,
+        OpenCodeTaskActivitySummary? Summary,
+        DateTimeOffset Timestamp,
+        long ParentGeneration,
+        ChildTaskRevision Revision);
+
+    private sealed record ChildAggregateMessage(
+        string Id,
+        OpenCodeMessageRole Role,
+        string? OwnerSessionId,
+        DateTimeOffset? CreatedAt,
+        DateTimeOffset? CompletedAt,
+        IReadOnlyList<ChildAggregatePart> Parts);
+
+    private sealed record ChildAggregatePart(
+        string IdentityHash,
+        string MessageIdentityHash,
+        string Type,
+        string? ToolName,
+        int Ordinal);
+
+    private readonly record struct ChildAggregatePartFact(
+        string MessageIdentityHash,
+        string Type,
+        string? ToolName);
+
+    private sealed record ChildTaskAggregate(int ToolCallCount, TimeSpan? Duration);
+
+    private sealed class ChildTaskPageResult(JsonDocument document, long bytesRead, string? nextCursor) : IDisposable
+    {
+        public JsonDocument Document { get; } = document;
+        public long BytesRead { get; } = bytesRead;
+        public string? NextCursor { get; } = nextCursor;
+        public void Dispose() => Document.Dispose();
+    }
+
+    private sealed class ChildTaskAcquisitionException(string code, int? statusCode = null) : Exception
+    {
+        public string Code { get; } = code;
+        public int? StatusCode { get; } = statusCode;
+    }
+
+    private sealed class CountingLimitStream(Stream inner, long limit) : Stream
+    {
+        public long BytesRead { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => BytesRead; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = inner.Read(buffer, offset, LimitCount(count));
+            Record(read);
+            return read;
+        }
+        public override int Read(Span<byte> buffer)
+        {
+            var read = inner.Read(buffer[..LimitCount(buffer.Length)]);
+            Record(read);
+            return read;
+        }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer[..LimitCount(buffer.Length)], cancellationToken).ConfigureAwait(false);
+            Record(read);
+            return read;
+        }
+        private int LimitCount(int requested)
+        {
+            if (requested == 0)
+            {
+                return 0;
+            }
+
+            if (BytesRead >= limit)
+            {
+                return 1;
+            }
+
+            return (int)Math.Min(requested, limit - BytesRead);
+        }
+        private void Record(int read)
+        {
+            BytesRead += read;
+            if (BytesRead > limit)
+            {
+                throw new InvalidDataException("response byte limit exceeded");
+            }
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { }
+        public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

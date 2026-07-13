@@ -724,6 +724,67 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(detail.Key, StringComparer.Ordinal);
                         hash.Add(detail.Value, StringComparer.Ordinal);
                     }
+
+                    if (tool.DisplayDescriptor is { } descriptor)
+                    {
+                        hash.Add(1);
+                        hash.Add(descriptor.Header, StringComparer.Ordinal);
+                        hash.Add(descriptor.Title, StringComparer.Ordinal);
+                        hash.Add(descriptor.StatusText, StringComparer.Ordinal);
+                        foreach (var detail in descriptor.Details)
+                        {
+                            hash.Add(detail.Label, StringComparer.Ordinal);
+                            hash.Add(detail.Value, StringComparer.Ordinal);
+                        }
+
+                        if (descriptor.PatchProgress is { } patch)
+                        {
+                            hash.Add(1);
+                            hash.Add(patch.PhaseText, StringComparer.Ordinal);
+                            hash.Add(patch.SummaryText, StringComparer.Ordinal);
+                            foreach (var file in patch.Files)
+                            {
+                                hash.Add(file.Path, StringComparer.Ordinal);
+                                hash.Add(file.Action, StringComparer.Ordinal);
+                                hash.Add(file.Additions);
+                                hash.Add(file.Deletions);
+                            }
+                        }
+                        else
+                        {
+                            hash.Add(0);
+                        }
+                    }
+                    else
+                    {
+                        hash.Add(0);
+                    }
+
+                    if (tool.PresentationFacts is { } facts)
+                    {
+                        hash.Add(1);
+                        hash.Add(facts.Description, StringComparer.Ordinal);
+                        hash.Add(facts.Command, StringComparer.Ordinal);
+                        hash.Add(facts.Pattern, StringComparer.Ordinal);
+                        hash.Add(facts.Path, StringComparer.Ordinal);
+                        hash.Add(facts.Url, StringComparer.Ordinal);
+                        hash.Add(facts.Query, StringComparer.Ordinal);
+                        hash.Add(facts.SearchProvider, StringComparer.Ordinal);
+                        hash.Add(facts.Name, StringComparer.Ordinal);
+                        hash.Add(facts.SubagentType, StringComparer.Ordinal);
+                        hash.Add(facts.Offset);
+                        hash.Add(facts.Limit);
+                        hash.Add(facts.MatchCount);
+                        hash.Add(facts.QuestionCount);
+                        hash.Add(facts.ReplaceAll);
+                        hash.Add(facts.Background);
+                        hash.Add(facts.BackgroundMalformed);
+                        hash.Add((int)facts.TaskInputClassification);
+                    }
+                    else
+                    {
+                        hash.Add(0);
+                    }
                     break;
                 case OpenCodeChildSessionMessagePart child:
                     hash.Add(6);
@@ -733,6 +794,16 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(child.Reference.Description, StringComparer.Ordinal);
                     hash.Add(child.Reference.SourceMessageId, StringComparer.Ordinal);
                     hash.Add(child.Reference.SourceToolCallId, StringComparer.Ordinal);
+                    hash.Add(child.Reference.TaskOriginAmbiguous);
+                    if (child.Reference.TaskOrigin is { } childOrigin)
+                    {
+                        hash.Add(childOrigin.ParentSessionId, StringComparer.Ordinal);
+                        hash.Add(childOrigin.SourceMessageId, StringComparer.Ordinal);
+                        hash.Add(childOrigin.ToolCallId, StringComparer.Ordinal);
+                        hash.Add(childOrigin.ChildSessionId, StringComparer.Ordinal);
+                        hash.Add(childOrigin.Agent, StringComparer.Ordinal);
+                        hash.Add(childOrigin.Background);
+                    }
                     break;
                 case OpenCodeWorkingSpanMessagePart working:
                     hash.Add(7);

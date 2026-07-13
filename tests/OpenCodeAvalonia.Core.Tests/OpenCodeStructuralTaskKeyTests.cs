@@ -1,0 +1,96 @@
+using System.Text.Json;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Core.Tests;
+
+public sealed class OpenCodeStructuralTaskKeyTests
+{
+    [Theory]
+    [InlineData("parent", "message", "call")]
+    [InlineData("parent.with.dots", "message/with/slashes", "call+plus")]
+    [InlineData("親", "message 🚀", "call\u001fseparator")]
+    public void V2StableIdRoundTripsStructuralComponents(string parent, string message, string call)
+    {
+        var key = new OpenCodeSessionBoundTaskKey(parent, message, call);
+
+        Assert.StartsWith("v2:", key.StableId, StringComparison.Ordinal);
+        Assert.DoesNotContain("=", key.StableId, StringComparison.Ordinal);
+        Assert.True(OpenCodeSessionBoundTaskKey.TryParseStableId(key.StableId, out var parsed));
+        Assert.Equal(key, parsed);
+    }
+
+    [Fact]
+    public void StructuralKeysDoNotCollideWhenLegacyDelimiterAppearsInsideComponents()
+    {
+        var first = new OpenCodeSessionBoundTaskKey("a\u001fb", "c", "d");
+        var second = new OpenCodeSessionBoundTaskKey("a", "b\u001fc", "d");
+
+        Assert.NotEqual(first, second);
+        Assert.NotEqual(first.StableId, second.StableId);
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseLegacyStableId(first.LegacyStableId, out _));
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseLegacyStableId(second.LegacyStableId, out _));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("v1:a.b.c")]
+    [InlineData("v2:a.b")]
+    [InlineData("v2:a.b.c.d")]
+    [InlineData("v2:=.Yg.Yw")]
+    [InlineData("v2:YQ==.Yg.Yw")]
+    [InlineData("v2:!.Yg.Yw")]
+    [InlineData("v2:.Yg.Yw")]
+    public void V2StableIdRejectsMalformedOrNonCanonicalEncoding(string? value)
+    {
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseStableId(value, out _));
+    }
+
+    [Fact]
+    public void LegacyStableIdRecognitionIsExplicitAndDoesNotPromoteMalformedValues()
+    {
+        var key = new OpenCodeSessionBoundTaskKey("parent", "message", "call");
+
+        Assert.True(OpenCodeSessionBoundTaskKey.TryParseLegacyStableId(key.LegacyStableId, out var parsed));
+        Assert.Equal(key, parsed);
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseStableId(key.LegacyStableId, out _));
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseLegacyStableId("parent\u001fmessage", out _));
+        Assert.False(OpenCodeSessionBoundTaskKey.TryParseLegacyStableId("parent\u001f\u001fcall", out _));
+    }
+
+    [Fact]
+    public void ChildActivityTextIsSingleLineFormatFreeAndTextElementBounded()
+    {
+        var title = "first\r\n\u200D" + string.Concat(Enumerable.Repeat("e\u0301", 170));
+
+        var summary = new OpenCodeTaskActivitySummary("bash\nhelper\u0001tool", OpenCodeToolStatus.Running, title, DateTimeOffset.UnixEpoch);
+
+        Assert.Equal("bash helper tool", summary.ToolName);
+        Assert.NotNull(summary.Title);
+        Assert.DoesNotContain(summary.Title!, static character => char.IsControl(character));
+        Assert.DoesNotContain("\u200D", summary.Title!, StringComparison.Ordinal);
+        Assert.Equal(160, new System.Globalization.StringInfo(summary.Title!).LengthInTextElements);
+        Assert.EndsWith("…", summary.Title!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PresentationFactsAreExcludedFromPublicJsonContract()
+    {
+        var part = new OpenCodeToolMessagePart("call", "glob", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"pattern\":\"*.cs\"}",
+            PresentationFacts = new OpenCodeToolPresentationFacts
+            {
+                Pattern = "*.cs",
+                MatchCount = 9,
+            },
+        };
+
+        var json = JsonSerializer.Serialize<OpenCodeMessagePart>(part);
+        var roundTrip = Assert.IsType<OpenCodeToolMessagePart>(JsonSerializer.Deserialize<OpenCodeMessagePart>(json));
+
+        Assert.DoesNotContain(nameof(OpenCodeToolMessagePart.PresentationFacts), json, StringComparison.Ordinal);
+        Assert.Null(roundTrip.PresentationFacts);
+        Assert.Equal(part.Input, roundTrip.Input);
+    }
+}

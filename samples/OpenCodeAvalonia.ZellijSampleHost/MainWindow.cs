@@ -1510,23 +1510,7 @@ public sealed class MainWindow : Window
 
     private bool UpsertSubagentActivation(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
     {
-        var key = CreateSubagentActivationKey(task);
-        if (sourcePane.SubagentActivationRegistry.TryGetValue(key, out var existing))
-        {
-            sourcePane.SubagentActivationRegistry[key] = existing with { Reference = MergeSubagentActivationReference(existing.Reference, task.ChildSession) };
-            return false;
-        }
-
-        if (TryFindSubagentActivationKeyForChild(sourcePane, task.ChildSession.SessionId, out var existingChildKey))
-        {
-            existing = sourcePane.SubagentActivationRegistry[existingChildKey];
-            sourcePane.SubagentActivationRegistry.Remove(existingChildKey);
-            sourcePane.SubagentActivationRegistry[key] = existing with { Reference = MergeSubagentActivationReference(existing.Reference, task.ChildSession) };
-            return false;
-        }
-
-        sourcePane.SubagentActivationRegistry[key] = new ZellijSampleSubagentActivation(task.ChildSession, _nextSubagentActivationOrdinal++);
-        return true;
+        return UpsertSubagentActivationCore(sourcePane, CreateSubagentActivationKey(task), task.ChildSession, activationOrdinal: null);
     }
 
     private void UpsertSubagentActivation(ZellijSamplePane sourcePane, OpenCodeSessionReference reference)
@@ -1541,40 +1525,50 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        if (sourcePane.SubagentActivationRegistry.TryGetValue(key, out var existing))
-        {
-            var merged = MergeSubagentActivationReference(existing.Reference, reference);
-            if (Equals(existing.Reference, merged))
-            {
-                return false;
-            }
+        return UpsertSubagentActivationCore(sourcePane, key, reference, activationOrdinal);
+    }
 
-            sourcePane.SubagentActivationRegistry[key] = existing with { Reference = merged };
+    private bool UpsertSubagentActivationCore(
+        ZellijSamplePane sourcePane,
+        string candidateKey,
+        OpenCodeSessionReference reference,
+        long? activationOrdinal)
+    {
+        var matches = sourcePane.SubagentActivationRegistry
+            .Where(pair => string.Equals(pair.Key, candidateKey, StringComparison.Ordinal)
+                || string.Equals(pair.Value.Reference.SessionId, reference.SessionId, StringComparison.Ordinal))
+            .ToArray();
+        var targetKey = IsCanonicalSubagentActivationKey(candidateKey)
+            ? candidateKey
+            : matches.Select(static pair => pair.Key).FirstOrDefault(IsCanonicalSubagentActivationKey)
+                ?? matches.Select(static pair => pair.Key).FirstOrDefault(IsStableSubagentActivationKey)
+                ?? candidateKey;
+        if (matches.Length == 0)
+        {
+            sourcePane.SubagentActivationRegistry[targetKey] = new ZellijSampleSubagentActivation(
+                reference,
+                activationOrdinal ?? _nextSubagentActivationOrdinal++);
             return true;
         }
 
-        if (TryFindSubagentActivationKeyForChild(sourcePane, reference.SessionId, out var existingChildKey))
+        var selectedOrdinal = matches.Select(static pair => pair.Value.ActivationOrdinal)
+            .Append(activationOrdinal ?? long.MaxValue)
+            .Min();
+        var mergedReference = matches
+            .Select(static pair => pair.Value.Reference)
+            .Append(reference)
+            .Aggregate(MergeSubagentActivationReference);
+        var changed = matches.Length != 1
+            || !string.Equals(matches[0].Key, targetKey, StringComparison.Ordinal)
+            || !Equals(matches[0].Value.Reference, mergedReference)
+            || matches[0].Value.ActivationOrdinal != selectedOrdinal;
+        foreach (var match in matches)
         {
-            existing = sourcePane.SubagentActivationRegistry[existingChildKey];
-            var targetKey = IsStableSubagentActivationKey(key) ? key : existingChildKey;
-            var merged = MergeSubagentActivationReference(existing.Reference, reference);
-            var changed = !string.Equals(targetKey, existingChildKey, StringComparison.Ordinal)
-                || !Equals(existing.Reference, merged);
-            if (!string.Equals(targetKey, existingChildKey, StringComparison.Ordinal))
-            {
-                sourcePane.SubagentActivationRegistry.Remove(existingChildKey);
-            }
-
-            if (changed)
-            {
-                sourcePane.SubagentActivationRegistry[targetKey] = existing with { Reference = merged };
-            }
-
-            return changed;
+            sourcePane.SubagentActivationRegistry.Remove(match.Key);
         }
 
-        sourcePane.SubagentActivationRegistry[key] = new ZellijSampleSubagentActivation(reference, activationOrdinal ?? _nextSubagentActivationOrdinal++);
-        return true;
+        sourcePane.SubagentActivationRegistry[targetKey] = new ZellijSampleSubagentActivation(mergedReference, selectedOrdinal);
+        return changed;
     }
 
     private static string CreateSubagentActivationKey(OpenCodeSessionBoundTask task)
@@ -1607,27 +1601,13 @@ public sealed class MainWindow : Window
 
     private static bool IsStableSubagentActivationKey(string key)
     {
-        return key.Count(static ch => ch == '\u001f') == 2;
+        return IsCanonicalSubagentActivationKey(key)
+            || OpenCodeSessionBoundTaskKey.TryParseLegacyStableId(key, out _);
     }
 
-    private static bool TryFindSubagentActivationKeyForChild(ZellijSamplePane sourcePane, string? sessionId, out string key)
+    private static bool IsCanonicalSubagentActivationKey(string key)
     {
-        key = string.Empty;
-        if (string.IsNullOrWhiteSpace(sessionId))
-        {
-            return false;
-        }
-
-        foreach (var candidate in sourcePane.SubagentActivationRegistry)
-        {
-            if (string.Equals(candidate.Value.Reference.SessionId, sessionId, StringComparison.Ordinal))
-            {
-                key = candidate.Key;
-                return true;
-            }
-        }
-
-        return false;
+        return OpenCodeSessionBoundTaskKey.TryParseStableId(key, out _);
     }
 
     private void StartAllActiveGraceTimer(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)

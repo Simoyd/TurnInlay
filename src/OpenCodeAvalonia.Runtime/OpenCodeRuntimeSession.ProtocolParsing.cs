@@ -228,9 +228,13 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
         bool exactWorkspacePath = false)
     {
-        var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("children", out var children)
-            ? children
-            : root;
+        var items = root;
+        if (root.ValueKind == JsonValueKind.Object
+            && TryGetSingleProperty(root, "children", out var children, out var duplicateChildren)
+            && !duplicateChildren)
+        {
+            items = children;
+        }
         if (items.ValueKind != JsonValueKind.Array)
         {
             return Array.Empty<OpenCodeSessionReference>();
@@ -299,7 +303,18 @@ public sealed partial class OpenCodeRuntimeSession
             GetOptionalString(item, "agent"),
             ParseModel(item),
             resolvedSourceMessageId,
-            resolvedSourceToolCallId);
+            resolvedSourceToolCallId)
+        {
+            TaskOrigin = hasExactTaskOrigin
+                ? new OpenCodeTaskOrigin(
+                    exactTaskOrigin.ParentSessionId,
+                    exactTaskOrigin.SourceMessageId,
+                    exactTaskOrigin.SourceToolCallId,
+                    exactTaskOrigin.ChildSessionId,
+                    exactTaskOrigin.Agent,
+                    exactTaskOrigin.Background)
+                : null,
+        };
     }
 
     private static bool TryGetExactTaskOrigin(
@@ -310,26 +325,27 @@ public sealed partial class OpenCodeRuntimeSession
     {
         origin = default;
         if (sessionElement.ValueKind != JsonValueKind.Object
-            || !sessionElement.TryGetProperty("metadata", out var metadata)
+            || !TryGetRequiredSingleAliasedString(sessionElement, out var exactChildSessionId, "id", "sessionID", "sessionId")
+            || !string.Equals(exactChildSessionId.Trim(), childSessionId.Trim(), StringComparison.Ordinal)
+            || !TryGetSingleProperty(sessionElement, "metadata", out var metadata, out var duplicateMetadata)
+            || duplicateMetadata
             || metadata.ValueKind != JsonValueKind.Object
             || !TryGetTaskOriginElement(metadata, out var originElement))
         {
             return false;
         }
 
-        if (TryGetOptionalBoolean(originElement, "background") == true)
+        if (TryGetSingleProperty(originElement, "background", out var backgroundValue, out var duplicateBackground)
+            && (duplicateBackground || backgroundValue.ValueKind != JsonValueKind.False))
         {
             return false;
         }
 
-        var originParentSessionId = GetOptionalString(originElement, "parentSessionId");
-        var originSourceMessageId = GetOptionalString(originElement, "sourceMessageId");
-        var originSourceToolCallId = GetOptionalString(originElement, "toolCallId");
-        var originChildSessionId = GetOptionalString(originElement, "childSessionId");
-        if (string.IsNullOrWhiteSpace(originParentSessionId)
-            || string.IsNullOrWhiteSpace(originSourceMessageId)
-            || string.IsNullOrWhiteSpace(originSourceToolCallId)
-            || string.IsNullOrWhiteSpace(originChildSessionId))
+        if (!TryGetRequiredSingleString(originElement, "parentSessionId", out var originParentSessionId)
+            || !TryGetRequiredSingleString(originElement, "sourceMessageId", out var originSourceMessageId)
+            || !TryGetRequiredSingleString(originElement, "toolCallId", out var originSourceToolCallId)
+            || !TryGetRequiredSingleString(originElement, "childSessionId", out var originChildSessionId)
+            || !TryGetRequiredSingleString(originElement, "agent", out var originAgent))
         {
             return false;
         }
@@ -349,12 +365,15 @@ public sealed partial class OpenCodeRuntimeSession
             return false;
         }
 
-        var itemParentSessionId = GetOptionalString(sessionElement, "parentID")
-                                  ?? GetOptionalString(sessionElement, "parentId")
-                                  ?? GetOptionalString(sessionElement, "parentSessionID")
-                                  ?? GetOptionalString(sessionElement, "parentSessionId");
-        if (!string.IsNullOrWhiteSpace(itemParentSessionId)
-            && !string.Equals(itemParentSessionId.Trim(), normalizedParentSessionId, StringComparison.Ordinal))
+        if (!TryGetOptionalSingleAliasedString(
+                sessionElement,
+                out var itemParentSessionId,
+                "parentID",
+                "parentId",
+                "parentSessionID",
+                "parentSessionId")
+            || !string.IsNullOrWhiteSpace(itemParentSessionId)
+                && !string.Equals(itemParentSessionId.Trim(), normalizedParentSessionId, StringComparison.Ordinal))
         {
             return false;
         }
@@ -362,19 +381,76 @@ public sealed partial class OpenCodeRuntimeSession
         origin = new ExactTaskOrigin(
             normalizedParentSessionId,
             originSourceMessageId.Trim(),
-            originSourceToolCallId.Trim());
+            originSourceToolCallId.Trim(),
+            originChildSessionId.Trim(),
+            originAgent.Trim(),
+            Background: false);
+        return true;
+    }
+
+    private static bool TryGetRequiredSingleAliasedString(
+        JsonElement source,
+        out string value,
+        params string[] propertyNames)
+    {
+        value = string.Empty;
+        if (!TryGetOptionalSingleAliasedString(source, out var candidate, propertyNames)
+            || string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        value = candidate;
+        return true;
+    }
+
+    private static bool TryGetOptionalSingleAliasedString(
+        JsonElement source,
+        out string? value,
+        params string[] propertyNames)
+    {
+        value = null;
+        var found = false;
+        foreach (var property in source.EnumerateObject())
+        {
+            if (!propertyNames.Any(name => string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (found || property.Value.ValueKind != JsonValueKind.String)
+            {
+                value = null;
+                return false;
+            }
+
+            found = true;
+            value = property.Value.GetString();
+        }
+
+        return true;
+    }
+
+    private static bool TryGetRequiredSingleString(JsonElement source, string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!TryGetSingleProperty(source, propertyName, out var element, out var duplicate)
+            || duplicate
+            || element.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return false;
+        }
+
+        value = element.GetString()!;
         return true;
     }
 
     private static bool TryGetTaskOriginElement(JsonElement metadata, out JsonElement origin)
     {
-        if (metadata.TryGetProperty("taskOrigin", out origin) && origin.ValueKind == JsonValueKind.Object)
-        {
-            return true;
-        }
-
-        origin = default;
-        return false;
+        return TryGetSingleProperty(metadata, "taskOrigin", out origin, out var duplicate)
+            && !duplicate
+            && origin.ValueKind == JsonValueKind.Object;
     }
 
     private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(
@@ -412,9 +488,16 @@ public sealed partial class OpenCodeRuntimeSession
             return true;
         }
 
-        var workspacePath = GetOptionalString(item, "directory")
-                            ?? GetOptionalString(item, "workspace")
-                            ?? GetOptionalString(item, "workspacePath");
+        if (!TryGetOptionalSingleAliasedString(
+                item,
+                out var workspacePath,
+                "directory",
+                "workspace",
+                "workspacePath"))
+        {
+            return false;
+        }
+
         return string.IsNullOrWhiteSpace(workspacePath)
                || WorkspacePathMatches(workspacePath, normalizedWorkspacePath, workspaceIdentityComparer, exactWorkspacePath);
     }
@@ -1003,7 +1086,7 @@ public sealed partial class OpenCodeRuntimeSession
             "pending" => OpenCodeToolStatus.Pending,
             "running" => OpenCodeToolStatus.Running,
             "completed" => OpenCodeToolStatus.Completed,
-            "error" => OpenCodeToolStatus.Error,
+            "error" or "cancelled" or "canceled" => OpenCodeToolStatus.Error,
             _ => OpenCodeToolStatus.Pending,
         };
 
@@ -1031,6 +1114,352 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Input = input,
             Details = new ReadOnlyDictionary<string, string>(details),
+            PresentationFacts = ParseToolPresentationFacts(part, state),
+        };
+    }
+
+    private static OpenCodeToolPresentationFacts ParseToolPresentationFacts(JsonElement part, JsonElement state)
+    {
+        var inputSources = GetStructuredFactSources(part, state, "input");
+        var metadataSources = GetStructuredFactSources(part, state, "metadata");
+        var toolName = (GetOptionalString(part, "tool") ?? string.Empty).Trim().ToLowerInvariant();
+        var matchCount = toolName is "glob" or "grep"
+            ? ReadMergedInt32(metadataSources, "count", "matches", "matchCount", "match_count")
+            : null;
+        var provider = toolName == "websearch"
+            ? NormalizeWebSearchProvider(ReadMergedString(metadataSources, "provider", "engine", "service"))
+            : null;
+
+        return new OpenCodeToolPresentationFacts
+        {
+            Description = ReadMergedString(inputSources, "description"),
+            Command = ReadMergedString(inputSources, "command"),
+            Pattern = ReadMergedString(inputSources, "pattern"),
+            Path = ReadMergedString(inputSources, "path"),
+            Url = ReadMergedString(inputSources, "url"),
+            Query = ReadMergedString(inputSources, "query"),
+            SearchProvider = provider,
+            Name = ReadMergedString(inputSources, "name"),
+            SubagentType = ReadMergedString(inputSources, "subagent_type", "subagentType", "agent"),
+            Offset = ReadMergedInt64(inputSources, "offset"),
+            Limit = ReadMergedInt64(inputSources, "limit"),
+            MatchCount = matchCount is >= 0 ? matchCount : null,
+            QuestionCount = toolName == "question" ? ReadMergedArrayLength(inputSources, "questions") : null,
+            ReplaceAll = ReadMergedBoolean(inputSources, "replaceAll", "replace_all"),
+            Background = ReadMergedBoolean(inputSources, "background"),
+            BackgroundMalformed = IsMergedBooleanMalformed(inputSources, "background"),
+            TaskInputClassification = toolName == "task"
+                ? ClassifyTaskInput(inputSources)
+                : OpenCodeTaskInputClassification.Unknown,
+        };
+    }
+
+    private readonly record struct StructuredFactSources(
+        JsonElement? Part,
+        JsonElement? State,
+        bool PartContainerMalformed,
+        bool StateContainerMalformed);
+
+    private static StructuredFactSources GetStructuredFactSources(JsonElement part, JsonElement state, string propertyName)
+    {
+        var hasPart = TryGetSingleProperty(part, propertyName, out var partValue, out var partDuplicate);
+        var hasState = TryGetSingleProperty(state, propertyName, out var stateValue, out var stateDuplicate);
+        return new StructuredFactSources(
+            hasPart && !partDuplicate && partValue.ValueKind == JsonValueKind.Object ? partValue : null,
+            hasState && !stateDuplicate && stateValue.ValueKind == JsonValueKind.Object ? stateValue : null,
+            hasPart && (partDuplicate || partValue.ValueKind != JsonValueKind.Object),
+            hasState && (stateDuplicate || stateValue.ValueKind != JsonValueKind.Object));
+    }
+
+    private static string? ReadMergedString(StructuredFactSources sources, params string[] propertyNames)
+    {
+        return ReadMergedValue(
+            sources,
+            propertyNames,
+            static value => value.ValueKind == JsonValueKind.String ? value.GetString() : null,
+            StringComparer.Ordinal);
+    }
+
+    private static long? ReadMergedInt64(StructuredFactSources sources, params string[] propertyNames)
+    {
+        return ReadMergedNullableValue<long>(
+            sources,
+            propertyNames,
+            static value => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : null);
+    }
+
+    private static int? ReadMergedInt32(StructuredFactSources sources, params string[] propertyNames)
+    {
+        return ReadMergedNullableValue<int>(
+            sources,
+            propertyNames,
+            static value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : null);
+    }
+
+    private static bool? ReadMergedBoolean(StructuredFactSources sources, params string[] propertyNames)
+    {
+        return ReadMergedNullableValue<bool>(sources, propertyNames, static value => value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        });
+    }
+
+    private static int? ReadMergedArrayLength(StructuredFactSources sources, params string[] propertyNames)
+    {
+        return ReadMergedNullableValue<int>(sources, propertyNames, static value =>
+        {
+            if (value.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var count = 0;
+            foreach (var _ in value.EnumerateArray())
+            {
+                count++;
+            }
+
+            return count;
+        });
+    }
+
+    private static string? ReadMergedValue(
+        StructuredFactSources sources,
+        IReadOnlyList<string> propertyNames,
+        Func<JsonElement, string?> reader,
+        IEqualityComparer<string?> comparer)
+    {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return null;
+        }
+
+        var part = ReadSingleSourceValue(sources.Part, propertyNames, reader, out var partPresent, out var partMalformed);
+        var state = ReadSingleSourceValue(sources.State, propertyNames, reader, out var statePresent, out var stateMalformed);
+        if (partMalformed || stateMalformed || !partPresent && !statePresent)
+        {
+            return null;
+        }
+
+        if (partPresent && statePresent)
+        {
+            return part is not null && state is not null && comparer.Equals(part, state) ? part : null;
+        }
+
+        return partPresent ? part : state;
+    }
+
+    private static T? ReadMergedNullableValue<T>(
+        StructuredFactSources sources,
+        IReadOnlyList<string> propertyNames,
+        Func<JsonElement, T?> reader)
+        where T : struct
+    {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return null;
+        }
+
+        var part = ReadSingleSourceNullableValue(sources.Part, propertyNames, reader, out var partPresent, out var partMalformed);
+        var state = ReadSingleSourceNullableValue(sources.State, propertyNames, reader, out var statePresent, out var stateMalformed);
+        if (partMalformed || stateMalformed || !partPresent && !statePresent)
+        {
+            return null;
+        }
+
+        if (partPresent && statePresent)
+        {
+            return part.HasValue && state.HasValue && EqualityComparer<T>.Default.Equals(part.Value, state.Value)
+                ? part
+                : null;
+        }
+
+        return partPresent ? part : state;
+    }
+
+    private static string? ReadSingleSourceValue(
+        JsonElement? source,
+        IReadOnlyList<string> propertyNames,
+        Func<JsonElement, string?> reader,
+        out bool present,
+        out bool malformed)
+    {
+        present = false;
+        malformed = false;
+        string? result = null;
+        foreach (var propertyName in propertyNames)
+        {
+            if (!TryGetSingleProperty(source, propertyName, out var value, out var duplicate))
+            {
+                continue;
+            }
+
+            if (present || duplicate)
+            {
+                malformed = true;
+                return null;
+            }
+
+            present = true;
+            result = reader(value);
+            malformed = result is null;
+        }
+
+        return result;
+    }
+
+    private static T? ReadSingleSourceNullableValue<T>(
+        JsonElement? source,
+        IReadOnlyList<string> propertyNames,
+        Func<JsonElement, T?> reader,
+        out bool present,
+        out bool malformed)
+        where T : struct
+    {
+        present = false;
+        malformed = false;
+        T? result = null;
+        foreach (var propertyName in propertyNames)
+        {
+            if (!TryGetSingleProperty(source, propertyName, out var value, out var duplicate))
+            {
+                continue;
+            }
+
+            if (present || duplicate)
+            {
+                malformed = true;
+                return null;
+            }
+
+            present = true;
+            result = reader(value);
+            malformed = !result.HasValue;
+        }
+
+        return result;
+    }
+
+    private static bool IsMergedBooleanMalformed(StructuredFactSources sources, params string[] propertyNames)
+    {
+        var part = ReadSingleSourceNullableValue<bool>(sources.Part, propertyNames, static value => value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        }, out var partPresent, out var partMalformed);
+        var state = ReadSingleSourceNullableValue<bool>(sources.State, propertyNames, static value => value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        }, out var statePresent, out var stateMalformed);
+        return sources.PartContainerMalformed
+            || sources.StateContainerMalformed
+            || partMalformed
+            || stateMalformed
+            || (partPresent && statePresent && part != state);
+    }
+
+    private static OpenCodeTaskInputClassification ClassifyTaskInput(StructuredFactSources sources)
+    {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return OpenCodeTaskInputClassification.Malformed;
+        }
+
+        var part = ClassifyTaskInputSource(sources.Part, out var partTaskId);
+        var state = ClassifyTaskInputSource(sources.State, out var stateTaskId);
+        if (part == OpenCodeTaskInputClassification.Unknown)
+        {
+            return state;
+        }
+
+        if (state == OpenCodeTaskInputClassification.Unknown)
+        {
+            return part;
+        }
+
+        if (part != state)
+        {
+            return OpenCodeTaskInputClassification.Ambiguous;
+        }
+
+        if (part == OpenCodeTaskInputClassification.Supplied
+            && !string.Equals(partTaskId, stateTaskId, StringComparison.Ordinal))
+        {
+            return OpenCodeTaskInputClassification.Ambiguous;
+        }
+
+        return part;
+    }
+
+    private static OpenCodeTaskInputClassification ClassifyTaskInputSource(JsonElement? source, out string? taskId)
+    {
+        taskId = null;
+        if (source is null)
+        {
+            return OpenCodeTaskInputClassification.Unknown;
+        }
+
+        if (!TryGetSingleProperty(source, "task_id", out var value, out var duplicate))
+        {
+            return OpenCodeTaskInputClassification.Fresh;
+        }
+
+        if (duplicate || value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            return duplicate ? OpenCodeTaskInputClassification.Ambiguous : OpenCodeTaskInputClassification.Malformed;
+        }
+
+        taskId = value.GetString()!.Trim();
+        return OpenCodeTaskInputClassification.Supplied;
+    }
+
+    private static bool TryGetSingleProperty(
+        JsonElement? source,
+        string propertyName,
+        out JsonElement value,
+        out bool duplicate)
+    {
+        value = default;
+        duplicate = false;
+        if (source is null || source.Value.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var found = false;
+        foreach (var property in source.Value.EnumerateObject())
+        {
+            if (!string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (found)
+            {
+                duplicate = true;
+                return true;
+            }
+
+            found = true;
+            value = property.Value;
+        }
+
+        return found;
+    }
+
+    private static string? NormalizeWebSearchProvider(string? provider)
+    {
+        return provider?.Trim().ToLowerInvariant() switch
+        {
+            "exa" or "exa web search" => "Exa Web Search",
+            "parallel" or "parallel web search" => "Parallel Web Search",
+            "web" or "web search" => "Web Search",
+            _ => null,
         };
     }
 
@@ -1189,7 +1618,10 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly record struct ExactTaskOrigin(
         string ParentSessionId,
         string SourceMessageId,
-        string SourceToolCallId);
+        string SourceToolCallId,
+        string ChildSessionId,
+        string Agent,
+        bool Background);
 
     private sealed record UpstreamSessionInfo(
         string Id,

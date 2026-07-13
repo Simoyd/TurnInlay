@@ -7,17 +7,27 @@ namespace OpenCodeAvalonia.Controls;
 internal sealed class OpenCodeTaskTruthDiagnosticTokenMap
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, string> _tokens = new(StringComparer.Ordinal);
+    private readonly Dictionary<OpenCodeTaskTruthDiagnosticTokenKey, string> _tokens = [];
     private long _next;
 
     public string? Get(string kind, string? rawValue)
     {
-        if (string.IsNullOrWhiteSpace(rawValue))
-        {
-            return null;
-        }
+        return string.IsNullOrWhiteSpace(rawValue)
+            ? null
+            : Get(new OpenCodeTaskTruthDiagnosticTokenKey(kind, rawValue.Trim(), null, null));
+    }
 
-        var key = $"{kind}\u001f{rawValue.Trim()}";
+    public string GetTaskKey(OpenCodeSessionBoundTaskKey taskKey)
+    {
+        return Get(new OpenCodeTaskTruthDiagnosticTokenKey(
+            "taskKey",
+            taskKey.ParentSessionId,
+            taskKey.SourceMessageId,
+            taskKey.ToolCallId));
+    }
+
+    private string Get(OpenCodeTaskTruthDiagnosticTokenKey key)
+    {
         lock (_gate)
         {
             if (_tokens.TryGetValue(key, out var token))
@@ -25,12 +35,22 @@ internal sealed class OpenCodeTaskTruthDiagnosticTokenMap
                 return token;
             }
 
-            token = $"{kind}:{(++_next).ToString(CultureInfo.InvariantCulture)}";
+            token = $"{key.Kind}:{(++_next).ToString(CultureInfo.InvariantCulture)}";
             _tokens[key] = token;
             return token;
         }
     }
 }
+
+internal readonly record struct OpenCodeTaskTruthDiagnosticTokenKey(
+    string Kind,
+    string First,
+    string? Second,
+    string? Third);
+
+internal readonly record struct OpenCodeTaskTruthDiagnosticJoinKey(
+    string MessageToken,
+    string ToolCallToken);
 
 internal sealed record OpenCodeTaskTruthDiagnosticCaptureContext(
     string Trigger,
@@ -564,7 +584,7 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
 
     private static IReadOnlyList<OpenCodeTaskTruthProjectionDecision> BuildProjectionDecisions(IOpenCodeSession session, IReadOnlyList<OpenCodeChildTaskLifecycle> lifecycles, OpenCodeTaskTruthDiagnosticTokenMap tokens)
     {
-        var toolPartsByKey = new Dictionary<string, OpenCodeToolMessagePart>(StringComparer.Ordinal);
+        var toolPartsByKey = new Dictionary<OpenCodeToolKey, OpenCodeToolMessagePart>();
         foreach (var message in session.Messages)
         {
             if (string.IsNullOrWhiteSpace(message.Id))
@@ -576,7 +596,7 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             {
                 if (ClassifyToolName(toolPart.ToolName) == "task" && !string.IsNullOrWhiteSpace(toolPart.CallId))
                 {
-                    toolPartsByKey[$"{message.Id.Trim()}\u001f{toolPart.CallId.Trim()}"] = toolPart;
+                    toolPartsByKey[new OpenCodeToolKey(message.Id.Trim(), toolPart.CallId.Trim())] = toolPart;
                 }
             }
         }
@@ -597,7 +617,7 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         }).ToArray();
     }
 
-    private static string GetProjectionTerminalReason(string? activeSessionId, OpenCodeChildTaskLifecycle lifecycle, IReadOnlyDictionary<string, OpenCodeToolMessagePart> toolPartsByKey)
+    private static string GetProjectionTerminalReason(string? activeSessionId, OpenCodeChildTaskLifecycle lifecycle, IReadOnlyDictionary<OpenCodeToolKey, OpenCodeToolMessagePart> toolPartsByKey)
     {
         if (string.IsNullOrWhiteSpace(activeSessionId))
         {
@@ -629,7 +649,9 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
             return "control.child-parent-source-mismatch";
         }
 
-        if (!toolPartsByKey.TryGetValue($"{lifecycle.SourceMessageId.Trim()}\u001f{lifecycle.ToolCallId.Trim()}", out var toolPart))
+        if (!toolPartsByKey.TryGetValue(
+                new OpenCodeToolKey(lifecycle.SourceMessageId.Trim(), lifecycle.ToolCallId.Trim()),
+                out var toolPart))
         {
             return "control.transcript-tool-not-found";
         }
@@ -692,33 +714,34 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         IReadOnlyList<OpenCodeTaskTruthPublishedTaskFact> published,
         OpenCodeTaskTruthViewProjectionFacts view)
     {
-        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        var keys = new HashSet<OpenCodeTaskTruthDiagnosticJoinKey>();
         foreach (var row in taskToolParts.Where(static row => row.MessageToken is not null && row.ToolCallToken is not null))
         {
-            keys.Add($"task\u001f{row.MessageToken}\u001f{row.ToolCallToken}");
+            keys.Add(new OpenCodeTaskTruthDiagnosticJoinKey(row.MessageToken!, row.ToolCallToken!));
         }
 
         foreach (var row in capabilityChildren.Where(static row => row.SourceMessageToken is not null && row.SourceToolCallToken is not null))
         {
-            keys.Add($"task\u001f{row.SourceMessageToken}\u001f{row.SourceToolCallToken}");
+            keys.Add(new OpenCodeTaskTruthDiagnosticJoinKey(row.SourceMessageToken!, row.SourceToolCallToken!));
         }
 
         foreach (var row in lifecycleCandidates.Where(static row => row.SourceMessageToken is not null && row.SourceToolCallToken is not null))
         {
-            keys.Add($"task\u001f{row.SourceMessageToken}\u001f{row.SourceToolCallToken}");
+            keys.Add(new OpenCodeTaskTruthDiagnosticJoinKey(row.SourceMessageToken!, row.SourceToolCallToken!));
         }
 
         foreach (var row in view.TranscriptTaskDetails.Where(static row => row.SourceMessageToken is not null && row.ToolCallToken is not null))
         {
-            keys.Add($"task\u001f{row.SourceMessageToken}\u001f{row.ToolCallToken}");
+            keys.Add(new OpenCodeTaskTruthDiagnosticJoinKey(row.SourceMessageToken!, row.ToolCallToken!));
         }
 
         var rows = new List<OpenCodeTaskTruthJoinRow>();
-        foreach (var key in keys)
+        foreach (var key in keys
+                     .OrderBy(static key => key.MessageToken, StringComparer.Ordinal)
+                     .ThenBy(static key => key.ToolCallToken, StringComparer.Ordinal))
         {
-            var parts = key.Split('\u001f');
-            var messageToken = parts[1];
-            var toolCallToken = parts[2];
+            var messageToken = key.MessageToken;
+            var toolCallToken = key.ToolCallToken;
             var transcript = taskToolParts.FirstOrDefault(row => row.MessageToken == messageToken && row.ToolCallToken == toolCallToken);
             var activity = toolActivities.FirstOrDefault(row => row.ToolCallToken == toolCallToken);
             var capability = capabilityChildren.FirstOrDefault(row => row.SourceMessageToken == messageToken && row.SourceToolCallToken == toolCallToken);
@@ -871,7 +894,10 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
     {
         return string.IsNullOrWhiteSpace(parentSessionId) || string.IsNullOrWhiteSpace(sourceMessageId) || string.IsNullOrWhiteSpace(sourceToolCallId)
             ? null
-            : tokens.Get("taskKey", $"{parentSessionId.Trim()}\u001f{sourceMessageId.Trim()}\u001f{sourceToolCallId.Trim()}");
+            : tokens.GetTaskKey(new OpenCodeSessionBoundTaskKey(
+                parentSessionId.Trim(),
+                sourceMessageId.Trim(),
+                sourceToolCallId.Trim()));
     }
 
     private static string NormalizeTrigger(string? trigger)

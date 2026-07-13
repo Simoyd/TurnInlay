@@ -68,6 +68,31 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             OpenCodeMessageActionAvailability.None);
     }
 
+    private static OpenCodeChildTaskLifecycle CreateExactTaskLifecycle(
+        OpenCodeSessionReference child,
+        string parentSessionId,
+        string sourceMessageId,
+        string toolCallId,
+        OpenCodeToolStatus status,
+        DateTimeOffset timestamp,
+        string originAgent = "general",
+        OpenCodeTaskInputClassification inputClassification = OpenCodeTaskInputClassification.Fresh)
+    {
+        return new OpenCodeChildTaskLifecycle(
+            child,
+            parentSessionId,
+            sourceMessageId,
+            toolCallId,
+            status,
+            timestamp)
+        {
+            Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
+            OriginAgent = originAgent,
+            OriginBackground = false,
+            InputClassification = inputClassification,
+        };
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         private TemporaryDirectory(string path)
@@ -150,7 +175,7 @@ console.log("markdown");
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; set; } = Array.Empty<OpenCodeChildTaskLifecycle>();
 
-        public IReadOnlyDictionary<string, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; set; } = new Dictionary<string, OpenCodeTaskActivitySummary>(StringComparer.Ordinal);
+        public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; set; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
 
         public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
 

@@ -52,6 +52,7 @@ public sealed partial class OpenCodeRuntimeSession
         cancellationToken.ThrowIfCancellationRequested();
 
         var prepared = PrepareSnapshotImport(snapshot);
+        snapshot = prepared.Snapshot;
 
         await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -95,6 +96,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private SnapshotImportPlan PrepareSnapshotImport(OpenCodeSessionSnapshot snapshot)
     {
+        snapshot = StripSnapshotEphemeralFacts(snapshot);
         if (snapshot.SchemaVersion != OpenCodeSessionSnapshot.CurrentSchemaVersion)
         {
             throw new NotSupportedException(
@@ -112,7 +114,41 @@ public sealed partial class OpenCodeRuntimeSession
             ? snapshot.WorkBoundaries
             : Array.Empty<OpenCodeTranscriptWorkBoundary>();
         var notices = BuildImportNotices(snapshot, droppedWorkBoundaryFacts);
-        return new SnapshotImportPlan(importedWorkBoundaries, notices);
+        return new SnapshotImportPlan(snapshot, importedWorkBoundaries, notices);
+    }
+
+    private static OpenCodeSessionSnapshot StripSnapshotEphemeralFacts(OpenCodeSessionSnapshot snapshot)
+    {
+        return snapshot with
+        {
+            Messages = snapshot.Messages?.Select(message => message is null
+                ? null!
+                : message with
+                {
+                    Parts = message.Parts?.Select(part => part is null ? null! : StripMessagePartEphemeralFacts(part)).ToArray()!,
+                }).ToArray()!,
+            Capabilities = snapshot.Capabilities is null
+                ? null!
+                : snapshot.Capabilities with
+                {
+                    ChildSessions = snapshot.Capabilities.ChildSessions?
+                        .Select(static child => child is null ? null! : child with { TaskOrigin = null, TaskOriginAmbiguous = false })
+                        .ToArray()!,
+                },
+        };
+    }
+
+    private static OpenCodeMessagePart StripMessagePartEphemeralFacts(OpenCodeMessagePart part)
+    {
+        return part switch
+        {
+            OpenCodeToolMessagePart tool => tool with { PresentationFacts = null },
+            OpenCodeChildSessionMessagePart child => child with
+            {
+                Reference = child.Reference with { TaskOrigin = null, TaskOriginAmbiguous = false },
+            },
+            _ => part,
+        };
     }
 
     private static void ValidateSnapshotStructure(OpenCodeSessionSnapshot snapshot)
@@ -800,6 +836,10 @@ public sealed partial class OpenCodeRuntimeSession
                 {
                     Reference = SanitizeSnapshotSessionReference(child.Reference),
                 },
+                OpenCodeToolMessagePart tool => tool with
+                {
+                    PresentationFacts = null,
+                },
                 _ => part,
             })
             .ToReadOnly();
@@ -908,6 +948,8 @@ public sealed partial class OpenCodeRuntimeSession
             Model = SanitizeSnapshotModel(reference.Model),
             SourceMessageId = SanitizeSnapshotOwnedText(reference.SourceMessageId),
             SourceToolCallId = SanitizeSnapshotOwnedText(reference.SourceToolCallId),
+            TaskOrigin = null,
+            TaskOriginAmbiguous = false,
         };
     }
 
@@ -1873,6 +1915,7 @@ public sealed partial class OpenCodeRuntimeSession
     }
 
     private sealed record SnapshotImportPlan(
+        OpenCodeSessionSnapshot Snapshot,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries,
         IReadOnlyList<OpenCodeSnapshotNotice> Notices);
 
