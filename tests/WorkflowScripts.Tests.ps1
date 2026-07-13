@@ -157,6 +157,59 @@ try {
         Get-WorkflowAncestryRelationship $shallowRepo | Out-Null
     } "Shallow history with neither ancestry direction proven must fail closed."
 
+    $cleanupFixture = Join-Path $testRoot "submodule-cleanup"
+    $cleanupSubmoduleSource = Join-Path $cleanupFixture "submodule-source"
+    $cleanupSuperproject = Join-Path $cleanupFixture "superproject"
+    $cleanupWorktreeParent = Join-Path $cleanupFixture "worktrees"
+    New-Item -ItemType Directory -Path $cleanupSubmoduleSource, $cleanupSuperproject, $cleanupWorktreeParent -Force | Out-Null
+
+    & git init --quiet --initial-branch=main $cleanupSubmoduleSource
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize cleanup submodule source fixture."
+    }
+    Invoke-TestGit $cleanupSubmoduleSource @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $cleanupSubmoduleSource @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    New-TestCommit $cleanupSubmoduleSource "source.txt" "submodule-source" | Out-Null
+
+    & git init --quiet --initial-branch=dev $cleanupSuperproject
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize cleanup superproject fixture."
+    }
+    Invoke-TestGit $cleanupSuperproject @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    New-TestCommit $cleanupSuperproject "state.txt" "superproject-base" | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("-c", "protocol.file.allow=always", "submodule", "add", "--", $cleanupSubmoduleSource, "upstream/opencode") | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("commit", "--quiet", "-m", "add cleanup submodule") | Out-Null
+
+    $cleanupTaskRoot = Join-Path $cleanupWorktreeParent "cleanup-task"
+    Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/cleanup-fixture", $cleanupTaskRoot) | Out-Null
+    Invoke-TestGit $cleanupTaskRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    $cleanupTaskSubmodule = Join-Path $cleanupTaskRoot "upstream/opencode"
+    Assert-True (Test-Path -LiteralPath (Join-Path $cleanupTaskSubmodule ".git")) "Cleanup fixture submodule was not initialized."
+    Invoke-TestGit $cleanupTaskRoot @("submodule", "deinit", "-f", "--", "upstream/opencode") | Out-Null
+
+    $cleanupResult = Remove-WorkflowTaskWorktree $cleanupTaskRoot $cleanupSuperproject $true
+    Assert-True $cleanupResult.Removed "Guarded cleanup did not remove the initialized-submodule worktree."
+    Assert-True $cleanupResult.UsedForce "Initialized-submodule cleanup did not exercise the guarded Git force fallback."
+    Assert-True (-not (Test-Path -LiteralPath $cleanupTaskRoot)) "Guarded cleanup left the task worktree directory behind."
+    Assert-True (-not (Test-WorkflowRegisteredWorktree $cleanupSuperproject $cleanupTaskRoot)) "Guarded cleanup left task worktree metadata registered."
+
+    $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $cleanupSuperproject
+    Assert-Equal "clean; upstream/opencode aligned" $rootVerification "Protected-root submodule verification did not succeed after cleanup."
+    $rootSubmoduleStatus = Invoke-TestGit $cleanupSuperproject @("submodule", "status", "--", "upstream/opencode")
+    Assert-True ($rootSubmoduleStatus.StartsWith(" ")) "Protected-root submodule was not initialized and aligned after cleanup verification."
+
+    $forceIneligibleRoot = Join-Path $cleanupWorktreeParent "force-ineligible"
+    Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/force-ineligible", $forceIneligibleRoot) | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "lock", "--reason", "workflow-test", $forceIneligibleRoot) | Out-Null
+    $forceIneligibleResult = Remove-WorkflowTaskWorktree $forceIneligibleRoot $cleanupSuperproject $false
+    Assert-True (-not $forceIneligibleResult.Removed) "Force-ineligible cleanup unexpectedly removed a locked worktree."
+    Assert-True (-not $forceIneligibleResult.UsedForce) "Force-ineligible cleanup attempted Git force removal."
+    Assert-True (Test-Path -LiteralPath $forceIneligibleRoot) "Force-ineligible cleanup removed the worktree directory."
+    Assert-True (Test-WorkflowRegisteredWorktree $cleanupSuperproject $forceIneligibleRoot) "Force-ineligible cleanup removed worktree registration."
+    Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $forceIneligibleRoot) | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $forceIneligibleRoot) | Out-Null
+
     $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
         New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($repoRoot))
     }

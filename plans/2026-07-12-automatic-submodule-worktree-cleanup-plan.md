@@ -1,0 +1,39 @@
+# Automatic Submodule Worktree Cleanup Plan
+
+Date: 2026-07-12
+Status: Active
+
+## Goal
+
+Repair the closeout regression that replaced unsafe raw recursive deletion with a recurring operator prompt instead of a guarded Git-managed cleanup path.
+
+## Scope And Acceptance
+
+- Preserve normal `git worktree remove` as the first attempt.
+- When the completed task had an initialized clean submodule, all existing task cleanliness, artifact classification, path/ownership, and `origin/dev` reachability checks passed, and the task remains a registered worktree, automatically retry once with `git worktree remove --force`.
+- Never use raw recursive deletion and never use repeated force to override a locked worktree.
+- Verify and restore protected-root `upstream/opencode` registration/alignment after task cleanup, before local task-branch deletion.
+- Apply the same behavior to full closeout, fast-path closeout, recovery, and documented WSL-native procedure.
+- Add disposable linked-worktree/submodule lifecycle coverage plus fail-closed coverage for force-ineligible removal failures.
+
+## Flat Done Ledger
+
+| Item | Status | Evidence / next action |
+| --- | --- | --- |
+| Create exclusive task worktree from fetched `origin/dev` | Done | `/home/operator/source/repos/worktrees/automatic-submodule-cleanup`, branch `ai/automatic-submodule-cleanup`, baseline `4e8656e559fe6b760928cab4cd8c97664d1b78a3`. |
+| Inspect current helper, policy, and test behavior | Done | All three helpers sync root before cleanup, deinitialize initialized task submodules, try normal removal, and stop; none performs guarded Git force removal or post-cleanup root verification. |
+| Implement shared guarded force-removal behavior | Done | Shared helper tries normal removal first, permits one Git-force retry only for a still-registered task that had an initialized submodule, and never repeats force. Full, fast-path, and recovery routes use it. |
+| Add post-cleanup protected-root verification | Done | All three routes verify/restore protected-root `upstream/opencode` after worktree cleanup and before local branch deletion. |
+| Add lifecycle regression coverage | Done | PowerShell harness creates disposable local submodule/superproject/worktrees, proves guarded force cleanup and root alignment, and proves a locked force-ineligible worktree remains untouched. |
+| Reconcile current workflow documentation | Done | Decision, helper playbook, current state, and `AGENTS.md` now grant the narrow standing authorization while preserving raw-delete and repeated-force bans. |
+| Validate final candidate | Done with platform blocker | Five edited PowerShell files parsed successfully; `git diff --check` passed; serialized fast suite passed 1,986 tests with 1 Windows-only skip. Windows PowerShell harness launch was attempted but blocked because Windows Git is unavailable on `PATH`. |
+| Complete required independent review | Pending | Filesystem/protected-root cleanup is a hard-risk boundary; review committed candidate and repair accepted findings. |
+| Commit final task-branch handoff | Pending | Commit only task files after final validation/review reconciliation. |
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed resource | Current state | Bypass | Next action |
+| --- | --- | --- | --- | --- | --- |
+| Windows fixed-drive lifecycle proof | Execute destructive lifecycle fixture with Windows Git/PowerShell on a supported fixed drive | Manual CI or supported operator environment | Blocked: Windows PowerShell is available, but the harness stopped immediately because Windows Git is unavailable on `PATH`; this WSL checkout is not a supported fixed-drive Windows workspace | None; parser and product-suite proof do not claim lifecycle execution | Run the committed manual CI workflow or the harness from a supported fixed-drive Windows checkout. |
+
+Manual blocker/bypass ledger: 1 anticipated platform-proof item; no bypass accepted for this task.

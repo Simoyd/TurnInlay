@@ -341,6 +341,128 @@ function Test-WorkflowGitSuccess {
     }
 }
 
+function Test-WorkflowRegisteredWorktree {
+    param(
+        [string]$CoordinatorRoot,
+        [string]$TaskRoot,
+        [string]$Stage = "cleanup-worktree-registration"
+    )
+
+    $worktreeList = Invoke-WorkflowGit @("worktree", "list", "--porcelain") $CoordinatorRoot $Stage "Unable to inspect registered Git worktrees before cleanup."
+    foreach ($line in ($worktreeList -split "`r?`n")) {
+        if ($line.StartsWith("worktree ", [System.StringComparison]::Ordinal)) {
+            $registeredPath = $line.Substring("worktree ".Length)
+            if (Test-PathEqual $registeredPath $TaskRoot) {
+                return $true
+            }
+        }
+    }
+
+    return $false
+}
+
+function Remove-WorkflowTaskWorktree {
+    param(
+        [string]$TaskRoot,
+        [string]$CoordinatorRoot,
+        [bool]$HadInitializedSubmodule,
+        [int]$RetryCount = 0,
+        [int]$RetryDelaySeconds = 0
+    )
+
+    $git = Resolve-WorkflowGit
+    $normalArguments = @("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)
+    $normalResult = $null
+    for ($attempt = 0; $attempt -le $RetryCount; $attempt++) {
+        $normalResult = Invoke-WorkflowNativeResult $git $normalArguments $CoordinatorRoot -StayInWorkingDirectory
+        if ($normalResult.ExitCode -eq 0) {
+            return [pscustomobject]@{
+                Removed = $true
+                UsedForce = $false
+                Result = $normalResult
+            }
+        }
+
+        if ($attempt -lt $RetryCount -and $RetryDelaySeconds -gt 0) {
+            Start-Sleep -Seconds $RetryDelaySeconds
+        }
+    }
+
+    if (-not $HadInitializedSubmodule -or
+        -not (Test-Path -LiteralPath $TaskRoot -PathType Container) -or
+        -not (Test-WorkflowRegisteredWorktree $CoordinatorRoot $TaskRoot)) {
+        return [pscustomobject]@{
+            Removed = $false
+            UsedForce = $false
+            Result = $normalResult
+        }
+    }
+
+    $forceCandidateStatus = Get-WorkflowStatusShort $TaskRoot
+    if (-not [string]::IsNullOrWhiteSpace($forceCandidateStatus)) {
+        return [pscustomobject]@{
+            Removed = $false
+            UsedForce = $false
+            Result = $normalResult
+        }
+    }
+
+    Write-WorkflowStep "Normal removal refused a clean registered worktree that had an initialized submodule; retrying once with Git-managed force removal."
+    $forceResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", "--force", $TaskRoot)) $CoordinatorRoot -StayInWorkingDirectory
+    return [pscustomobject]@{
+        Removed = ($forceResult.ExitCode -eq 0)
+        UsedForce = $true
+        Result = $forceResult
+    }
+}
+
+function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
+    param(
+        [string]$ProtectedRoot,
+        [string]$Stage = "post-cleanup-root-submodule"
+    )
+
+    $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
+    if (-not [string]::IsNullOrWhiteSpace($rootStatus)) {
+        Stop-Workflow $Stage "Protected root is not clean after task-worktree cleanup; refusing automatic submodule repair." @{
+            protectedRoot = $ProtectedRoot
+            status = $rootStatus
+        }
+    }
+
+    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to inspect protected-root upstream/opencode after task-worktree cleanup."
+    if ([string]::IsNullOrWhiteSpace($submoduleStatus)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode status is unavailable after task-worktree cleanup." @{
+            protectedRoot = $ProtectedRoot
+        }
+    }
+    elseif ($submoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal)) {
+        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to restore protected-root upstream/opencode registration after task-worktree cleanup." | Out-Null
+    }
+    elseif ($submoduleStatus.StartsWith("+", [System.StringComparison]::Ordinal) -or $submoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode is not aligned to the recorded gitlink after task-worktree cleanup." @{
+            protectedRoot = $ProtectedRoot
+            submoduleStatus = $submoduleStatus
+        }
+    }
+
+    $finalRootStatus = Get-WorkflowStatusShort $ProtectedRoot
+    $finalSubmoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to verify protected-root upstream/opencode after cleanup repair."
+    if (-not [string]::IsNullOrWhiteSpace($finalRootStatus) -or
+        [string]::IsNullOrWhiteSpace($finalSubmoduleStatus) -or
+        $finalSubmoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal) -or
+        $finalSubmoduleStatus.StartsWith("+", [System.StringComparison]::Ordinal) -or
+        $finalSubmoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "Protected-root state is not clean and aligned after task-worktree cleanup repair." @{
+            protectedRoot = $ProtectedRoot
+            status = $finalRootStatus
+            submoduleStatus = $finalSubmoduleStatus
+        }
+    }
+
+    return "clean; upstream/opencode aligned"
+}
+
 function Get-WorkflowAncestryRelationship {
     param(
         [string]$RepoRoot,

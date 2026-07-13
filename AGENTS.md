@@ -33,6 +33,7 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
 | Bare `push it` after this agent created a task commit | classify both ancestry directions; equal/already-contained needs no push, task-ahead may fast-forward push to `origin/dev`, and divergence stops for intent review; never push `ai/...`; then run guarded root-sync/cleanup unless blocked |
+| Initialized-submodule cleanup | After clean-state, artifact, ownership/path, registration, and `origin/dev` reachability checks pass, normal removal may retry once automatically with `git worktree remove --force` only when that task had an initialized clean submodule; never repeat force for locks or use raw recursive deletion; verify protected-root submodule alignment afterward |
 | Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
 
 When generic workflow procedure is needed, use the `worktree-flow` skill instead of copying rules into this file. Keep repo docs focused on OpenCodeAvalonia-specific facts, validation commands, product boundaries, helper-script caveats, and current implementation truth.
