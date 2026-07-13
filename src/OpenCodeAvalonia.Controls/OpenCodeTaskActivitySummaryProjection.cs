@@ -120,7 +120,7 @@ internal static class OpenCodeTaskActivitySummaryProjection
 
     private static string FormatToolCallCount(int count)
     {
-        return count == 1 ? "1 tool call" : $"{count.ToString(CultureInfo.InvariantCulture)} tool calls";
+        return count == 1 ? "1 toolcall" : $"{count.ToString(CultureInfo.InvariantCulture)} toolcalls";
     }
 
     private static string FormatActivityToolName(string? toolName)

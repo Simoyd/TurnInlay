@@ -78,12 +78,12 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, OpenCodeControl> _mountedPaneControls = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<TextBlock>> _paneActivityBadges = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TextBlock> _panePlaceholderStatusBlocks = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, CancellationTokenSource> _allActiveSubagentGraceTimers = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, long> _allActiveSubagentCloseIntentGenerations = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, long> _explicitAllActiveSubagentCleanupIntentGenerations = new(StringComparer.Ordinal);
+    private readonly Dictionary<AllActiveSubagentKey, CancellationTokenSource> _allActiveSubagentGraceTimers = [];
+    private readonly Dictionary<AllActiveSubagentKey, long> _allActiveSubagentCloseIntentGenerations = [];
+    private readonly Dictionary<AllActiveSubagentKey, long> _explicitAllActiveSubagentCleanupIntentGenerations = [];
     private readonly Dictionary<string, AllActiveSubagentSlotCleanupIntent> _explicitAllActiveSubagentSlotCleanupIntents = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _activeAllActiveSubagentKeys = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _terminalAllActiveSubagentKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<AllActiveSubagentKey> _activeAllActiveSubagentKeys = [];
+    private readonly HashSet<AllActiveSubagentKey> _terminalAllActiveSubagentKeys = [];
     private readonly Dictionary<string, long> _subagentSourceGenerations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PromptDraftPersistenceState> _promptDraftPersistenceStates = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
@@ -143,7 +143,7 @@ public sealed class MainWindow : Window
 
     private sealed record ModelDefaultDialogResult(bool Apply, OpenCodeModelSelection Selection);
 
-    private sealed record AllActiveSubagentSlotCleanupIntent(string SourcePaneId, string Key, long Generation);
+    private sealed record AllActiveSubagentSlotCleanupIntent(string SourcePaneId, AllActiveSubagentKey Key, long Generation);
 
     private sealed record ZellijSampleCatalogTargetKey(
         OpenCodeRuntimeAcquisitionKind AcquisitionKind,
@@ -1264,7 +1264,7 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private (string Key, bool ShouldWaitForCleanupOpportunity) PrepareAllActiveSubagentSlotForExplicitClose(
+    private (AllActiveSubagentKey Key, bool ShouldWaitForCleanupOpportunity) PrepareAllActiveSubagentSlotForExplicitClose(
         ZellijSamplePane sourcePane,
         ZellijSamplePane slot,
         bool explicitCleanupOverridesAllActiveRenewal)
@@ -1472,14 +1472,14 @@ public sealed class MainWindow : Window
             || (currentTaskFacts is not null
                 && currentTaskFacts.Any(task => task.IsActive
                     && IsSupportedAllActiveTask(sourcePane, task)
-                    && string.Equals(key, CreateAllActiveSubagentKey(sourcePane, task), StringComparison.Ordinal)));
+                    && key == CreateAllActiveSubagentKey(sourcePane, task)));
     }
 
     private void EnsureAllActiveSubagentPane(ZellijSampleTab tab, ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
     {
         var key = CreateAllActiveSubagentKey(sourcePane, task);
         var existing = FindSubagentSlots(sourcePane)
-            .FirstOrDefault(slot => string.Equals(CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.ParentSessionId, slot.SubagentSessionReference?.SourceMessageId, slot.SubagentSessionReference?.SourceToolCallId), key, StringComparison.Ordinal));
+            .FirstOrDefault(slot => CreateAllActiveSubagentKey(sourcePane.Id, slot.SubagentSessionReference?.ParentSessionId, slot.SubagentSessionReference?.SourceMessageId, slot.SubagentSessionReference?.SourceToolCallId) == key);
         if (existing is not null)
         {
             CancelAllActiveCloseIntent(key);
@@ -1616,10 +1616,10 @@ public sealed class MainWindow : Window
         StartAllActiveGraceTimer(sourcePane.Id, sourcePane.Control.ActiveSessionId ?? sourcePane.RestoredSessionId, task.ChildSession.SessionId, task.SourceMessageId, task.ToolCallId, key, CaptureSubagentSourceGeneration(sourcePane));
     }
 
-    private void StartAllActiveTerminalRetryGraceTimer(ZellijSamplePane sourcePane, string key)
+    private void StartAllActiveTerminalRetryGraceTimer(ZellijSamplePane sourcePane, AllActiveSubagentKey key)
     {
         var slot = FindSubagentSlots(sourcePane)
-            .FirstOrDefault(candidate => string.Equals(CreateAllActiveSubagentKey(sourcePane.Id, candidate.SubagentSessionReference?.ParentSessionId, candidate.SubagentSessionReference?.SourceMessageId, candidate.SubagentSessionReference?.SourceToolCallId), key, StringComparison.Ordinal));
+            .FirstOrDefault(candidate => CreateAllActiveSubagentKey(sourcePane.Id, candidate.SubagentSessionReference?.ParentSessionId, candidate.SubagentSessionReference?.SourceMessageId, candidate.SubagentSessionReference?.SourceToolCallId) == key);
         if (slot?.SubagentSessionReference is null)
         {
             return;
@@ -1628,7 +1628,7 @@ public sealed class MainWindow : Window
         StartAllActiveGraceTimer(sourcePane.Id, slot.SubagentSessionReference.ParentSessionId, slot.SubagentSessionReference.SessionId, slot.SubagentSessionReference.SourceMessageId ?? string.Empty, slot.SubagentSessionReference.SourceToolCallId ?? string.Empty, key, CaptureSubagentSourceGeneration(sourcePane));
     }
 
-    private void StartAllActiveGraceTimer(string sourcePaneId, string? parentSessionId, string childSessionId, string sourceMessageId, string toolCallId, string key, long sourceGeneration)
+    private void StartAllActiveGraceTimer(string sourcePaneId, string? parentSessionId, string childSessionId, string sourceMessageId, string toolCallId, AllActiveSubagentKey key, long sourceGeneration)
     {
         if (_allActiveSubagentGraceTimers.ContainsKey(key))
         {
@@ -1648,7 +1648,7 @@ public sealed class MainWindow : Window
         CancelAllActiveGraceTimer(key);
     }
 
-    private async Task CloseAllActiveSubagentPaneAfterGraceAsync(string sourcePaneId, string? parentSessionId, string childSessionId, string sourceMessageId, string toolCallId, string key, long sourceGeneration, CancellationTokenSource cts)
+    private async Task CloseAllActiveSubagentPaneAfterGraceAsync(string sourcePaneId, string? parentSessionId, string childSessionId, string sourceMessageId, string toolCallId, AllActiveSubagentKey key, long sourceGeneration, CancellationTokenSource cts)
     {
         try
         {
@@ -1703,7 +1703,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task CloseAllActiveSubagentSlotWithIntentAsync(ZellijSamplePane sourcePane, ZellijSamplePane slot, string key)
+    private async Task CloseAllActiveSubagentSlotWithIntentAsync(ZellijSamplePane sourcePane, ZellijSamplePane slot, AllActiveSubagentKey key)
     {
         var sourcePaneId = sourcePane.Id;
         var closeIntentGeneration = BeginAllActiveCloseIntent(key);
@@ -1750,7 +1750,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task WaitForPaneOperationToSettleAsync(ZellijSamplePane slot, string key, long closeIntentGeneration)
+    private async Task WaitForPaneOperationToSettleAsync(ZellijSamplePane slot, AllActiveSubagentKey key, long closeIntentGeneration)
     {
         var operationGeneration = slot.OperationGeneration;
         while (TryFindPaneOwner(slot, out _)
@@ -1763,7 +1763,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private long BeginAllActiveCloseIntent(string key, bool explicitCleanupIntent = false, string? explicitCleanupSlotId = null)
+    private long BeginAllActiveCloseIntent(AllActiveSubagentKey key, bool explicitCleanupIntent = false, string? explicitCleanupSlotId = null)
     {
         var generation = unchecked(++_nextAllActiveSubagentCloseIntentGeneration);
         _allActiveSubagentCloseIntentGenerations[key] = generation;
@@ -1783,7 +1783,7 @@ public sealed class MainWindow : Window
         return generation;
     }
 
-    private bool ShouldCompleteAllActiveAutomaticClose(string sourcePaneId, ZellijSamplePane slot, string key, long closeIntentGeneration)
+    private bool ShouldCompleteAllActiveAutomaticClose(string sourcePaneId, ZellijSamplePane slot, AllActiveSubagentKey key, long closeIntentGeneration)
     {
         return _allActiveSubagentCloseIntentGenerations.TryGetValue(key, out var currentGeneration)
             && currentGeneration == closeIntentGeneration
@@ -1793,23 +1793,23 @@ public sealed class MainWindow : Window
             && !IsAllActiveSubagentPaneActivelyBusy(slot);
     }
 
-    private bool IsRenewedActiveAllActiveSlot(string sourcePaneId, ZellijSamplePane slot, string key)
+    private bool IsRenewedActiveAllActiveSlot(string sourcePaneId, ZellijSamplePane slot, AllActiveSubagentKey key)
     {
         return _activeAllActiveSubagentKeys.Contains(key)
             && IsCurrentAllActiveSubagentSlot(sourcePaneId, slot, key);
     }
 
-    private bool IsCurrentAllActiveSubagentSlot(string sourcePaneId, ZellijSamplePane slot, string key)
+    private bool IsCurrentAllActiveSubagentSlot(string sourcePaneId, ZellijSamplePane slot, AllActiveSubagentKey key)
     {
         return TryFindPaneById(sourcePaneId, out var sourcePane)
             && GetEffectiveSubagentPanelsMode(sourcePane) == ZellijSampleSubagentPanelsMode.AllActive
             && IsAllActiveSubagentSlotIdentity(sourcePaneId, slot, key);
     }
 
-    private static bool IsAllActiveSubagentSlotIdentity(string sourcePaneId, ZellijSamplePane slot, string key)
+    private static bool IsAllActiveSubagentSlotIdentity(string sourcePaneId, ZellijSamplePane slot, AllActiveSubagentKey key)
     {
         return string.Equals(slot.SubagentSourcePaneId, sourcePaneId, StringComparison.Ordinal)
-            && string.Equals(CreateAllActiveSubagentKey(sourcePaneId, slot.SubagentSessionReference?.ParentSessionId, slot.SubagentSessionReference?.SourceMessageId, slot.SubagentSessionReference?.SourceToolCallId), key, StringComparison.Ordinal);
+            && CreateAllActiveSubagentKey(sourcePaneId, slot.SubagentSessionReference?.ParentSessionId, slot.SubagentSessionReference?.SourceMessageId, slot.SubagentSessionReference?.SourceToolCallId) == key;
     }
 
     private void ObserveAllActiveSubagentSlotActivity(ZellijSamplePane slot)
@@ -1851,14 +1851,14 @@ public sealed class MainWindow : Window
             || pane.HasPendingQuestionRequest;
     }
 
-    private bool HasCurrentActiveAllActiveLifecycleForKey(ZellijSamplePane sourcePane, string key)
+    private bool HasCurrentActiveAllActiveLifecycleForKey(ZellijSamplePane sourcePane, AllActiveSubagentKey key)
     {
         return sourcePane.Control.SessionBoundTasks.Any(task => task.IsActive
             && IsSupportedAllActiveTask(sourcePane, task)
-            && string.Equals(key, CreateAllActiveSubagentKey(sourcePane, task), StringComparison.Ordinal));
+            && key == CreateAllActiveSubagentKey(sourcePane, task));
     }
 
-    private bool ShouldCompleteExplicitAllActiveCleanupClose(string sourcePaneId, ZellijSamplePane slot, string key, long closeIntentGeneration)
+    private bool ShouldCompleteExplicitAllActiveCleanupClose(string sourcePaneId, ZellijSamplePane slot, AllActiveSubagentKey key, long closeIntentGeneration)
     {
         return _explicitAllActiveSubagentCleanupIntentGenerations.TryGetValue(key, out var currentGeneration)
             && currentGeneration == closeIntentGeneration
@@ -1866,7 +1866,7 @@ public sealed class MainWindow : Window
             && IsAllActiveSubagentSlotIdentity(sourcePaneId, slot, key);
     }
 
-    private bool RestartAllActiveSubagentSlotAfterCanceledClose(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, string key, long closeIntentGeneration)
+    private bool RestartAllActiveSubagentSlotAfterCanceledClose(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, AllActiveSubagentKey key, long closeIntentGeneration)
     {
         if (TryCompleteExplicitAllActiveCleanupForSlot(tab, slot, sourcePaneId, key, closeIntentGeneration))
         {
@@ -1924,7 +1924,7 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private bool TryCompleteExplicitAllActiveCleanupForSlot(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, string key, long closeIntentGeneration)
+    private bool TryCompleteExplicitAllActiveCleanupForSlot(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, AllActiveSubagentKey key, long closeIntentGeneration)
     {
         if (!_explicitAllActiveSubagentSlotCleanupIntents.TryGetValue(slot.Id, out var intent)
             || !string.Equals(intent.SourcePaneId, sourcePaneId, StringComparison.Ordinal)
@@ -1945,7 +1945,7 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private bool TryCompleteSupersedingAllActiveAutomaticClose(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, string key, long supersededCloseIntentGeneration)
+    private bool TryCompleteSupersedingAllActiveAutomaticClose(ZellijSampleTab tab, ZellijSamplePane slot, string sourcePaneId, AllActiveSubagentKey key, long supersededCloseIntentGeneration)
     {
         if (!_allActiveSubagentCloseIntentGenerations.TryGetValue(key, out var currentGeneration)
             || currentGeneration == supersededCloseIntentGeneration
@@ -1965,7 +1965,7 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private void CancelAllActiveGraceTimer(string key)
+    private void CancelAllActiveGraceTimer(AllActiveSubagentKey key)
     {
         if (!_allActiveSubagentGraceTimers.Remove(key, out var cts))
         {
@@ -1976,7 +1976,7 @@ public sealed class MainWindow : Window
         cts.Dispose();
     }
 
-    private bool TryRemoveAllActiveGraceTimer(string key, CancellationTokenSource cts)
+    private bool TryRemoveAllActiveGraceTimer(AllActiveSubagentKey key, CancellationTokenSource cts)
     {
         if (!_allActiveSubagentGraceTimers.TryGetValue(key, out var current)
             || !ReferenceEquals(current, cts))
@@ -1988,14 +1988,14 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    private void CancelAllActiveCloseIntent(string key)
+    private void CancelAllActiveCloseIntent(AllActiveSubagentKey key)
     {
         _allActiveSubagentCloseIntentGenerations.Remove(key);
         _explicitAllActiveSubagentCleanupIntentGenerations.Remove(key);
         ClearExplicitAllActiveCleanupIntentsForKey(key);
     }
 
-    private void CancelAllActiveCloseIntent(string key, long closeIntentGeneration)
+    private void CancelAllActiveCloseIntent(AllActiveSubagentKey key, long closeIntentGeneration)
     {
         if (_allActiveSubagentCloseIntentGenerations.TryGetValue(key, out var currentGeneration)
             && currentGeneration == closeIntentGeneration)
@@ -2016,11 +2016,11 @@ public sealed class MainWindow : Window
         _explicitAllActiveSubagentSlotCleanupIntents.Remove(slotId);
     }
 
-    private void ClearExplicitAllActiveCleanupIntentsForKey(string key, long? generation = null)
+    private void ClearExplicitAllActiveCleanupIntentsForKey(AllActiveSubagentKey key, long? generation = null)
     {
         foreach (var intent in _explicitAllActiveSubagentSlotCleanupIntents.ToArray())
         {
-            if (string.Equals(intent.Value.Key, key, StringComparison.Ordinal)
+            if (intent.Value.Key == key
                 && (generation is null || intent.Value.Generation == generation.Value))
             {
                 _explicitAllActiveSubagentSlotCleanupIntents.Remove(intent.Key);
@@ -2070,26 +2070,39 @@ public sealed class MainWindow : Window
             && !string.Equals(task.ChildSession.SessionId, task.ParentSessionId, StringComparison.Ordinal);
     }
 
-    private static string CreateAllActiveSubagentKey(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
+    private static AllActiveSubagentKey CreateAllActiveSubagentKey(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
     {
         return CreateAllActiveSubagentKey(sourcePane.Id, task.ParentSessionId, task.SourceMessageId, task.ToolCallId);
     }
 
-    private static string CreateAllActiveSubagentKey(string sourcePaneId, string? parentSessionId, string? sourceMessageId, string? toolCallId)
+    private static AllActiveSubagentKey CreateAllActiveSubagentKey(
+        string sourcePaneId,
+        string? parentSessionId,
+        string? sourceMessageId,
+        string? toolCallId)
     {
-        return $"{sourcePaneId}\u001f{parentSessionId}\u001f{sourceMessageId}\u001f{toolCallId}";
+        return new AllActiveSubagentKey(
+            sourcePaneId,
+            parentSessionId,
+            sourceMessageId,
+            toolCallId);
     }
 
-    private static bool IsAllActiveSubagentKeyForSource(string sourcePaneId, string key)
+    private static bool IsAllActiveSubagentKeyForSource(string sourcePaneId, AllActiveSubagentKey key)
     {
-        return key.StartsWith($"{sourcePaneId}\u001f", StringComparison.Ordinal);
+        return string.Equals(key.SourcePaneId, sourcePaneId, StringComparison.Ordinal);
     }
 
-    private static string GetAllActiveSubagentSourcePaneIdFromKey(string key)
+    private static string GetAllActiveSubagentSourcePaneIdFromKey(AllActiveSubagentKey key)
     {
-        var separatorIndex = key.IndexOf('\u001f');
-        return separatorIndex <= 0 ? key : key[..separatorIndex];
+        return key.SourcePaneId;
     }
+
+    private readonly record struct AllActiveSubagentKey(
+        string SourcePaneId,
+        string? ParentSessionId,
+        string? SourceMessageId,
+        string? ToolCallId);
 
     private void ApplyFixedRecentSubagentAssignments(ZellijSamplePane sourcePane)
     {

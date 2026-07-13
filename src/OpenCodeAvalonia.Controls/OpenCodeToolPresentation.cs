@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -28,8 +27,6 @@ internal sealed record OpenCodeToolPresentation(
     string AutomationHelpText,
     string ToolTipText)
 {
-    private const int MaxInputBytes = 64 * 1024;
-    private const int MaxJsonDepth = 16;
     internal const int MaxFieldTextElements = 160;
     internal const int MaxBodyTextElements = 320;
     internal const int MaxSecondaryTextElements = 240;
@@ -118,7 +115,7 @@ internal sealed record OpenCodeToolPresentation(
             "grep" => CreatePatternBody("Grep", facts),
             "webfetch" => AppendSpace("WebFetch", facts.Url),
             "websearch" => CreateWebSearchBody(facts),
-            "write" => AppendSpace("Write", facts.Path),
+            "write" => AppendSpace("Write", facts.FilePath),
             "edit" => CreateEditBody(facts),
             "apply_patch" => "Patch",
             "todowrite" => todoDetails is null
@@ -193,7 +190,7 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateReadBody(OpenCodeToolPresentationFacts facts)
     {
-        var body = AppendSpace("Read", facts.Path);
+        var body = AppendSpace("Read", facts.FilePath);
         var offsets = new List<string>(2);
         if (facts.Offset is { } offset and >= 0)
         {
@@ -222,7 +219,7 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateEditBody(OpenCodeToolPresentationFacts facts)
     {
-        var body = AppendSpace("Edit", facts.Path);
+        var body = AppendSpace("Edit", facts.FilePath);
         return facts.ReplaceAll is { } replaceAll
             ? $"{body} [replaceAll={replaceAll.ToString().ToLowerInvariant()}]"
             : body;
@@ -267,8 +264,7 @@ internal sealed record OpenCodeToolPresentation(
     private static string FormatTodoSummary(IReadOnlyList<OpenCodeTranscriptTodoLineViewItem> items)
     {
         var completed = items.Count(static item => item.IsCompleted);
-        var noun = items.Count == 1 ? "todo" : "todos";
-        return $"{completed.ToString(CultureInfo.InvariantCulture)}/{items.Count.ToString(CultureInfo.InvariantCulture)} {noun}";
+        return $"{completed.ToString(CultureInfo.InvariantCulture)}/{items.Count.ToString(CultureInfo.InvariantCulture)} complete";
     }
 
     internal static string FormatStatus(OpenCodeToolStatus status)
@@ -339,167 +335,7 @@ internal sealed record OpenCodeToolPresentation(
 
     internal static OpenCodeToolPresentationFacts ResolveFacts(OpenCodeToolMessagePart part)
     {
-        return part.PresentationFacts ?? ParseInputFallback(part.Input, NormalizeToolId(part.ToolName));
-    }
-
-    private static OpenCodeToolPresentationFacts ParseInputFallback(string? input, string canonicalId)
-    {
-        if (string.IsNullOrWhiteSpace(input) || Encoding.UTF8.GetByteCount(input) > MaxInputBytes)
-        {
-            return new OpenCodeToolPresentationFacts();
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(input, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = false,
-                CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = MaxJsonDepth,
-            });
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return new OpenCodeToolPresentationFacts
-                {
-                    TaskInputClassification = canonicalId == "task"
-                        ? OpenCodeTaskInputClassification.Malformed
-                        : OpenCodeTaskInputClassification.Unknown,
-                };
-            }
-
-            var root = document.RootElement;
-            return new OpenCodeToolPresentationFacts
-            {
-                Description = ReadString(root, "description"),
-                Command = ReadString(root, "command"),
-                Pattern = ReadString(root, "pattern"),
-                Path = ReadString(root, "path"),
-                Url = ReadString(root, "url"),
-                Query = ReadString(root, "query"),
-                Name = ReadString(root, "name"),
-                SubagentType = ReadString(root, "subagent_type"),
-                Offset = ReadInt64(root, "offset"),
-                Limit = ReadInt64(root, "limit"),
-                ReplaceAll = ReadBoolean(root, "replaceAll"),
-                Background = ReadBoolean(root, "background"),
-                BackgroundMalformed = HasMalformedBoolean(root, "background"),
-                QuestionCount = canonicalId == "question" ? ReadArrayLength(root, "questions") : null,
-                TaskInputClassification = canonicalId == "task"
-                    ? ClassifyTaskId(root)
-                    : OpenCodeTaskInputClassification.Unknown,
-            };
-        }
-        catch (JsonException)
-        {
-            return new OpenCodeToolPresentationFacts
-            {
-                TaskInputClassification = canonicalId == "task"
-                    ? OpenCodeTaskInputClassification.Malformed
-                    : OpenCodeTaskInputClassification.Unknown,
-            };
-        }
-    }
-
-    private static OpenCodeTaskInputClassification ClassifyTaskId(JsonElement root)
-    {
-        var matches = root.EnumerateObject()
-            .Where(static property => string.Equals(property.Name, "task_id", StringComparison.OrdinalIgnoreCase))
-            .Select(static property => property.Value)
-            .ToArray();
-        if (matches.Length == 0)
-        {
-            return OpenCodeTaskInputClassification.Fresh;
-        }
-
-        if (matches.Length != 1)
-        {
-            return OpenCodeTaskInputClassification.Ambiguous;
-        }
-
-        return matches[0].ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(matches[0].GetString())
-            ? OpenCodeTaskInputClassification.Supplied
-            : OpenCodeTaskInputClassification.Malformed;
-    }
-
-    private static string? ReadString(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-    }
-
-    private static long? ReadInt64(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value)
-            && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt64(out var result)
-            ? result
-            : null;
-    }
-
-    private static bool? ReadBoolean(JsonElement root, string name)
-    {
-        if (!TryGetSingleProperty(root, name, out var value))
-        {
-            return null;
-        }
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => null,
-        };
-    }
-
-    private static bool HasMalformedBoolean(JsonElement root, string name)
-    {
-        var matches = root.EnumerateObject()
-            .Where(property => string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-            .Select(static property => property.Value)
-            .ToArray();
-        return matches.Length > 1
-            || (matches.Length == 1 && matches[0].ValueKind is not (JsonValueKind.True or JsonValueKind.False));
-    }
-
-    private static int? ReadArrayLength(JsonElement root, string name)
-    {
-        if (!TryGetSingleProperty(root, name, out var value) || value.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        var count = 0;
-        foreach (var _ in value.EnumerateArray())
-        {
-            count++;
-        }
-
-        return count;
-    }
-
-    private static bool TryGetSingleProperty(JsonElement root, string name, out JsonElement value)
-    {
-        value = default;
-        var found = false;
-        foreach (var property in root.EnumerateObject())
-        {
-            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (found)
-            {
-                value = default;
-                return false;
-            }
-
-            found = true;
-            value = property.Value;
-        }
-
-        return found;
+        return part.PresentationFacts ?? new OpenCodeToolPresentationFacts();
     }
 
     private static string? NormalizeAgent(string? value)

@@ -66,7 +66,7 @@ internal sealed partial class OpenCodeControlViewModel
         return new OpenCodeProjectionBlockDiagnosticView(
             index,
             block.Kind.ToString(),
-            block.Key,
+            block.Kind == OpenCodeTranscriptBlockKind.ChildSession ? "child-session:redacted" : block.Key,
             nestedMessages.Select(message => message.Id).ToArray(),
             block.CompactionSummary?.SummaryPreview,
             block.Working?.IsExpanded ?? block.CompactionSummary?.IsExpanded,

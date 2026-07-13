@@ -4488,8 +4488,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var hasActivityFact = type switch
         {
             "message.part.updated" => properties.TryGetProperty("part", out var part)
-                                      && TryReadChildTaskActivityObservationFromPart(part, out observation),
-            "message.updated" => TryReadChildTaskActivityObservationFromMessageEvent(properties, out observation),
+                                      && TryReadChildTaskActivityObservationFromPart(part, normalizedChildSessionId, out observation),
+            "message.updated" => TryReadChildTaskActivityObservationFromMessageEvent(properties, normalizedChildSessionId, out observation),
             _ => false,
         };
         if (type == "session.status" && TryParseUpstreamStatusFromProperties(properties, out var status))
@@ -4543,44 +4543,67 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool TryReadChildTaskActivityObservationFromMessageEvent(
         JsonElement properties,
+        string expectedChildSessionId,
         out ChildTaskActivityObservation? observation)
     {
         observation = null;
-        if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
+        if (!TryGetSingleProperty(properties, "info", out var info, out var duplicateInfo)
+            || duplicateInfo
+            || info.ValueKind != JsonValueKind.Object
+            || !TryGetRequiredSingleString(info, "id", out var messageId)
+            || !TryReadOptionalSingleText(info, out var ownerSessionId, "sessionID")
+            || string.IsNullOrWhiteSpace(ownerSessionId)
+            || !string.Equals(ownerSessionId, expectedChildSessionId, StringComparison.Ordinal))
         {
             return false;
         }
 
-        var messageId = GetOptionalString(info, "id");
-        if (string.IsNullOrWhiteSpace(messageId))
+        var hasPropertiesParts = TryGetSingleProperty(properties, "parts", out var propertiesParts, out var duplicatePropertiesParts);
+        var hasInfoParts = TryGetSingleProperty(info, "parts", out var infoParts, out var duplicateInfoParts);
+        if (duplicatePropertiesParts
+            || duplicateInfoParts
+            || hasPropertiesParts == hasInfoParts)
         {
             return false;
         }
 
-        if (properties.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
+        var parts = hasPropertiesParts ? propertiesParts : infoParts;
+        if (parts.ValueKind != JsonValueKind.Array)
         {
-            return TryReadChildTaskActivityObservationFromParts(messageId.Trim(), parts, out observation);
+            return false;
         }
 
-        return info.TryGetProperty("parts", out var infoParts)
-            && infoParts.ValueKind == JsonValueKind.Array
-            && TryReadChildTaskActivityObservationFromParts(messageId.Trim(), infoParts, out observation);
+        return TryReadChildTaskActivityObservationFromParts(
+            messageId.Trim(),
+            expectedChildSessionId,
+            TryReadChildActivityMessageCreatedAt(info),
+            parts,
+            out observation);
     }
 
     private static bool TryReadChildTaskActivityObservationFromParts(
         string messageId,
+        string expectedChildSessionId,
+        DateTimeOffset? messageCreatedAt,
         JsonElement parts,
         out ChildTaskActivityObservation? observation)
     {
         var tools = new List<ObservedChildToolPart>();
+        var ordinal = 0;
         foreach (var part in parts.EnumerateArray())
         {
-            if (!TryReadObservedChildToolPart(part, messageId, out var observed))
+            if (TryReadObservedChildToolPart(
+                    part,
+                    messageId,
+                    expectedChildSessionId,
+                    messageCreatedAt,
+                    ordinal,
+                    out var observed))
             {
-                continue;
+                tools.Add(observed);
             }
 
-            tools.Add(observed);
+            ordinal++;
         }
 
         observation = tools.Count == 0 ? null : new ChildTaskActivityObservation(tools.ToArray());
@@ -4589,12 +4612,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool TryReadChildTaskActivityObservationFromPart(
         JsonElement part,
+        string expectedChildSessionId,
         out ChildTaskActivityObservation? observation)
     {
         observation = null;
-        var messageId = GetOptionalString(part, "messageID") ?? GetOptionalString(part, "messageId");
-        if (string.IsNullOrWhiteSpace(messageId)
-            || !TryReadObservedChildToolPart(part, messageId.Trim(), out var observed))
+        if (!TryReadOptionalSingleText(part, out var messageId, "messageID")
+            || string.IsNullOrWhiteSpace(messageId)
+            || !TryReadObservedChildToolPart(
+                part,
+                messageId.Trim(),
+                expectedChildSessionId,
+                TryReadChildActivityMessageCreatedAt(part),
+                TryReadChildActivityPartOrdinal(part),
+                out var observed))
         {
             return false;
         }
@@ -4606,28 +4636,73 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static bool TryReadObservedChildToolPart(
         JsonElement part,
         string expectedMessageId,
+        string expectedChildSessionId,
+        DateTimeOffset? messageCreatedAt,
+        int partOrdinal,
         out ObservedChildToolPart observed)
     {
         observed = default;
-        if (!IsToolPart(part))
-        {
-            return false;
-        }
-
-        var partId = GetOptionalString(part, "id");
-        var partMessageId = GetOptionalString(part, "messageID") ?? GetOptionalString(part, "messageId");
-        if (string.IsNullOrWhiteSpace(partId)
+        if (!IsToolPart(part)
+            || !TryGetRequiredSingleString(part, "id", out var partId)
+            || !TryGetRequiredSingleString(part, "callID", out var callId)
+            || !TryReadOptionalSingleText(part, out var partMessageId, "messageID")
+            || !TryReadOptionalSingleText(part, out var partOwner, "sessionID")
             || !string.IsNullOrWhiteSpace(partMessageId)
-                && !string.Equals(partMessageId.Trim(), expectedMessageId, StringComparison.Ordinal))
+                && !string.Equals(partMessageId, expectedMessageId, StringComparison.Ordinal)
+            || !string.IsNullOrWhiteSpace(partOwner)
+                && !string.Equals(partOwner, expectedChildSessionId, StringComparison.Ordinal))
         {
             return false;
         }
 
         TryReadTitledChildTaskActivitySummaryFromToolPart(part, out var titledSummary);
         observed = new ObservedChildToolPart(
-            HashStructuralIdentity(expectedMessageId, partId.Trim()),
+            new ObservedChildToolIdentity(expectedMessageId, callId.Trim()),
+            callId.Trim(),
+            new ChildTaskActivityOrder(messageCreatedAt, expectedMessageId, Math.Max(0, partOrdinal), partId.Trim()),
             titledSummary);
         return true;
+    }
+
+    private static DateTimeOffset? TryReadChildActivityMessageCreatedAt(JsonElement source)
+    {
+        if (!TryGetSingleProperty(source, "time", out var time, out var duplicateTime)
+            || duplicateTime
+            || time.ValueKind != JsonValueKind.Object
+            || !TryGetSingleProperty(time, "created", out var created, out var duplicateCreated)
+            || duplicateCreated
+            || created.ValueKind != JsonValueKind.Number
+            || !created.TryGetInt64(out var milliseconds)
+            || milliseconds < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static int TryReadChildActivityPartOrdinal(JsonElement part)
+    {
+        foreach (var name in new[] { "index", "ordinal" })
+        {
+            if (TryGetSingleProperty(part, name, out var value, out var duplicate)
+                && !duplicate
+                && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt32(out var ordinal)
+                && ordinal >= 0)
+            {
+                return ordinal;
+            }
+        }
+
+        return int.MaxValue;
     }
 
     private OpenCodeTaskActivitySummary? ApplyChildTaskActivityObservation(
@@ -4642,22 +4717,36 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         foreach (var tool in observation.Tools)
         {
-            var alreadyObserved = state.ToolIdentityHashes.Contains(tool.IdentityHash);
-            if (!alreadyObserved && state.ToolIdentityHashes.Count >= ChildTaskMaxParts)
+            if (state.Tools.TryGetValue(tool.Identity, out var existing))
+            {
+                if (!string.Equals(existing.CallId, tool.CallId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                state.Tools[tool.Identity] = tool.TitledSummary is null
+                    ? existing with { Order = tool.Order }
+                    : tool;
+                continue;
+            }
+
+            if (state.Tools.Count >= ChildTaskMaxParts)
             {
                 continue;
             }
 
-            state.ToolIdentityHashes.Add(tool.IdentityHash);
-            if (tool.TitledSummary is not null)
-            {
-                state.LatestTitledSummary = tool.TitledSummary;
-            }
+            state.Tools.Add(tool.Identity, tool);
         }
 
-        return state.LatestTitledSummary
-            ?? (state.ToolIdentityHashes.Count > 0
-                ? CreateToolCallCountSummary(state.ToolIdentityHashes.Count, OpenCodeToolStatus.Running)
+        var latestTitled = state.Tools.Values
+            .Where(static tool => tool.TitledSummary is not null)
+            .OrderBy(static tool => tool.Order, ChildTaskActivityOrderComparer.Instance)
+            .LastOrDefault();
+        return latestTitled.TitledSummary
+            ?? (state.Tools.Count > 0
+                ? CreateToolCallCountSummary(
+                    state.Tools.Count,
+                    OpenCodeToolStatus.Running)
                 : null);
     }
 
@@ -5905,8 +5994,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var existingKeys = existingBoundaries
             .Select(GetCompactionRepresentationKey)
             .Where(key => key is not null)
-            .Select(key => key!)
-            .ToHashSet(StringComparer.Ordinal);
+            .Select(key => key.GetValueOrDefault())
+            .ToHashSet();
         var candidates = provisionalBoundaries
             .Where(boundary => GetCompactionRepresentationKey(boundary) is { } key && !existingKeys.Contains(key))
             .ToArray();
@@ -5928,23 +6017,29 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         merged.AddRange(candidates);
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<WorkBoundaryRepresentationKey>();
         return merged
             .OrderBy(boundary => FindMessageIndex(messages, boundary.CompactionCollapse?.CompactionMessageId ?? boundary.StartMessageId))
             .Where(boundary =>
             {
-                var key = GetCompactionRepresentationKey(boundary) ?? $"boundary:{boundary.WorkId}";
+                var key = GetCompactionRepresentationKey(boundary) is { } compactionKey
+                    ? new WorkBoundaryRepresentationKey(true, compactionKey.CompactionMessageId, compactionKey.SummaryMessageId)
+                    : new WorkBoundaryRepresentationKey(false, boundary.WorkId, null);
                 return seen.Add(key);
             })
             .ToArray();
     }
 
-    private static string? GetCompactionRepresentationKey(OpenCodeTranscriptWorkBoundary boundary)
+    private static CompactionRepresentationKey? GetCompactionRepresentationKey(OpenCodeTranscriptWorkBoundary boundary)
     {
         return boundary.CompactionCollapse is { } compaction
-            ? $"{compaction.CompactionMessageId}\u001f{compaction.SummaryMessageId}"
+            ? new CompactionRepresentationKey(compaction.CompactionMessageId, compaction.SummaryMessageId)
             : null;
     }
+
+    private readonly record struct CompactionRepresentationKey(string CompactionMessageId, string SummaryMessageId);
+
+    private readonly record struct WorkBoundaryRepresentationKey(bool IsCompaction, string First, string? Second);
 
     private static bool HasConsistentStreamingBoundaryMessages(
         OpenCodeTranscriptWorkBoundary boundary,
@@ -9706,19 +9801,37 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         sessionId = string.Empty;
         parentSessionId = string.Empty;
-        if (!toolPart.Details.TryGetValue("metadata", out var metadataText)
-            || string.IsNullOrWhiteSpace(metadataText))
+        var facts = toolPart.PresentationFacts;
+        if (facts is null
+            || facts.TaskMetadataMalformed
+            || facts.TaskMetadataBackground == true
+            || string.IsNullOrWhiteSpace(facts.TaskChildSessionId))
         {
             return false;
         }
 
-        using var metadataDocument = TryParseJsonObject(metadataText);
-        if (metadataDocument is null)
+        var normalizedExpectedParentSessionId = string.IsNullOrWhiteSpace(expectedParentSessionId)
+            ? null
+            : expectedParentSessionId.Trim();
+        var normalizedParentSessionId = string.IsNullOrWhiteSpace(facts.TaskParentSessionId)
+            ? normalizedExpectedParentSessionId
+            : facts.TaskParentSessionId.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedParentSessionId)
+            || normalizedExpectedParentSessionId is not null
+                && !string.Equals(normalizedParentSessionId, normalizedExpectedParentSessionId, StringComparison.Ordinal))
         {
             return false;
         }
 
-        return TryGetTaskMetadataIdentity(metadataDocument.RootElement, expectedParentSessionId, out sessionId, out parentSessionId);
+        var normalizedChildSessionId = facts.TaskChildSessionId.Trim();
+        if (string.Equals(normalizedChildSessionId, normalizedParentSessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        sessionId = normalizedChildSessionId;
+        parentSessionId = normalizedParentSessionId;
+        return true;
     }
 
     private OpenCodeMessagePart MergePendingLivePart(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
@@ -9764,7 +9877,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         details["metadata"] = metadataText;
-        mergedTool = liveTool with { Details = new ReadOnlyDictionary<string, string>(details) };
+        var refreshedFacts = refreshedTool.PresentationFacts;
+        var liveFacts = liveTool.PresentationFacts ?? new OpenCodeToolPresentationFacts();
+        mergedTool = liveTool with
+        {
+            Details = new ReadOnlyDictionary<string, string>(details),
+            PresentationFacts = refreshedFacts is null
+                ? liveFacts
+                : liveFacts with
+                {
+                    TaskChildSessionId = refreshedFacts.TaskChildSessionId,
+                    TaskParentSessionId = refreshedFacts.TaskParentSessionId,
+                    TaskMetadataTitle = refreshedFacts.TaskMetadataTitle,
+                    TaskMetadataDescription = refreshedFacts.TaskMetadataDescription,
+                    TaskMetadataAgent = refreshedFacts.TaskMetadataAgent,
+                    TaskMetadataModel = refreshedFacts.TaskMetadataModel,
+                    TaskMetadataBackground = refreshedFacts.TaskMetadataBackground,
+                    TaskMetadataMalformed = refreshedFacts.TaskMetadataMalformed,
+                },
+        };
         RecordTaskMetadataTransitionFromParsedToolPart(
             "refresh.merge",
             "route-metadata-adopted",
@@ -11656,8 +11787,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var taskKey = new OpenCodeSessionBoundTaskKey(parentSessionId, sourceMessageId, sourceToolCallId);
         if (childSession.TaskOriginAmbiguous
             || origin is null
+            || origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Malformed
             || origin.Background
-            || string.IsNullOrEmpty(NormalizeTaskAgent(origin.Agent))
             || !string.Equals(origin.ParentSessionId, parentSessionId, StringComparison.Ordinal)
             || !string.Equals(origin.SourceMessageId, sourceMessageId, StringComparison.Ordinal)
             || !string.Equals(origin.ToolCallId, sourceToolCallId, StringComparison.Ordinal)
@@ -11666,15 +11797,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             || IsBackgroundTaskToolPart(taskTool.ToolPart)
             || taskTool.ToolPart.PresentationFacts is not { } presentationFacts
             || presentationFacts.BackgroundMalformed
-            || presentationFacts.Background == true
-            || !string.IsNullOrWhiteSpace(presentationFacts.SubagentType)
-                && !string.Equals(
-                    NormalizeTaskAgent(presentationFacts.SubagentType),
-                    NormalizeTaskAgent(origin.Agent),
-                    StringComparison.OrdinalIgnoreCase))
+            || presentationFacts.Background == true)
         {
             return false;
         }
+
+        var normalizedInputAgent = NormalizeTaskAgent(presentationFacts.SubagentType);
+        var normalizedOriginAgent = NormalizeTaskAgent(origin.Agent);
+        if (origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
+            && (string.IsNullOrEmpty(normalizedOriginAgent)
+                || !string.IsNullOrEmpty(normalizedInputAgent)
+                    && !string.Equals(normalizedInputAgent, normalizedOriginAgent, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var resolvedAgent = origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
+            ? normalizedOriginAgent
+            : string.IsNullOrEmpty(normalizedInputAgent) ? "general" : normalizedInputAgent;
 
         var reference = childSession with
         {
@@ -11692,7 +11832,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             taskTool.Message.CreatedAt)
         {
             Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin,
-            OriginAgent = origin.Agent.Trim(),
+            OriginAgent = resolvedAgent,
+            OriginAgentProvenance = origin.AgentProvenance,
             OriginBackground = false,
             InputClassification = presentationFacts.TaskInputClassification,
         };
@@ -11701,14 +11842,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsBackgroundTaskToolPart(OpenCodeToolMessagePart toolPart)
     {
-        if (!toolPart.Details.TryGetValue("metadata", out var metadataText)
-            || string.IsNullOrWhiteSpace(metadataText))
-        {
-            return false;
-        }
-
-        using var metadataDocument = TryParseJsonObject(metadataText);
-        return metadataDocument is not null && IsBackgroundTaskMetadata(metadataDocument.RootElement);
+        return toolPart.PresentationFacts is { TaskMetadataBackground: true };
     }
 
     private static OpenCodeChildTaskLifecycle EnrichChildTaskLifecycleFromChildSession(
@@ -11811,20 +11945,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         lifecycle = null!;
         if (!string.Equals(toolPart.ToolName, "task", StringComparison.OrdinalIgnoreCase)
-            || !toolPart.Details.TryGetValue("metadata", out var metadataText)
-            || string.IsNullOrWhiteSpace(metadataText))
-        {
-            return false;
-        }
-
-        using var metadataDocument = TryParseJsonObject(metadataText);
-        if (metadataDocument is null)
-        {
-            return false;
-        }
-
-        var metadata = metadataDocument.RootElement;
-        if (!TryGetTaskMetadataIdentity(metadata, expectedParentSessionId, out var sessionId, out var parentSessionId))
+            || !TryGetTaskToolMetadataIdentity(toolPart, expectedParentSessionId, out var sessionId, out var parentSessionId))
         {
             return false;
         }
@@ -11839,10 +11960,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var reference = new OpenCodeSessionReference(
             sessionId,
             parentSessionId,
-            NormalizeUpstreamSessionTitle(GetOptionalString(metadata, "title")),
-            GetOptionalString(metadata, "description") ?? GetOptionalString(metadata, "summary"),
-            GetOptionalString(metadata, "agent"),
-            ParseModel(metadata),
+            NormalizeUpstreamSessionTitle(toolPart.PresentationFacts?.TaskMetadataTitle),
+            toolPart.PresentationFacts?.TaskMetadataDescription,
+            toolPart.PresentationFacts?.TaskMetadataAgent,
+            toolPart.PresentationFacts?.TaskMetadataModel,
             sourceMessageId,
             toolCallId);
         lifecycle = new OpenCodeChildTaskLifecycle(
@@ -12284,16 +12405,50 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private sealed class ChildTaskObservedActivityState
     {
-        public HashSet<string> ToolIdentityHashes { get; } = new(StringComparer.Ordinal);
-
-        public OpenCodeTaskActivitySummary? LatestTitledSummary { get; set; }
+        public Dictionary<ObservedChildToolIdentity, ObservedChildToolPart> Tools { get; } = [];
     }
 
     private sealed record ChildTaskActivityObservation(IReadOnlyList<ObservedChildToolPart> Tools);
 
+    private readonly record struct ObservedChildToolIdentity(string MessageId, string ToolCallId);
+
+    private readonly record struct ChildTaskActivityOrder(
+        DateTimeOffset? MessageCreatedAt,
+        string MessageId,
+        int PartOrdinal,
+        string PartId);
+
     private readonly record struct ObservedChildToolPart(
-        string IdentityHash,
+        ObservedChildToolIdentity Identity,
+        string CallId,
+        ChildTaskActivityOrder Order,
         OpenCodeTaskActivitySummary? TitledSummary);
+
+    private sealed class ChildTaskActivityOrderComparer : IComparer<ChildTaskActivityOrder>
+    {
+        public static ChildTaskActivityOrderComparer Instance { get; } = new();
+
+        public int Compare(ChildTaskActivityOrder left, ChildTaskActivityOrder right)
+        {
+            var created = (left.MessageCreatedAt ?? DateTimeOffset.MaxValue)
+                .CompareTo(right.MessageCreatedAt ?? DateTimeOffset.MaxValue);
+            if (created != 0)
+            {
+                return created;
+            }
+
+            var message = string.Compare(left.MessageId, right.MessageId, StringComparison.Ordinal);
+            if (message != 0)
+            {
+                return message;
+            }
+
+            var ordinal = left.PartOrdinal.CompareTo(right.PartOrdinal);
+            return ordinal != 0
+                ? ordinal
+                : string.Compare(left.PartId, right.PartId, StringComparison.Ordinal);
+        }
+    }
 
     private static IReadOnlyList<OpenCodeToolActivity> ExtractToolActivities(IEnumerable<OpenCodeMessage> messages)
     {
@@ -12304,7 +12459,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 part.Status,
                 part.Title,
                 part.Summary ?? part.ErrorText,
-                message.CreatedAt)))
+                message.CreatedAt)
+            {
+                SourceMessageId = message.Id,
+            }))
             .OrderByDescending(activity => activity.Timestamp)
             .ToList();
 

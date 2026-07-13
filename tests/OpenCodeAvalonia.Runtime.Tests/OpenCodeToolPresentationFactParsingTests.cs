@@ -242,6 +242,156 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     }
 
     [Fact]
+    public void CanonicalFilePathAndAgreeingLegacyFallbackAreMaterializedForFileTools()
+    {
+        var read = ParseTool("""
+            {
+              "type": "tool",
+              "callID": "call-read",
+              "tool": "read",
+              "state": { "status": "completed", "input": { "filePath": "src/read.cs" } }
+            }
+            """);
+        var write = ParseTool("""
+            {
+              "type": "tool",
+              "callID": "call-write",
+              "tool": "write",
+              "state": { "status": "completed", "input": { "path": "src/write.cs" } }
+            }
+            """);
+        var edit = ParseTool("""
+            {
+              "type": "tool",
+              "callID": "call-edit",
+              "tool": "edit",
+              "state": { "status": "completed", "input": { "filePath": "src/edit.cs", "path": "src/edit.cs" } }
+            }
+            """);
+        var conflict = ParseTool("""
+            {
+              "type": "tool",
+              "callID": "call-conflict",
+              "tool": "edit",
+              "state": { "status": "completed", "input": { "filePath": "one.cs", "path": "two.cs" } }
+            }
+            """);
+
+        Assert.Equal("src/read.cs", read.PresentationFacts?.FilePath);
+        Assert.Equal("src/write.cs", write.PresentationFacts?.FilePath);
+        Assert.Equal("src/edit.cs", edit.PresentationFacts?.FilePath);
+        Assert.Null(conflict.PresentationFacts?.FilePath);
+        Assert.All(new[] { read, write, edit, conflict }, tool => Assert.Null(tool.PresentationFacts?.Path));
+    }
+
+    [Fact]
+    public void ImportedFileToolFactsUseCanonicalFilePathWithoutControlParsing()
+    {
+        var canonical = ParseImportedFacts(new OpenCodeToolMessagePart("call", "read", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"filePath\":\"src/imported.cs\"}",
+        });
+        var agreeingLegacy = ParseImportedFacts(new OpenCodeToolMessagePart("call", "edit", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"filePath\":\"src/imported.cs\",\"path\":\"src/imported.cs\"}",
+        });
+        var conflict = ParseImportedFacts(new OpenCodeToolMessagePart("call", "write", OpenCodeToolStatus.Completed, null, null, null)
+        {
+            Input = "{\"filePath\":\"one.cs\",\"path\":\"two.cs\"}",
+        });
+
+        var importedPatch = MaterializeImportedTool(new OpenCodeToolMessagePart("patch", "apply_patch", OpenCodeToolStatus.Running, null, null, null)
+        {
+            Input = "{\"patchText\":\"*** Begin Patch\\n*** Update File: src/Imported.cs\\n@@\\n-old\\n+new\\n*** End Patch\"}",
+        });
+
+        Assert.Equal("src/imported.cs", canonical.FilePath);
+        Assert.Equal("src/imported.cs", agreeingLegacy.FilePath);
+        Assert.Null(conflict.FilePath);
+        Assert.Equal("1 file, +1/-1", importedPatch.DisplayDescriptor?.PatchProgress?.SummaryText);
+    }
+
+    [Fact]
+    public void ApplyPatchProgressIsPrecomputedByRuntimeParser()
+    {
+        var tool = ParseTool("""
+            {
+              "type": "tool",
+              "callID": "call-patch",
+              "tool": "apply_patch",
+              "state": {
+                "status": "running",
+                "input": {
+                  "patchText": "*** Begin Patch\n*** Update File: src/App.cs\n@@\n-old\n+new\n*** End Patch"
+                }
+              }
+            }
+            """);
+
+        var progress = Assert.IsType<OpenCodeToolPatchProgressDescriptor>(tool.DisplayDescriptor?.PatchProgress);
+        Assert.Equal("Applying patch", progress.PhaseText);
+        Assert.Equal("1 file, +1/-1", progress.SummaryText);
+        var file = Assert.Single(progress.Files);
+        Assert.Equal("src/App.cs", file.Path);
+    }
+
+    [Fact]
+    public void DuplicateChildRowsPoisonExactOriginRegardlessOfOrderOrMissingOrigin()
+    {
+        const string valid = """
+            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":"general","background":false}}}
+            """;
+        const string malformed = """
+            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":42,"background":false}}}
+            """;
+        const string conflicting = """
+            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"other-message","toolCallId":"call","childSessionId":"child","agent":"general","background":false}}}
+            """;
+        const string absent = """
+            {"id":"child","parentSessionId":"parent"}
+            """;
+
+        foreach (var other in new[] { malformed, conflicting, absent })
+        {
+            foreach (var payload in new[] { $"[{valid},{other}]", $"[{other},{valid}]" })
+            {
+                var references = ParseChildReferences(payload);
+                Assert.Equal(2, references.Count);
+                Assert.All(references, reference =>
+                {
+                    Assert.Null(reference.TaskOrigin);
+                    Assert.True(reference.TaskOriginAmbiguous);
+                });
+                Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("general"), references));
+            }
+        }
+    }
+
+    [Fact]
+    public void ExactOriginAgentProvenanceSupportsAbsentEquivalentAndRejectsMalformedOrConflicting()
+    {
+        var absent = ParseChildReferences("""
+            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","background":false}}}]
+            """);
+        var valid = ParseChildReferences("""
+            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":"Explore","background":false}}}]
+            """);
+        var malformed = ParseChildReferences("""
+            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":42,"background":false}}}]
+            """);
+
+        var absentLifecycle = Assert.Single(ExtractChildTaskLifecycles(CreateTaskMessages("explore"), absent));
+        Assert.Equal("explore", absentLifecycle.OriginAgent);
+        Assert.Equal(OpenCodeTaskOriginAgentProvenance.Absent, absentLifecycle.OriginAgentProvenance);
+        var validLifecycle = Assert.Single(ExtractChildTaskLifecycles(CreateTaskMessages("  EXPLORE  "), valid));
+        Assert.Equal("Explore", validLifecycle.OriginAgent);
+        Assert.Equal(OpenCodeTaskOriginAgentProvenance.Valid, validLifecycle.OriginAgentProvenance);
+        Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("general"), valid));
+        Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("explore"), malformed));
+        Assert.True(Assert.Single(malformed).TaskOriginAmbiguous);
+    }
+
+    [Fact]
     public void PresentationFactsAndTaskOriginsAreEphemeralAcrossSerializationAndSnapshotPreparation()
     {
         var tool = new OpenCodeToolMessagePart("call", "glob", OpenCodeToolStatus.Completed, "title", "summary", null)
@@ -296,6 +446,59 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         Assert.Null(strippedCapabilityChild.TaskOrigin);
         Assert.False(strippedCapabilityChild.TaskOriginAmbiguous);
         Assert.Equal(1, stripped.SchemaVersion);
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> CreateTaskMessages(string? inputAgent)
+    {
+        var tool = new OpenCodeToolMessagePart("call", "task", OpenCodeToolStatus.Running, "Task", null, null)
+        {
+            PresentationFacts = new OpenCodeToolPresentationFacts
+            {
+                Description = "work",
+                SubagentType = inputAgent,
+                Background = false,
+                TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
+            },
+        };
+        return
+        [
+            new OpenCodeMessage(
+                "message",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UnixEpoch,
+                [tool],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None),
+        ];
+    }
+
+    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ExtractChildTaskLifecycles(
+        IReadOnlyList<OpenCodeMessage> messages,
+        IReadOnlyList<OpenCodeSessionReference> references)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "ExtractChildTaskLifecycles",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        return (IReadOnlyList<OpenCodeChildTaskLifecycle>)method.Invoke(
+            null,
+            new object?[] { messages, "parent", references })!;
+    }
+
+    private static OpenCodeToolMessagePart MaterializeImportedTool(OpenCodeToolMessagePart tool)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "MaterializeImportedToolPresentation",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        return (OpenCodeToolMessagePart)method.Invoke(null, new object[] { tool })!;
+    }
+
+    private static OpenCodeToolPresentationFacts ParseImportedFacts(OpenCodeToolMessagePart tool)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "ParseImportedToolPresentationFacts",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        return (OpenCodeToolPresentationFacts)method.Invoke(null, new object[] { tool })!;
     }
 
     private static OpenCodeToolMessagePart ParseTool(string json)

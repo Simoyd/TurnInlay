@@ -180,10 +180,10 @@ internal sealed partial class OpenCodeControlViewModel
             return $"{boundary.WorkId}: rejected inconsistent compaction facts";
         }
 
-        var projectionId = boundary.CompactionCollapse is { IsComplete: true } projectionCompaction
-            ? GetCompactionProjectionId(boundary, projectionCompaction)
-            : GetBoundaryProjectionId(boundary);
-        var accepted = projectedIds.Any(id => id.Contains(projectionId, StringComparison.Ordinal));
+        var expectedProjectionMessageId = boundary.CompactionCollapse is { IsComplete: true } projectionCompaction
+            ? OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId(GetCompactionProjectionId(boundary, projectionCompaction))
+            : OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(GetBoundaryProjectionId(boundary), OpenCodeTranscriptProjectionKeys.SpanPre);
+        var accepted = projectedIds.Contains(expectedProjectionMessageId);
         return accepted
             ? $"{boundary.WorkId}: accepted"
             : $"{boundary.WorkId}: valid but not projected, likely no hidden rows or overlap";
@@ -679,18 +679,22 @@ internal sealed partial class OpenCodeControlViewModel
 
     private static string GetBoundaryProjectionId(OpenCodeTranscriptWorkBoundary boundary)
     {
-        return string.Join(
-            ':',
+        return OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId(
             boundary.WorkId,
             boundary.StartMessageId,
-            string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId) ? OpenCodeTranscriptProjectionKeys.PendingFinalOutputId : boundary.FinalOutputMessageId);
+            string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
+                ? OpenCodeTranscriptProjectionKeys.PendingFinalOutputId
+                : boundary.FinalOutputMessageId);
     }
 
     private static string GetCompactionProjectionId(
         OpenCodeTranscriptWorkBoundary boundary,
         OpenCodeTranscriptCompactionCollapse compaction)
     {
-        return string.Join(':', boundary.WorkId, compaction.CompactionMessageId, compaction.SummaryMessageId);
+        return OpenCodeTranscriptProjectionKeys.CreateCompactionProjectionId(
+            boundary.WorkId,
+            compaction.CompactionMessageId,
+            compaction.SummaryMessageId);
     }
 
     private static bool ShouldShowFallbackPromptAfterCompaction(

@@ -51,7 +51,7 @@ public sealed partial class OpenCodeRuntimeSession
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
 
-        var prepared = PrepareSnapshotImport(snapshot);
+        var prepared = await Task.Run(() => PrepareSnapshotImport(snapshot), cancellationToken).ConfigureAwait(false);
         snapshot = prepared.Snapshot;
 
         await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
@@ -109,12 +109,196 @@ public sealed partial class OpenCodeRuntimeSession
 
         ValidateSnapshotStructure(snapshot);
         ValidateSnapshotOwnedMetadataSafety(snapshot);
+        snapshot = MaterializeImportedPresentationFacts(snapshot);
 
         var importedWorkBoundaries = ValidateImportedWorkBoundaries(snapshot.WorkBoundaries, snapshot.Messages, out var droppedWorkBoundaryFacts)
             ? snapshot.WorkBoundaries
             : Array.Empty<OpenCodeTranscriptWorkBoundary>();
         var notices = BuildImportNotices(snapshot, droppedWorkBoundaryFacts);
         return new SnapshotImportPlan(snapshot, importedWorkBoundaries, notices);
+    }
+
+    private static OpenCodeSessionSnapshot MaterializeImportedPresentationFacts(OpenCodeSessionSnapshot snapshot)
+    {
+        return snapshot with
+        {
+            Messages = snapshot.Messages.Select(message => message with
+            {
+                Parts = message.Parts.Select(part => part is OpenCodeToolMessagePart tool
+                    ? MaterializeImportedToolPresentation(tool)
+                    : part).ToArray(),
+            }).ToArray(),
+        };
+    }
+
+    private static OpenCodeToolMessagePart MaterializeImportedToolPresentation(OpenCodeToolMessagePart tool)
+    {
+        var displayDescriptor = tool.DisplayDescriptor;
+        if (displayDescriptor is null
+            && string.Equals(tool.ToolName?.Trim(), "apply_patch", StringComparison.OrdinalIgnoreCase))
+        {
+            displayDescriptor = CreatePatchProgressDisplayDescriptor(tool.Status, ReadImportedPatchText(tool.Input));
+        }
+
+        return tool with
+        {
+            PresentationFacts = ParseImportedToolPresentationFacts(tool),
+            DisplayDescriptor = displayDescriptor,
+        };
+    }
+
+    private static string? ReadImportedPatchText(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input) || Encoding.UTF8.GetByteCount(input) > 64 * 1024)
+        {
+            return null;
+        }
+
+        var trimmed = input.Trim();
+        if (trimmed.StartsWith("*** Begin Patch", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(trimmed, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 16,
+            });
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                ? ReadImportedSingleString(document.RootElement, "patchText")
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static OpenCodeToolPresentationFacts ParseImportedToolPresentationFacts(OpenCodeToolMessagePart tool)
+    {
+        var canonicalId = string.IsNullOrWhiteSpace(tool.ToolName) ? string.Empty : tool.ToolName.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(tool.Input) || Encoding.UTF8.GetByteCount(tool.Input) > 64 * 1024)
+        {
+            return new OpenCodeToolPresentationFacts
+            {
+                TaskInputClassification = canonicalId == "task"
+                    ? OpenCodeTaskInputClassification.Malformed
+                    : OpenCodeTaskInputClassification.Unknown,
+            };
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(tool.Input, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 16,
+            });
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return new OpenCodeToolPresentationFacts
+                {
+                    TaskInputClassification = canonicalId == "task"
+                        ? OpenCodeTaskInputClassification.Malformed
+                        : OpenCodeTaskInputClassification.Unknown,
+                };
+            }
+
+            var root = document.RootElement;
+            return new OpenCodeToolPresentationFacts
+            {
+                Description = ReadImportedSingleString(root, "description"),
+                Command = ReadImportedSingleString(root, "command"),
+                Pattern = ReadImportedSingleString(root, "pattern"),
+                Path = canonicalId is "glob" or "grep" ? ReadImportedSingleString(root, "path") : null,
+                FilePath = canonicalId is "read" or "write" or "edit" ? ReadImportedFilePath(root) : null,
+                Url = ReadImportedSingleString(root, "url"),
+                Query = ReadImportedSingleString(root, "query"),
+                Name = ReadImportedSingleString(root, "name"),
+                SubagentType = ReadImportedSingleString(root, "subagent_type"),
+                Offset = ReadImportedSingleInt64(root, "offset"),
+                Limit = ReadImportedSingleInt64(root, "limit"),
+                ReplaceAll = ReadImportedSingleBoolean(root, "replaceAll"),
+                Background = ReadImportedSingleBoolean(root, "background"),
+                BackgroundMalformed = ImportedBooleanMalformed(root, "background"),
+                QuestionCount = canonicalId == "question" ? ReadImportedArrayLength(root, "questions") : null,
+                TaskInputClassification = canonicalId == "task"
+                    ? ClassifyTaskInputSource(root, out _)
+                    : OpenCodeTaskInputClassification.Unknown,
+            };
+        }
+        catch (JsonException)
+        {
+            return new OpenCodeToolPresentationFacts
+            {
+                TaskInputClassification = canonicalId == "task"
+                    ? OpenCodeTaskInputClassification.Malformed
+                    : OpenCodeTaskInputClassification.Unknown,
+            };
+        }
+    }
+
+    private static string? ReadImportedSingleString(JsonElement root, string name)
+    {
+        return TryGetSingleProperty(root, name, out var value, out var duplicate)
+            && !duplicate
+            && value.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(value.GetString())
+                ? value.GetString()!.Trim()
+                : null;
+    }
+
+    private static string? ReadImportedFilePath(JsonElement root)
+    {
+        return ReadFilePathSource(root, out var present, out var malformed) is { } path && present && !malformed
+            ? path
+            : null;
+    }
+
+    private static long? ReadImportedSingleInt64(JsonElement root, string name)
+    {
+        return TryGetSingleProperty(root, name, out var value, out var duplicate)
+            && !duplicate
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt64(out var result)
+                ? result
+                : null;
+    }
+
+    private static bool? ReadImportedSingleBoolean(JsonElement root, string name)
+    {
+        return TryGetSingleProperty(root, name, out var value, out var duplicate) && !duplicate
+            ? value.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            }
+            : null;
+    }
+
+    private static bool ImportedBooleanMalformed(JsonElement root, string name)
+    {
+        return TryGetSingleProperty(root, name, out var value, out var duplicate)
+            && (duplicate || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False));
+    }
+
+    private static int? ReadImportedArrayLength(JsonElement root, string name)
+    {
+        if (!TryGetSingleProperty(root, name, out var value, out var duplicate)
+            || duplicate
+            || value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var count = value.GetArrayLength();
+        return count <= 256 ? count : null;
     }
 
     private static OpenCodeSessionSnapshot StripSnapshotEphemeralFacts(OpenCodeSessionSnapshot snapshot)

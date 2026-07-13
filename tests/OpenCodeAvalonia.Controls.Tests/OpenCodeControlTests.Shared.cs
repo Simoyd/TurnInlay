@@ -239,6 +239,8 @@ console.log("markdown");
 
         public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
+        public OpenCodeCompactedTranscriptRange? CompactionRecallResult { get; set; }
+
         public int SubmitAsyncCallCount { get; private set; }
 
         public int ActiveRunSubmitAsyncCallCount { get; private set; }
@@ -866,6 +868,18 @@ console.log("markdown");
                             new OpenCodeToolMessagePart("tool-patch-1", "apply_patch", status, null, null, null)
                             {
                                 Input = input,
+                                DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, null)
+                                {
+                                    PatchProgress = new OpenCodeToolPatchProgressDescriptor("Applying patch", "3 files, +3/-1")
+                                    {
+                                        Files =
+                                        [
+                                            new OpenCodeToolPatchProgressFileDescriptor("src/App.cs", "Patched", 1, 1),
+                                            new OpenCodeToolPatchProgressFileDescriptor("docs/new.md", "Created", 2, 0),
+                                            new OpenCodeToolPatchProgressFileDescriptor("obsolete.txt", "Deleted", 0, 0),
+                                        ],
+                                    },
+                                },
                             },
                         },
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
@@ -1490,7 +1504,7 @@ var value = {index};
         public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
         {
             LastCompactionRecallReference = reference;
-            return Task.FromResult(new OpenCodeCompactedTranscriptRange(
+            return Task.FromResult(CompactionRecallResult ?? new OpenCodeCompactedTranscriptRange(
                 reference,
                 [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)],
                 true,

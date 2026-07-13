@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -206,7 +207,17 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
-        var filePath = GetOptionalString(item, "path") ?? GetOptionalString(item, "name");
+        var filePath = ReadFilePathSource(item, out var hasPath, out var malformedPath);
+        if (malformedPath)
+        {
+            return null;
+        }
+
+        if (!hasPath)
+        {
+            filePath = GetOptionalString(item, "name");
+        }
+
         if (string.IsNullOrWhiteSpace(filePath))
         {
             return null;
@@ -240,11 +251,22 @@ public sealed partial class OpenCodeRuntimeSession
             return Array.Empty<OpenCodeSessionReference>();
         }
 
-        return items.EnumerateArray()
+        var parsed = items.EnumerateArray()
             .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath, workspaceIdentityComparer, exactWorkspacePath))
             .Select(item => ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId))
             .Where(reference => reference is not null)
             .Select(reference => reference!)
+            .ToArray();
+        var duplicateSessionIds = parsed
+            .Where(static reference => !string.IsNullOrWhiteSpace(reference.SessionId))
+            .GroupBy(static reference => reference.SessionId.Trim(), StringComparer.Ordinal)
+            .Where(static group => group.Count() > 1)
+            .Select(static group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        return parsed
+            .Select(reference => duplicateSessionIds.Contains(reference.SessionId.Trim())
+                ? reference with { TaskOrigin = null, TaskOriginAmbiguous = true }
+                : reference)
             .ToReadOnly();
     }
 
@@ -275,7 +297,8 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
-        var hasExactTaskOrigin = TryGetExactTaskOrigin(item, id, parentSessionId, out var exactTaskOrigin);
+        var taskOriginState = ParseExactTaskOrigin(item, id, parentSessionId, out var exactTaskOrigin);
+        var hasExactTaskOrigin = taskOriginState == ExactTaskOriginParseState.Valid;
         var allowTopLevelSourceFields = !string.IsNullOrWhiteSpace(sourceMessageId)
             || !string.IsNullOrWhiteSpace(sourceToolCallId);
         var resolvedParentSessionId = GetOptionalString(item, "parentID")
@@ -313,41 +336,62 @@ public sealed partial class OpenCodeRuntimeSession
                     exactTaskOrigin.ChildSessionId,
                     exactTaskOrigin.Agent,
                     exactTaskOrigin.Background)
+                {
+                    AgentProvenance = exactTaskOrigin.AgentProvenance,
+                }
                 : null,
+            TaskOriginAmbiguous = taskOriginState == ExactTaskOriginParseState.Malformed,
         };
     }
 
-    private static bool TryGetExactTaskOrigin(
+    private static ExactTaskOriginParseState ParseExactTaskOrigin(
         JsonElement sessionElement,
         string childSessionId,
         string? expectedParentSessionId,
         out ExactTaskOrigin origin)
     {
         origin = default;
-        if (sessionElement.ValueKind != JsonValueKind.Object
-            || !TryGetRequiredSingleAliasedString(sessionElement, out var exactChildSessionId, "id", "sessionID", "sessionId")
-            || !string.Equals(exactChildSessionId.Trim(), childSessionId.Trim(), StringComparison.Ordinal)
-            || !TryGetSingleProperty(sessionElement, "metadata", out var metadata, out var duplicateMetadata)
-            || duplicateMetadata
-            || metadata.ValueKind != JsonValueKind.Object
-            || !TryGetTaskOriginElement(metadata, out var originElement))
+        if (sessionElement.ValueKind != JsonValueKind.Object)
         {
-            return false;
+            return ExactTaskOriginParseState.Absent;
+        }
+
+        if (!TryGetSingleProperty(sessionElement, "metadata", out var metadata, out var duplicateMetadata))
+        {
+            return ExactTaskOriginParseState.Absent;
+        }
+
+        if (duplicateMetadata || metadata.ValueKind != JsonValueKind.Object)
+        {
+            return ExactTaskOriginParseState.Malformed;
+        }
+
+        if (!TryGetSingleProperty(metadata, "taskOrigin", out var originElement, out var duplicateOrigin))
+        {
+            return ExactTaskOriginParseState.Absent;
+        }
+
+        if (duplicateOrigin
+            || originElement.ValueKind != JsonValueKind.Object
+            || !TryGetRequiredSingleAliasedString(sessionElement, out var exactChildSessionId, "id", "sessionID", "sessionId")
+            || !string.Equals(exactChildSessionId.Trim(), childSessionId.Trim(), StringComparison.Ordinal))
+        {
+            return ExactTaskOriginParseState.Malformed;
         }
 
         if (TryGetSingleProperty(originElement, "background", out var backgroundValue, out var duplicateBackground)
             && (duplicateBackground || backgroundValue.ValueKind != JsonValueKind.False))
         {
-            return false;
+            return ExactTaskOriginParseState.Malformed;
         }
 
         if (!TryGetRequiredSingleString(originElement, "parentSessionId", out var originParentSessionId)
             || !TryGetRequiredSingleString(originElement, "sourceMessageId", out var originSourceMessageId)
             || !TryGetRequiredSingleString(originElement, "toolCallId", out var originSourceToolCallId)
             || !TryGetRequiredSingleString(originElement, "childSessionId", out var originChildSessionId)
-            || !TryGetRequiredSingleString(originElement, "agent", out var originAgent))
+            || !TryReadExactTaskOriginAgent(originElement, out var originAgent, out var agentProvenance))
         {
-            return false;
+            return ExactTaskOriginParseState.Malformed;
         }
 
         var normalizedParentSessionId = originParentSessionId.Trim();
@@ -357,12 +401,12 @@ public sealed partial class OpenCodeRuntimeSession
         if (normalizedExpectedParentSessionId is not null
             && !string.Equals(normalizedParentSessionId, normalizedExpectedParentSessionId, StringComparison.Ordinal))
         {
-            return false;
+            return ExactTaskOriginParseState.Malformed;
         }
 
         if (!string.Equals(originChildSessionId.Trim(), childSessionId.Trim(), StringComparison.Ordinal))
         {
-            return false;
+            return ExactTaskOriginParseState.Malformed;
         }
 
         if (!TryGetOptionalSingleAliasedString(
@@ -375,7 +419,7 @@ public sealed partial class OpenCodeRuntimeSession
             || !string.IsNullOrWhiteSpace(itemParentSessionId)
                 && !string.Equals(itemParentSessionId.Trim(), normalizedParentSessionId, StringComparison.Ordinal))
         {
-            return false;
+            return ExactTaskOriginParseState.Malformed;
         }
 
         origin = new ExactTaskOrigin(
@@ -383,8 +427,32 @@ public sealed partial class OpenCodeRuntimeSession
             originSourceMessageId.Trim(),
             originSourceToolCallId.Trim(),
             originChildSessionId.Trim(),
-            originAgent.Trim(),
+            originAgent,
+            agentProvenance,
             Background: false);
+        return ExactTaskOriginParseState.Valid;
+    }
+
+    private static bool TryReadExactTaskOriginAgent(
+        JsonElement originElement,
+        out string? agent,
+        out OpenCodeTaskOriginAgentProvenance provenance)
+    {
+        agent = null;
+        provenance = OpenCodeTaskOriginAgentProvenance.Absent;
+        if (!TryGetSingleProperty(originElement, "agent", out var value, out var duplicate))
+        {
+            return true;
+        }
+
+        if (duplicate || value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            provenance = OpenCodeTaskOriginAgentProvenance.Malformed;
+            return false;
+        }
+
+        agent = value.GetString()!.Trim();
+        provenance = OpenCodeTaskOriginAgentProvenance.Valid;
         return true;
     }
 
@@ -444,13 +512,6 @@ public sealed partial class OpenCodeRuntimeSession
 
         value = element.GetString()!;
         return true;
-    }
-
-    private static bool TryGetTaskOriginElement(JsonElement metadata, out JsonElement origin)
-    {
-        return TryGetSingleProperty(metadata, "taskOrigin", out origin, out var duplicate)
-            && !duplicate
-            && origin.ValueKind == JsonValueKind.Object;
     }
 
     private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(
@@ -1099,6 +1160,7 @@ public sealed partial class OpenCodeRuntimeSession
                     ?? TryReadToolDetail(part, state, "params")
                     ?? TryReadToolDetail(part, state, "parameters");
         var details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var toolName = part.GetProperty("tool").GetString() ?? string.Empty;
 
         AddToolDetail(details, part, state, "description");
         AddToolMetadataDetail(details, part, state);
@@ -1106,7 +1168,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         return new OpenCodeToolMessagePart(
             part.GetProperty("callID").GetString() ?? string.Empty,
-            part.GetProperty("tool").GetString() ?? string.Empty,
+            toolName,
             mappedStatus,
             title,
             summary,
@@ -1114,8 +1176,156 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Input = input,
             Details = new ReadOnlyDictionary<string, string>(details),
+            DisplayDescriptor = CreateRuntimeToolDisplayDescriptor(part, state, toolName, mappedStatus),
             PresentationFacts = ParseToolPresentationFacts(part, state),
         };
+    }
+
+    private static OpenCodeToolDisplayDescriptor? CreateRuntimeToolDisplayDescriptor(
+        JsonElement part,
+        JsonElement state,
+        string toolName,
+        OpenCodeToolStatus status)
+    {
+        if (!string.Equals(toolName.Trim(), "apply_patch", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var patchText = ReadMergedString(GetStructuredFactSources(part, state, "input"), "patchText");
+        return CreatePatchProgressDisplayDescriptor(status, patchText);
+    }
+
+    private static OpenCodeToolDisplayDescriptor CreatePatchProgressDisplayDescriptor(
+        OpenCodeToolStatus status,
+        string? patchText)
+    {
+        var phase = status switch
+        {
+            OpenCodeToolStatus.Pending => "Preparing patch",
+            OpenCodeToolStatus.Running => "Applying patch",
+            OpenCodeToolStatus.Completed => "Applied patch",
+            OpenCodeToolStatus.Error => "Patch failed",
+            _ => "Patch",
+        };
+        if (string.IsNullOrWhiteSpace(patchText))
+        {
+            return new OpenCodeToolDisplayDescriptor(null, null, null)
+            {
+                PatchProgress = new OpenCodeToolPatchProgressDescriptor(phase, "waiting for patch text"),
+            };
+        }
+
+        if (Encoding.UTF8.GetByteCount(patchText) > 64 * 1024)
+        {
+            return new OpenCodeToolDisplayDescriptor(null, null, null)
+            {
+                PatchProgress = new OpenCodeToolPatchProgressDescriptor(phase, "patch text received"),
+            };
+        }
+
+        var files = ParseBoundedPatchProgressFiles(patchText);
+        var additions = files.Sum(static file => file.Additions.GetValueOrDefault());
+        var deletions = files.Sum(static file => file.Deletions.GetValueOrDefault());
+        var summary = files.Count switch
+        {
+            0 => "patch text received",
+            1 => $"1 file, +{additions.ToString(CultureInfo.InvariantCulture)}/-{deletions.ToString(CultureInfo.InvariantCulture)}",
+            _ => $"{files.Count.ToString(CultureInfo.InvariantCulture)} files, +{additions.ToString(CultureInfo.InvariantCulture)}/-{deletions.ToString(CultureInfo.InvariantCulture)}",
+        };
+        return new OpenCodeToolDisplayDescriptor(null, null, null)
+        {
+            PatchProgress = new OpenCodeToolPatchProgressDescriptor(phase, summary)
+            {
+                Files = files,
+            },
+        };
+    }
+
+    private static IReadOnlyList<OpenCodeToolPatchProgressFileDescriptor> ParseBoundedPatchProgressFiles(string patchText)
+    {
+        var files = new List<MutablePatchProgressFile>();
+        MutablePatchProgressFile? current = null;
+        var lineCount = 0;
+        foreach (var rawLine in patchText.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
+        {
+            if (++lineCount > 10_000 || files.Count >= 256)
+            {
+                return Array.Empty<OpenCodeToolPatchProgressFileDescriptor>();
+            }
+
+            var line = rawLine.TrimEnd();
+            if (TryReadPatchProgressHeader(line, "*** Add File:", out var path))
+            {
+                current = AddPatchProgressFile(files, path, "Created");
+            }
+            else if (TryReadPatchProgressHeader(line, "*** Delete File:", out path))
+            {
+                current = AddPatchProgressFile(files, path, "Deleted");
+            }
+            else if (TryReadPatchProgressHeader(line, "*** Update File:", out path))
+            {
+                current = AddPatchProgressFile(files, path, "Patched");
+            }
+            else if (current is not null && TryReadPatchProgressHeader(line, "*** Move to:", out path))
+            {
+                current.Action = "Moved";
+                current.Path = $"{current.Path} -> {path}";
+            }
+            else if (current is not null && !line.StartsWith("***", StringComparison.Ordinal))
+            {
+                if (line.StartsWith('+') && !line.StartsWith("+++", StringComparison.Ordinal))
+                {
+                    current.Additions++;
+                }
+                else if (line.StartsWith('-') && !line.StartsWith("---", StringComparison.Ordinal))
+                {
+                    current.Deletions++;
+                }
+            }
+        }
+
+        return files.Select(static file => new OpenCodeToolPatchProgressFileDescriptor(
+            file.Path,
+            file.Action,
+            file.Additions,
+            file.Deletions)).ToArray();
+    }
+
+    private static MutablePatchProgressFile AddPatchProgressFile(
+        ICollection<MutablePatchProgressFile> files,
+        string path,
+        string action)
+    {
+        var file = new MutablePatchProgressFile(path, action);
+        files.Add(file);
+        return file;
+    }
+
+    private static bool TryReadPatchProgressHeader(string line, string prefix, out string path)
+    {
+        path = string.Empty;
+        if (!line.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var candidate = line[prefix.Length..].Trim();
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        path = candidate.Length <= 1024 ? candidate : candidate[..1024];
+        return true;
+    }
+
+    private sealed class MutablePatchProgressFile(string path, string action)
+    {
+        public string Path { get; set; } = path;
+        public string Action { get; set; } = action;
+        public int Additions { get; set; }
+        public int Deletions { get; set; }
     }
 
     private static OpenCodeToolPresentationFacts ParseToolPresentationFacts(JsonElement part, JsonElement state)
@@ -1129,13 +1339,17 @@ public sealed partial class OpenCodeRuntimeSession
         var provider = toolName == "websearch"
             ? NormalizeWebSearchProvider(ReadMergedString(metadataSources, "provider", "engine", "service"))
             : null;
+        var taskMetadata = toolName == "task"
+            ? ParseTaskMetadataPresentationFacts(metadataSources)
+            : TaskMetadataPresentationFacts.Empty;
 
         return new OpenCodeToolPresentationFacts
         {
             Description = ReadMergedString(inputSources, "description"),
             Command = ReadMergedString(inputSources, "command"),
             Pattern = ReadMergedString(inputSources, "pattern"),
-            Path = ReadMergedString(inputSources, "path"),
+            Path = toolName is "glob" or "grep" ? ReadMergedString(inputSources, "path") : null,
+            FilePath = toolName is "read" or "write" or "edit" ? ReadMergedFilePath(inputSources) : null,
             Url = ReadMergedString(inputSources, "url"),
             Query = ReadMergedString(inputSources, "query"),
             SearchProvider = provider,
@@ -1148,10 +1362,216 @@ public sealed partial class OpenCodeRuntimeSession
             ReplaceAll = ReadMergedBoolean(inputSources, "replaceAll", "replace_all"),
             Background = ReadMergedBoolean(inputSources, "background"),
             BackgroundMalformed = IsMergedBooleanMalformed(inputSources, "background"),
+            TaskChildSessionId = taskMetadata.ChildSessionId,
+            TaskParentSessionId = taskMetadata.ParentSessionId,
+            TaskMetadataTitle = taskMetadata.Title,
+            TaskMetadataDescription = taskMetadata.Description,
+            TaskMetadataAgent = taskMetadata.Agent,
+            TaskMetadataModel = taskMetadata.Model,
+            TaskMetadataBackground = taskMetadata.Background,
+            TaskMetadataMalformed = taskMetadata.Malformed,
             TaskInputClassification = toolName == "task"
                 ? ClassifyTaskInput(inputSources)
                 : OpenCodeTaskInputClassification.Unknown,
         };
+    }
+
+    private readonly record struct TaskMetadataPresentationFacts(
+        string? ChildSessionId,
+        string? ParentSessionId,
+        string? Title,
+        string? Description,
+        string? Agent,
+        OpenCodeModelSelection? Model,
+        bool? Background,
+        bool Malformed)
+    {
+        public static TaskMetadataPresentationFacts Empty { get; } = new(null, null, null, null, null, null, null, false);
+    }
+
+    private readonly record struct TaskMetadataSourceFacts(
+        bool Present,
+        string? ChildSessionId,
+        string? ParentSessionId,
+        string? Title,
+        string? Description,
+        string? Agent,
+        OpenCodeModelSelection? Model,
+        bool? Background,
+        bool Malformed);
+
+    private static TaskMetadataPresentationFacts ParseTaskMetadataPresentationFacts(StructuredFactSources sources)
+    {
+        if (sources.StateContainerMalformed)
+        {
+            return TaskMetadataPresentationFacts.Empty with { Malformed = true };
+        }
+
+        var state = ParseTaskMetadataSource(sources.State);
+        if (state.Malformed)
+        {
+            return TaskMetadataPresentationFacts.Empty with { Malformed = true };
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.ChildSessionId))
+        {
+            return ToTaskMetadataPresentationFacts(state);
+        }
+
+        if (sources.PartContainerMalformed)
+        {
+            return TaskMetadataPresentationFacts.Empty with { Malformed = true };
+        }
+
+        var part = ParseTaskMetadataSource(sources.Part);
+        if (part.Malformed)
+        {
+            return TaskMetadataPresentationFacts.Empty with { Malformed = true };
+        }
+
+        if (!string.IsNullOrWhiteSpace(part.ChildSessionId))
+        {
+            return ToTaskMetadataPresentationFacts(part);
+        }
+
+        return state.Present
+            ? ToTaskMetadataPresentationFacts(state)
+            : ToTaskMetadataPresentationFacts(part);
+    }
+
+    private static TaskMetadataPresentationFacts ToTaskMetadataPresentationFacts(TaskMetadataSourceFacts source)
+    {
+        return new TaskMetadataPresentationFacts(
+            source.ChildSessionId,
+            source.ParentSessionId,
+            source.Title,
+            source.Description,
+            source.Agent,
+            source.Model,
+            source.Background,
+            source.Malformed);
+    }
+
+    private static TaskMetadataSourceFacts ParseTaskMetadataSource(JsonElement? source)
+    {
+        if (source is null)
+        {
+            return new TaskMetadataSourceFacts(false, null, null, null, null, null, null, null, false);
+        }
+
+        var element = source.Value;
+        if (!TryReadOptionalSingleText(element, out var childSessionId, "sessionID")
+            || !TryReadOptionalSingleText(element, out var parentSessionId, "parentSessionID", "parentID")
+            || !TryReadOptionalSingleText(element, out var title, "title")
+            || !TryReadOptionalSingleText(element, out var description, "description", "summary")
+            || !TryReadOptionalSingleText(element, out var agent, "agent")
+            || !TryReadOptionalSingleBoolean(element, "background", out var background))
+        {
+            return new TaskMetadataSourceFacts(true, null, null, null, null, null, null, null, true);
+        }
+
+        return new TaskMetadataSourceFacts(
+            true,
+            childSessionId,
+            parentSessionId,
+            title,
+            description,
+            agent,
+            ParseModel(element),
+            background,
+            false);
+    }
+
+    private static bool TryReadOptionalSingleText(JsonElement source, out string? value, params string[] names)
+    {
+        value = null;
+        var matched = false;
+        foreach (var property in source.EnumerateObject())
+        {
+            if (!names.Any(name => string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (matched || property.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(property.Value.GetString()))
+            {
+                value = null;
+                return false;
+            }
+
+            matched = true;
+            value = property.Value.GetString()!.Trim();
+        }
+
+        return true;
+    }
+
+    private static bool TryReadOptionalSingleBoolean(JsonElement source, string name, out bool? value)
+    {
+        value = null;
+        if (!TryGetSingleProperty(source, name, out var element, out var duplicate))
+        {
+            return true;
+        }
+
+        if (duplicate || element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return false;
+        }
+
+        value = element.GetBoolean();
+        return true;
+    }
+
+    private static string? ReadMergedFilePath(StructuredFactSources sources)
+    {
+        if (sources.PartContainerMalformed || sources.StateContainerMalformed)
+        {
+            return null;
+        }
+
+        var part = ReadFilePathSource(sources.Part, out var partPresent, out var partMalformed);
+        var state = ReadFilePathSource(sources.State, out var statePresent, out var stateMalformed);
+        if (partMalformed || stateMalformed || !partPresent && !statePresent)
+        {
+            return null;
+        }
+
+        if (partPresent && statePresent)
+        {
+            return string.Equals(part, state, StringComparison.Ordinal) ? part : null;
+        }
+
+        return partPresent ? part : state;
+    }
+
+    private static string? ReadFilePathSource(JsonElement? source, out bool present, out bool malformed)
+    {
+        present = false;
+        malformed = false;
+        if (source is null)
+        {
+            return null;
+        }
+
+        var hasCanonical = TryGetSingleProperty(source, "filePath", out var canonical, out var duplicateCanonical);
+        var hasLegacy = TryGetSingleProperty(source, "path", out var legacy, out var duplicateLegacy);
+        present = hasCanonical || hasLegacy;
+        if (!present)
+        {
+            return null;
+        }
+
+        var canonicalText = hasCanonical && !duplicateCanonical && canonical.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(canonical.GetString())
+            ? canonical.GetString()!.Trim()
+            : null;
+        var legacyText = hasLegacy && !duplicateLegacy && legacy.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(legacy.GetString())
+            ? legacy.GetString()!.Trim()
+            : null;
+        malformed = hasCanonical && canonicalText is null
+            || hasLegacy && legacyText is null
+            || canonicalText is not null && legacyText is not null && !string.Equals(canonicalText, legacyText, StringComparison.Ordinal);
+        return malformed ? null : canonicalText ?? legacyText;
     }
 
     private readonly record struct StructuredFactSources(
@@ -1615,12 +2035,20 @@ public sealed partial class OpenCodeRuntimeSession
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
 
+    private enum ExactTaskOriginParseState
+    {
+        Absent,
+        Valid,
+        Malformed,
+    }
+
     private readonly record struct ExactTaskOrigin(
         string ParentSessionId,
         string SourceMessageId,
         string SourceToolCallId,
         string ChildSessionId,
-        string Agent,
+        string? Agent,
+        OpenCodeTaskOriginAgentProvenance AgentProvenance,
         bool Background);
 
     private sealed record UpstreamSessionInfo(

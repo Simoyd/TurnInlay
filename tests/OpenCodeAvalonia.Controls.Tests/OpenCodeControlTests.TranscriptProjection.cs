@@ -60,7 +60,7 @@ public sealed partial class OpenCodeControlTests
             var toolBlock = Assert.Single(ReadTranscriptBlocks(assistant));
             Assert.Equal("Tool", ReadEnumName(toolBlock, "Kind"));
             var tool = ReadProperty<object>(toolBlock, "Tool");
-            Assert.StartsWith("Todos — 0/5 todos — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            Assert.StartsWith("Todos — 0/5 complete — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
             Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
             var collapsedTodoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal("# Todos", ReadProperty<string>(collapsedTodoView, "HeaderText"));
@@ -68,14 +68,14 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("[•] Inspect task progress", VisibleText(window));
             var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             Assert.True(toolToggle.Focusable);
-            Assert.Equal("Todos — 0/5 todos — Running; collapsed", AutomationProperties.GetName(toolToggle));
+            Assert.Equal("Todos — 0/5 complete — Running; collapsed", AutomationProperties.GetName(toolToggle));
             Assert.Equal("Read-only todo list is visible. Press Enter or Space to show or hide original tool details.", AutomationProperties.GetHelpText(toolToggle));
             toolToggle.Focus();
             await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
             toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await WaitForLayoutAsync(2);
             Assert.True(ReadProperty<bool>(tool, "IsExpanded"));
-            Assert.Equal("Todos — 0/5 todos — Running; expanded", AutomationProperties.GetName(toolToggle));
+            Assert.Equal("Todos — 0/5 complete — Running; expanded", AutomationProperties.GetName(toolToggle));
             Assert.Equal(1, VisibleText(window).Count(text => string.Equals(text, "# Todos", StringComparison.Ordinal)));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal("# Todos", ReadProperty<string>(todoView, "HeaderText"));
@@ -97,7 +97,7 @@ public sealed partial class OpenCodeControlTests
             var updatedAssistant = Assert.Single(updatedMessages, message => ReadProperty<string>(message, "Id") == "msg-assistant");
             Assert.Same(assistant, updatedAssistant);
             var updatedTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedAssistant)), "Tool");
-            Assert.StartsWith("Todos — 1/2 todos — Running", ReadProperty<string>(updatedTool, "Header"), StringComparison.Ordinal);
+            Assert.StartsWith("Todos — 1/2 complete — Running", ReadProperty<string>(updatedTool, "Header"), StringComparison.Ordinal);
             var updatedTodoView = ReadProperty<object>(updatedTool, "TodoDetails");
             Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests"], ReadProperty<IEnumerable<object>>(updatedTodoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
 
@@ -139,7 +139,7 @@ public sealed partial class OpenCodeControlTests
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
-            Assert.Equal("Todos — 1/3 todos — Running", ReadProperty<string>(tool, "Header"));
+            Assert.Equal("Todos — 1/3 complete — Running", ReadProperty<string>(tool, "Header"));
             Assert.False(ReadProperty<bool>(tool, "IsExpanded"));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal(["[✓] Inspect task progress", "[•] Run controls tests", "[ ] Update docs"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
@@ -188,7 +188,7 @@ public sealed partial class OpenCodeControlTests
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
-            Assert.Equal("Todos — 0/0 todos — Running", ReadProperty<string>(tool, "Header"));
+            Assert.Equal("Todos — 0/0 complete — Running", ReadProperty<string>(tool, "Header"));
             Assert.False(ReadProperty<bool>(tool, "HasTodoDetails"));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Empty(ReadProperty<IEnumerable<object>>(todoView, "Items"));
@@ -235,7 +235,7 @@ public sealed partial class OpenCodeControlTests
 
             var priorAssistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-todo-old");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(priorAssistant)), "Tool");
-            Assert.Equal("Todos — 1/2 todos — Completed", ReadProperty<string>(tool, "Header"));
+            Assert.Equal("Todos — 1/2 complete — Completed", ReadProperty<string>(tool, "Header"));
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal(["[✓] Historical complete", "[ ] Historical blocked (blocked-upstream)"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
             Assert.Contains("[✓] Historical complete", VisibleText(window));
@@ -295,6 +295,66 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain("# Todos", VisibleText(window));
             Assert.DoesNotContain("Generic should stay summary-only", VisibleText(window));
             Assert.DoesNotContain("Task should stay title-only", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptTodoAliasesStayGenericAtTopLevelAndInsideWorkingProjection()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Must not attach", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                SupportsAuthoritativeWorkBoundaries = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-top", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-top", "plugin.todowrite", OpenCodeToolStatus.Running, "Plugin todos", null, null)
+                {
+                    Input = "{\"todos\":[{\"content\":\"Top alias\",\"status\":\"completed\"}]}",
+                }]),
+                CreateTestMessage("msg-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Start")]),
+                CreateTestMessage("msg-nested", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-nested", "todo", OpenCodeToolStatus.Running, "Alias todos", null, null)
+                {
+                    Input = "{\"todos\":[{\"content\":\"Nested alias\",\"status\":\"completed\"}]}",
+                }]),
+                CreateTestMessage("msg-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")]),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-alias", "msg-start", ["msg-nested"], [], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await Task.Delay(100);
+
+            var top = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(
+                Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-top"))), "Tool");
+            var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            var nestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
+            var nested = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(nestedMessage, "Blocks")), "Tool");
+
+            Assert.Equal("Tool — plugin.todowrite: Plugin todos — Running", ReadProperty<string>(top, "Header"));
+            Assert.Equal("Tool — todo: Alias todos — Running", ReadProperty<string>(nested, "Header"));
+            Assert.False(ReadProperty<bool>(top, "HasTodoDetails"));
+            Assert.False(ReadProperty<bool>(nested, "HasTodoDetails"));
+            Assert.DoesNotContain("# Todos", VisibleText(window));
+            Assert.DoesNotContain("Top alias", VisibleText(window));
+            Assert.DoesNotContain("Nested alias", VisibleText(window));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -574,7 +634,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             var freshTodo = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-todo-write");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(freshTodo)), "Tool");
-            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            Assert.StartsWith("Todos — 0/1 complete — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
             var todoView = ReadProperty<object>(tool, "TodoDetails");
             Assert.Equal(["[ ] Repeatable checklist"], ReadProperty<IEnumerable<object>>(todoView, "Items").Select(item => ReadProperty<string>(item, "DisplayText")).ToArray());
 
@@ -614,7 +674,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             Assert.Equal(["msg-user", "msg-tools", "msg-tail"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Tool");
-            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
+            Assert.StartsWith("Todos — 0/1 complete — Running", ReadProperty<string>(tool, "Header"), StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -662,7 +722,7 @@ public sealed partial class OpenCodeControlTests
             var working = ReadProperty<object>(workingBlock, "Working");
             var nestedMessages = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
             var hiddenTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(nestedMessages))), "Tool");
-            Assert.StartsWith("Todos — 0/1 todo — Running", ReadProperty<string>(hiddenTool, "Header"), StringComparison.Ordinal);
+            Assert.StartsWith("Todos — 0/1 complete — Running", ReadProperty<string>(hiddenTool, "Header"), StringComparison.Ordinal);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1280,7 +1340,7 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 tool calls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
             fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
@@ -1296,7 +1356,7 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 4 tool calls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 4 toolcalls", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
             fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
@@ -1364,7 +1424,7 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 tool calls · 1.5s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 toolcalls · 1.5s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
             Assert.DoesNotContain("warming provider", VisibleText(window));
 
             fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
@@ -1397,7 +1457,7 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.True(ReadProperty<bool>(taskTool, "HasActivitySummary"));
-            Assert.Equal("↳ 3 tool calls · 2.4s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
+            Assert.Equal("↳ 3 toolcalls · 2.4s", ReadProperty<string>(taskTool, "ActivitySummaryText"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2236,13 +2296,19 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
+            var firstWorkingMessageId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(
+                OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("reused-work-id", "msg-first-user", "msg-first-final"),
+                OpenCodeTranscriptProjectionKeys.SpanPre);
+            var secondWorkingMessageId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(
+                OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("reused-work-id", "msg-second-user", "msg-second-final"),
+                OpenCodeTranscriptProjectionKeys.SpanPre);
             Assert.Equal(
                 [
                     "msg-first-user",
-                    "oca-working:reused-work-id:msg-first-user:msg-first-final:pre",
+                    firstWorkingMessageId,
                     "msg-first-final",
                     "msg-second-user",
-                    "oca-working:reused-work-id:msg-second-user:msg-second-final:pre",
+                    secondWorkingMessageId,
                     "msg-second-final",
                 ],
                 messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
@@ -2321,7 +2387,10 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(["msg-start", "oca-working:work-final-filter:msg-start:msg-final:pre", "msg-final"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
+            var workingMessageId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(
+                OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("work-final-filter", "msg-start", "msg-final"),
+                OpenCodeTranscriptProjectionKeys.SpanPre);
+            Assert.Equal(["msg-start", workingMessageId, "msg-final"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
             var hiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             Assert.Equal("msg-tool", ReadProperty<string>(hiddenMessage, "Id"));
@@ -4052,6 +4121,152 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task CompactionExpansionAndFallbackRecallImmediatelyDecorateExactTaskNavigation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var localTask = CreateBoundTaskFacts(71, OpenCodeToolStatus.Completed, "parent-local", "Archived task", "done");
+            var localSession = FakeSession.CreateReady("parent-local");
+            localSession.Messages =
+            [
+                CreateTestMessage("msg-local-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Start")]),
+                localTask.Message with { Metadata = new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-local-start", FinishReason = "tool-calls" } },
+                CreateTestMessage("msg-local-compact", OpenCodeMessageRole.User, [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-local", TailStartMessageId = "tail-local" }]),
+                CreateTestMessage("msg-local-summary", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Local summary")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-local-compact", IsSummaryMessage = true }),
+                CreateTestMessage("msg-local-continue", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }]),
+                CreateTestMessage("msg-local-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-local-continue", FinishReason = "stop" }),
+            ];
+            localSession.ChildTaskLifecycles = [localTask.Lifecycle];
+            localSession.Capabilities = localSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsChildSessions = true,
+                ChildSessions = [localTask.Child],
+            };
+            localSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-local",
+                    "msg-local-start",
+                    [localTask.Message.Id],
+                    ["msg-local-compact"],
+                    "msg-local-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse(
+                        "msg-local-compact",
+                        "msg-local-summary",
+                        "Local summary",
+                        "Local summary",
+                        [localTask.Message.Id],
+                        [],
+                        ["msg-local-continue"],
+                        [],
+                        "marker-local",
+                        "tail-local"),
+                },
+            ];
+            var localControl = new OpenCodeControl { Session = localSession };
+            var localWindow = new Window { Width = 900, Height = 700, Content = localControl };
+            localWindow.Show();
+            await Task.Delay(100);
+
+            var localArchiveMessage = Assert.Single(ReadViewModelMessages(localControl), message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var localArchive = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(localArchiveMessage)), "CompactionSummary");
+            Assert.Empty(ReadProperty<IEnumerable<object>>(localArchive, "Messages"));
+            InvokeNonPublicHandler(localControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = localArchive }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var localWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(localArchive, "Messages"), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var localWorking = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(localWorkingMessage, "Blocks")), "Working");
+            var localNestedTaskMessage = Assert.Single(ReadProperty<IEnumerable<object>>(localWorking, "Messages"));
+            var localNestedTask = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(localNestedTaskMessage, "Blocks")), "Tool");
+            Assert.Equal(localTask.Child.SessionId, ReadProperty<OpenCodeSessionReference>(localNestedTask, "ChildSessionNavigationTarget").SessionId);
+
+            var recallTask = CreateBoundTaskFacts(72, OpenCodeToolStatus.Completed, "parent-recall", "Recalled task", "done");
+            var recallReference = new OpenCodeCompactionRangeReference("marker-recall", "tail-recall", "msg-recall-compact");
+            var recallSession = FakeSession.CreateReady("parent-recall");
+            recallSession.Messages =
+            [
+                CreateTestMessage("msg-recall-start", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Start")]),
+                recallTask.Message with { Metadata = new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-recall-start", FinishReason = "tool-calls" } },
+                CreateTestMessage("msg-recall-placeholder", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("replay") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true" } }]),
+                CreateTestMessage("msg-recall-compact", OpenCodeMessageRole.User, [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-recall", TailStartMessageId = "tail-recall" }]),
+                CreateTestMessage("msg-recall-summary", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Recall summary")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-recall-compact", IsSummaryMessage = true }),
+                CreateTestMessage("msg-recall-continue", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }]),
+                CreateTestMessage("msg-recall-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-recall-continue", FinishReason = "stop" }),
+            ];
+            recallSession.ChildTaskLifecycles = [recallTask.Lifecycle];
+            recallSession.Capabilities = recallSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsCompactionRecall = true,
+                SupportsChildSessions = true,
+                ChildSessions = [recallTask.Child],
+            };
+            recallSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-recall",
+                    "msg-recall-start",
+                    [recallTask.Message.Id, "msg-recall-placeholder"],
+                    ["msg-recall-compact"],
+                    "msg-recall-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse(
+                        "msg-recall-compact",
+                        "msg-recall-summary",
+                        "Recall summary",
+                        "Recall summary",
+                        ["msg-recall-placeholder"],
+                        [],
+                        ["msg-recall-continue"],
+                        [],
+                        recallReference.MarkerId,
+                        recallReference.TailStartMessageId),
+                },
+            ];
+            recallSession.CompactionRecallResult = new OpenCodeCompactedTranscriptRange(
+                recallReference,
+                [recallTask.Message],
+                true,
+                "Loaded task range.");
+            var recallControl = new OpenCodeControl { Session = recallSession };
+            var recallWindow = new Window { Width = 900, Height = 700, Content = recallControl };
+            recallWindow.Show();
+            await Task.Delay(100);
+
+            var recallArchiveMessage = Assert.Single(ReadViewModelMessages(recallControl), message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var recallArchive = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(recallArchiveMessage)), "CompactionSummary");
+            InvokeNonPublicHandler(recallControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = recallArchive }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(
+                () => ReadProperty<IEnumerable<object>>(recallArchive, "Messages")
+                    .SelectMany(message => ReadProperty<IEnumerable<object>>(message, "Blocks"))
+                    .Any(block => ReadProperty<object?>(block, "Tool") is { } tool
+                        && ReadProperty<object?>(tool, "ChildSessionNavigationTarget") is not null),
+                TimeSpan.FromSeconds(3));
+
+            var recalledTaskMessage = Assert.Single(
+                ReadProperty<IEnumerable<object>>(recallArchive, "Messages"),
+                message => ReadProperty<IEnumerable<object>>(message, "Blocks").Any(block => ReadProperty<object?>(block, "Tool") is not null));
+            var recalledTask = ReadProperty<object>(Assert.Single(
+                ReadProperty<IEnumerable<object>>(recalledTaskMessage, "Blocks"),
+                block => ReadProperty<object?>(block, "Tool") is not null), "Tool");
+            Assert.Equal(recallTask.Child.SessionId, ReadProperty<OpenCodeSessionReference>(recalledTask, "ChildSessionNavigationTarget").SessionId);
+
+            localWindow.Close();
+            recallWindow.Close();
+            await localSession.DisposeAsync();
+            await recallSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ImportedPresentationStateIgnoresVolatileCompactionSummaryExpansion()
     {
         await _session.Dispatch(async () =>
@@ -4276,11 +4491,26 @@ public sealed partial class OpenCodeControlTests
             InvokeNonPublicHandler(exportControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = exportWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             Assert.True(ReadProperty<bool>(exportWorking, "IsExpanded"));
+            var exportNestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(exportWorking, "Messages"));
+            var exportNestedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(exportNestedMessage, "Blocks")), "Tool");
+            InvokeNonPublicHandler(exportControl, "OnToolDetailToggleClick", new Button { CommandParameter = exportNestedTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            Assert.True(ReadProperty<bool>(exportNestedTool, "IsExpanded"));
+
+            exportSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+            exportWorkingMessage = ReadViewModelMessages(exportControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            exportWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(exportWorkingMessage)), "Working");
+            Assert.True(ReadProperty<bool>(exportWorking, "IsExpanded"));
+            exportNestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(exportWorking, "Messages"));
+            exportNestedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(exportNestedMessage, "Blocks")), "Tool");
+            Assert.True(ReadProperty<bool>(exportNestedTool, "IsExpanded"));
 
             var snapshot = await exportControl.ExportSessionSnapshotAsync();
-            var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
-            Assert.True(detailState.IsExpanded);
-            Assert.StartsWith("v1:working|message:oca-working:", detailState.DetailKey, StringComparison.Ordinal);
+            var detailStates = snapshot.TranscriptPresentationState!.DetailExpansionStates;
+            Assert.Equal(2, detailStates.Count);
+            Assert.Contains(detailStates, state => state.IsExpanded && state.DetailKey.StartsWith("v1:working|message:oca-working:", StringComparison.Ordinal));
+            Assert.Contains(detailStates, state => state.IsExpanded && state.DetailKey.StartsWith("v2:tool|", StringComparison.Ordinal));
 
             exportWindow.Close();
 
@@ -4296,6 +4526,9 @@ public sealed partial class OpenCodeControlTests
             var importedWorkingMessage = ReadViewModelMessages(importControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             var importedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(importedWorkingMessage)), "Working");
             Assert.True(ReadProperty<bool>(importedWorking, "IsExpanded"));
+            var importedNestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(importedWorking, "Messages"));
+            var importedNestedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(importedNestedMessage, "Blocks")), "Tool");
+            Assert.True(ReadProperty<bool>(importedNestedTool, "IsExpanded"));
 
             importWindow.Close();
             await exportSession.DisposeAsync();

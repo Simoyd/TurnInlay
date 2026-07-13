@@ -265,10 +265,10 @@ public partial class OpenCodeControl : UserControl
     private DateTimeOffset _lastSyncQueuedDiagnosticUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastSyncAppliedDiagnosticUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastPresentationQueuedDiagnosticUtc = DateTimeOffset.MinValue;
-    private string? _handledApprovalRequestId;
-    private string? _handledQuestionRequestId;
-    private string? _lastPublishedApprovalRequestId;
-    private string? _lastPublishedQuestionRequestId;
+    private PendingRequestIdentity? _handledApprovalRequestId;
+    private PendingRequestIdentity? _handledQuestionRequestId;
+    private PendingRequestIdentity? _lastPublishedApprovalRequestId;
+    private PendingRequestIdentity? _lastPublishedQuestionRequestId;
     private bool _hasPublishedPassivePendingInteractionState;
     private bool _lastPublishedHasPendingApprovalRequest;
     private bool _lastPublishedHasPendingQuestionRequest;

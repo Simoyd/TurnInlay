@@ -875,7 +875,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var statesByKey = _detailExpansionOverrides
             .Where(state => OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(state.Key))
             .ToDictionary(state => state.Key, state => state.Value, StringComparer.Ordinal);
-        foreach (var detail in Messages.SelectMany(message => message.ToolSegments))
+        foreach (var detail in Messages.SelectMany(EnumerateToolDetails))
         {
             if (detail.HasOperatorExpansionState && OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
             {
@@ -886,7 +886,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             }
         }
 
-        foreach (var detail in Messages.SelectMany(GetExpandableTranscriptDetails))
+        foreach (var detail in Messages.SelectMany(EnumerateExpandableTranscriptDetails))
         {
             if (detail.PersistsExpansionState
                 && detail.HasOperatorExpansionState
@@ -974,20 +974,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void ResetTranscriptExpansionState()
     {
-        foreach (var message in Messages)
-        {
-            foreach (var tool in message.ToolSegments)
-            {
-                tool.RestoreExpansionState(tool.IsExpandedByDefault, hasOperatorExpansionState: false);
-            }
-
-            foreach (var detail in GetExpandableTranscriptDetails(message))
-            {
-                ResetNestedDetailExpansionState(detail);
-                detail.ResetVolatileState();
-                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
-            }
-        }
+        ResetNestedExpansionState(Messages);
     }
 
     private void InvalidateMessageRenderStates()
@@ -1086,7 +1073,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         switch (detail)
         {
-            case OpenCodeWorkingSpanViewItem working when working.IsExpanded:
+            case OpenCodeWorkingSpanViewItem working:
                 ResetNestedExpansionState(working.Messages);
                 break;
             case OpenCodeCompactionSummaryViewItem compactionSummary when compactionSummary.IsExpanded:
@@ -1735,7 +1722,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                     var callKey = string.IsNullOrWhiteSpace(toolPart.CallId) ? "unknown" : toolPart.CallId.Trim();
                     var projectedAnchor = ResolveProjectedAnchorMessageId(message.Id, projected);
                     return new TodoProjectionContext(
-                        $"tool:{message.Id}:{callKey}",
+                        OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey(message.Id, callKey),
                         turnId ?? message.Id,
                         projectedAnchor ?? message.Id,
                         projectedAnchor is not null);
@@ -1749,7 +1736,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             : ResolveProjectedAnchorMessageId(anchor, projected) ?? projected.LastOrDefault()?.Id ?? anchor;
         return string.IsNullOrWhiteSpace(anchor)
             ? null
-            : new TodoProjectionContext($"turn:{turnId ?? anchor}", turnId ?? anchor, projectedFallbackAnchor ?? anchor, false);
+            : new TodoProjectionContext(OpenCodeTranscriptProjectionKeys.CreateTodoTurnContextKey(turnId ?? anchor), turnId ?? anchor, projectedFallbackAnchor ?? anchor, false);
     }
 
     private static string? ResolveProjectedAnchorMessageId(string? rawAnchorMessageId, IReadOnlyList<OpenCodeMessage> projected)
@@ -1811,9 +1798,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return false;
         }
 
-        var normalized = new string(toolName.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-        return string.Equals(normalized, "todowrite", StringComparison.Ordinal)
-               || string.Equals(normalized, "todo", StringComparison.Ordinal);
+        return string.Equals(toolName.Trim(), "todowrite", StringComparison.OrdinalIgnoreCase);
     }
 
     private static IReadOnlyList<OpenCodeTodoItem> GetTaskProgressItems(IOpenCodeSession session)
@@ -1839,7 +1824,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         // Task activity is rendered only through the canonical SessionBoundTasks projection.
         foreach (var activity in session.ToolActivities
                      .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
-                     .GroupBy(static activity => activity.CallId, StringComparer.Ordinal)
+                     .GroupBy(static activity => new OpenCodeToolKey(activity.SourceMessageId ?? string.Empty, activity.CallId))
                      .Select(static group => group.OrderBy(item => item.Timestamp).Last())
                      .OrderBy(static activity => activity.Timestamp))
         {
@@ -1849,8 +1834,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             }
 
             var title = string.IsNullOrWhiteSpace(activity.Title) ? FormatToolName(activity.ToolName) : activity.Title.Trim();
+            var activityMessageId = string.IsNullOrWhiteSpace(activity.SourceMessageId)
+                ? OpenCodeTranscriptProjectionKeys.CreateActivityMessageId($"fallback-{activity.Timestamp.UtcTicks.ToString(CultureInfo.InvariantCulture)}", activity.CallId)
+                : OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activity.SourceMessageId, activity.CallId);
             messages.Add(CreateActivityMessage(
-                $"tool:{activity.CallId}",
+                activityMessageId,
                 "Tool",
                 title,
                 FormatToolStatus(activity.Status),
@@ -1863,7 +1851,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private static OpenCodeMessage CreateActivityMessage(string activityKey, string kind, string title, string statusText, string? detailText)
     {
         return new OpenCodeMessage(
-            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activityKey),
+            activityKey.StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticActivityMessagePrefix, StringComparison.Ordinal)
+                ? activityKey
+                : OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activityKey),
             OpenCodeMessageRole.Assistant,
             DateTimeOffset.UnixEpoch,
             [new OpenCodeActivityRowMessagePart(kind, title, statusText, string.IsNullOrWhiteSpace(detailText) ? null : detailText.Trim())],
@@ -2238,17 +2228,23 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void ApplyExpansionOverridesToMessages()
     {
-        foreach (var message in Messages)
+        ApplyExpansionOverridesToMessages(Messages);
+    }
+
+    private void ApplyExpansionOverridesToMessages(IEnumerable<OpenCodeMessageViewItem> messages)
+    {
+        foreach (var message in messages)
         {
             foreach (var detail in message.ToolSegments)
             {
                 if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
                 {
                     detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
-                    continue;
                 }
-
-                detail.RestoreExpansionState(detail.IsExpandedByDefault, hasOperatorExpansionState: false);
+                else
+                {
+                    detail.RestoreExpansionState(detail.IsExpandedByDefault, hasOperatorExpansionState: false);
+                }
             }
 
             foreach (var detail in GetExpandableTranscriptDetails(message))
@@ -2256,10 +2252,21 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 if (detail.PersistsExpansionState && _detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
                 {
                     detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
-                    continue;
+                }
+                else
+                {
+                    detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
                 }
 
-                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
+                switch (detail)
+                {
+                    case OpenCodeWorkingSpanViewItem working:
+                        ApplyExpansionOverridesToMessages(working.Messages);
+                        break;
+                    case OpenCodeCompactionSummaryViewItem compactionSummary when compactionSummary.IsExpanded:
+                        ApplyExpansionOverridesToMessages(compactionSummary.Messages);
+                        break;
+                }
             }
         }
     }
@@ -2272,10 +2279,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         var currentKeys = Messages
-            .SelectMany(message => message.ToolSegments)
+            .SelectMany(EnumerateToolDetails)
             .Select(detail => detail.ExpansionKey)
             .Concat(Messages
-                .SelectMany(GetExpandableTranscriptDetails)
+                .SelectMany(EnumerateExpandableTranscriptDetails)
                 .Where(detail => detail.PersistsExpansionState)
                 .Select(detail => detail.ExpansionKey))
             .Where(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey)
@@ -2295,6 +2302,31 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return message.Blocks.SelectMany(block => new IOpenCodeExpandableTranscriptDetail?[] { block.Working, block.CompactionSummary, block.GeneratedContext, block.Reasoning })
             .Where(detail => detail is not null)
             .Select(detail => detail!);
+    }
+
+    private static IEnumerable<IOpenCodeExpandableTranscriptDetail> EnumerateExpandableTranscriptDetails(OpenCodeMessageViewItem message)
+    {
+        foreach (var detail in GetExpandableTranscriptDetails(message))
+        {
+            yield return detail;
+            switch (detail)
+            {
+                case OpenCodeWorkingSpanViewItem working:
+                    foreach (var nested in working.Messages.SelectMany(EnumerateExpandableTranscriptDetails))
+                    {
+                        yield return nested;
+                    }
+
+                    break;
+                case OpenCodeCompactionSummaryViewItem compactionSummary when compactionSummary.IsExpanded:
+                    foreach (var nested in compactionSummary.Messages.SelectMany(EnumerateExpandableTranscriptDetails))
+                    {
+                        yield return nested;
+                    }
+
+                    break;
+            }
+        }
     }
 
     private void SyncCapabilities(
@@ -2387,13 +2419,15 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             .Where(static task => task.IsActive && task.CanNavigate)
             .ToDictionary(static task => task.TaskKey, static task => task.ChildSession);
         var chips = new List<OpenCodeToolActivityChipViewItem>();
+        var transcriptToolKeys = new HashSet<OpenCodeToolKey>();
         var transcriptToolCallIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var (messageId, toolPart) in EnumerateActiveTranscriptToolParts(session.Messages))
         {
             var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId.Trim();
-            if (!string.IsNullOrWhiteSpace(toolCallId))
+            if (!string.IsNullOrWhiteSpace(toolCallId) && !string.IsNullOrWhiteSpace(messageId))
             {
+                transcriptToolKeys.Add(new OpenCodeToolKey(messageId.Trim(), toolCallId));
                 transcriptToolCallIds.Add(toolCallId);
             }
 
@@ -2413,7 +2447,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var activity in session.ToolActivities.Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
         {
-            if (!string.IsNullOrWhiteSpace(activity.CallId) && transcriptToolCallIds.Contains(activity.CallId.Trim()))
+            var activityCallId = string.IsNullOrWhiteSpace(activity.CallId) ? null : activity.CallId.Trim();
+            var matchesTranscriptTool = !string.IsNullOrWhiteSpace(activityCallId)
+                && (string.IsNullOrWhiteSpace(activity.SourceMessageId)
+                    ? transcriptToolCallIds.Contains(activityCallId)
+                    : transcriptToolKeys.Contains(new OpenCodeToolKey(activity.SourceMessageId.Trim(), activityCallId)));
+            if (matchesTranscriptTool)
             {
                 continue;
             }
@@ -2441,6 +2480,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 }
             }
         }
+    }
+
+    internal void RefreshMaterializedToolChildSessionNavigationTargets(
+        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
+        bool showChildSessionNavigation)
+    {
+        SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
     }
 
     private void SyncToolChildSessionNavigationTargets(

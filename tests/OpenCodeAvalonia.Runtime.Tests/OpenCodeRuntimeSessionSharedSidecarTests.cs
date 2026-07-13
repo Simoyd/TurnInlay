@@ -1611,11 +1611,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
         var mismatchDeliveredDiagnostic = await mismatchDelivered;
         Assert.Equal(1, mismatchDeliveredDiagnostic.SubscriberCount);
-        Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
-            entry.Kind == "sse"
-            && entry.EventType == "session.compacted"
-            && entry.Action == "received"
-            && entry.DirectoryMatched == false);
+        await WaitUntilAsync(
+            () => first.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse"
+                && entry.EventType == "session.compacted"
+                && entry.Action == "received"
+                && entry.DirectoryMatched == false),
+            TimeSpan.FromSeconds(3));
 
         var secondDelivered = globalHubDiagnostics.WaitForAsync(
             entry => entry.EventType == "session.compacted"
@@ -2246,7 +2248,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         server.PushGlobalEnvelope(workspace, new
         {
-            type = "message.updated",
+            type = "todo.updated",
             properties = new
             {
                 sessionId = first.SessionId,
@@ -2257,7 +2259,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(
             () => first.ExportDiagnosticSnapshot().Events.Any(entry =>
                 entry.Kind == "global-hub"
-                && entry.EventType == "message.updated"
+                && entry.EventType == "todo.updated"
                 && entry.SessionIdSource == "properties.sessionId"
                 && entry.PropertiesSessionUpperFieldPresent == false
                 && entry.PropertiesSessionLowerFieldPresent == true
@@ -2265,16 +2267,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 && entry.ReceiveState == "parsed")
                 && first.ExportDiagnosticSnapshot().Events.Any(entry =>
                     entry.Kind == "sse"
-                    && entry.EventType == "message.updated"
+                    && entry.EventType == "todo.updated"
                     && entry.Action == "received"),
             TimeSpan.FromSeconds(3));
         Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
             entry.Kind == "sse"
-            && entry.EventType == "message.updated"
+            && entry.EventType == "todo.updated"
             && entry.Action == "received");
         Assert.Contains(second.ExportDiagnosticSnapshot().Events, entry =>
             entry.Kind == "global-hub"
-            && entry.EventType == "message.updated"
+            && entry.EventType == "todo.updated"
             && entry.ReceiveState == "session-mismatch"
             && entry.ActiveSubscriptionMatched == false);
         var firstWindow = first.ExportDiagnosticTraceWindows().Current!;
@@ -2353,6 +2355,59 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => diagnostics.Any(entry => entry.Phase == "dispatch" && entry.Action == "drop-no-subscriber" && entry.ReceiveState == "no-subscriber"),
             TimeSpan.FromSeconds(3));
         Assert.DoesNotContain(diagnostics, entry => string.Equals(entry.DeliverySessionId, "ses-subscribed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GlobalHubBlockedSubscriberCannotDelaySiblingAndOverflowFailsOnlyBlockedQueue()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-blocked-subscriber");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var blockedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fastDeliveries = 0;
+        await using var blocked = await hub.SubscribeAsync(
+            workspace,
+            "ses-shared",
+            async (delivery, cancellationToken) =>
+            {
+                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                blockedEntered.TrySetResult();
+                await releaseBlocked.Task.WaitAsync(cancellationToken);
+            },
+            CancellationToken.None);
+        await using var fast = await hub.SubscribeAsync(
+            workspace,
+            "ses-shared",
+            (delivery, _) =>
+            {
+                if (string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref fastDeliveries);
+                }
+
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-shared" });
+        await blockedEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => Volatile.Read(ref fastDeliveries) == 1, TimeSpan.FromSeconds(3));
+        for (var index = 0; index < 65; index++)
+        {
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-shared", index });
+            await Task.Delay(1);
+        }
+
+        await WaitUntilAsync(() => Volatile.Read(ref fastDeliveries) >= 66, TimeSpan.FromSeconds(5));
+        var overflow = await Assert.ThrowsAsync<InvalidOperationException>(async () => await blocked.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains("bounded capacity", overflow.Message, StringComparison.Ordinal);
+        releaseBlocked.TrySetResult();
     }
 
     [Fact]

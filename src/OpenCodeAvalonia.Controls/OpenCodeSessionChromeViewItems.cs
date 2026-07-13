@@ -32,6 +32,7 @@ internal sealed record OpenCodeToolActivityChipViewItem(
         return new OpenCodeToolActivityChipViewItem(
             string.IsNullOrWhiteSpace(activity.ToolName) ? "tool" : activity.ToolName,
             FormatStatus(activity.Status),
+            SourceMessageId: string.IsNullOrWhiteSpace(activity.SourceMessageId) ? null : activity.SourceMessageId.Trim(),
             ToolCallId: string.IsNullOrWhiteSpace(activity.CallId) ? null : activity.CallId.Trim());
     }
 

@@ -11,12 +11,12 @@ public sealed class OpenCodeToolPresentationTests
         { "bash", new() { Command = "dotnet build" }, "Bash — dotnet build" },
         { "glob", new() { Pattern = "**/*.cs", Path = "src", MatchCount = 1 }, "Glob \"**/*.cs\" in src (1 match)" },
         { "grep", new() { Pattern = "TODO", Path = "src", MatchCount = 2 }, "Grep \"TODO\" in src (2 matches)" },
-        { "read", new() { Path = "README.md", Offset = 4, Limit = 20 }, "Read README.md [offset=4, limit=20]" },
+        { "read", new() { FilePath = "README.md", Offset = 4, Limit = 20 }, "Read README.md [offset=4, limit=20]" },
         { "webfetch", new() { Url = "https://example.test/docs" }, "WebFetch https://example.test/docs" },
         { "websearch", new() { Query = "Avalonia controls", SearchProvider = "Exa Web Search" }, "Exa Web Search \"Avalonia controls\"" },
         { "websearch", new() { Query = "Avalonia controls", SearchProvider = "untrusted provider" }, "Web Search \"Avalonia controls\"" },
-        { "write", new() { Path = "src/New.cs" }, "Write src/New.cs" },
-        { "edit", new() { Path = "src/Old.cs", ReplaceAll = false }, "Edit src/Old.cs [replaceAll=false]" },
+        { "write", new() { FilePath = "src/New.cs" }, "Write src/New.cs" },
+        { "edit", new() { FilePath = "src/Old.cs", ReplaceAll = false }, "Edit src/Old.cs [replaceAll=false]" },
         { "apply_patch", new(), "Patch" },
         { "question", new() { QuestionCount = 0 }, "Asked 0 questions" },
         { "question", new() { QuestionCount = 1 }, "Asked 1 question" },
@@ -52,7 +52,7 @@ public sealed class OpenCodeToolPresentationTests
     }
 
     [Fact]
-    public void InputFallbackIsAllowlistedBoundedAndDoesNotPresentRequestedSearchCount()
+    public void RawInputIsNeverParsedByControlPresentation()
     {
         var glob = Create("glob", OpenCodeToolStatus.Completed, input: """
             { "pattern": "*.axaml", "path": "src", "secret": "do-not-render" }
@@ -64,16 +64,14 @@ public sealed class OpenCodeToolPresentationTests
             { "token": "ordinary-child-sentinel", "command": "also-secret" }
             """);
 
-        Assert.Equal("Glob \"*.axaml\" in src", glob.BodyText);
-        Assert.DoesNotContain("secret", glob.BodyText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Web Search \"bounded query\"", search.BodyText);
-        Assert.DoesNotContain("999", search.BodyText, StringComparison.Ordinal);
+        Assert.Equal("Glob", glob.BodyText);
+        Assert.Equal("Web Search", search.BodyText);
         Assert.Equal("Tool — plugin.secret: safe title", generic.BodyText);
         Assert.DoesNotContain("sentinel", generic.BodyText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void OversizedDeepAndConflictingFallbackInputFailsClosed()
+    public void OversizedAndDeepRawInputRemainUnparsedWithoutTypedFacts()
     {
         var oversized = Create(
             "bash",
@@ -83,31 +81,14 @@ public sealed class OpenCodeToolPresentationTests
             "read",
             OpenCodeToolStatus.Completed,
             input: new string('[', 17) + "0" + new string(']', 17));
-        var conflicting = Create(
+        var canonical = Create(
             "write",
             OpenCodeToolStatus.Completed,
-            input: "{\"path\":\"one\",\"PATH\":\"two\"}");
+            input: "{\"filePath\":\"one\"}");
 
         Assert.Equal("Bash", oversized.BodyText);
         Assert.Equal("Read", deep.BodyText);
-        Assert.Equal("Write", conflicting.BodyText);
-    }
-
-    [Fact]
-    public void InputFallbackAcceptsExactByteAndDepthLimitsAndRejectsTheFirstOverage()
-    {
-        const int maxBytes = 64 * 1024;
-        const string prefix = "{\"command\":\"";
-        const string suffix = "\"}";
-        var exactInput = prefix + new string('x', maxBytes - prefix.Length - suffix.Length) + suffix;
-        var overInput = prefix + new string('x', maxBytes - prefix.Length - suffix.Length + 1) + suffix;
-        var exactDepth = "{\"command\":\"ok\",\"nested\":" + new string('[', 15) + "0" + new string(']', 15) + "}";
-        var overDepth = "{\"command\":\"ok\",\"nested\":" + new string('[', 16) + "0" + new string(']', 16) + "}";
-
-        Assert.StartsWith("Bash — ", Create("bash", OpenCodeToolStatus.Completed, input: exactInput).BodyText, StringComparison.Ordinal);
-        Assert.Equal("Bash", Create("bash", OpenCodeToolStatus.Completed, input: overInput).BodyText);
-        Assert.Equal("Bash — ok", Create("bash", OpenCodeToolStatus.Completed, input: exactDepth).BodyText);
-        Assert.Equal("Bash", Create("bash", OpenCodeToolStatus.Completed, input: overDepth).BodyText);
+        Assert.Equal("Write", canonical.BodyText);
     }
 
     [Theory]
@@ -200,8 +181,41 @@ public sealed class OpenCodeToolPresentationTests
             activity: activity);
 
         Assert.Equal("General Task — frozen description", presentation.BodyText);
-        Assert.Equal("↳ 12 tool calls · 1m 5s", presentation.SecondaryText);
-        Assert.Contains("↳ 12 tool calls · 1m 5s", presentation.ToolTipText, StringComparison.Ordinal);
+        Assert.Equal("↳ 12 toolcalls · 1m 5s", presentation.SecondaryText);
+        Assert.Contains("↳ 12 toolcalls · 1m 5s", presentation.ToolTipText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, "↳ 1 toolcall")]
+    [InlineData(2, "↳ 2 toolcalls")]
+    public void TaskCountUsesExactSelectedGrammar(int count, string expected)
+    {
+        var activity = new OpenCodeTaskActivitySummary("toolcalls", OpenCodeToolStatus.Running, null, DateTimeOffset.UnixEpoch)
+        {
+            Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount,
+            ToolCallCount = count,
+        };
+
+        var presentation = Create(
+            "task",
+            OpenCodeToolStatus.Running,
+            facts: new() { Description = "work" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false),
+            activity: activity);
+
+        Assert.Equal(expected, presentation.SecondaryText);
+        Assert.Contains(expected, presentation.AutomationHelpText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("todo")]
+    [InlineData("todo-write")]
+    [InlineData("plugin.todowrite")]
+    public void TodoAliasesRemainGenericTools(string toolName)
+    {
+        var presentation = Create(toolName, OpenCodeToolStatus.Running, fallbackTitle: "Update todos");
+
+        Assert.Equal($"Tool — {toolName}: Update todos", presentation.BodyText);
     }
 
     [Fact]

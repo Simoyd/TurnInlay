@@ -883,6 +883,175 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ChildActivityMessageEventsUseCanonicalOrderAndRejectForeignOrAmbiguousContainers()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.RejectFilteredEventStreams();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Any(path => path == "/event"), TimeSpan.FromSeconds(3));
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task", "call-task", "child-order", session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task", "call-task", "child-order", session.SessionId));
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        var taskKey = new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task");
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-order",
+            info = new
+            {
+                id = "message-newer",
+                sessionID = "child-order",
+                time = new { created = 2_000L },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-newer",
+                        messageID = "message-newer",
+                        sessionID = "child-order",
+                        type = "tool",
+                        callID = "call-newer",
+                        tool = "edit",
+                        state = new { status = "running", title = "Canonical newer" },
+                    },
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ChildTaskActivitySummaries.TryGetValue(taskKey, out var summary)
+                && summary.Title == "Canonical newer",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-order",
+            info = new
+            {
+                id = "message-older-z",
+                sessionID = "child-order",
+                time = new { created = 1_000L },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-older",
+                        messageID = "message-older-z",
+                        sessionID = "child-order",
+                        type = "tool",
+                        callID = "call-older",
+                        tool = "bash",
+                        state = new { status = "running", title = "Late-delivered older" },
+                    },
+                },
+            },
+        });
+        await Task.Delay(100);
+        Assert.Equal("Canonical newer", session.ChildTaskActivitySummaries[taskKey].Title);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-order",
+            info = new
+            {
+                id = "message-foreign-part",
+                sessionID = "child-order",
+                time = new { created = 3_000L },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-foreign",
+                        messageID = "message-foreign-part",
+                        sessionID = "foreign-child",
+                        type = "tool",
+                        callID = "call-foreign",
+                        tool = "bash",
+                        state = new { status = "running", title = "Foreign owner" },
+                    },
+                },
+            },
+        });
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-order",
+            info = new Dictionary<string, object?>
+            {
+                ["id"] = "message-alias",
+                ["sessionID"] = "child-order",
+                ["sessionId"] = "child-order",
+                ["time"] = new { created = 4_000L },
+                ["parts"] = new object[]
+                {
+                    new { id = "part-alias", type = "tool", callID = "call-alias", tool = "bash", state = new { status = "running", title = "Duplicate owner alias" } },
+                },
+            },
+        });
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "child-order",
+            parts = new object[]
+            {
+                new { id = "part-outer", type = "tool", callID = "call-outer", tool = "bash", state = new { status = "running", title = "Ambiguous outer container" } },
+            },
+            info = new
+            {
+                id = "message-containers",
+                sessionID = "child-order",
+                time = new { created = 5_000L },
+                parts = new object[]
+                {
+                    new { id = "part-inner", type = "tool", callID = "call-inner", tool = "bash", state = new { status = "running", title = "Ambiguous inner container" } },
+                },
+            },
+        });
+        await Task.Delay(150);
+
+        Assert.Equal("Canonical newer", session.ChildTaskActivitySummaries[taskKey].Title);
+    }
+
+    [Fact]
+    public async Task TaskMetadataDiagnosticsTokenizeChildIdentifiersAtCapture()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "spawn a subagent"),
+            server.CreateAssistantMessage("msg-task", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-task"), TimeSpan.FromSeconds(3));
+        const string sentinel = "ordinary-child-diagnostic-sentinel";
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-task",
+                messageID = "msg-task",
+                type = "tool",
+                callID = "call-task",
+                tool = "task",
+                state = new
+                {
+                    status = "running",
+                    metadata = new { sessionID = sentinel, parentSessionID = session.SessionId },
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.ExportTaskMetadataTransitions(100).Any(transition =>
+                transition.AuthoritativeChildSessionPresent && transition.ToolCallId == "call-task"),
+            TimeSpan.FromSeconds(3));
+
+        var transitions = session.ExportTaskMetadataTransitions(100);
+        var transition = Assert.Single(transitions, item =>
+            item.AuthoritativeChildSessionPresent && item.ToolCallId == "call-task");
+        Assert.StartsWith("childSession:", transition.ChildSessionId, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(transitions), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CompletedFreshExactTaskFreezesReceiptAndResumedReuseCannotInheritSummary()
     {
         using var server = new FakeOpenCodeServer();
@@ -926,6 +1095,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         id = "child-tool-glob",
                         type = "tool",
+                        callID = "call-child-tool-glob",
                         tool = "glob",
                         messageID = "child-assistant",
                         sessionID = childSessionId,
@@ -1039,10 +1209,13 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(childMessageRequests, server.CountRequests($"/session/{childSessionId}/message"));
         Assert.Equal(frozen, session.ChildTaskActivitySummaries[firstKey]);
         Assert.False(session.ChildTaskActivitySummaries.ContainsKey(resumedKey));
-        Assert.Contains(session.ChildTaskLifecycles, lifecycle =>
+        var receiptLifecycle = Assert.Single(session.ChildTaskLifecycles, lifecycle =>
             lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
             && lifecycle.SourceMessageId == firstKey.SourceMessageId
             && lifecycle.ToolCallId == firstKey.ToolCallId);
+        Assert.Equal(string.Empty, receiptLifecycle.ChildSession.SessionId);
+        Assert.Null(receiptLifecycle.ChildSession.TaskOrigin);
+        Assert.DoesNotContain(childSessionId, JsonSerializer.Serialize(receiptLifecycle), StringComparison.Ordinal);
         Assert.Contains(session.ChildTaskLifecycles, lifecycle =>
             lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
             && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied
@@ -1596,14 +1769,18 @@ public sealed class OpenCodeRuntimeSessionTests
                 && transition.StateMetadataPresent
                 && transition.StateMetadataChildSessionPresent
                 && transition.AuthoritativeChildSessionPresent
-                && transition.ChildSessionId == "child-lower");
+                && transition.ChildSessionId is not null
+                && transition.ChildSessionId.StartsWith("childSession:", StringComparison.Ordinal)
+                && !transition.ChildSessionId.Contains("child-lower", StringComparison.Ordinal));
         Assert.Contains(
             transitions,
             transition => transition.Source == "refresh.merge"
                 && transition.Action == "route-metadata-adopted"
                 && transition.ToolCallId == "call-task-upper"
                 && transition.AuthoritativeChildSessionPresent
-                && transition.ChildSessionId == "child-upper");
+                && transition.ChildSessionId is not null
+                && transition.ChildSessionId.StartsWith("childSession:", StringComparison.Ordinal)
+                && !transition.ChildSessionId.Contains("child-upper", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1662,7 +1839,9 @@ public sealed class OpenCodeRuntimeSessionTests
             transition => transition.Source == "route.session.messages"
                 && transition.ToolCallId == "call-task-lower"
                 && transition.AuthoritativeChildSessionPresent
-                && transition.ChildSessionId == "child-lower");
+                && transition.ChildSessionId is not null
+                && transition.ChildSessionId.StartsWith("childSession:", StringComparison.Ordinal)
+                && !transition.ChildSessionId.Contains("child-lower", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -11903,6 +12082,64 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SnapshotImportMaterializesToolFactsAndPatchDescriptorsAwayFromCallerThread()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var importedMessages = new[]
+        {
+            new OpenCodeMessage(
+                "message-imported-tools",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UnixEpoch,
+                new OpenCodeMessagePart[]
+                {
+                    new OpenCodeToolMessagePart("call-read", "read", OpenCodeToolStatus.Completed, null, null, null)
+                    {
+                        Input = "{\"filePath\":\"src/imported.cs\"}",
+                    },
+                    new OpenCodeToolMessagePart("call-patch", "apply_patch", OpenCodeToolStatus.Running, null, null, null)
+                    {
+                        Input = "{\"patchText\":\"*** Begin Patch\\n*** Update File: src/Imported.cs\\n@@\\n-old\\n+new\\n*** End Patch\"}",
+                    },
+                },
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None),
+        };
+        var completion = new TaskCompletionSource<CallerThreadGuardedReadOnlyList<OpenCodeMessage>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(async () =>
+        {
+            var guarded = new CallerThreadGuardedReadOnlyList<OpenCodeMessage>(
+                importedMessages,
+                Environment.CurrentManagedThreadId);
+            try
+            {
+                var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty) with { Messages = guarded };
+                await session.ImportSnapshotAsync(snapshot);
+                completion.TrySetResult(guarded);
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        thread.Start();
+
+        var observed = await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var imported = Assert.Single(session.Messages, message => message.Id == "message-imported-tools");
+        var read = Assert.IsType<OpenCodeToolMessagePart>(imported.Parts[0]);
+        var patch = Assert.IsType<OpenCodeToolMessagePart>(imported.Parts[1]);
+
+        Assert.True(observed.Accessed);
+        Assert.Equal("src/imported.cs", read.PresentationFacts?.FilePath);
+        Assert.Equal("1 file, +1/-1", patch.DisplayDescriptor?.PatchProgress?.SummaryText);
+    }
+
+    [Fact]
     public async Task ImportedSnapshotMessagesDoNotEnableRuntimeActionTargets()
     {
         using var server = new FakeOpenCodeServer();
@@ -14977,6 +15214,49 @@ public sealed class OpenCodeRuntimeSessionTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(response);
+        }
+    }
+
+    private sealed class CallerThreadGuardedReadOnlyList<T>(IReadOnlyList<T> items, int forbiddenThreadId) : IReadOnlyList<T>
+    {
+        private int _accessed;
+
+        public bool Accessed => Volatile.Read(ref _accessed) == 1;
+
+        public int Count
+        {
+            get
+            {
+                Guard();
+                return items.Count;
+            }
+        }
+
+        public T this[int index]
+        {
+            get
+            {
+                Guard();
+                return items[index];
+            }
+        }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            Guard();
+            return items.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private void Guard()
+        {
+            if (Environment.CurrentManagedThreadId == forbiddenThreadId)
+            {
+                throw new InvalidOperationException("Snapshot tool materialization ran on the import caller thread.");
+            }
+
+            Volatile.Write(ref _accessed, 1);
         }
     }
 

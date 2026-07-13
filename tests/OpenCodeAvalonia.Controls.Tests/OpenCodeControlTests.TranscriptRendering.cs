@@ -2954,7 +2954,7 @@ Safe paragraph.
     }
 
     [Fact]
-    public async Task ToolDisplayDescriptorEmptyPatchProgressFallsBackToApplyPatchParser()
+    public async Task ToolDisplayDescriptorEmptyPatchProgressDoesNotParseRawInputOnUiThread()
     {
         await _session.Dispatch(async () =>
         {
@@ -2989,7 +2989,7 @@ Safe paragraph.
             Assert.Equal("Patch — Running", ReadProperty<string>(toolSegment, "Header"));
             var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
             Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
-            Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
+            Assert.Equal("patch progress", ReadProperty<string>(patchProgress, "SummaryText"));
 
             await fakeSession.DisposeAsync();
             return true;

@@ -308,13 +308,25 @@ public enum OpenCodeTaskInputClassification
     Ambiguous,
 }
 
+public enum OpenCodeTaskOriginAgentProvenance
+{
+    Absent,
+    Valid,
+    Malformed,
+}
+
 public sealed record OpenCodeTaskOrigin(
     string ParentSessionId,
     string SourceMessageId,
     string ToolCallId,
     string ChildSessionId,
-    string Agent,
-    bool Background);
+    string? Agent,
+    bool Background)
+{
+    public OpenCodeTaskOriginAgentProvenance AgentProvenance { get; init; } = string.IsNullOrWhiteSpace(Agent)
+        ? OpenCodeTaskOriginAgentProvenance.Absent
+        : OpenCodeTaskOriginAgentProvenance.Valid;
+}
 
 public sealed record OpenCodeChildTaskLifecycle(
     OpenCodeSessionReference ChildSession,
@@ -327,6 +339,8 @@ public sealed record OpenCodeChildTaskLifecycle(
     public OpenCodeTaskBindingAuthority Authority { get; init; } = OpenCodeTaskBindingAuthority.Inferred;
 
     public string? OriginAgent { get; init; }
+
+    public OpenCodeTaskOriginAgentProvenance OriginAgentProvenance { get; init; } = OpenCodeTaskOriginAgentProvenance.Absent;
 
     public bool? OriginBackground { get; init; }
 
@@ -690,7 +704,10 @@ public sealed record OpenCodeToolActivity(
     OpenCodeToolStatus Status,
     string? Title,
     string? Summary,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp)
+{
+    public string? SourceMessageId { get; init; }
+}
 
 public sealed record OpenCodeApprovalRequest(
     string RequestId,
@@ -1027,6 +1044,8 @@ public sealed record OpenCodeToolPresentationFacts
 
     public string? Path { get; init; }
 
+    public string? FilePath { get; init; }
+
     public string? Url { get; init; }
 
     public string? Query { get; init; }
@@ -1050,6 +1069,22 @@ public sealed record OpenCodeToolPresentationFacts
     public bool? Background { get; init; }
 
     public bool BackgroundMalformed { get; init; }
+
+    public string? TaskChildSessionId { get; init; }
+
+    public string? TaskParentSessionId { get; init; }
+
+    public string? TaskMetadataTitle { get; init; }
+
+    public string? TaskMetadataDescription { get; init; }
+
+    public string? TaskMetadataAgent { get; init; }
+
+    public OpenCodeModelSelection? TaskMetadataModel { get; init; }
+
+    public bool? TaskMetadataBackground { get; init; }
+
+    public bool TaskMetadataMalformed { get; init; }
 
     public OpenCodeTaskInputClassification TaskInputClassification { get; init; } = OpenCodeTaskInputClassification.Unknown;
 }

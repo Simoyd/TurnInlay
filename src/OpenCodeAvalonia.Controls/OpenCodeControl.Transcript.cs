@@ -364,6 +364,9 @@ public partial class OpenCodeControl
         _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
         if (detail is OpenCodeCompactionSummaryViewItem { IsExpanded: true } summary)
         {
+            _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
+                _lastPublishedSessionBoundTasks,
+                EffectiveFeatureToggles().ShowChildSessions);
             TryStartCompactionFallbackRecall(summary);
         }
 
@@ -391,7 +394,15 @@ public partial class OpenCodeControl
         try
         {
             var range = await recallSession.RecallCompactedRangeAsync(summary.Reference, CancellationToken.None).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecall(generation, range));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (summary.ApplyFallbackRecall(generation, range))
+                {
+                    _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
+                        _lastPublishedSessionBoundTasks,
+                        EffectiveFeatureToggles().ShowChildSessions);
+                }
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

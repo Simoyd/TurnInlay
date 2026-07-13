@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -69,7 +70,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            subscriber = new Subscriber(subscriberDirectory, sessionId, handler);
+            subscriber = new Subscriber(subscriberDirectory, sessionId, handler, _disposeCts.Token);
             subscription = new OpenCodeGlobalEventSubscription(() => UnsubscribeAsync(subscriber));
             subscriber.Subscription = subscription;
             if (!_subscribersBySessionId.TryGetValue(sessionId, out var subscribers))
@@ -98,6 +99,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Task? streamTask;
+        Subscriber[] subscribers;
         lock (_sync)
         {
             if (_disposed)
@@ -106,10 +108,21 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
 
             _disposed = true;
+            subscribers = _subscribersBySessionId.Values.SelectMany(static group => group).ToArray();
             _subscribersBySessionId.Clear();
             _disposeCts.Cancel();
             _startup?.TrySetCanceled(_disposeCts.Token);
             streamTask = _streamTask;
+        }
+
+        foreach (var subscriber in subscribers)
+        {
+            subscriber.Stop();
+        }
+
+        if (subscribers.Length > 0)
+        {
+            await Task.WhenAll(subscribers.Select(static subscriber => subscriber.Completion)).ConfigureAwait(false);
         }
 
         if (streamTask is not null)
@@ -138,24 +151,23 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return _startup.Task;
     }
 
-    private ValueTask UnsubscribeAsync(Subscriber subscriber)
+    private async ValueTask UnsubscribeAsync(Subscriber subscriber)
     {
         lock (_sync)
         {
             subscriber.IsDisposed = true;
-            if (!_subscribersBySessionId.TryGetValue(subscriber.SessionId, out var subscribers))
+            if (_subscribersBySessionId.TryGetValue(subscriber.SessionId, out var subscribers))
             {
-                return ValueTask.CompletedTask;
-            }
-
-            subscribers.Remove(subscriber);
-            if (subscribers.Count == 0)
-            {
-                _subscribersBySessionId.Remove(subscriber.SessionId);
+                subscribers.Remove(subscriber);
+                if (subscribers.Count == 0)
+                {
+                    _subscribersBySessionId.Remove(subscriber.SessionId);
+                }
             }
         }
 
-        return ValueTask.CompletedTask;
+        subscriber.Stop();
+        await subscriber.Completion.ConfigureAwait(false);
     }
 
     private async Task RunStreamLoopAsync(TaskCompletionSource startup, CancellationToken cancellationToken)
@@ -468,12 +480,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             : new OpenCodeGlobalEventEnvelopeException(message, inner);
     }
 
-    private async Task DispatchAsync(OpenCodeGlobalEventDelivery delivery, CancellationToken cancellationToken)
+    private Task DispatchAsync(OpenCodeGlobalEventDelivery delivery, CancellationToken cancellationToken)
     {
         if (delivery.Ignored)
         {
-            return;
+            return Task.CompletedTask;
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var dispatchStarted = Stopwatch.GetTimestamp();
         Subscriber[] subscribers;
@@ -483,7 +497,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         {
             if (_disposed)
             {
-                return;
+                return Task.CompletedTask;
             }
 
             if (delivery.SessionId is null)
@@ -531,7 +545,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
 
             var subscriberSessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers?.Contains(subscriber) == true;
-            await subscriber.Handler(CreateSubscriberDelivery(delivery, subscriber, subscriberSessionIdDirectoryMismatchTolerated), cancellationToken).ConfigureAwait(false);
+            var subscriberDelivery = CreateSubscriberDelivery(delivery, subscriber, subscriberSessionIdDirectoryMismatchTolerated);
+            if (!subscriber.TryEnqueue(subscriberDelivery))
+            {
+                subscriber.Fail(new InvalidOperationException("OpenCode global event subscriber queue exceeded its bounded capacity."));
+            }
         }
 
         var dispatchAction = subscribers.Length == 0
@@ -559,6 +577,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             subscribers.Length,
             delivery.Directory,
             delivery.SessionId);
+        return Task.CompletedTask;
     }
 
     private Subscriber[] AddSameDirectoryChildEventSubscribers(OpenCodeGlobalEventDelivery delivery, Subscriber[] subscribers)
@@ -791,24 +810,110 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             : null;
     }
 
-    private sealed class Subscriber(
-        string normalizedDirectory,
-        string sessionId,
-        Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler)
+    private sealed class Subscriber
     {
-        public string NormalizedDirectory { get; } = normalizedDirectory;
+        private const int QueueCapacity = 64;
+        private readonly object _lifetimeSync = new();
+        private readonly Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> _handler;
+        private readonly Channel<OpenCodeGlobalEventDelivery> _deliveries;
+        private readonly CancellationTokenSource _cts;
+        private readonly Task _worker;
+        private bool _ctsDisposed;
+        private int _stopped;
 
-        public string SessionId { get; } = sessionId;
+        public Subscriber(
+            string normalizedDirectory,
+            string sessionId,
+            Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler,
+            CancellationToken hubCancellationToken)
+        {
+            NormalizedDirectory = normalizedDirectory;
+            SessionId = sessionId;
+            _handler = handler;
+            _deliveries = Channel.CreateBounded<OpenCodeGlobalEventDelivery>(new BoundedChannelOptions(QueueCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                FullMode = BoundedChannelFullMode.Wait,
+                AllowSynchronousContinuations = false,
+            });
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(hubCancellationToken);
+            _worker = Task.Run(RunAsync);
+            _ = _worker.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
 
-        public Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> Handler { get; } = handler;
+        public string NormalizedDirectory { get; }
+
+        public string SessionId { get; }
 
         public OpenCodeGlobalEventSubscription? Subscription { get; set; }
 
+        public Task Completion => _worker;
+
         public bool IsDisposed { get; set; }
+
+        public bool TryEnqueue(OpenCodeGlobalEventDelivery delivery)
+        {
+            return Volatile.Read(ref _stopped) == 0 && _deliveries.Writer.TryWrite(delivery);
+        }
+
+        public void Stop()
+        {
+            if (Interlocked.Exchange(ref _stopped, 1) != 0)
+            {
+                return;
+            }
+
+            _deliveries.Writer.TryComplete();
+            lock (_lifetimeSync)
+            {
+                if (!_ctsDisposed)
+                {
+                    _cts.Cancel();
+                }
+            }
+        }
 
         public void Fail(Exception exception)
         {
             Subscription?.Fail(exception);
+            Stop();
+        }
+
+        private async Task RunAsync()
+        {
+            try
+            {
+                await foreach (var delivery in _deliveries.Reader.ReadAllAsync(_cts.Token).ConfigureAwait(false))
+                {
+                    await _handler(delivery, _cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception)
+            {
+                Subscription?.Fail(exception);
+                Stop();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _stopped, 1);
+                _deliveries.Writer.TryComplete();
+                lock (_lifetimeSync)
+                {
+                    if (!_ctsDisposed)
+                    {
+                        _cts.Dispose();
+                        _ctsDisposed = true;
+                    }
+                }
+            }
         }
     }
 }

@@ -288,9 +288,21 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
     {
-        Assert.Equal("oca-working:work:pre", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre));
-        Assert.Equal("oca-compacted:work", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"));
-        Assert.Equal("oca-original-prompt:work", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work"));
+        Assert.StartsWith("oca-working:v2:", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre), StringComparison.Ordinal);
+        Assert.StartsWith("oca-compacted:v2:", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"), StringComparison.Ordinal);
+        Assert.StartsWith("oca-original-prompt:v2:", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work"), StringComparison.Ordinal);
+        Assert.NotEqual(
+            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work:pre", "tail"),
+            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", "pre:tail"));
+        Assert.NotEqual(
+            OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("work:start", "message", "final"),
+            OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("work", "start:message", "final"));
+        Assert.NotEqual(
+            OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message:call", "todo"),
+            OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message", "call:todo"));
+        Assert.NotEqual(
+            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("message:call", "tool"),
+            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("message", "call:tool"));
         Assert.Equal("v1:working|message:msg", OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey("msg"));
         Assert.Equal("v1:compaction-summary|message:msg", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey("msg"));
         Assert.Equal("v1:generated-context|message:msg|part:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg", 2));
@@ -306,7 +318,10 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("msg:reasoning:2", OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey("msg", 2));
         Assert.Equal("msg:original-prompt", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptBlockKey("msg"));
         Assert.Equal("msg:compaction:2", OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey("msg", 2));
-        Assert.Equal("msg:child:ses", OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("msg", "ses"));
+        Assert.Equal("v2:child|m:bXNn|s:c2Vz", OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("msg", "ses"));
+        Assert.NotEqual(
+            OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("message:child", "session"),
+            OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("message", "child:session"));
         Assert.Equal("msg:file:2", OpenCodeTranscriptProjectionKeys.CreateFileBlockKey("msg", 2));
         Assert.Equal("msg:protocol-notice", OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey("msg"));
         Assert.Equal("Projection", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticKey);
@@ -667,8 +682,37 @@ public sealed partial class OpenCodeControlTests
             var completed = Assert.Single(finished);
             Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, completed.Authority);
             Assert.False(completed.CanNavigate);
+            Assert.Equal(string.Empty, completed.ChildSession.SessionId);
             Assert.Equal("frozen work", completed.VerifiedDescription);
             Assert.Equal(completed, Assert.Single(control.SessionBoundTasks));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ControlDiagnosticsTokenizeChildSessionPartIdentifiers()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string sentinel = "ordinary-control-child-sentinel";
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages =
+            [
+                CreateTestMessage(
+                    "message-child",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeChildSessionMessagePart(new OpenCodeSessionReference(sentinel, "parent-1", null, null, null, null, null, null))]),
+            ];
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions());
+            var childPart = Assert.Single(Assert.Single(diagnostics.Messages).Parts);
+
+            Assert.Equal("child-session", childPart.Kind);
+            Assert.StartsWith("childSession:", childPart.ChildSessionId, StringComparison.Ordinal);
+            Assert.DoesNotContain(sentinel, System.Text.Json.JsonSerializer.Serialize(diagnostics), StringComparison.Ordinal);
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -1104,6 +1148,37 @@ public sealed partial class OpenCodeControlTests
             Assert.False(chip.CanOpenChildSession);
             Assert.Null(chip.ChildSession);
             Assert.Equal(["child-1"], control.ChildSessions.Select(reference => reference.SessionId).ToArray());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveToolActivitiesWithSameCallIdRemainDistinctBySourceMessage()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady();
+            session.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
+            session.Capabilities = session.Capabilities with { SupportsTaskProgress = true };
+            session.SetToolActivitiesForTest(
+            [
+                new OpenCodeToolActivity("shared-call", "bash", OpenCodeToolStatus.Running, "First", null, DateTimeOffset.UtcNow)
+                {
+                    SourceMessageId = "message:first",
+                },
+                new OpenCodeToolActivity("shared-call", "read", OpenCodeToolStatus.Running, "Second", null, DateTimeOffset.UtcNow.AddTicks(1))
+                {
+                    SourceMessageId = "message",
+                },
+            ]);
+            var control = new OpenCodeControl { Session = session };
+            await Task.Delay(50);
+
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal(2, viewModel.ActiveToolActivityChips.Count);
+            Assert.Contains(viewModel.ActiveToolActivityChips, chip => chip.SourceMessageId == "message:first" && chip.ToolCallId == "shared-call");
+            Assert.Contains(viewModel.ActiveToolActivityChips, chip => chip.SourceMessageId == "message" && chip.ToolCallId == "shared-call");
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

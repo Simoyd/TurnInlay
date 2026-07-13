@@ -7680,6 +7680,24 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public void AllActiveSubagentIdentityIsStructuralAcrossDelimiterCollisions()
+    {
+        var method = typeof(MainWindow).GetMethod(
+            "CreateAllActiveSubagentKey",
+            BindingFlags.Static | BindingFlags.NonPublic,
+            binder: null,
+            types: [typeof(string), typeof(string), typeof(string), typeof(string)],
+            modifiers: null)!;
+
+        var left = method.Invoke(null, ["source\u001fparent", "message", "call", "tail"]);
+        var right = method.Invoke(null, ["source", "parent", "message", "call\u001ftail"]);
+
+        Assert.NotNull(left);
+        Assert.NotNull(right);
+        Assert.NotEqual(left, right);
+    }
+
+    [Fact]
     public async Task AllActiveSubagentPanelsOpenGraceCancelAndRemoveShellOnly()
     {
         using var workspace = TemporaryDirectory.Create();

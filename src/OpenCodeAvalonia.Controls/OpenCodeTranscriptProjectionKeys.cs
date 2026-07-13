@@ -24,19 +24,39 @@ internal static class OpenCodeTranscriptProjectionKeys
     public const string CopyToolOutputAction = "copy-tool-output";
     public const string CopyToolErrorAction = "copy-tool-error";
 
+    public static string CreateBoundaryProjectionId(string workId, string startMessageId, string finalOutputMessageId)
+    {
+        return $"v2:boundary|w:{EncodeComponent(workId)}|s:{EncodeComponent(startMessageId)}|f:{EncodeComponent(finalOutputMessageId)}";
+    }
+
+    public static string CreateCompactionProjectionId(string workId, string compactionMessageId, string summaryMessageId)
+    {
+        return $"v2:compaction|w:{EncodeComponent(workId)}|c:{EncodeComponent(compactionMessageId)}|s:{EncodeComponent(summaryMessageId)}";
+    }
+
     public static string CreateWorkingMessageId(string workId, string spanId)
     {
-        return $"{SyntheticWorkingMessagePrefix}{workId}:{spanId}";
+        return $"{SyntheticWorkingMessagePrefix}v2:{EncodeComponent(workId)}.{EncodeComponent(spanId)}";
     }
 
     public static string CreateCompactionSummaryMessageId(string workId)
     {
-        return $"{SyntheticCompactionSummaryMessagePrefix}{workId}";
+        return $"{SyntheticCompactionSummaryMessagePrefix}v2:{EncodeComponent(workId)}";
     }
 
     public static string CreateOriginalPromptMessageId(string workId)
     {
-        return $"{SyntheticOriginalPromptMessagePrefix}{workId}";
+        return $"{SyntheticOriginalPromptMessagePrefix}v2:{EncodeComponent(workId)}";
+    }
+
+    public static string CreateTodoToolContextKey(string messageId, string callId)
+    {
+        return $"v2:todo-tool|m:{EncodeComponent(NormalizeMessageId(messageId))}|c:{EncodeComponent(callId)}";
+    }
+
+    public static string CreateTodoTurnContextKey(string turnId)
+    {
+        return $"v2:todo-turn|t:{EncodeComponent(turnId)}";
     }
 
     public static string CreateTodoBlockMessageId(string contextKey)
@@ -47,6 +67,11 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static string CreateActivityMessageId(string activityKey)
     {
         return $"{SyntheticActivityMessagePrefix}{activityKey}";
+    }
+
+    public static string CreateActivityMessageId(string messageId, string callId)
+    {
+        return $"{SyntheticActivityMessagePrefix}v2:m:{EncodeComponent(NormalizeMessageId(messageId))}|c:{EncodeComponent(callId)}";
     }
 
     public static bool IsSyntheticWorkingMessageId(string messageId)
@@ -165,7 +190,7 @@ internal static class OpenCodeTranscriptProjectionKeys
 
     public static string CreateChildSessionBlockKey(string messageId, string sessionId)
     {
-        return $"{messageId}:child:{sessionId}";
+        return $"v2:child|m:{EncodeComponent(NormalizeMessageId(messageId))}|s:{EncodeComponent(sessionId)}";
     }
 
     public static string CreateFileBlockKey(string messageId, int ordinal)

@@ -491,7 +491,7 @@ public partial class OpenCodeControl
 
             var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
             var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
-            if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
+            if (_lastPublishedApprovalRequestId != approvalRequestId)
             {
                 _lastPublishedApprovalRequestId = approvalRequestId;
                 if (approval is not null)
@@ -504,7 +504,7 @@ public partial class OpenCodeControl
             {
                 _handledApprovalRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && _handledApprovalRequestId != approvalRequestId)
             {
                 _handledApprovalRequestId = approvalRequestId;
                 _ = HandleApprovalThroughHostBridgeAsync(activeSession, approval);
@@ -517,7 +517,7 @@ public partial class OpenCodeControl
 
             var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
             var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
-            if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
+            if (_lastPublishedQuestionRequestId != questionRequestId)
             {
                 _lastPublishedQuestionRequestId = questionRequestId;
                 if (question is not null)
@@ -530,7 +530,7 @@ public partial class OpenCodeControl
             {
                 _handledQuestionRequestId = null;
             }
-            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, questionRequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && _handledQuestionRequestId != questionRequestId)
             {
                 _handledQuestionRequestId = questionRequestId;
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
@@ -750,17 +750,19 @@ public partial class OpenCodeControl
             && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
     }
 
-    private static string? CreatePublishedPendingRequestKey(string? sessionId, string? requestId)
+    private static PendingRequestIdentity? CreatePublishedPendingRequestKey(string? sessionId, string? requestId)
     {
         if (string.IsNullOrWhiteSpace(requestId))
         {
             return null;
         }
 
-        return string.IsNullOrWhiteSpace(sessionId)
-            ? requestId.Trim()
-            : $"{sessionId.Trim()}\u001f{requestId.Trim()}";
+        return new PendingRequestIdentity(
+            string.IsNullOrWhiteSpace(sessionId) ? null : sessionId.Trim(),
+            requestId.Trim());
     }
+
+    private readonly record struct PendingRequestIdentity(string? SessionId, string RequestId);
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
     {
@@ -1042,6 +1044,7 @@ public partial class OpenCodeControl
             && left.Status == right.Status
             && left.Authority == right.Authority
             && string.Equals(left.OriginAgent, right.OriginAgent, StringComparison.Ordinal)
+            && left.OriginAgentProvenance == right.OriginAgentProvenance
             && left.OriginBackground == right.OriginBackground
             && string.Equals(left.VerifiedDescription, right.VerifiedDescription, StringComparison.Ordinal)
             && left.InputClassification == right.InputClassification;
@@ -1176,14 +1179,20 @@ public partial class OpenCodeControl
             || string.IsNullOrWhiteSpace(lifecycle.ParentSessionId)
             || string.IsNullOrWhiteSpace(lifecycle.SourceMessageId)
             || string.IsNullOrWhiteSpace(lifecycle.ToolCallId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
-            || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
-            || !string.Equals(lifecycle.ParentSessionId.Trim(), activeSessionId.Trim(), StringComparison.Ordinal)
-            || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
-                && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal))
-            || (!string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
-                && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
+            || !string.Equals(lifecycle.ParentSessionId.Trim(), activeSessionId.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var isVerifiedReceipt = lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
+        if (!isVerifiedReceipt
+            && (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+                || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId)
+                || !string.Equals(lifecycle.ChildSession.ParentSessionId.Trim(), lifecycle.ParentSessionId.Trim(), StringComparison.Ordinal)
+                || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceMessageId)
+                    && !string.Equals(lifecycle.ChildSession.SourceMessageId.Trim(), lifecycle.SourceMessageId.Trim(), StringComparison.Ordinal)
+                || !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SourceToolCallId)
+                    && !string.Equals(lifecycle.ChildSession.SourceToolCallId.Trim(), lifecycle.ToolCallId.Trim(), StringComparison.Ordinal)))
         {
             return false;
         }
@@ -1194,7 +1203,7 @@ public partial class OpenCodeControl
         }
 
         var sourceStatus = source.ToolPart.Status;
-        if (sourceStatus != lifecycle.Status)
+        if (sourceStatus != lifecycle.Status || isVerifiedReceipt && sourceStatus != OpenCodeToolStatus.Completed)
         {
             return false;
         }
@@ -1207,7 +1216,7 @@ public partial class OpenCodeControl
             facts.SubagentType,
             OpenCodeToolPresentation.MaxFieldTextElements);
         if (string.IsNullOrEmpty(normalizedOriginAgent)
-            || lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+            || !isVerifiedReceipt
                 && (facts.BackgroundMalformed
                     || facts.Background == true
                     || !string.IsNullOrEmpty(normalizedInputAgent)
@@ -1223,13 +1232,23 @@ public partial class OpenCodeControl
             lifecycle.ParentSessionId.Trim(),
             lifecycle.SourceMessageId.Trim(),
             lifecycle.ToolCallId.Trim());
-        var childSession = lifecycle.ChildSession with
-        {
-            SessionId = lifecycle.ChildSession.SessionId.Trim(),
-            ParentSessionId = taskKey.ParentSessionId,
-            SourceMessageId = taskKey.SourceMessageId,
-            SourceToolCallId = taskKey.ToolCallId,
-        };
+        var childSession = isVerifiedReceipt
+            ? new OpenCodeSessionReference(
+                string.Empty,
+                taskKey.ParentSessionId,
+                null,
+                null,
+                null,
+                null,
+                taskKey.SourceMessageId,
+                taskKey.ToolCallId)
+            : lifecycle.ChildSession with
+            {
+                SessionId = lifecycle.ChildSession.SessionId.Trim(),
+                ParentSessionId = taskKey.ParentSessionId,
+                SourceMessageId = taskKey.SourceMessageId,
+                SourceToolCallId = taskKey.ToolCallId,
+            };
         task = new OpenCodeSessionBoundTask(
             taskKey,
             childSession,
@@ -1252,10 +1271,20 @@ public partial class OpenCodeControl
 
     private static bool IsValidSessionBoundTask(OpenCodeSessionBoundTask task)
     {
-        return !string.IsNullOrWhiteSpace(task.ParentSessionId)
-            && !string.IsNullOrWhiteSpace(task.SourceMessageId)
-            && !string.IsNullOrWhiteSpace(task.ToolCallId)
-            && !string.IsNullOrWhiteSpace(task.ChildSession.SessionId)
+        if (string.IsNullOrWhiteSpace(task.ParentSessionId)
+            || string.IsNullOrWhiteSpace(task.SourceMessageId)
+            || string.IsNullOrWhiteSpace(task.ToolCallId))
+        {
+            return false;
+        }
+
+        if (task.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
+        {
+            return task.Status == OpenCodeToolStatus.Completed
+                && string.IsNullOrWhiteSpace(task.ChildSession.SessionId);
+        }
+
+        return !string.IsNullOrWhiteSpace(task.ChildSession.SessionId)
             && !string.IsNullOrWhiteSpace(task.ChildSession.ParentSessionId)
             && string.Equals(task.ParentSessionId, task.ChildSession.ParentSessionId, StringComparison.Ordinal)
             && string.Equals(task.SourceMessageId, task.ChildSession.SourceMessageId, StringComparison.Ordinal)

@@ -482,12 +482,12 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
         var states = (IDictionary)GetPrivateField(session, "_childTaskScheduledStates");
         var state = Assert.Single(states.Values.Cast<object>());
-        Assert.False(GetProperty<bool>(state, "Dirty"));
+        Assert.Equal(1L, GetProperty<long>(state, "RevisionEpoch"));
 
         enqueue.Invoke(session, new[] { CreateSchedulerRequest(1, keyIndex: 0) });
         enqueue.Invoke(session, new[] { CreateSchedulerRequest(2, keyIndex: 0) });
         state = Assert.Single(states.Values.Cast<object>());
-        Assert.True(GetProperty<bool>(state, "Dirty"));
+        Assert.Equal(3L, GetProperty<long>(state, "RevisionEpoch"));
         Assert.Equal("child-2", GetProperty<string>(GetProperty<object>(state, "Latest"), "ChildSessionId"));
 
         releaseFirst.TrySetResult();
@@ -573,12 +573,486 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         Assert.True(Volatile.Read(ref started) <= 2);
     }
 
+    [Fact]
+    public async Task ManagedLeaseStopWhileWaitingForSlowLanePreventsQueuedRequestSend()
+    {
+        var running = 1;
+        var sends = 0;
+        var limiter = new OpenCodeSlowLaneLimiter();
+        var firstLease = await limiter.AcquireAsync(CancellationToken.None);
+        var secondLease = await limiter.AcquireAsync(CancellationToken.None);
+        var handler = new DelegateHandler((_, _) =>
+        {
+            Interlocked.Increment(ref sends);
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        });
+        await using var session = CreateSession(handler);
+        SetPrivateField(
+            session,
+            "_serverLease",
+            new OpenCodeSidecarLease(
+                Endpoint,
+                static () => ValueTask.CompletedTask,
+                slowLaneLimiter: limiter,
+                isRunning: () => Volatile.Read(ref running) == 1));
+
+        var fetch = FetchAggregateAsync(session);
+        await WaitUntilAsync(() => GetPrivateField<int>(limiter, "_queuedCount") == 1, TimeSpan.FromSeconds(5));
+        Volatile.Write(ref running, 0);
+        firstLease.Dispose();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => fetch);
+        secondLease.Dispose();
+
+        Assert.Contains("no longer supervised", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, Volatile.Read(ref sends));
+    }
+
+    [Fact]
+    public async Task ManagedLeaseStopBetweenAggregatePagesPreventsNextPageSend()
+    {
+        var running = 1;
+        var sends = 0;
+        var handler = new DelegateHandler((_, _) =>
+        {
+            var ordinal = Interlocked.Increment(ref sends);
+            var response = JsonResponse(BuildMessages(0, 1));
+            if (ordinal == 1)
+            {
+                response.Headers.TryAddWithoutValidation("X-Next-Cursor", "next-page");
+                Volatile.Write(ref running, 0);
+            }
+
+            return Task.FromResult(response);
+        });
+        await using var session = CreateSession(handler);
+        SetPrivateField(
+            session,
+            "_serverLease",
+            new OpenCodeSidecarLease(
+                Endpoint,
+                static () => ValueTask.CompletedTask,
+                isRunning: () => Volatile.Read(ref running) == 1));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => FetchAggregateAsync(session));
+
+        Assert.Contains("no longer supervised", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(1, Volatile.Read(ref sends));
+    }
+
+    [Fact]
+    public async Task CompleteAggregateRequiresConsistentCanonicalCallIdentity()
+    {
+        var missingHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponseRaw(
+            "[{\"info\":{\"id\":\"m0\",\"role\":\"assistant\",\"sessionID\":\"child-id\"},\"parts\":[{\"id\":\"p0\",\"type\":\"tool\",\"tool\":\"glob\"}]}]")));
+        await using (var missingSession = CreateSession(missingHandler))
+        {
+            var missing = await Assert.ThrowsAnyAsync<Exception>(() => FetchAggregateAsync(missingSession));
+            AssertAcquisitionFailure(missing, "tool-identity");
+        }
+
+        var duplicateHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponseRaw(
+            "[{\"info\":{\"id\":\"m0\",\"role\":\"assistant\",\"sessionID\":\"child-id\"},\"parts\":[{\"id\":\"p0\",\"type\":\"tool\",\"tool\":\"glob\",\"callID\":\"one\",\"callID\":\"two\"}]}]")));
+        await using (var duplicateSession = CreateSession(duplicateHandler))
+        {
+            var duplicate = await Assert.ThrowsAnyAsync<Exception>(() => FetchAggregateAsync(duplicateSession));
+            AssertAcquisitionFailure(duplicate, "tool-identity");
+        }
+
+        var repeatedHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponseRaw(
+            "[{\"info\":{\"id\":\"m0\",\"role\":\"assistant\",\"sessionID\":\"child-id\"},\"parts\":[{\"id\":\"p0\",\"type\":\"tool\",\"tool\":\"glob\",\"callID\":\"same\"},{\"id\":\"p1\",\"type\":\"tool\",\"tool\":\"glob\",\"callID\":\"same\"}]}]")));
+        await using var repeatedSession = CreateSession(repeatedHandler);
+
+        var repeated = await Assert.ThrowsAnyAsync<Exception>(() => FetchAggregateAsync(repeatedSession));
+
+        AssertAcquisitionFailure(repeated, "call-conflict");
+    }
+
+    [Fact]
+    public async Task CompleteAggregateCountsSameCallIdInDifferentMessagesAsStructuralCalls()
+    {
+        var payload = new[]
+        {
+            BuildMessage(0, callId: "shared-call"),
+            BuildMessage(1, callId: "shared-call"),
+        };
+        var handler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(payload)));
+        await using var session = CreateSession(handler);
+
+        var aggregate = await FetchAggregateAsync(session);
+
+        Assert.Equal(2, GetProperty<int>(aggregate, "ToolCallCount"));
+    }
+
+    [Fact]
+    public async Task CompleteAggregateAcceptsOrdinaryChunkedAndIdentityResponses()
+    {
+        foreach (var mode in new[] { "chunked", "identity", "no-length" })
+        {
+            var handler = new DelegateHandler((_, _) =>
+            {
+                var response = JsonResponse(Array.Empty<object>());
+                response.Content.Headers.ContentLength = null;
+                if (mode == "chunked")
+                {
+                    response.Headers.TransferEncodingChunked = true;
+                }
+                else if (mode == "identity")
+                {
+                    response.Content.Headers.ContentEncoding.Add("identity");
+                }
+
+                return Task.FromResult(response);
+            });
+            await using var session = CreateSession(handler);
+
+            var aggregate = await FetchAggregateAsync(session);
+
+            Assert.Equal(0, GetProperty<int>(aggregate, "ToolCallCount"));
+        }
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("duplicate-chunked")]
+    [InlineData("chunked-with-length")]
+    public async Task CompleteAggregateRejectsTransformedOrAmbiguousTransferCoding(string mode)
+    {
+        var handler = new DelegateHandler((_, _) =>
+        {
+            var response = JsonResponse(Array.Empty<object>());
+            response.Content.Headers.ContentLength = null;
+            switch (mode)
+            {
+                case "gzip":
+                    response.Headers.TransferEncoding.ParseAdd("gzip");
+                    break;
+                case "duplicate-chunked":
+                    response.Headers.TryAddWithoutValidation("Transfer-Encoding", "chunked, chunked");
+                    break;
+                case "chunked-with-length":
+                    response.Headers.TransferEncodingChunked = true;
+                    response.Content.Headers.ContentLength = 2;
+                    break;
+            }
+
+            return Task.FromResult(response);
+        });
+        await using var session = CreateSession(handler);
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => FetchAggregateAsync(session));
+
+        AssertAcquisitionFailure(exception, "response-headers");
+    }
+
+    [Fact]
+    public async Task SchedulerRunsTrailingARevisionAfterAbaChange()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var childMessagePaths = new List<string>();
+        var requestOrdinal = 0;
+        var handler = new DelegateHandler(async (request, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref requestOrdinal) == 1)
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.WaitAsync(cancellationToken);
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path.EndsWith("/children", StringComparison.Ordinal))
+            {
+                return JsonResponse(new[]
+                {
+                    BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
+                    BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
+                });
+            }
+
+            lock (childMessagePaths)
+            {
+                childMessagePaths.Add(path);
+            }
+
+            return JsonResponse(Array.Empty<object>());
+        });
+        await using var session = CreateSession(handler);
+        var enqueue = GetEnqueueMethod();
+
+        enqueue.Invoke(session, new[] { CreateSchedulerRequest(0, keyIndex: 0) });
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        enqueue.Invoke(session, new[] { CreateSchedulerRequest(1, keyIndex: 0) });
+        enqueue.Invoke(session, new[] { CreateSchedulerRequest(0, keyIndex: 0) });
+        releaseFirst.TrySetResult();
+
+        await WaitUntilAsync(() =>
+        {
+            lock (childMessagePaths)
+            {
+                return childMessagePaths.Count == 2;
+            }
+        }, TimeSpan.FromSeconds(5));
+
+        lock (childMessagePaths)
+        {
+            Assert.Equal(new[] { "/session/child-0/message", "/session/child-0/message" }, childMessagePaths);
+        }
+    }
+
+    [Fact]
+    public async Task SchedulerChangedTrailingRevisionGetsItsOwnDeadline()
+    {
+        var firstAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new DelegateHandler(async (request, cancellationToken) =>
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path.EndsWith("/children", StringComparison.Ordinal))
+            {
+                return JsonResponse(new[]
+                {
+                    BuildExactOriginChild("agent", "child-0", "message-0", "call-0"),
+                    BuildExactOriginChild("agent", "child-1", "message-0", "call-0"),
+                });
+            }
+
+            if (path == "/session/child-0/message")
+            {
+                firstAggregateEntered.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    firstCancelled.TrySetResult();
+                    throw;
+                }
+            }
+
+            if (path == "/session/child-1/message")
+            {
+                secondAggregateEntered.TrySetResult();
+            }
+
+            return JsonResponse(Array.Empty<object>());
+        });
+        await using var session = CreateSession(handler);
+        var enqueue = GetEnqueueMethod();
+
+        enqueue.Invoke(session, new[]
+        {
+            CreateSchedulerRequest(0, keyIndex: 0, enqueuedAtUtc: DateTimeOffset.UtcNow - TimeSpan.FromSeconds(9.5)),
+        });
+        await firstAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        enqueue.Invoke(session, new[] { CreateSchedulerRequest(1, keyIndex: 0) });
+
+        await firstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await secondAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task VerifiedReceiptStoresNoChildReferenceAndRevisionMismatchEvictsIt()
+    {
+        var primaryHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(Array.Empty<object>())));
+        await using var session = CreateSession(primaryHandler);
+        var request = CreateSchedulerRequest(0, keyIndex: 0);
+        var revision = GetProperty<object>(request, "Revision");
+        var fingerprintMethod = typeof(OpenCodeRuntimeSession).GetMethod(
+            "CreateTaskRevisionFingerprint",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var fingerprint = Assert.IsType<string>(fingerprintMethod.Invoke(null, new[] { revision }));
+        var receiptType = typeof(OpenCodeRuntimeSession).GetNestedType(
+            "VerifiedCompletedTaskReceipt",
+            BindingFlags.NonPublic)!;
+        Assert.Null(receiptType.GetProperty("ChildSession"));
+        var receipt = Activator.CreateInstance(
+            receiptType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            binder: null,
+            args:
+            [
+                GetProperty<OpenCodeSessionBoundTaskKey>(request, "TaskKey"),
+                "agent",
+                OpenCodeTaskOriginAgentProvenance.Valid,
+                "description",
+                null,
+                DateTimeOffset.UnixEpoch,
+                0L,
+                fingerprint,
+            ],
+            culture: null)!;
+        var store = typeof(OpenCodeRuntimeSession).GetMethod(
+            "StoreVerifiedCompletedTaskReceipt",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var hasCurrent = typeof(OpenCodeRuntimeSession).GetMethod(
+            "HasCurrentVerifiedCompletedTaskReceipt",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
+        Assert.True((bool)hasCurrent.Invoke(session, new[] { request })!);
+        Assert.DoesNotContain("child-0", JsonSerializer.Serialize(receipt), StringComparison.Ordinal);
+
+        var changedChild = CreateSchedulerRequest(1, keyIndex: 0);
+        Assert.False((bool)hasCurrent.Invoke(session, new[] { changedChild })!);
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_verifiedCompletedTaskReceipts")));
+
+        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
+        var changedOrigin = CreateSchedulerRequest(0, keyIndex: 0, agent: "other-agent");
+        Assert.False((bool)hasCurrent.Invoke(session, new[] { changedOrigin })!);
+
+        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
+        var changedSource = CreateSchedulerRequest(
+            0,
+            keyIndex: 0,
+            sourceCreatedAt: DateTimeOffset.UnixEpoch.AddSeconds(1));
+        Assert.False((bool)hasCurrent.Invoke(session, new[] { changedSource })!);
+    }
+
+    [Fact]
+    public async Task RevertVisibilityCancelsInFlightAcquisitionAndRedoReacquiresCurrentTask()
+    {
+        var firstAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstAggregateCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var redoAggregateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aggregateRequests = 0;
+        var handler = new DelegateHandler(async (request, cancellationToken) =>
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path.EndsWith("/children", StringComparison.Ordinal))
+            {
+                return JsonResponse(new[] { BuildExactOriginChild("agent", ChildSessionId, "message-task", "call-task") });
+            }
+
+            if (path == $"/session/{ChildSessionId}/message")
+            {
+                if (Interlocked.Increment(ref aggregateRequests) == 1)
+                {
+                    firstAggregateEntered.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        firstAggregateCancelled.TrySetResult();
+                        throw;
+                    }
+                }
+                else
+                {
+                    redoAggregateEntered.TrySetResult();
+                }
+            }
+
+            return JsonResponse(Array.Empty<object>());
+        });
+        await using var session = CreateSession(handler);
+        SetProperty(session, nameof(OpenCodeRuntimeSession.SessionId), "parent");
+        var taskReference = new OpenCodeSessionReference(
+            ChildSessionId,
+            "parent",
+            "Child",
+            null,
+            "agent",
+            null,
+            "message-task",
+            "call-task")
+        {
+            TaskOrigin = new OpenCodeTaskOrigin("parent", "message-task", "call-task", ChildSessionId, "agent", false),
+        };
+        SetProperty(session, nameof(OpenCodeRuntimeSession.Capabilities), new OpenCodeSessionCapabilities
+        {
+            ChildSessions = [taskReference],
+        });
+        var taskTool = new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Completed, "Task", "done", null)
+        {
+            PresentationFacts = new OpenCodeToolPresentationFacts
+            {
+                Description = "description",
+                SubagentType = "agent",
+                Background = false,
+                TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
+            },
+        };
+        var messages = new OpenCodeMessage[]
+        {
+            new(
+                "message-user",
+                OpenCodeMessageRole.User,
+                DateTimeOffset.UnixEpoch,
+                [new OpenCodeTextMessagePart("start")],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None),
+            new(
+                "message-task",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UnixEpoch.AddSeconds(1),
+                [taskTool],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None),
+        };
+        SetPrivateField(session, "_liveMessages", messages);
+        var reconcile = typeof(OpenCodeRuntimeSession).GetMethod(
+            "ReconcileChildTaskAcquisitionQueue",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        reconcile.Invoke(session, null);
+        await firstAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        SetPrivateField(session, "_revertMessageId", "message-user");
+        reconcile.Invoke(session, null);
+        await firstAggregateCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_verifiedCompletedTaskReceipts")));
+
+        SetPrivateField(session, "_revertMessageId", "missing-boundary");
+        reconcile.Invoke(session, null);
+        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")));
+
+        SetPrivateField(session, "_revertMessageId", null);
+        reconcile.Invoke(session, null);
+        await redoAggregateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task SchedulerDisposalFencesConcurrentChildClientCreationAndDisposesCreatedClient()
+    {
+        var factoryEntered = new ManualResetEventSlim();
+        var releaseFactory = new ManualResetEventSlim();
+        var childHandler = new TrackingHandler();
+        var primaryHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(Array.Empty<object>())));
+        var session = CreateSession(primaryHandler, endpoint =>
+        {
+            factoryEntered.Set();
+            releaseFactory.Wait(TimeSpan.FromSeconds(5));
+            return new HttpClient(childHandler, disposeHandler: true)
+            {
+                BaseAddress = endpoint,
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
+        });
+        var enqueue = GetEnqueueMethod();
+        enqueue.Invoke(session, new[] { CreateSchedulerRequest(0) });
+        Assert.True(factoryEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        var disposal = session.DisposeAsync().AsTask();
+        releaseFactory.Set();
+        await disposal.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(childHandler.IsDisposed);
+        Assert.Null(GetPrivateField(session, "_childTaskHttpClient"));
+        Assert.Empty(((IEnumerable)GetPrivateField(session, "_childTaskSchedulerWorkers")).Cast<object>());
+    }
+
     private static object[] BuildMessages(int start, int count)
     {
         return Enumerable.Range(start, count).Select(index => BuildMessage(index)).ToArray();
     }
 
-    private static object BuildMessage(int index, string? partId = null)
+    private static object BuildMessage(int index, string? partId = null, string? callId = null)
     {
         var role = index == 0 ? "user" : "assistant";
         var created = 1000L + index * 500L;
@@ -605,6 +1079,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                     id = partId ?? $"p{index:D4}",
                     type = "tool",
                     tool = index % 2 == 0 ? "glob" : "read",
+                    callID = callId ?? $"call-{index:D4}",
                     messageID = messageId,
                     sessionID = ChildSessionId,
                 },
@@ -629,6 +1104,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                     id = $"part-{index:D5}",
                     type = "tool",
                     tool = "glob",
+                    callID = $"call-{index:D5}",
                     messageID = "many-parts",
                     sessionID = ChildSessionId,
                 })
@@ -662,7 +1138,9 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         };
     }
 
-    private static OpenCodeRuntimeSession CreateSession(HttpMessageHandler handler)
+    private static OpenCodeRuntimeSession CreateSession(
+        HttpMessageHandler handler,
+        Func<Uri, HttpClient>? childHttpClientFactory = null)
     {
         var primary = new HttpClient(handler, disposeHandler: false)
         {
@@ -678,11 +1156,11 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 CreateSessionOnStart = false,
             },
             primary,
-            httpClientFactory: endpoint => new HttpClient(handler, disposeHandler: false)
+            httpClientFactory: childHttpClientFactory ?? (endpoint => new HttpClient(handler, disposeHandler: false)
             {
                 BaseAddress = endpoint,
                 Timeout = Timeout.InfiniteTimeSpan,
-            });
+            }));
     }
 
     private static async Task<object> FetchAggregateAsync(OpenCodeRuntimeSession session)
@@ -705,7 +1183,13 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         return task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
-    private static object CreateSchedulerRequest(int index, int? keyIndex = null)
+    private static object CreateSchedulerRequest(
+        int index,
+        int? keyIndex = null,
+        DateTimeOffset? enqueuedAtUtc = null,
+        string agent = "agent",
+        OpenCodeTaskOriginAgentProvenance agentProvenance = OpenCodeTaskOriginAgentProvenance.Valid,
+        DateTimeOffset? sourceCreatedAt = null)
     {
         var structuralIndex = keyIndex ?? index;
         var owner = typeof(OpenCodeRuntimeSession);
@@ -717,14 +1201,15 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             args: new object?[]
             {
                 $"child-{index}",
-                "agent",
+                agent,
+                agentProvenance,
                 false,
                 OpenCodeTaskInputClassification.Fresh,
                 OpenCodeToolStatus.Completed,
                 OpenCodeTaskInputClassification.Fresh,
                 false,
                 false,
-                DateTimeOffset.UnixEpoch,
+                sourceCreatedAt ?? DateTimeOffset.UnixEpoch,
             },
             culture: null)!;
         var requestType = owner.GetNestedType("ChildTaskAcquisitionRequest", BindingFlags.NonPublic)!;
@@ -736,12 +1221,12 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             {
                 new OpenCodeSessionBoundTaskKey("parent", $"message-{structuralIndex}", $"call-{structuralIndex}"),
                 $"child-{index}",
-                "agent",
+                agent,
                 "description",
                 Path.GetTempPath(),
                 0L,
                 revision,
-                DateTimeOffset.UtcNow,
+                enqueuedAtUtc ?? DateTimeOffset.UtcNow,
             },
             culture: null)!;
     }
@@ -767,9 +1252,31 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         return (T)instance.GetType().GetProperty(name)!.GetValue(instance)!;
     }
 
+    private static MethodInfo GetEnqueueMethod()
+    {
+        return typeof(OpenCodeRuntimeSession).GetMethod(
+            "EnqueueChildTaskAcquisition",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+    }
+
     private static object GetPrivateField(object instance, string name)
     {
         return instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    }
+
+    private static T GetPrivateField<T>(object instance, string name)
+    {
+        return (T)GetPrivateField(instance, name);
+    }
+
+    private static void SetPrivateField(object instance, string name, object? value)
+    {
+        instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, value);
+    }
+
+    private static void SetProperty(object instance, string name, object? value)
+    {
+        instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(instance, value);
     }
 
     private static int GetCollectionCount(object collection)
@@ -809,6 +1316,24 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             var response = await handler(request, cancellationToken);
             response.RequestMessage ??= request;
             return response;
+        }
+    }
+
+    private sealed class TrackingHandler : HttpMessageHandler
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(JsonResponse(Array.Empty<object>()));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
         }
     }
 

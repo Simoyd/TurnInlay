@@ -16,10 +16,11 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
         IReadOnlyList<OpenCodeControlTranscriptScrollDiagnosticEvent> transcriptScrollEvents,
         OpenCodeDiagnosticCaptureOptions options)
     {
+        var identifierTokens = new OpenCodeTaskTruthDiagnosticTokenMap();
         return new OpenCodeControlDiagnosticSnapshot(
             DateTimeOffset.UtcNow,
             BuildSessionSummary(session, messages.Count, workBoundaries.Count),
-            messages.Select((message, index) => BuildMessageView(index, message, options)).ToArray(),
+            messages.Select((message, index) => BuildMessageView(index, message, options, identifierTokens)).ToArray(),
             BuildWorkBoundaryViews(workBoundaries, messages, options),
             projection,
             BuildRuntimeDiagnosticView(runtime),
@@ -58,7 +59,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
     private static OpenCodeMessageDiagnosticView BuildMessageView(
         int index,
         OpenCodeMessage message,
-        OpenCodeDiagnosticCaptureOptions options)
+        OpenCodeDiagnosticCaptureOptions options,
+        OpenCodeTaskTruthDiagnosticTokenMap identifierTokens)
     {
         return new OpenCodeMessageDiagnosticView(
             index,
@@ -68,7 +70,7 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             message.Metadata.ParentMessageId,
             message.Metadata.FinishReason,
             message.Metadata.IsSummaryMessage,
-            message.Parts.Select((part, partIndex) => BuildPartView(partIndex, part, options)).ToArray(),
+            message.Parts.Select((part, partIndex) => BuildPartView(partIndex, part, options, identifierTokens)).ToArray(),
             message.Diagnostics.Count,
             message.Diagnostics.ToArray());
     }
@@ -76,7 +78,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
     private static OpenCodeMessagePartDiagnosticView BuildPartView(
         int index,
         OpenCodeMessagePart part,
-        OpenCodeDiagnosticCaptureOptions options)
+        OpenCodeDiagnosticCaptureOptions options,
+        OpenCodeTaskTruthDiagnosticTokenMap identifierTokens)
     {
         return part switch
         {
@@ -120,7 +123,7 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             },
             OpenCodeChildSessionMessagePart child => new OpenCodeMessagePartDiagnosticView(index, "child-session")
             {
-                ChildSessionId = child.Reference.SessionId,
+                ChildSessionId = identifierTokens.Get("childSession", child.Reference.SessionId),
             },
             _ => new OpenCodeMessagePartDiagnosticView(index, part.GetType().Name),
         };

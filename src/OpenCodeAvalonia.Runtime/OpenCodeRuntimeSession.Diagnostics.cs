@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
@@ -492,8 +493,8 @@ public sealed partial class OpenCodeRuntimeSession
             stateMetadataChildPresent,
             topLevelMetadataChildPresent,
             authoritative,
-            NormalizeDiagnosticMetadata(childSessionId),
-            NormalizeDiagnosticMetadata(parentSessionId),
+            TokenizeTaskDiagnosticIdentifier("childSession", childSessionId),
+            TokenizeTaskDiagnosticIdentifier("session", parentSessionId),
             authoritative
                 ? "task-metadata.authoritative-child-present"
                 : hasAnyMetadata
@@ -544,13 +545,24 @@ public sealed partial class OpenCodeRuntimeSession
             false,
             false,
             authoritative,
-            NormalizeDiagnosticMetadata(childSessionId),
-            NormalizeDiagnosticMetadata(parentSessionId),
+            TokenizeTaskDiagnosticIdentifier("childSession", childSessionId),
+            TokenizeTaskDiagnosticIdentifier("session", parentSessionId),
             authoritative
                 ? "task-metadata.authoritative-child-present"
                 : hasMetadata
                     ? "task-metadata.present-without-authoritative-child"
                     : "task-metadata.absent"));
+    }
+
+    private string? TokenizeTaskDiagnosticIdentifier(string kind, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{kind}\0{value.Trim()}"));
+        return $"{kind}:{Convert.ToHexString(bytes, 0, 8).ToLowerInvariant()}";
     }
 
     private void RecordTaskMetadataTransition(OpenCodeRuntimeTaskMetadataTransition transition)

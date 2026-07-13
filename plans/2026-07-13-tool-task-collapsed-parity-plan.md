@@ -356,3 +356,68 @@ Observed implementation/proof failures were not hidden: receipt pruning initiall
 | M3 | Independent cumulative review slots R1/R2 | Primary coordinator assigns independent read-only reviewers against frozen candidate | This executor packet has no delegation capability and cannot self-certify independent review | None | No acceptance of self-review as independent proof | Open | Return frozen candidate and exact owner evidence for coordinator review |
 
 Manual blocker/bypass ledger: 2 open operator/coordinator-owned items and 1 resolved artifact item; no fallback has been used.
+
+## Review-And-Repair Wave — 2026-07-13
+
+- Packet intent: `REVIEW-AND-REPAIR`.
+- Continuity preflight: passed in `/home/operator/source/repos/worktrees/tool-task-parity` on `ai/tool-task-parity`, clean at `204ff7188d206de5c72f897513cc336b72e7e1f3` before repair mutation.
+- Cumulative review sessions: `session-id-0282`, `session-id-0281`, `session-id-0280`.
+- Finding synthesis: G02 consolidates F-01/R1-06; G03 consolidates F-02/R2-01. G01 and G04-G22 remain materially distinct. All groups are accepted current P0/P1 scope; no human decision is pending. Selected TUI wording is exactly `1 toolcall` / `N toolcalls`.
+- Current phase: G01-G22 repaired and owner proof complete; final diff/artifact review and additive repair commit pending.
+
+| Group | Canonical finding | Initial disposition | Required proof |
+| --- | --- | --- | --- |
+| G01 | Managed child-request lease liveness | fixed; owner proof passed | queued and between-page lease-stop tests; RuntimeSidecar and artifact proof |
+| G02 | UI-thread parsing/canonicalization | fixed; owner proof passed | dispatcher-affinity instrumentation for imported fallback, task metadata, apply-patch |
+| G03 | Canonical `filePath` | fixed; owner proof passed | Runtime/fallback/snapshot representative payload tests |
+| G04 | Canonical child-event order/owner/container | fixed; owner proof passed | reorder/foreign-owner/alias/container tests |
+| G05 | Malformed duplicate child origin | fixed; owner proof passed | valid+malformed/conflicting/absent row-order tests across authority consumers |
+| G06 | Global callback bounded/enqueue-only | fixed; owner proof passed | blocked-lock sibling-delivery and oversized-enumeration tests |
+| G07 | Scheduler revision/ABA/deadline | fixed; owner proof passed | identical, changed trailing deadline, and A→B→A tests |
+| G08 | Aggregate call identity | fixed; owner proof passed | missing/conflicting/repeated/matching `callID` tests |
+| G09 | Remaining structural identities | fixed; owner proof passed | Core/activity/menu/Zellij delimiter-collision tests and caller audit |
+| G10 | Child ids in diagnostics | fixed; owner proof passed | runtime/control diagnostic sentinel exclusion tests |
+| G11 | Todo header grammar | fixed; owner proof passed | zero/one/many complete, automation, narrow snapshot |
+| G12 | Stale control-contract wording | fixed; owner proof passed | direct docs review and stale-wording scan |
+| G13 | Agent provenance tri-state | fixed; owner proof passed | absent/valid/malformed/conflicting/equivalent tests |
+| G14 | Revert visibility invalidation | fixed; owner proof passed | direct action, session-info event, full refresh, in-flight gate, redo tests |
+| G15 | Verified receipt minimization | fixed; owner proof passed | child sentinel exclusion from lifecycle/events/diagnostics/snapshot |
+| G16 | Receipt revision enforcement | fixed; owner proof passed | child/origin/revision replacement and stale-navigation tests |
+| G17 | Teardown races | fixed; owner proof passed | deterministic CTS/client creation/disposal race tests |
+| G18 | Transfer encoding | fixed; owner proof passed | ordinary chunked/no-length acceptance and transformed/ambiguous rejection tests |
+| G19 | Nested expansion persistence | fixed; owner proof passed | recursive refresh/focus/viewport/export-import tests |
+| G20 | Lazy compaction Task navigation | fixed; owner proof passed | immediate archive expansion navigation including nested Working/recall |
+| G21 | Exact Todo tool id | fixed; owner proof passed | top/nested alias/plugin generic behavior tests |
+| G22 | Exact Task count wording | fixed; owner proof passed | active/final unit, control, and snapshot proof |
+
+### Review Repair Done Ledger
+
+- [x] Verify continuity, ownership, clean state, branch, and starting candidate tip.
+- [x] Read current repository authority, active Plan v6, and required Avalonia/worktree/UI-precedent guidance.
+- [x] Record reviewer sessions, synthesis, accepted G01-G22 scope, and proof obligations.
+- [x] Repair G01-G22 and audit affected siblings/callers.
+- [x] Update durable architecture/reference truth for repaired behavior.
+- [x] Run focused proof for every group and every observed failure.
+- [x] Run solution build, canonical fast suite, five required risk groups, complete all-slow, exact selected-artifact/liveness proof, and final snapshots.
+- [x] Inspect final source/diff/docs/conflicts/secrets/outgoing range/submodule/generated artifacts.
+- [ ] Commit additive repair candidate, inspect post-hook state, freeze, and return a new complete receipt.
+
+### Review Repair Validation Evidence
+
+- Focused repaired mechanisms: passed. Final focused hardening rerun covered global subscriber isolation/disposal, tokenized task diagnostics, global delivery timing, scheduler ABA/teardown, and structural projection diagnostics; earlier complete focused sets passed child acquisition 47/47, fact parsing 18/18, and Runtime session 364/364.
+- Solution build: passed with 0 warnings and 0 errors.
+- Canonical fast solution suite: passed on the final source tree with 2,149 passed, 4 Windows-only skipped, and 0 failed. Earlier broad runs exposed stale async/structural-key assertions, one scheduler reflection assertion, and unrelated headless/process flakes; repaired exact tests passed and the final cumulative run was clean.
+- Required risk groups: passed — `TranscriptRendering` 103/103, `TranscriptScroll` 18/18, `ControlRichSurface` 38/38, `RuntimePolling` 2/2, and final `RuntimeSidecar` 54/54. The staged-context sidecar smoke initially exposed a contradictory one-step fixture for two asserted prompts; the fixture now permits two build steps, its exact rerun passed, and the full group then passed.
+- Complete sidecar-aware slow suite: passed — Runtime 16/16 plus Controls 19/19.
+- Selected current-RID artifact Task proof: passed 1/1 through the helper; fresh exact foreground Task, child Glob activity, 101 appended messages, complete pagination/receipt, and resumed `task_id` exclusion all used the selected runnable artifact.
+- Headless `control-tool-projection` snapshots: generation passed at `900x700` and `360x700`; manifest entries are `captured`, exact-size, and `open-state-observed`. Owner visual inspection passed for literal statuses, narrow trimming, subordinate active/final Task lines, exact `toolcall(s)` grammar, resumed no-summary behavior, expanded raw Bash details/actions, and absence of a standalone activity row. Generated files remain ignored/transient.
+- Manual Windows GUI smoke: not run; operator-owned and no launch authorization was provided.
+- Final pre-commit review: passed. The 35-file additive repair manifest contains only intended source/tests/docs/plan changes; no additions/deletions/renames/mode changes, unresolved conflicts, secret-shaped added lines, real private artifacts, or gitlink changes were found. `upstream/opencode` is clean at `41d309a55549038fe99669670735ffda34584d79`; snapshots/build outputs are ignored. `origin/dev...HEAD` is intentionally divergent at 13 upstream-only and 2 existing task-only commits from merge base `474eb7e39236648008096b8181cd01831fa1eb04`; no push/merge/rebase is authorized.
+
+### Review Repair Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Current status | Bypass | Next honest action |
+| --- | --- | --- | --- | --- |
+| RR-M1 | Manual Windows pointer/keyboard/focus/tooltip/copy/open/navigation smoke | not run / operator-owned | none; automated/headless proof is separate | report `not run`; do not launch GUI |
+| RR-M2 | Current-RID selected sidecar and managed lease proof | resolved | none; fake transports remain supplemental | final `Risk=RuntimeSidecar` passed 54/54 and exact fresh/resumed/>100-message proof passed 1/1 |
+| RR-M3 | New cumulative independent review after architecture repairs | coordinator-owned after repair receipt | none | return frozen candidate suitable for fresh cumulative review |
