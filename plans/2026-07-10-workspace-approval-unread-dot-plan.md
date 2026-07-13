@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: protected-root `dev` merged and conflicts resolved; post-merge validation and merge commit remain
+- Phase: implementation, root merge, conflict resolution, and required automated validation complete
 - Last updated: 2026-07-13
-- Current confidence: high in the unread implementation; post-merge validation is pending against the integrated root tree
-- Next action: run the required focused/risk/fast validation, reconcile this ledger, and commit the merge locally on `ai/approval-workspace-dot-plan`; do not push
+- Current confidence: high; focused, exact prior-failure, risk-targeted, and canonical fast validation passed against the committed merge
+- Next action: none for current scope after this final ledger commit; do not push
 
 ## Goal
 
@@ -274,7 +274,9 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 - Pre-commit focused validation passed: Controls unread 21/21, stale-question/related 3/3, and SampleHost workspace-dot/monitor-child 5/5.
 - Two pre-commit `Risk=ControlRichSurface` helper attempts failed before tests because SidecarEnsure compares the checked-out submodule with committed `HEAD:upstream/opencode`; during an uncommitted merge `HEAD` still records the old task gitlink while the merge index and checkout correctly hold `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`.
 - The pre-commit fast suite reached all projects but failed 12 Runtime identity/provenance tests for that same committed-HEAD mismatch; 2,024 tests passed and four Windows-only tests skipped. A committed merge is required before honest sidecar/risk and full-fast reruns.
-- Post-merge validation against the committed merge: pending.
+- The exact 12 previously failing Runtime provenance cases passed after the merge commit established the new gitlink in `HEAD`.
+- Helper-driven `Risk=ControlRichSurface` passed 38/38 after provisioning/verifying the merged current-RID custom sidecar from gitlink `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`.
+- The canonical fast suite passed 2,036 tests with four Windows-only skips and zero failures: Core 18, Runtime 1,095, Controls 502, DebugHost 84, Zellij SampleHost 324, and LSP Broker 13.
 
 ## Implementation Validation Ledger
 
@@ -283,6 +285,9 @@ None. Four review lanes agreed on the conservative default: existing actionable 
 | Post-merge focused unread/question/SampleHost subsets | passed | Controls unread 21/21; stale rendered question and related submit/dismiss 3/3; SampleHost workspace-dot/monitor-child 5/5. |
 | Pre-commit `Risk=ControlRichSurface` helper attempts | failed before tests | Both attempts reached SidecarEnsure and failed because committed `HEAD` still exposed the pre-merge gitlink while the merge index/checkout already held root's `7a57a52f...` gitlink. This is an uncommitted-merge provenance limitation, not a product assertion; rerun after the merge commit. |
 | Pre-commit canonical fast suite | failed on the same merge-provenance limitation | Runtime had 12 identity/provenance failures, 1,083 passes, and four Windows-only skips; Core 18/18, Controls 502/502, DebugHost 84/84, Zellij SampleHost 324/324, and LSP Broker 13/13 passed. Rerun the full command after the merge commit. |
+| Exact pre-commit provenance failures after merge commit | passed | 12/12 across the gitlink identity case and all previously failing managed-WSL package provenance cases. |
+| Post-commit `Risk=ControlRichSurface` through sidecar-aware helper | passed | 38/38; the helper built and verified the current portable `linux-x64` custom sidecar from merged gitlink `7a57a52f...` before running the risk group. |
+| Post-commit canonical fast suite | passed | 2,036 passed, four Windows-only skips, zero failures: Core 18, Runtime 1,095 plus four skips, Controls 502, DebugHost 84, Zellij SampleHost 324, and LSP Broker 13. |
 | Repair edit-loop initial runs | failed, then corrected | A mistakenly parallel Controls/SampleHost invocation hit a shared Controls PDB lock; the first late-reclassification fixtures also used a mismatched child session id and then a transient-removal path that intentionally does not downgrade. Validation was rerun serially with exact child identity and explicit terminal/restarted task facts. |
 | New Controls regressions before product change | passed | The initial six-test focused run failed five routed/monitor/multi-identity cases and passed only stale detach/reset, proving the planned gaps before product edits. |
 | Controls unread subset after correction | passed | Final `FullyQualifiedName~UnreadOperatorInput` rerun: 18/18, including duplicate parent/child per-control acknowledgement. |
@@ -375,5 +380,8 @@ The following checks describe the original planning-only turn before implementat
 - [x] 2026-07-10: Staged the classified task files and created local implementation commit `6a034d61043849ecb91ee302db1c53424034a47e`; not pushed.
 - [x] 2026-07-13: Merged exact root `dev` tip `1702db0bb14471892a6a9097f093745c733e46d2` with `--no-ff --no-commit` and resolved conflicts in the assigned task worktree.
 - [x] 2026-07-13: Reconciled diagnostics conflicts to root's single DEBUG-only `.WithDeveloperTools()` authority and removed the superseded task TestReference/`AttachDeveloperTools()` path.
-- [ ] 2026-07-13: Run post-merge focused, risk-targeted, fast-suite, and source-integrity validation.
-- [ ] 2026-07-13: Create the local merge commit; do not push.
+- [x] 2026-07-13: Ran post-merge focused validation: Controls unread 21/21, stale question/related 3/3, and SampleHost workspace-dot/monitor-child 5/5.
+- [x] 2026-07-13: Created local merge commit `6d9a81c`; not pushed.
+- [x] 2026-07-13: Reran all 12 pre-commit provenance failures successfully after the merge commit established the root gitlink in `HEAD`.
+- [x] 2026-07-13: Passed helper-driven `Risk=ControlRichSurface` 38/38 and canonical `Speed!=Slow` 2,036 passed/four Windows-only skipped.
+- [x] 2026-07-13: Recorded final validation and source-integrity evidence in a local ledger commit; not pushed.
