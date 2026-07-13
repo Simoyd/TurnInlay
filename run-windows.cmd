@@ -1,10 +1,9 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 
-set "ARTIFACT_BASE=%TEMP%"
-if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
-if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
-set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\run-windows"
+set "ARTIFACT_ROOT="
+for /f "usebackq delims=" %%I in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\resolve-windows-dev-artifact-root.ps1" -RepoSourceRoot "%~dp0." -Route run-windows -Ensure`) do if not defined ARTIFACT_ROOT set "ARTIFACT_ROOT=%%I"
+if not defined ARTIFACT_ROOT goto :artifact_root_resolution_failed
 set "DIAGNOSTIC_TIMESTAMP="
 for /f %%I in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss-fff"') do set "DIAGNOSTIC_TIMESTAMP=%%I"
 if not defined DIAGNOSTIC_TIMESTAMP set "DIAGNOSTIC_TIMESTAMP=timestamp-unavailable-%RANDOM%-%RANDOM%-%RANDOM%-%RANDOM%"
@@ -85,6 +84,10 @@ set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :samplehost_launch_failed
 >> "%LAUNCHER_TEXT_LOG%" echo PASSED stage=samplehost-launch
 goto :finish
+
+:artifact_root_resolution_failed
+echo Failed to resolve a checkout-scoped Windows artifact root. 1>&2
+exit /b 1
 
 :launcher_directory_failed
 echo Failed to create launcher diagnostic directory: %LAUNCHER_DIAGNOSTIC_ROOT% 1>&2

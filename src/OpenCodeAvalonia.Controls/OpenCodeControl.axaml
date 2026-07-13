@@ -458,26 +458,46 @@
                         </Border>
 
                         <StackPanel IsVisible="{Binding IsReasoning}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
-                          <Button x:Name="ReasoningDetailToggleButton"
-                                  Classes="ocaChrome toolDetailToggle"
-                                  CommandParameter="{Binding Reasoning}"
-                                  Click="OnTranscriptDetailToggleClick"
-                                  PointerPressed="OnTranscriptDetailTogglePointerPressed"
-                                  KeyDown="OnTranscriptDetailToggleKeyDown"
-                                  automation:AutomationProperties.Name="Reasoning trace details">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Reasoning}">
-                              <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
-                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Reasoning trace" />
-                            </Grid>
-                          </Button>
-                          <Border x:Name="ReasoningDetailBubble" IsVisible="{Binding Reasoning.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
-                            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding Reasoning}">
-                              <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Reasoning trace" />
-                                <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding CopyTarget}" Content="Copy reasoning" automation:AutomationProperties.Name="Copy reasoning trace" />
-                              </DockPanel>
-                              <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
-                            </StackPanel>
+                          <Grid ColumnDefinitions="*,Auto"
+                                ColumnSpacing="{DynamicResource OpenCodeControlReasoningHeaderActionGap}"
+                                DataContext="{Binding Reasoning}"
+                                KeyboardNavigation.TabNavigation="Local">
+                            <Button x:Name="ReasoningDetailToggleButton"
+                                    Grid.Column="0"
+                                    Classes="ocaChrome toolDetailToggle"
+                                    MinWidth="0"
+                                    CommandParameter="{Binding}"
+                                    Click="OnTranscriptDetailToggleClick"
+                                    PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                    KeyDown="OnTranscriptDetailToggleKeyDown"
+                                    ToolTip.Tip="{Binding ToolTipText}"
+                                    automation:AutomationProperties.Name="{Binding AutomationName}"
+                                    automation:AutomationProperties.HelpText="{Binding AutomationHelpText}">
+                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlReasoningBrush}" Opacity="{Binding HeaderOpacity}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlReasoningBrush}" Opacity="{Binding HeaderOpacity}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                              </Grid>
+                            </Button>
+                            <Button x:Name="ReasoningCopyButton"
+                                    Grid.Column="1"
+                                    Classes="ocaChrome ghost"
+                                    IsVisible="{Binding IsExpanded}"
+                                    Click="OnCopyToolFieldClick"
+                                    CommandParameter="{Binding CopyTarget}"
+                                    Content="Copy reasoning"
+                                    automation:AutomationProperties.Name="Copy reasoning"
+                                    automation:AutomationProperties.HelpText="Copies the complete reasoning text, including the extracted title." />
+                          </Grid>
+                          <Border x:Name="ReasoningDetailBody"
+                                  IsVisible="{Binding Reasoning.ShowBody}"
+                                  Margin="{DynamicResource OpenCodeControlReasoningBodyMargin}">
+                            <SelectableTextBlock x:Name="ReasoningBodyText"
+                                                 Classes="transcriptSelectableHitArea"
+                                                 FontSize="13"
+                                                 Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                                                 Text="{Binding Reasoning.BodyText}"
+                                                 TextWrapping="Wrap"
+                                                 automation:AutomationProperties.Name="Reasoning details" />
                           </Border>
                         </StackPanel>
 

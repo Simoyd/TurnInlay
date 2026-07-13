@@ -1,10 +1,9 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 
-set "ARTIFACT_BASE=%TEMP%"
-if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
-if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
-set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\debug-windows"
+set "ARTIFACT_ROOT="
+for /f "usebackq delims=" %%I in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\resolve-windows-dev-artifact-root.ps1" -RepoSourceRoot "%~dp0." -Route debug-windows -Ensure`) do if not defined ARTIFACT_ROOT set "ARTIFACT_ROOT=%%I"
+if not defined ARTIFACT_ROOT goto :artifact_root_resolution_failed
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.DebugHost\debug"
 set "DEBUGHOST_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.DebugHost.exe"
 set "DEFAULT_WORKSPACE=%USERPROFILE%"
@@ -49,6 +48,10 @@ start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%DEFAULT
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :debughost_launch_failed
 goto :finish
+
+:artifact_root_resolution_failed
+echo Failed to resolve a checkout-scoped Windows artifact root. 1>&2
+exit /b 1
 
 :workspace_resolution_failed
 echo Failed to resolve the Windows user home directory for the default DebugHost workspace. Pass --workspace explicitly. 1>&2

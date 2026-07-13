@@ -28,7 +28,15 @@ Capture selected targets at explicit DIP sizes:
 dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-constrained-width,control-mixed-transcript --sizes 900x700,360x700,1600x980
 ```
 
+Capture the dedicated reasoning-line target at its required normal and narrow sizes:
+
+```bash
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
+```
+
 The runner initializes Avalonia.Headless with Skia rendering and writes artifacts under `.ui-snapshots/run-local/` by default.
+
+Snapshots compile and render the current source checkout, so they prove candidate AXAML shape but not the provenance of a separately staged Windows launcher executable. When operator live UI disagrees with an accepted snapshot, treat the live mismatch as failed evidence, verify the launcher's checkout-scoped artifact root/identity, and rerun the exact operator route; do not dismiss it as a visual-only discrepancy.
 
 ## Outputs
 
@@ -53,6 +61,7 @@ Available first-pass targets:
 - `control-selector-parity-run-target-hover`: closed composer agent/run-target selectors with pointer over the run-target selector.
 - `control-constrained-width`: narrow/control composer layout proof.
 - `control-mixed-transcript`: mixed sanitized transcript density proof.
+- `control-reasoning-lines`: sanitized collapsed/expanded completed reasoning rows, active `Thinking`, long-title trimming, title-free expanded body, visible sibling copy, and generic inline activity-indicator coexistence.
 
 Deferred first-pass target:
 

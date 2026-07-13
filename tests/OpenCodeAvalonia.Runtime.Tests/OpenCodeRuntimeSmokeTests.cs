@@ -13,6 +13,79 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider));
+        var repoRoot = FindRepoRoot();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider));
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            var prompt = $"OCA fake provider reasoning timing proof {Guid.NewGuid():N}";
+            provider.EmitReasoningForBodyContaining(prompt);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = repoRoot,
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                },
+                GetRuntimeStorageRoot(environmentRoot));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider));
+
+            await session.SubmitAsync(prompt);
+            await provider.WaitForRequestBodyAsync(body => body.Contains(prompt, StringComparison.Ordinal), TimeSpan.FromSeconds(90));
+            await WaitUntilAsync(
+                () => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeReasoningMessagePart>()
+                    .Any(part => part.Text.Contains("artifact reasoning proof", StringComparison.Ordinal)
+                        && part.StartedAt is not null
+                        && part.CompletedAt is not null),
+                TimeSpan.FromSeconds(90));
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(30));
+
+            var reasoning = Assert.Single(session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeReasoningMessagePart>());
+            Assert.Contains("artifact reasoning proof", reasoning.Text, StringComparison.Ordinal);
+            Assert.NotNull(reasoning.StartedAt);
+            Assert.NotNull(reasoning.CompletedAt);
+            Assert.True(reasoning.CompletedAt >= reasoning.StartedAt);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
@@ -1922,6 +1995,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         private readonly Task _loopTask;
         private string? _delayedBodyNeedle;
         private TimeSpan _delayedChatCompletionDuration;
+        private string? _reasoningBodyNeedle;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -1949,6 +2023,14 @@ public sealed class OpenCodeRuntimeSmokeTests
             {
                 _delayedBodyNeedle = bodyNeedle;
                 _delayedChatCompletionDuration = delay;
+            }
+        }
+
+        public void EmitReasoningForBodyContaining(string bodyNeedle)
+        {
+            lock (_sync)
+            {
+                _reasoningBodyNeedle = bodyNeedle;
             }
         }
 
@@ -2053,7 +2135,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                         await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
                     }
 
-                    await WriteSseChatCompletionAsync(context.Response).ConfigureAwait(false);
+                    await WriteSseChatCompletionAsync(context.Response, ShouldEmitReasoning(body)).ConfigureAwait(false);
                     return;
                 }
 
@@ -2087,6 +2169,14 @@ public sealed class OpenCodeRuntimeSmokeTests
             }
         }
 
+        private bool ShouldEmitReasoning(string body)
+        {
+            lock (_sync)
+            {
+                return _reasoningBodyNeedle is not null && body.Contains(_reasoningBodyNeedle, StringComparison.Ordinal);
+            }
+        }
+
         private static async Task WriteJsonAsync(HttpListenerResponse response, string json)
         {
             var bytes = Encoding.UTF8.GetBytes(json);
@@ -2098,17 +2188,22 @@ public sealed class OpenCodeRuntimeSmokeTests
             response.Close();
         }
 
-        private static async Task WriteSseChatCompletionAsync(HttpListenerResponse response)
+        private static async Task WriteSseChatCompletionAsync(HttpListenerResponse response, bool emitReasoning)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var chunks = new[]
+            var chunks = new List<string>
             {
                 $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\"}},\"finish_reason\":null}}]}}",
-                $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"provider proof reply\"}},\"finish_reason\":null}}]}}",
-                $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}}}",
-                "data: [DONE]",
-                string.Empty,
             };
+            if (emitReasoning)
+            {
+                chunks.Add($"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"reasoning_content\":\"artifact reasoning proof\"}},\"finish_reason\":null}}]}}");
+            }
+
+            chunks.Add($"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"provider proof reply\"}},\"finish_reason\":null}}]}}");
+            chunks.Add($"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}}}");
+            chunks.Add("data: [DONE]");
+            chunks.Add(string.Empty);
             var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
             response.StatusCode = 200;
             response.ContentType = "text/event-stream";
