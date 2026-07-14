@@ -509,6 +509,20 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             return PopupProof.Failed("Read/Edit/Write fixture paths and the bounded long-path marker were not present before capture.");
         }
 
+        var toolsByCallId = toolButtons
+            .Select(static button => button.CommandParameter)
+            .Where(static tool => tool?.GetType().GetProperty("CallId")?.GetValue(tool) is string)
+            .ToDictionary(
+                static tool => (string)tool!.GetType().GetProperty("CallId")!.GetValue(tool)!,
+                static tool => tool!,
+                StringComparer.Ordinal);
+        if (!HasActivitySummary(toolsByCallId, "task-active", "↳ Glob: Scanning fixture files")
+            || !HasActivitySummary(toolsByCallId, "task-completed", "↳ 12 toolcalls · 1m 5s")
+            || !HasNoActivitySummary(toolsByCallId, "task-resumed"))
+        {
+            return PopupProof.Failed("Task fixture summaries were not semantically valid before capture: active and completed lines are required, while the resumed line must remain absent.");
+        }
+
         var bash = toolButtons.FirstOrDefault(button =>
             button.CommandParameter?.GetType().GetProperty("BodyText")?.GetValue(button.CommandParameter) is string body
             && body.StartsWith("Bash —", StringComparison.Ordinal));
@@ -531,6 +545,32 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
         await Program.PumpRenderedFrameAsync(2);
         return PopupProof.Open("Sanitized known-tool and exact Task rows realized with all four literal statuses; Bash raw details expanded and transcript positioned at the first row.");
+    }
+
+    private static bool HasActivitySummary(
+        IReadOnlyDictionary<string, object> toolsByCallId,
+        string callId,
+        string expectedText)
+    {
+        if (!toolsByCallId.TryGetValue(callId, out var tool))
+        {
+            return false;
+        }
+
+        var hasSummary = tool.GetType().GetProperty("HasActivitySummary")?.GetValue(tool) as bool? == true;
+        return hasSummary
+            && string.Equals(
+                tool.GetType().GetProperty("ActivitySummaryText")?.GetValue(tool)?.ToString(),
+                expectedText,
+                StringComparison.Ordinal);
+    }
+
+    private static bool HasNoActivitySummary(
+        IReadOnlyDictionary<string, object> toolsByCallId,
+        string callId)
+    {
+        return toolsByCallId.TryGetValue(callId, out var tool)
+            && (tool.GetType().GetProperty("HasActivitySummary")?.GetValue(tool) as bool?) != true;
     }
 
     public async ValueTask DisposeAsync()
@@ -891,7 +931,10 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
             SupportsTaskProgress = true,
             SupportsChildSessions = kind == ControlFixtureKind.ToolProjection,
             ChildSessions = kind == ControlFixtureKind.ToolProjection
-                ? ToolProjectionLifecycles().Select(static lifecycle => lifecycle.ChildSession).ToArray()
+                ? ToolProjectionLifecycles()
+                    .Select(static lifecycle => lifecycle.ChildSession)
+                    .Where(static child => !string.IsNullOrWhiteSpace(child.SessionId))
+                    .ToArray()
                 : Array.Empty<OpenCodeSessionReference>(),
             AvailableModels = models,
             CurrentModel = new OpenCodeModelSelection("fixture-alpha", "model-north", "low"),
@@ -1027,7 +1070,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         return
         [
             TaskLifecycle("task-active", "child-active", OpenCodeToolStatus.Running, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "explore", OpenCodeTaskInputClassification.Fresh),
-            TaskLifecycle("task-completed", "child-completed", OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, "general", OpenCodeTaskInputClassification.Fresh, "verify fixture"),
+            TaskLifecycle("task-completed", string.Empty, OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, "general", OpenCodeTaskInputClassification.Fresh, "verify fixture"),
             TaskLifecycle("task-error", "child-error", OpenCodeToolStatus.Error, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "reviewer", OpenCodeTaskInputClassification.Fresh),
             TaskLifecycle("task-resumed", "child-resumed", OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", OpenCodeTaskInputClassification.Supplied),
         ];

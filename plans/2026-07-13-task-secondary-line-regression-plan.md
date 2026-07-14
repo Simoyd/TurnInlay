@@ -391,10 +391,19 @@ Stop for a human decision only if evidence shows the repair requires weakening a
 
 ## Blockers And Residual Risks
 
-- No current planning blocker.
-- Root cause remains intentionally unresolved until the candidate-red composition test and stage evidence ladder are executed.
+- Running branch B is selected and remains an implementation blocker: two complete-slow-suite runs proved that the canonical child tool event can arrive before exact binding, remain permanently unpublished for 30/90 seconds, and leave the session held in `WaitingForTool`. Root-cause investigation `session-id-0270` traced the one-shot drop to the pre-binding activity gates and absence of replay. The required bounded normalized pending-observation/promotion mechanism is not implemented yet.
+- The completed path did not reproduce a product projection defect: the completed canonical/public/projected row retained its final summary, and opening the existing completed Working disclosure materialized the identity-matched visual row with visible positive bounds. The initial completed visual failure inspected a deliberately collapsed/non-materialized nested row and was not a product divergence.
+- The proven defect was representative-proof integrity: `control-tool-projection` used an invalid non-empty-child verified receipt and its preflight did not require Task summary semantics. The fixture now uses a blank-child receipt and preflight requires active/final summaries plus resumed exclusion.
 - Selected-artifact raw event ordering is runtime-only evidence and may remain unavailable; the visible selected-artifact Control path is still mandatory.
 - Final Windows confirmation is operator-owned and cannot be claimed until performed once against the exact checkout-scoped final candidate artifact.
+
+## Implementation Evidence — 2026-07-14
+
+- Candidate stage proof: selected-current-RID Runtime plus attached headless Control passed for exact-fresh running summary, exactly-once UI-thread events, completed public/projected/expanded-visual final summary, blank-child receipt non-navigation, pagination, immutable final aggregate, and resumed exclusion.
+- Natural-order branch-B reproduction: complete slow-suite runs failed twice on unmodified product behavior after 30 seconds and 90 seconds respectively, with the parent held in `WaitingForTool`, exact lifecycle later present, and no running summary. Timeout tuning was rejected; `session-id-0270` localized the event-before-binding drop. The committed positive-path harness uses a provider barrier to make binding-before-activity deterministic and does not claim branch-B recovery.
+- Completed-path finding: canonical/public/projected final summary was present; the missing visual was inside the intentional collapsed Working disclosure. Opening that existing disclosure produced identity-matched visible text with positive bounds.
+- Snapshot proof: `control-tool-projection` now uses a valid blank-child verified receipt; semantic preflight requires `↳ Glob: Scanning fixture files`, `↳ 12 toolcalls · 1m 5s`, and no resumed summary. Headless 900x700 and 360x700 generation, exact dimensions, sanitized manifest, and owner inspection passed.
+- Validation passed: solution build; fast suite (2,179 passed, 4 Windows-only skipped); `Risk=TranscriptRendering` (104); `Risk=TranscriptScroll` (18); `Risk=RuntimePolling` (2); `Risk=RuntimeSidecar` (54); final complete slow suite (35). `Risk=ControlRichSurface` is not applicable because product Control synchronization/capability code did not change. Manual Windows smoke is not run.
 
 ## Review Record
 
@@ -473,9 +482,14 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 - [x] Completed targeted re-review of F11 and F16-F23 plus material adjacency with no material findings.
 - [x] Reconciled all findings, assumptions, coverage, proof routes, blockers, and human decisions; Plan v4 is planning-saturated.
 - [x] Docs-only validation passed for the final Plan v4 artifact; the coordinator reports the repo-required local plan-commit identity in the external handoff.
-- [ ] Await a later explicit user prompt before implementation.
-- [ ] Identify the first running/completed divergence with candidate-red proof.
-- [ ] Implement and validate the narrow repair.
+- [x] Received the later explicit user prompt authorizing implementation.
+- [x] Built the selected-current-RID Runtime-to-headless-Control composition harness with bounded dispatcher ownership and candidate-stage evidence.
+- [x] Identified the completed apparent red state as the intentional collapsed Working disclosure, not a missing summary application.
+- [x] Reproduced and localized running branch B: canonical activity can precede exact binding and is dropped without replay.
+- [x] Completed read-only root-cause investigation `session-id-0270`; rejected timeout tuning and a blocking in-handler wait as non-solutions.
+- [x] Repaired the invalid completed snapshot fixture and made semantic preflight fail unless active/final summaries and resumed exclusion are present.
+- [ ] Implement bounded normalized pre-binding retention, exact-fresh promotion, expiry, conflict/capacity handling, and lifecycle cleanup for running branch B.
+- [ ] Complete final-tree validation and create the automated candidate task commit.
 - [ ] Request one final operator confirmation against the exact final candidate.
 - [ ] Commit and hand off the validated product repair.
 

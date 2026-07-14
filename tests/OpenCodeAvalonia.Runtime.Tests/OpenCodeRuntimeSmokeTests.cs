@@ -3,13 +3,35 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
+using OpenCodeAvalonia.Testing;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
-public sealed class OpenCodeRuntimeSmokeTests
+public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmokeTests.HeadlessFixture>
 {
+    private readonly SharedHeadlessTestSession _headless;
+
+    public OpenCodeRuntimeSmokeTests(HeadlessFixture fixture)
+    {
+        _headless = fixture.Headless;
+    }
+
+    public sealed class HeadlessFixture : IDisposable
+    {
+        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessTestApp));
+
+        public void Dispose()
+        {
+            Headless.Dispose();
+        }
+    }
+
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
@@ -151,11 +173,80 @@ public sealed class OpenCodeRuntimeSmokeTests
                     PreferredModel = new OpenCodeModelSelection("test", "test-model"),
                 },
                 GetRuntimeStorageRoot(environmentRoot));
-            var lifecycleSession = Assert.IsAssignableFrom<IOpenCodeChildTaskLifecycleSession>(session);
-            var activitySession = Assert.IsAssignableFrom<IOpenCodeChildTaskActivitySession>(session);
+            await RunPumpedTaskParityControlProofAsync(
+                session,
+                script ?? throw new InvalidOperationException("Task parity provider script was not configured."),
+                authenticatedClient ?? throw new InvalidOperationException("Authenticated sidecar client was not created."),
+                freshParentPrompt,
+                resumeParentPrompt);
+        }
+        finally
+        {
+            script?.ReleaseFreshChildToolCall();
+            script?.ReleaseFreshChildToolFollowUp();
 
-            await session.SubmitAsync(freshParentPrompt);
-            await script.WaitForFreshChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+
+            authenticatedClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    private async Task RunPumpedTaskParityControlProofAsync(
+        IOpenCodeSession session,
+        TaskParityProviderScript script,
+        HttpClient authenticatedClient,
+        string freshParentPrompt,
+        string resumeParentPrompt)
+    {
+        var lifecycleSession = Assert.IsAssignableFrom<IOpenCodeChildTaskLifecycleSession>(session);
+        var activitySession = Assert.IsAssignableFrom<IOpenCodeChildTaskActivitySession>(session);
+        using var scenarioCts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var uiReady = new TaskCompletionSource<PumpedTaskControlHost>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uiShutdown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uiLifetime = _headless.Dispatch(
+            async () =>
+            {
+                var control = new OpenCodeControl { Session = session };
+                var window = new Window { Width = 900, Height = 700, Content = control };
+                var host = new PumpedTaskControlHost(control);
+                window.Show();
+                uiReady.TrySetResult(host);
+                try
+                {
+                    await uiShutdown.Task;
+                }
+                finally
+                {
+                    await control.ResetAsync();
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+        var host = await uiReady.Task.WaitAsync(TimeSpan.FromSeconds(30), scenarioCts.Token);
+
+        try
+        {
+            await session.SubmitAsync(freshParentPrompt, scenarioCts.Token);
+            await script.WaitForFreshChildToolCallAsync(TimeSpan.FromSeconds(90));
             await WaitUntilAsync(
                 () => lifecycleSession.ChildTaskLifecycles.Any(static lifecycle => lifecycle.IsFreshForegroundInvocation),
                 TimeSpan.FromSeconds(30),
@@ -172,10 +263,34 @@ public sealed class OpenCodeRuntimeSmokeTests
             Assert.False(string.IsNullOrWhiteSpace(childSessionId));
             Assert.Equal("general", freshLifecycle.OriginAgent, ignoreCase: true);
             Assert.False(freshLifecycle.OriginBackground);
+            Assert.Equal(OpenCodeTaskInputClassification.Fresh, freshLifecycle.InputClassification);
 
-            await AppendNoReplyMessagesAsync(authenticatedClient, childSessionId, count: 101);
+            script.ReleaseFreshChildToolCall();
+            await script.WaitForFreshChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
+
+            await WaitUntilAsync(
+                () => activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var summary)
+                    && summary.Kind is OpenCodeTaskActivitySummaryKind.Tool or OpenCodeTaskActivitySummaryKind.ToolCallCount,
+                TimeSpan.FromSeconds(90),
+                () => DescribeSession(session));
+
+            var runningControlState = await ObservePumpedTaskControlStateAsync(
+                host,
+                freshKey,
+                static state => state.HasSummary
+                    && state.VisualItemHasSummary
+                    && state.VisualSummaryVisible
+                    && state.HasPositiveVisualBounds,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+            var runningRuntimeSummary = activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var runningSummary)
+                ? runningSummary
+                : null;
+
+            await AppendNoReplyMessagesAsync(authenticatedClient, childSessionId, count: 101, scenarioCts.Token);
             using (var firstPage = await authenticatedClient.GetAsync(
-                $"/session/{Uri.EscapeDataString(childSessionId)}/message?limit=100"))
+                $"/session/{Uri.EscapeDataString(childSessionId)}/message?limit=100",
+                scenarioCts.Token))
             {
                 Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
                 Assert.True(firstPage.Headers.TryGetValues("X-Next-Cursor", out var cursors));
@@ -190,16 +305,36 @@ public sealed class OpenCodeRuntimeSmokeTests
             await WaitUntilAsync(
                 () => activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var summary)
                     && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary,
-                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(90),
                 () => DescribeSession(session));
 
             var freshSummary = activitySession.ChildTaskActivitySummaries[freshKey];
             Assert.Equal(1, freshSummary.ToolCallCount);
             Assert.NotNull(freshSummary.Duration);
             Assert.True(freshSummary.Duration >= TimeSpan.Zero);
+            _ = await ObservePumpedTaskControlStateAsync(
+                host,
+                freshKey,
+                static state => state.ProjectedItemSummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+            var expandedFinalTaskRow = await Dispatcher.UIThread.InvokeAsync(
+                () => host.ExpandOwningWorkingRow(freshKey),
+                DispatcherPriority.Background,
+                scenarioCts.Token);
+            Assert.True(expandedFinalTaskRow, "The completed Task projection was not reachable from its Working disclosure.");
+            var finalControlState = await ObservePumpedTaskControlStateAsync(
+                host,
+                freshKey,
+                static state => state.SummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary
+                    && state.VisualItemSummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary
+                    && state.VisualSummaryVisible
+                    && state.HasPositiveVisualBounds,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
 
             script.SetResumeTaskId(childSessionId);
-            await session.SubmitAsync(resumeParentPrompt);
+            await session.SubmitAsync(resumeParentPrompt, scenarioCts.Token);
             await WaitUntilAsync(
                 () => lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
                     !Equals(
@@ -233,33 +368,262 @@ public sealed class OpenCodeRuntimeSmokeTests
             Assert.Equal(OpenCodeTaskInputClassification.Supplied, resumedLifecycle.InputClassification);
             Assert.False(activitySession.ChildTaskActivitySummaries.ContainsKey(resumedKey));
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
+            var resumedControlState = await ObservePumpedTaskControlStateAsync(
+                host,
+                resumedKey,
+                static state => state.HasTask,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+            var receiptControlState = await ObservePumpedTaskControlStateAsync(
+                host,
+                freshKey,
+                static state => state.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+                    && state.SummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary
+                    && state.ProjectedItemSummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+
+            Assert.True(
+                runningRuntimeSummary is { Kind: OpenCodeTaskActivitySummaryKind.Tool or OpenCodeTaskActivitySummaryKind.ToolCallCount },
+                $"Runtime did not publish a running Task summary. RunningControl={runningControlState}; FinalControl={finalControlState}; ResumedControl={resumedControlState}; {DescribeSession(session)}");
+            Assert.True(
+                runningControlState.HasSummary
+                && runningControlState.CanNavigate
+                && runningControlState.VisualSummaryVisible
+                && runningControlState.VisibleSummary.StartsWith("↳ ", StringComparison.Ordinal),
+                $"Control did not render the running Task secondary line. {runningControlState}");
+            Assert.Equal(1, runningControlState.StartedCount);
+            Assert.True(runningControlState.EventsOnUiThread);
+            Assert.True(
+                finalControlState.HasSummary
+                && finalControlState.VisualSummaryVisible
+                && finalControlState.VisibleSummary.Contains("1 toolcall", StringComparison.Ordinal)
+                && finalControlState.VisibleSummary.Contains('·', StringComparison.Ordinal),
+                $"Control did not render the completed Task secondary line. {finalControlState}");
+            Assert.Equal(1, finalControlState.FinishedCount);
+            Assert.True(finalControlState.EventsOnUiThread);
+            Assert.False(receiptControlState.CanNavigate);
+            Assert.Equal(string.Empty, receiptControlState.ChildSessionId);
+            Assert.Equal(finalControlState.ProjectedSummary, receiptControlState.ProjectedSummary);
+            Assert.False(
+                resumedControlState.HasSummary
+                || resumedControlState.ProjectedItemHasSummary
+                || resumedControlState.VisualSummaryVisible,
+                $"Resumed Task inherited a secondary line. {resumedControlState}");
+            Assert.Equal(0, resumedControlState.StartedCount);
+            Assert.Equal(0, resumedControlState.FinishedCount);
         }
         finally
         {
-            script?.ReleaseFreshChildToolFollowUp();
-            if (session is not null)
-            {
-                await session.DisposeAsync();
-            }
-
-            authenticatedClient?.Dispose();
-            if (lease is not null)
-            {
-                await lease.DisposeAsync();
-            }
-
-            Environment.SetEnvironmentVariable("PATH", originalPath);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
-            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
-            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
-            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
-            TryDeleteDirectory(poisonedPathDirectory);
-            TryDeleteDirectory(environmentRoot);
-            TryDeleteDirectory(workspace);
+            script.ReleaseFreshChildToolCall();
+            script.ReleaseFreshChildToolFollowUp();
+            uiShutdown.TrySetResult();
+            await uiLifetime.WaitAsync(TimeSpan.FromSeconds(30));
         }
+    }
+
+    private static async Task<PumpedTaskControlState> ObservePumpedTaskControlStateAsync(
+        PumpedTaskControlHost host,
+        OpenCodeSessionBoundTaskKey key,
+        Func<PumpedTaskControlState, bool> predicate,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        PumpedTaskControlState state;
+        do
+        {
+            state = await Dispatcher.UIThread.InvokeAsync(
+                () => host.ReadState(key),
+                DispatcherPriority.Background,
+                cancellationToken);
+            if (predicate(state))
+            {
+                return state;
+            }
+
+            await Task.Delay(50, cancellationToken);
+        }
+        while (DateTime.UtcNow < deadline);
+
+        return state;
+    }
+
+    private sealed record PumpedTaskControlState(
+        bool HasTask,
+        OpenCodeTaskInputClassification? InputClassification,
+        OpenCodeToolStatus? Status,
+        OpenCodeTaskBindingAuthority? Authority,
+        string ChildSessionId,
+        bool CanNavigate,
+        bool HasSummary,
+        OpenCodeTaskActivitySummaryKind? SummaryKind,
+        string ProjectedHeader,
+        string ProjectedReplacementKind,
+        bool ProjectedItemHasSummary,
+        OpenCodeTaskActivitySummaryKind? ProjectedItemSummaryKind,
+        string ProjectedSummary,
+        string VisualHeader,
+        string VisualReplacementKind,
+        bool VisualItemHasSummary,
+        OpenCodeTaskActivitySummaryKind? VisualItemSummaryKind,
+        string VisibleSummary,
+        bool VisualSummaryVisible,
+        bool HasPositiveVisualBounds,
+        int StartedCount,
+        int FinishedCount,
+        bool EventsOnUiThread);
+
+    private sealed class PumpedTaskControlHost
+    {
+        private readonly Dictionary<OpenCodeSessionBoundTaskKey, int> _startedCounts = [];
+        private readonly Dictionary<OpenCodeSessionBoundTaskKey, int> _finishedCounts = [];
+        private bool _eventsOnUiThread = true;
+
+        public PumpedTaskControlHost(OpenCodeControl control)
+        {
+            Control = control;
+            control.TaskStarted += (_, args) =>
+            {
+                _eventsOnUiThread &= Dispatcher.UIThread.CheckAccess();
+                _startedCounts[args.Task.TaskKey] = GetCount(_startedCounts, args.Task.TaskKey) + 1;
+            };
+            control.TaskFinished += (_, args) =>
+            {
+                _eventsOnUiThread &= Dispatcher.UIThread.CheckAccess();
+                _finishedCounts[args.Task.TaskKey] = GetCount(_finishedCounts, args.Task.TaskKey) + 1;
+            };
+        }
+
+        public OpenCodeControl Control { get; }
+
+        public PumpedTaskControlState ReadState(OpenCodeSessionBoundTaskKey key)
+        {
+            var task = Control.SessionBoundTasks.SingleOrDefault(candidate => candidate.TaskKey == key);
+            var projectedTool = FindProjectedTaskTool(Control.DataContext, key);
+            var projectedActivity = projectedTool?.GetType().GetProperty("ActivitySummary")?.GetValue(projectedTool) as OpenCodeTaskActivitySummary;
+            var secondary = Control.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => Grid.GetRow(block) == 1 && VisualBelongsToTask(block, key))
+                .SingleOrDefault();
+            var visualTool = secondary?.DataContext?.GetType().GetProperty("Tool")?.GetValue(secondary.DataContext);
+            var visualActivity = visualTool?.GetType().GetProperty("ActivitySummary")?.GetValue(visualTool) as OpenCodeTaskActivitySummary;
+            return new PumpedTaskControlState(
+                task is not null,
+                task?.InputClassification,
+                task?.Status,
+                task?.Authority,
+                task?.ChildSession.SessionId ?? string.Empty,
+                task?.CanNavigate == true,
+                task?.ActivitySummary is not null,
+                task?.ActivitySummary?.Kind,
+                projectedTool?.GetType().GetProperty("Header")?.GetValue(projectedTool)?.ToString() ?? string.Empty,
+                projectedTool?.GetType().GetProperty("ReplacementKind")?.GetValue(projectedTool)?.ToString() ?? string.Empty,
+                projectedTool?.GetType().GetProperty("HasActivitySummary")?.GetValue(projectedTool) as bool? == true,
+                projectedActivity?.Kind,
+                projectedTool?.GetType().GetProperty("ActivitySummaryText")?.GetValue(projectedTool)?.ToString() ?? string.Empty,
+                visualTool?.GetType().GetProperty("Header")?.GetValue(visualTool)?.ToString() ?? string.Empty,
+                visualTool?.GetType().GetProperty("ReplacementKind")?.GetValue(visualTool)?.ToString() ?? string.Empty,
+                visualTool?.GetType().GetProperty("HasActivitySummary")?.GetValue(visualTool) as bool? == true,
+                visualActivity?.Kind,
+                secondary?.Text ?? string.Empty,
+                secondary is not null && IsEffectivelyVisible(secondary),
+                secondary is not null && secondary.Bounds.Width > 0 && secondary.Bounds.Height > 0,
+                GetCount(_startedCounts, key),
+                GetCount(_finishedCounts, key),
+                _eventsOnUiThread && Dispatcher.UIThread.CheckAccess());
+        }
+
+        public bool ExpandOwningWorkingRow(OpenCodeSessionBoundTaskKey key)
+        {
+            foreach (var button in Control.GetVisualDescendants().OfType<Button>()
+                         .Where(static button => button.Name == "WorkingDetailToggleButton"))
+            {
+                var working = button.CommandParameter;
+                var messages = working?.GetType().GetProperty("Messages")?.GetValue(working) as System.Collections.IEnumerable;
+                if (FindTaskToolInMessages(messages, key) is null)
+                {
+                    continue;
+                }
+
+                if (working?.GetType().GetProperty("IsExpanded")?.GetValue(working) as bool? != true)
+                {
+                    button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                }
+
+                return true;
+            }
+
+            return FindProjectedTaskTool(Control.DataContext, key) is not null;
+        }
+
+        private static object? FindProjectedTaskTool(object? viewModel, OpenCodeSessionBoundTaskKey key)
+        {
+            var messages = viewModel?.GetType().GetProperty("Messages")?.GetValue(viewModel) as System.Collections.IEnumerable;
+            return FindTaskToolInMessages(messages, key);
+        }
+
+        private static object? FindTaskToolInMessages(
+            System.Collections.IEnumerable? messages,
+            OpenCodeSessionBoundTaskKey key)
+        {
+            if (messages is null)
+            {
+                return null;
+            }
+
+            foreach (var message in messages)
+            {
+                var blocks = message?.GetType().GetProperty("Blocks")?.GetValue(message) as System.Collections.IEnumerable;
+                if (blocks is null)
+                {
+                    continue;
+                }
+
+                foreach (var block in blocks)
+                {
+                    var tool = block?.GetType().GetProperty("Tool")?.GetValue(block);
+                    if (tool is not null
+                        && string.Equals(tool.GetType().GetProperty("MessageId")?.GetValue(tool)?.ToString(), key.SourceMessageId, StringComparison.Ordinal)
+                        && string.Equals(tool.GetType().GetProperty("CallId")?.GetValue(tool)?.ToString(), key.ToolCallId, StringComparison.Ordinal))
+                    {
+                        return tool;
+                    }
+
+                    var working = block?.GetType().GetProperty("Working")?.GetValue(block);
+                    var nestedMessages = working?.GetType().GetProperty("Messages")?.GetValue(working) as System.Collections.IEnumerable;
+                    var nestedTool = FindTaskToolInMessages(nestedMessages, key);
+                    if (nestedTool is not null)
+                    {
+                        return nestedTool;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static bool VisualBelongsToTask(Control control, OpenCodeSessionBoundTaskKey key)
+        {
+            var block = control.DataContext;
+            var tool = block?.GetType().GetProperty("Tool")?.GetValue(block);
+            return tool is not null
+                && string.Equals(tool.GetType().GetProperty("MessageId")?.GetValue(tool)?.ToString(), key.SourceMessageId, StringComparison.Ordinal)
+                && string.Equals(tool.GetType().GetProperty("CallId")?.GetValue(tool)?.ToString(), key.ToolCallId, StringComparison.Ordinal);
+        }
+
+        private static int GetCount(
+            IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, int> counts,
+            OpenCodeSessionBoundTaskKey key)
+        {
+            return counts.TryGetValue(key, out var count) ? count : 0;
+        }
+    }
+
+    private static bool IsEffectivelyVisible(Control control)
+    {
+        return control.IsVisible
+            && control.GetVisualAncestors().OfType<Control>().All(static ancestor => ancestor.IsVisible);
     }
 
     [Fact]
@@ -1911,7 +2275,11 @@ public sealed class OpenCodeRuntimeSmokeTests
         return client;
     }
 
-    private static async Task AppendNoReplyMessagesAsync(HttpClient client, string sessionId, int count)
+    private static async Task AppendNoReplyMessagesAsync(
+        HttpClient client,
+        string sessionId,
+        int count,
+        CancellationToken cancellationToken)
     {
         var path = $"/session/{Uri.EscapeDataString(sessionId)}/message";
         for (var index = 0; index < count; index++)
@@ -1924,7 +2292,7 @@ public sealed class OpenCodeRuntimeSmokeTests
                 parts = new[] { new { type = "text", text = $"artifact paginator seed {index}" } },
             });
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var response = await client.PostAsync(path, content).ConfigureAwait(false);
+            using var response = await client.PostAsync(path, content, cancellationToken).ConfigureAwait(false);
             Assert.True(
                 response.IsSuccessStatusCode,
                 $"Selected sidecar rejected no-reply paginator seed {index}; status was {(int)response.StatusCode} {response.StatusCode}.");
@@ -2555,6 +2923,8 @@ public sealed class OpenCodeRuntimeSmokeTests
         string resumeChildPrompt)
     {
         private readonly object _sync = new();
+        private readonly TaskCompletionSource _freshChildToolCallEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFreshChildToolCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _freshChildToolFollowUpEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _releaseFreshChildToolFollowUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _freshParentRequests;
@@ -2562,6 +2932,16 @@ public sealed class OpenCodeRuntimeSmokeTests
         private int _resumeParentRequests;
         private int _resumeChildRequests;
         private string? _resumeTaskId;
+
+        public async Task WaitForFreshChildToolCallAsync(TimeSpan timeout)
+        {
+            await _freshChildToolCallEntered.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+
+        public void ReleaseFreshChildToolCall()
+        {
+            _releaseFreshChildToolCall.TrySetResult();
+        }
 
         public async Task WaitForFreshChildToolFollowUpAsync(TimeSpan timeout)
         {
@@ -2637,10 +3017,12 @@ public sealed class OpenCodeRuntimeSmokeTests
                     _freshChildRequests++;
                     if (_freshChildRequests == 1)
                     {
+                        _freshChildToolCallEntered.TrySetResult();
                         return ToolCall(
                             "call_oca_glob_fresh",
                             "glob",
-                            new Dictionary<string, object?> { ["pattern"] = "*.cs" });
+                            new Dictionary<string, object?> { ["pattern"] = "*.cs" },
+                            _releaseFreshChildToolCall.Task);
                     }
 
                     if (_freshChildRequests == 2)
@@ -2659,9 +3041,10 @@ public sealed class OpenCodeRuntimeSmokeTests
         private static TaskParityProviderResponse ToolCall(
             string callId,
             string toolName,
-            IReadOnlyDictionary<string, object?> arguments)
+            IReadOnlyDictionary<string, object?> arguments,
+            Task? waitForRelease = null)
         {
-            return new TaskParityProviderResponse(callId, toolName, arguments, WaitForRelease: null);
+            return new TaskParityProviderResponse(callId, toolName, arguments, waitForRelease);
         }
 
         private static TaskParityProviderResponse Text(Task? waitForRelease = null)
