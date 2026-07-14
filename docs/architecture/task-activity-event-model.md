@@ -1,11 +1,11 @@
-# Task Activity Event Model And Verified Regression
+# Task Activity State-Plus-Stream Model And Verified Repair
 
 ## Status
 
-- The Task secondary-line product repair remains paused; this diagnostic scope did not change its behavior.
-- The prompt-required observational Live Smoke now reproduces the regression with the exact selected sidecar, `build`, `openai/gpt-5.6-luna`/`low`, and a real rendered headless `OpenCodeControl`.
-- Repeated read-only child Tasks were exactly bound and visibly running for multiple captured frames, but every frame retained zero child activity summaries and no secondary line.
-- The failure mechanism is now verified below. The earlier deterministic edge-event tests modeled a payload that did not represent the complete real binding/input/event lifecycle.
+- The Task secondary-line regression is repaired through one bounded state-plus-stream lifecycle; no aggregate-event, polling, or conditional fallback path was added.
+- A single absent or blank-string optional `task_id` now matches upstream fresh-Task semantics. Nonblank strings remain supplied/resumed, and duplicate or non-string values remain fail-closed.
+- Each exact fresh foreground Task waits for stable `Running` state, initializes current child activity from bounded `session.messages(childSessionId)` state, merges canonical live `message.part.updated` observations received during initialization, and continues from the live stream. Reconnection repeats the same initialization.
+- One post-repair real-provider Live Smoke with the exact selected sidecar, `build`, and `openai/gpt-5.6-luna`/`low` showed the existing running secondary line and final count/duration line in the rendered headless `OpenCodeControl`.
 
 ## Proven Change Chronology
 
@@ -52,45 +52,46 @@ Seven authorized Live Smoke parent submissions were used; the final representati
 
 1. the parent Task acquired one exact live child origin with an origin agent present and `OriginBackground=false`;
 2. the fresh Task invocation carried a single blank-string optional `task_id`;
-3. upstream Task execution treats a blank/falsy `task_id` as a new session, but `ClassifyTaskInputSource` classifies any present blank string as `Malformed`;
+3. upstream Task execution treats a blank/falsy `task_id` as a new session, but the pre-repair `ClassifyTaskInputSource` classified any present blank string as `Malformed`;
 4. `FreshForegroundInvocation` therefore remained false even though identity, agent, and foreground provenance were exact;
 5. runtime publication requires `InputClassification=Fresh`, so every known-child event remained a same-directory candidate and was rejected as definitively disqualified;
 6. the bounded collector hit no retention cap and its sampled parent-runtime diagnostics contained no child `tool` part edge—only child text, reasoning, step, status, and message information events; this does not claim the upstream sidecar never emitted an edge before observation;
 7. the authoritative bounded child-message query contained a completed `glob` tool part with title and stable part/message/call/session identifiers;
 8. the rendered parent Task stayed visibly running while runtime activity summaries remained empty, reproducing the missing secondary line.
 
-The immediate gating bug is the blank optional `task_id` contract mismatch. Independently, the authoritative child state proves that this real tool observation cannot be reconstructed from the parent runtime's received edge set alone.
+The immediate gating bug was the blank optional `task_id` contract mismatch. Independently, the authoritative child state proved that this real tool observation could not be reconstructed from the parent runtime's received edge set alone.
 
-## Recommended Canonical Mechanism
+## Implemented Canonical Mechanism
 
-Do not add a primary/fallback branch. Implement one defined state-plus-stream subscription lifecycle:
+The repair uses one defined state-plus-stream subscription lifecycle:
 
 1. Match upstream Task semantics exactly: a single absent or blank-string `task_id` is a fresh Task; a nonblank string is a supplied/resumed Task; duplicate or non-string values remain malformed/fail-closed.
 2. Continue using exact live parent/message/tool/child identity plus agent and foreground provenance as publication authority.
-3. When one exact fresh foreground child binding is established, always initialize its bounded current activity from the authoritative `session.messages(childSessionId)` route. This is mandatory subscription initialization, not a conditional fallback.
+3. When one exact fresh foreground child binding reaches stable `Running` state, always initialize its bounded current activity from the authoritative `session.messages(childSessionId)` route. Pending observations remain unpublished; if that row later resolves supplied/resumed, they are discarded without initialization or Task events.
 4. Buffer same-child `message.part.updated` observations while initialization is in flight, then merge/deduplicate by stable message/part/call identity and continue with those live edges for low-latency updates.
 5. Repeat the same initialization only when a new binding generation or event-stream reconnection starts. Do not poll, parse `message.updated` part arrays, or switch mechanisms after an edge appears absent.
 6. Keep bounded part/message counts and identifiers, normalize presentation strings, publish summary-only data, and never expose child transcript/tool input/output through the control contract.
 
-This is the selected sidecar's identifiable contract: authoritative state establishes the starting point and the live part stream advances it. It avoids both an unprovable edge-only assumption and an accidental legacy fallback.
+This is the selected sidecar's identifiable contract: authoritative state establishes the starting point and the live part stream advances it. Initialization failure remains fail-closed until a new binding generation or reconnection; live edges are not used as a fallback.
 
-## Evidence Gate Before Product Repair
+## Repair Validation
 
-The diagnostic prerequisites are now satisfied:
+The implemented repair is covered by:
 
 1. the repo-selected real sidecar runs with the normal authorized WSL development profile;
 2. the requested real model/variant and `build` primary agent are verified without fallback;
-3. redacted cumulative event provenance and authoritative child-state shapes identify the failure without serializing raw payloads/input/output;
-4. a real headless `OpenCodeControl` reproduces the running Task with positive bounds and the missing secondary line;
-5. the same run captures exact binding, completed child state, and the real Glob tool part;
-6. the recommended repair has a defined state-plus-stream contract rather than aggregate fallback behavior;
-7. no Windows run should be requested until a later implemented repair makes this real headless child-Task scenario show the secondary line.
+3. pre-repair redacted cumulative event provenance and authoritative child-state shapes identify the failure without serializing raw payloads/input/output;
+4. pre-repair rendered evidence reproduces the running exact Task with positive bounds and the missing secondary line;
+5. that regression evidence captures exact binding, completed child state, and the real Glob tool part;
+6. deterministic state initialization, in-flight edge merge, reconnection, pending-to-supplied exclusion, initialization-failure, stale undo, disposal-drain, and blank-input classification tests;
+7. the full fast suite and selected-sidecar `Risk=RuntimeSidecar` suite;
+8. one post-repair real-provider run where initialization completed, an exact-bound live Glob part was applied, the running control rendered `↳ Glob: …`, and completion rendered `↳ 1 toolcall · 3.9s`.
 
 The Live Smoke tool is manual, opt-in evidence. It must not become CI, a model-response scorecard, a gold-answer fixture, or an LLM-as-judge test suite.
 
-## Current Non-Claims
+## Current Boundaries
 
-- The diagnostic branch does not fix the Task secondary line.
-- It does not claim that a specific model response or tool choice is deterministic; model behavior remained observational.
-- It does prove that the representative exact child was rejected because blank `task_id` was classified malformed and that its authoritative stored Glob part was absent from the sampled parent-runtime child tool-edge set.
-- It does not authorize restoring noncanonical `message.updated.parts[]`, adding polling, or retaining a hidden fallback.
+- The real-provider result verifies this bug's functional behavior; it does not claim that arbitrary model responses or tool choices are deterministic.
+- The repair does not restore noncanonical `message.updated.parts[]`, add polling, or retain a hidden fallback.
+- Child transcript, tool input/output, raw identifiers, routes, headers, and initialization failures remain private and absent from the control contract.
+- The pre-repair runs remain valid regression evidence; the single post-repair run is the acceptance proof for the implemented candidate.

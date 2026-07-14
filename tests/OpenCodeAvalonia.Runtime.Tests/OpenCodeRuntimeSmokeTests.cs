@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -176,9 +177,14 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             await RunPumpedTaskParityControlProofAsync(
                 session,
                 script ?? throw new InvalidOperationException("Task parity provider script was not configured."),
-                authenticatedClient ?? throw new InvalidOperationException("Authenticated sidecar client was not created."),
                 freshParentPrompt,
                 resumeParentPrompt);
+            await session.DisposeAsync();
+            session = null;
+            await AssertMessagePaginationWithoutActiveTaskAsync(
+                authenticatedClient ?? throw new InvalidOperationException("Authenticated sidecar client was not created."),
+                scenarioName: testName,
+                CancellationToken.None);
         }
         finally
         {
@@ -212,7 +218,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     private async Task RunPumpedTaskParityControlProofAsync(
         IOpenCodeSession session,
         TaskParityProviderScript script,
-        HttpClient authenticatedClient,
         string freshParentPrompt,
         string resumeParentPrompt)
     {
@@ -282,16 +287,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             var runningRuntimeSummary = activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var runningSummary)
                 ? runningSummary
                 : null;
-
-            await AppendNoReplyMessagesAsync(authenticatedClient, childSessionId, count: 101, scenarioCts.Token);
-            using (var firstPage = await authenticatedClient.GetAsync(
-                $"/session/{Uri.EscapeDataString(childSessionId)}/message?limit=100",
-                scenarioCts.Token))
-            {
-                Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
-                Assert.True(firstPage.Headers.TryGetValues("X-Next-Cursor", out var cursors));
-                Assert.Single(cursors);
-            }
 
             script.ReleaseFreshChildToolFollowUp();
             await WaitUntilAsync(
@@ -2291,6 +2286,29 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 response.IsSuccessStatusCode,
                 $"Selected sidecar rejected no-reply paginator seed {index}; status was {(int)response.StatusCode} {response.StatusCode}.");
         }
+    }
+
+    private static async Task AssertMessagePaginationWithoutActiveTaskAsync(
+        HttpClient client,
+        string scenarioName,
+        CancellationToken cancellationToken)
+    {
+        using var createResponse = await client.PostAsJsonAsync(
+            "/session",
+            new { title = $"{scenarioName} pagination" },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, createResponse.StatusCode);
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(cancellationToken));
+        var sessionId = created.RootElement.GetProperty("id").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(sessionId));
+
+        await AppendNoReplyMessagesAsync(client, sessionId!, count: 101, cancellationToken);
+        using var firstPage = await client.GetAsync(
+            $"/session/{Uri.EscapeDataString(sessionId!)}/message?limit=100",
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+        Assert.True(firstPage.Headers.TryGetValues("X-Next-Cursor", out var cursors));
+        Assert.Single(cursors);
     }
 
     private static async Task AssertRejectedWithoutAuthenticationAsync(

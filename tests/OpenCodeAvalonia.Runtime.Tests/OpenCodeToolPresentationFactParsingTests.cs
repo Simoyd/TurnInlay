@@ -57,6 +57,8 @@ public sealed class OpenCodeToolPresentationFactParsingTests
 
     [Theory]
     [InlineData("{}", OpenCodeTaskInputClassification.Fresh)]
+    [InlineData("{\"task_id\":\"\"}", OpenCodeTaskInputClassification.Fresh)]
+    [InlineData("{\"task_id\":\"  \"}", OpenCodeTaskInputClassification.Fresh)]
     [InlineData("{\"task_id\":\"child\"}", OpenCodeTaskInputClassification.Supplied)]
     [InlineData("{\"task_id\":null}", OpenCodeTaskInputClassification.Malformed)]
     [InlineData("{\"task_id\":\"one\",\"TASK_ID\":\"two\"}", OpenCodeTaskInputClassification.Ambiguous)]

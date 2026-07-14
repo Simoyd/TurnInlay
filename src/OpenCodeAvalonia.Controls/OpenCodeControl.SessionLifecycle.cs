@@ -1090,7 +1090,7 @@ public partial class OpenCodeControl
         foreach (var task in normalized)
         {
             var key = task.TaskKey;
-            if (task.CanPublishTaskEvents && task.IsActive && _startedSessionBoundTaskKeys.Add(key))
+            if (task.CanPublishTaskEvents && task.Status == OpenCodeToolStatus.Running && _startedSessionBoundTaskKeys.Add(key))
             {
                 RaiseOnUiThread(TaskStarted, new OpenCodeTaskStartedEventArgs(task));
             }

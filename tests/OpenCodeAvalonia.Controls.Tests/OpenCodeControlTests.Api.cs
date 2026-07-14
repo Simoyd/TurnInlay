@@ -681,6 +681,14 @@ public sealed partial class OpenCodeControlTests
             Assert.Empty(started);
             Assert.Empty(control.SessionBoundTasks);
 
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Pending, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
+            session.ChildTaskLifecycles = [runningLifecycle with { Status = OpenCodeToolStatus.Pending }];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+            Assert.Empty(started);
+            Assert.Equal(OpenCodeToolStatus.Pending, Assert.Single(control.SessionBoundTasks).Status);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
             session.ChildTaskLifecycles = [runningLifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(50);
@@ -704,6 +712,47 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("done", finishedTask.Output);
             Assert.Null(finishedTask.ErrorText);
             Assert.Single(control.SessionBoundTasks);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PendingFreshTaskThatBecomesRunningSuppliedPublishesNoTaskEvents()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent", null, "msg-task", "tool-1");
+            var pending = CreateExactTaskLifecycle(child, "parent-1", "msg-task", "tool-1", OpenCodeToolStatus.Pending, DateTimeOffset.UtcNow);
+            var session = FakeSession.CreateReady("parent-1");
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Pending, "Work", "input", null, null)];
+            session.ChildTaskLifecycles = [pending];
+            var control = new OpenCodeControl();
+            var started = new List<OpenCodeSessionBoundTask>();
+            var finished = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            control.TaskFinished += (_, args) => finished.Add(args.Task);
+            control.Session = session;
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Empty(started);
+            Assert.Equal(OpenCodeToolStatus.Pending, Assert.Single(control.SessionBoundTasks).Status);
+
+            session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Work", "input", null, null)];
+            session.ChildTaskLifecycles =
+            [
+                pending with
+                {
+                    Status = OpenCodeToolStatus.Running,
+                    InputClassification = OpenCodeTaskInputClassification.Supplied,
+                },
+            ];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            Assert.Empty(started);
+            Assert.Empty(finished);
+            Assert.Equal(OpenCodeTaskInputClassification.Supplied, Assert.Single(control.SessionBoundTasks).InputClassification);
             return true;
         }, CancellationToken.None);
     }

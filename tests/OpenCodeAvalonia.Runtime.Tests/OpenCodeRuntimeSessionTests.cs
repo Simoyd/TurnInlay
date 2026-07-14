@@ -697,7 +697,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sessionID = "child-live",
             part = new
             {
-                id = "part-bash-child-completed",
+                id = "part-bash-child-multiline",
                 messageID = "child-msg-2",
                 type = "tool",
                 callID = "call-bash-child",

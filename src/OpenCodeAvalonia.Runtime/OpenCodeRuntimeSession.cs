@@ -1236,6 +1236,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         eventLoopCts?.Dispose();
         catalogGlobalEventCts?.Dispose();
+        ITimer? pendingChildTaskActivityTimer;
+        await _stateLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
+            ClearChildTaskActivitySummaries();
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
+        await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
         await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
 
         _httpClient?.Dispose();
@@ -1301,6 +1315,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 _refreshLock.Release();
                 await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
+                await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
             }
         }
         finally
@@ -2462,6 +2477,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         finally
         {
             await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
+            await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
@@ -3346,7 +3362,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _disposed = true;
         _disposeCts.Cancel();
         await DrainScheduledStreamingDeltaFlushAsync().ConfigureAwait(false);
-        await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
         ITimer? pendingChildTaskActivityTimer;
         await _stateLock.WaitAsync().ConfigureAwait(false);
         try
@@ -3360,6 +3375,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
+        await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
+        await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
 
         if (_globalEventSubscription is not null)
         {
@@ -4086,6 +4103,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (type == "server.connected")
         {
+            var childActivityChanged = await RestartChildTaskActivitySubscriptionsAsync(cancellationToken).ConfigureAwait(false);
+            if (childActivityChanged)
+            {
+                NotifyChanged(OpenCodeSessionChangeKind.ToolActivity);
+            }
+
             if (HasActiveSession)
             {
                 QueueRefresh(
@@ -4760,8 +4783,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return cleared;
             }
 
+            if (safeMatches[0].Status != OpenCodeToolStatus.Running)
+            {
+                RetainPendingChildTaskActivity(childSessionKey, observation, childStatus is not null, summary);
+                RecordDecision("buffered:awaiting-running-binding");
+                return false;
+            }
+
             RemovePendingChildTaskActivity(childSessionKey);
-            var taskKey = safeMatches[0].TaskKey;
+            var task = safeMatches[0];
+            var taskKey = task.TaskKey;
+            var subscription = EnsureChildTaskActivitySubscription(task, out var subscriptionChanged);
+            if (!subscription.Initialized)
+            {
+                BufferChildTaskActivityObservation(
+                    subscription,
+                    observation,
+                    childStatus is not null,
+                    summary);
+                RecordDecision(subscription.Failed
+                    ? "rejected:state-init-failed"
+                    : "buffered:state-init-in-flight");
+                return subscriptionChanged && RebuildChildTaskActivitySummaries();
+            }
+
             if (hasActivityFact && observation is not null)
             {
                 var changed = SetRetainedChildTaskActivitySummary(
@@ -4874,7 +4919,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         TryReadTitledChildTaskActivitySummaryFromToolPart(part, out var titledSummary);
         observed = new ObservedChildToolPart(
-            new ObservedChildToolIdentity(expectedMessageId, callId.Trim()),
+            new ObservedChildToolIdentity(expectedMessageId, partId.Trim(), callId.Trim()),
             callId.Trim(),
             new ChildTaskActivityOrder(messageCreatedAt, expectedMessageId, Math.Max(0, partOrdinal), partId.Trim()),
             titledSummary);
@@ -5116,6 +5161,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return observation.Tools.All(static tool =>
             IsBoundedChildTaskActivityIdentity(tool.Identity.MessageId)
+            && IsBoundedChildTaskActivityIdentity(tool.Identity.PartId)
             && IsBoundedChildTaskActivityIdentity(tool.Identity.ToolCallId)
             && IsBoundedChildTaskActivityIdentity(tool.CallId)
             && IsBoundedChildTaskActivityIdentity(tool.Order.MessageId)
@@ -5330,6 +5376,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private ITimer? InvalidatePendingChildTaskActivity()
     {
         Interlocked.Increment(ref _childTaskActivityGeneration);
+        CancelAllChildTaskActivitySubscriptions();
         _pendingChildTaskActivity.Clear();
         return DetachPendingChildTaskActivityTimer();
     }
@@ -5425,19 +5472,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private OpenCodeSessionChangeKind PruneChildTaskActivitySummariesToSafeActiveTasks()
     {
-        if (_retainedChildTaskActivitySummaries.Count == 0
-            && _retryChildTaskActivitySummaries.Count == 0
-            && _observedChildTaskActivity.Count == 0
-            && _pendingChildTaskActivity.Count == 0
-            && ChildTaskActivitySummaries.Count == 0)
-        {
-            return OpenCodeSessionChangeKind.None;
-        }
-
-        var safeActiveTasks = GetSafeActiveChildTasksInOrder()
-            .Where(static task => task.CanPublishTaskEvents)
-            .ToArray();
-        var changed = PromotePendingChildTaskActivity(safeActiveTasks);
+        var safeActiveTasks = GetPublishableChildTasks();
+        var changed = ReconcileChildTaskActivitySubscriptions(safeActiveTasks);
         DropDisqualifiedPendingChildTaskActivity();
         var safeActiveTaskKeys = safeActiveTasks
             .Select(static task => task.TaskKey)
@@ -5448,49 +5484,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return changed && RebuildChildTaskActivitySummaries()
             ? OpenCodeSessionChangeKind.ToolActivity
             : OpenCodeSessionChangeKind.None;
-    }
-
-    private bool PromotePendingChildTaskActivity(IReadOnlyList<OpenCodeSessionBoundTask> safeActiveTasks)
-    {
-        var changed = false;
-        var now = _timeProvider.GetTimestamp();
-        foreach (var pair in _pendingChildTaskActivity.ToArray())
-        {
-            if (_timeProvider.GetElapsedTime(pair.Value.ObservedAtTimestamp, now) >= PendingChildTaskActivityLifetime)
-            {
-                _pendingChildTaskActivity.Remove(pair.Key);
-                continue;
-            }
-
-            var matches = safeActiveTasks
-                .Where(task => string.Equals(task.ChildSession.SessionId, pair.Key, StringComparison.Ordinal))
-                .ToArray();
-            if (matches.Length != 1)
-            {
-                continue;
-            }
-
-            var taskKey = matches[0].TaskKey;
-            _pendingChildTaskActivity.Remove(pair.Key);
-            if (pair.Value.ObservedActivity.Tools.Count > 0)
-            {
-                _observedChildTaskActivity[taskKey] = pair.Value.ObservedActivity;
-                if (SelectChildTaskActivitySummary(pair.Value.ObservedActivity) is { } summary)
-                {
-                    _retainedChildTaskActivitySummaries[taskKey] = summary;
-                    changed = true;
-                }
-            }
-
-            if (pair.Value.RetrySummary is { } retrySummary)
-            {
-                _retryChildTaskActivitySummaries[taskKey] = retrySummary;
-                changed = true;
-            }
-        }
-
-        SchedulePendingChildTaskActivityExpiry();
-        return changed;
     }
 
     private void DropDisqualifiedPendingChildTaskActivity()
@@ -12989,6 +12982,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ClearChildTaskActivitySummaries()
     {
+        CancelAllChildTaskActivitySubscriptions();
         _retainedChildTaskActivitySummaries.Clear();
         _retryChildTaskActivitySummaries.Clear();
         _observedChildTaskActivity.Clear();
@@ -13020,7 +13014,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private sealed record ChildTaskActivityObservation(IReadOnlyList<ObservedChildToolPart> Tools);
 
-    private readonly record struct ObservedChildToolIdentity(string MessageId, string ToolCallId);
+    private readonly record struct ObservedChildToolIdentity(string MessageId, string PartId, string ToolCallId);
 
     private readonly record struct ChildTaskActivityOrder(
         DateTimeOffset? MessageCreatedAt,

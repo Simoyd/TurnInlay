@@ -1944,12 +1944,18 @@ public sealed partial class OpenCodeRuntimeSession
             return OpenCodeTaskInputClassification.Fresh;
         }
 
-        if (duplicate || value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        if (duplicate || value.ValueKind != JsonValueKind.String)
         {
             return duplicate ? OpenCodeTaskInputClassification.Ambiguous : OpenCodeTaskInputClassification.Malformed;
         }
 
         taskId = value.GetString()!.Trim();
+        if (taskId.Length == 0)
+        {
+            taskId = null;
+            return OpenCodeTaskInputClassification.Fresh;
+        }
+
         return OpenCodeTaskInputClassification.Supplied;
     }
 
