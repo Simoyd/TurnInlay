@@ -80,7 +80,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public bool PersistsExpansionState => true;
 
-    public string ToggleGlyph => IsExpanded ? "v" : ">";
+    public string ToggleGlyph => IsExpanded ? "-" : "+";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
     {
@@ -212,7 +212,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool PersistsExpansionState => false;
 
-    public string ToggleGlyph => IsExpanded ? "v" : ">";
+    public string ToggleGlyph => IsExpanded ? "-" : "+";
 
     public int BeginFallbackRecall()
     {
@@ -460,7 +460,7 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
 
     public bool PersistsExpansionState => true;
 
-    public string ToggleGlyph => IsExpanded ? "v" : ">";
+    public string ToggleGlyph => IsExpanded ? "-" : "+";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
     {
@@ -580,7 +580,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public string? SecondaryText { get; }
 
-    public string ToggleGlyph => IsExpanded ? "v" : ">";
+    public string ToggleGlyph => IsExpanded ? "-" : "+";
 
     public string? Title { get; }
 
