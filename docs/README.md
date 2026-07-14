@@ -11,6 +11,7 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Build, test, and sample run path | `README.md` |
 | Test selection and timing | `docs/playbooks/test-selection.md` |
 | UI snapshot vision workflow | `docs/playbooks/ui-snapshot-vision.md` |
+| Manual real-provider headless smoke | `docs/playbooks/live-provider-smoke.md` |
 | Docs-only validation and maintenance | `docs/playbooks/docs-maintenance.md` |
 | C#/.NET/Avalonia code style guidance | `docs/playbooks/code-style.md` |
 | Current repo truth | `docs/architecture/current-state.md` |

@@ -56,6 +56,12 @@ If a fast test fails, fix the issue and rerun that single failed test first:
 dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ExactFailingTestName" -m:1
 ```
 
+## Manual Real-Provider Headless Smoke
+
+`tools/OpenCodeAvalonia.LiveSmoke` is an explicitly authorized manual provider workflow, not an automated test or CI gate. It can submit up to five real parent prompts, render the live `OpenCodeControl` through Avalonia.Headless, and write ignored local screenshot/evidence/profile artifacts under `artifacts/live-smoke/`.
+
+Use `docs/playbooks/live-provider-smoke.md` for authorization, exact agent/model/variant, sidecar provisioning, security, command, and evidence rules. Deterministic tests under `tests/OpenCodeAvalonia.LiveSmoke.Tests` are part of the normal fast suite and never contact a provider or LLM.
+
 ## Risk-Targeted Slow Tests
 
 Run only the slow risk group or exact slow test that matches the changed code. Use the sidecar-aware helper from a write-mode task worktree for all slow selection so the test environment fails closed with one verified current-RID sidecar setup:

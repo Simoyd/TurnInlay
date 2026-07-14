@@ -1,0 +1,175 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace OpenCodeAvalonia.LiveSmoke;
+
+internal sealed record LiveSmokeOptions(
+    bool ShowHelp,
+    string WorkspacePath,
+    string Prompt,
+    string Agent,
+    string ProviderId,
+    string ModelId,
+    string Variant,
+    int MaxAttempts,
+    TimeSpan AttemptTimeout,
+    string SourceProfileRoot,
+    string OutputRoot,
+    string? SidecarRoot)
+{
+    internal const int MaximumParentAttempts = 5;
+
+    internal static bool TryParse(
+        IReadOnlyList<string> args,
+        [NotNullWhen(true)] out LiveSmokeOptions? options,
+        [NotNullWhen(false)] out string? error)
+    {
+        options = null;
+        error = null;
+
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 0; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (argument is "-h" or "--help" or "/?")
+            {
+                options = CreateDefaults(showHelp: true);
+                return true;
+            }
+
+            if (!KnownOptions.Contains(argument))
+            {
+                error = $"Unknown option '{argument}'.";
+                return false;
+            }
+
+            if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                error = $"{argument} requires a value.";
+                return false;
+            }
+
+            if (!values.TryAdd(argument, args[++index]))
+            {
+                error = $"{argument} may be supplied only once.";
+                return false;
+            }
+        }
+
+        var defaults = CreateDefaults(showHelp: false);
+        var workspace = Read(values, "--workspace", defaults.WorkspacePath);
+        var prompt = Read(values, "--prompt", defaults.Prompt);
+        var agent = Read(values, "--agent", defaults.Agent);
+        var model = Read(values, "--model", $"{defaults.ProviderId}/{defaults.ModelId}");
+        var variant = Read(values, "--variant", defaults.Variant);
+        var sourceProfile = Read(values, "--source-profile", defaults.SourceProfileRoot);
+        var outputRoot = Read(values, "--out", defaults.OutputRoot);
+        var sidecarRoot = ReadOptional(values, "--sidecar-root");
+
+        if (string.IsNullOrWhiteSpace(workspace)
+            || string.IsNullOrWhiteSpace(prompt)
+            || string.IsNullOrWhiteSpace(agent)
+            || string.IsNullOrWhiteSpace(variant)
+            || string.IsNullOrWhiteSpace(sourceProfile)
+            || string.IsNullOrWhiteSpace(outputRoot))
+        {
+            error = "Workspace, prompt, agent, variant, source profile, and output root must be non-empty.";
+            return false;
+        }
+
+        var separator = model.IndexOf('/');
+        if (separator <= 0 || separator == model.Length - 1 || model.IndexOf('/', separator + 1) >= 0)
+        {
+            error = "--model must use the exact provider/model form.";
+            return false;
+        }
+
+        if (!TryReadBoundedInt(values, "--attempts", defaults.MaxAttempts, 1, MaximumParentAttempts, out var attempts, out error)
+            || !TryReadBoundedInt(values, "--timeout-seconds", (int)defaults.AttemptTimeout.TotalSeconds, 1, 1800, out var timeoutSeconds, out error))
+        {
+            error ??= "A bounded numeric option was invalid.";
+            return false;
+        }
+
+        options = new LiveSmokeOptions(
+            false,
+            Path.GetFullPath(workspace.Trim()),
+            prompt.Trim(),
+            agent.Trim(),
+            model[..separator].Trim(),
+            model[(separator + 1)..].Trim(),
+            variant.Trim(),
+            attempts,
+            TimeSpan.FromSeconds(timeoutSeconds),
+            Path.GetFullPath(sourceProfile.Trim()),
+            Path.GetFullPath(outputRoot.Trim()),
+            string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
+        return true;
+    }
+
+    private static readonly HashSet<string> KnownOptions = new(StringComparer.Ordinal)
+    {
+        "--workspace",
+        "--prompt",
+        "--agent",
+        "--model",
+        "--variant",
+        "--attempts",
+        "--timeout-seconds",
+        "--source-profile",
+        "--out",
+        "--sidecar-root",
+    };
+
+    private static LiveSmokeOptions CreateDefaults(bool showHelp)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new LiveSmokeOptions(
+            showHelp,
+            "/home/operator/source/repos/chat",
+            "Output pong",
+            "build",
+            "openai",
+            "gpt-5.6-luna",
+            "low",
+            MaximumParentAttempts,
+            TimeSpan.FromMinutes(3),
+            Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
+            Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
+            null);
+    }
+
+    private static string Read(IReadOnlyDictionary<string, string> values, string name, string defaultValue)
+    {
+        return values.TryGetValue(name, out var value) ? value : defaultValue;
+    }
+
+    private static string? ReadOptional(IReadOnlyDictionary<string, string> values, string name)
+    {
+        return values.TryGetValue(name, out var value) ? value : null;
+    }
+
+    private static bool TryReadBoundedInt(
+        IReadOnlyDictionary<string, string> values,
+        string name,
+        int defaultValue,
+        int minimum,
+        int maximum,
+        out int result,
+        out string? error)
+    {
+        result = defaultValue;
+        error = null;
+        if (!values.TryGetValue(name, out var value))
+        {
+            return true;
+        }
+
+        if (!int.TryParse(value, out result) || result < minimum || result > maximum)
+        {
+            error = $"{name} must be an integer from {minimum} through {maximum}.";
+            return false;
+        }
+
+        return true;
+    }
+}
