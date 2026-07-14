@@ -1,9 +1,8 @@
-using System.Text.RegularExpressions;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.LiveSmoke;
 
-internal static partial class LiveSmokeValidation
+internal static class LiveSmokeValidation
 {
     internal static OpenCodeModelSelection RequireExactSelection(
         OpenCodeSessionCapabilities capabilities,
@@ -56,16 +55,6 @@ internal static partial class LiveSmokeValidation
             && IsExactModel(model, selection);
     }
 
-    internal static bool IsPongResponse(string? text)
-    {
-        return !string.IsNullOrWhiteSpace(text) && PongWord().IsMatch(text);
-    }
-
-    internal static bool HasActiveRunStatus(IEnumerable<string> visibleText)
-    {
-        return visibleText.Any(text => string.Equals(text, "Responding", StringComparison.Ordinal));
-    }
-
     internal static string ReadText(OpenCodeMessage message)
     {
         return string.Join(
@@ -81,7 +70,4 @@ internal static partial class LiveSmokeValidation
             && string.Equals(actual.ModelId, expected.ModelId, StringComparison.Ordinal)
             && string.Equals(actual.Variant, expected.Variant, StringComparison.Ordinal);
     }
-
-    [GeneratedRegex(@"\bpong\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PongWord();
 }

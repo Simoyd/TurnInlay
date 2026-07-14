@@ -27,12 +27,13 @@ internal sealed class LiveSmokeApp : Application
 }
 
 internal sealed record LiveSmokeRenderProof(
+    DateTimeOffset CapturedAtUtc,
     double ControlWidth,
     double ControlHeight,
     int PixelWidth,
     int PixelHeight,
-    bool ResponseVisible,
-    string ScreenshotFileName);
+    string ScreenshotFileName,
+    IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
 {
@@ -57,33 +58,14 @@ internal sealed class LiveSmokeUiHost
 
     internal async Task<LiveSmokeRenderProof> CaptureAsync(
         string screenshotPath,
-        string responseText,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var responseVisible = false;
-        var terminalVisualReady = false;
-        for (var pass = 0; pass < 50; pass++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await PumpAsync(1);
-            var visibleText = ReadVisibleText(_control).ToArray();
-            responseVisible = visibleText.Any(text => LiveSmokeValidation.IsPongResponse(text)
-                || (!string.IsNullOrWhiteSpace(responseText)
-                    && text.Contains(responseText.Trim(), StringComparison.OrdinalIgnoreCase)));
-            var startupOverlayVisible = visibleText.Any(text => text is "OpenCode not started" or "Starting OpenCode");
-            var activeRunChromeVisible = LiveSmokeValidation.HasActiveRunStatus(visibleText);
-            if (responseVisible && !startupOverlayVisible && !activeRunChromeVisible)
-            {
-                terminalVisualReady = true;
-                break;
-            }
-
-            await Task.Delay(20, cancellationToken);
-        }
-
-        responseVisible &= terminalVisualReady;
         await PumpAsync(2);
+        var visibleText = ReadVisibleText(_control)
+            .Take(200)
+            .Select(static text => text.Length <= 500 ? text : text[..500] + "…")
+            .ToArray();
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -101,12 +83,13 @@ internal sealed class LiveSmokeUiHost
         {
             bitmap.Save(screenshotPath);
             return new LiveSmokeRenderProof(
+                DateTimeOffset.UtcNow,
                 _control.Bounds.Width,
                 _control.Bounds.Height,
                 bitmap.PixelSize.Width,
                 bitmap.PixelSize.Height,
-                responseVisible,
-                Path.GetFileName(screenshotPath));
+                Path.GetFileName(screenshotPath),
+                visibleText);
         }
     }
 

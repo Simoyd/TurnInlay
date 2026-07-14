@@ -6,26 +6,31 @@ namespace OpenCodeAvalonia.LiveSmoke.Tests;
 public sealed class LiveSmokeTests
 {
     [Fact]
-    public void DefaultsPinRequestedRunTargetAndFiveAttemptCeiling()
+    public void PromptIsRequired()
     {
-        Assert.True(LiveSmokeOptions.TryParse([], out var options, out var error), error);
+        Assert.False(LiveSmokeOptions.TryParse([], out _, out var missingError));
+        Assert.Contains("--prompt is required", missingError, StringComparison.Ordinal);
+        Assert.False(LiveSmokeOptions.TryParse(["--prompt", "   "], out _, out var blankError));
+        Assert.Contains("--prompt is required", blankError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExplicitPromptRetainsRequestedRunTargetDefaults()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(["--prompt", "Inspect the current behavior"], out var options, out var error), error);
 
         Assert.Equal("build", options.Agent);
         Assert.Equal("openai", options.ProviderId);
         Assert.Equal("gpt-5.6-luna", options.ModelId);
         Assert.Equal("low", options.Variant);
-        Assert.Equal(5, options.MaxAttempts);
-        Assert.Equal("Output pong", options.Prompt);
+        Assert.Equal("Inspect the current behavior", options.Prompt);
     }
 
-    [Theory]
-    [InlineData("0")]
-    [InlineData("6")]
-    [InlineData("many")]
-    public void ParentAttemptBudgetRejectsValuesOutsideOneThroughFive(string value)
+    [Fact]
+    public void HelpDoesNotRequirePrompt()
     {
-        Assert.False(LiveSmokeOptions.TryParse(["--attempts", value], out _, out var error));
-        Assert.Contains("1 through 5", error, StringComparison.Ordinal);
+        Assert.True(LiveSmokeOptions.TryParse(["--help"], out var options, out var error), error);
+        Assert.True(options.ShowHelp);
     }
 
     [Fact]
@@ -57,21 +62,18 @@ public sealed class LiveSmokeTests
             "medium"));
     }
 
-    [Theory]
-    [InlineData("pong")]
-    [InlineData("Pong.")]
-    [InlineData("`pong`")]
-    public void PongResponseCheckIsDeterministic(string response)
-    {
-        Assert.True(LiveSmokeValidation.IsPongResponse(response));
-        Assert.False(LiveSmokeValidation.IsPongResponse("ping"));
-    }
-
     [Fact]
-    public void TerminalVisualCheckAllowsAlwaysPresentStopButtonButRejectsRespondingStatus()
+    public void DiagnosticTokensAreStableAndDoNotExposeIdentifiers()
     {
-        Assert.False(LiveSmokeValidation.HasActiveRunStatus(["pong", "Stop", "Send"]));
-        Assert.True(LiveSmokeValidation.HasActiveRunStatus(["pong", "Responding", "Stop", "Send"]));
+        var tokens = new LiveSmokeDiagnosticTokenMap();
+
+        var first = tokens.Get("message", "msg-secret-value");
+        var repeated = tokens.Get("message", "msg-secret-value");
+        var distinct = tokens.Get("part", "msg-secret-value");
+
+        Assert.Equal(first, repeated);
+        Assert.NotEqual(first, distinct);
+        Assert.DoesNotContain("secret", first, StringComparison.Ordinal);
     }
 
     [Fact]

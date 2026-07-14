@@ -10,6 +10,28 @@ internal sealed record OpenCodeRuntimeDiagnosticSnapshot(
     IReadOnlyList<OpenCodeRuntimeDiagnosticEvent> Events,
     IReadOnlyList<OpenCodeRuntimeDiagnosticRefresh> Refreshes);
 
+internal sealed record OpenCodeRuntimeChildMessageDiagnostic(
+    int ChildIndex,
+    bool ExactLiveOrigin,
+    bool FreshForegroundInvocation,
+    bool OriginAgentPresent,
+    bool? OriginBackground,
+    OpenCodeTaskInputClassification InputClassification,
+    string TaskIdInputShape,
+    bool ActiveAtCapture,
+    int MessageCount,
+    int PartCount,
+    IReadOnlyList<OpenCodeRuntimeChildToolPartDiagnostic> ToolParts);
+
+internal sealed record OpenCodeRuntimeChildToolPartDiagnostic(
+    string ToolName,
+    string Status,
+    bool TitlePresent,
+    bool HasPartId,
+    bool HasMessageId,
+    bool HasCallId,
+    bool HasSessionId);
+
 internal sealed record OpenCodeRuntimePermissionDebugProjection(
     int RecentRelevantEventCount,
     string? LastRelevantEventType,

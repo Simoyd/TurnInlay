@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia.Controls;
@@ -48,34 +49,32 @@ internal static class Program
         var runRoot = Path.Combine(options.OutputRoot, runId);
         Directory.CreateDirectory(runRoot);
         PreparedLiveSmokeProfile? profile = null;
-        var attempts = new List<LiveSmokeAttemptEvidence>();
-        var parentSubmissionCount = 0;
-        var success = false;
-        var finalError = (string?)null;
+        LiveSmokeSubmissionEvidence? submission = null;
         var startedUtc = DateTimeOffset.UtcNow;
+        string? finalError = null;
 
         try
         {
             profile = LiveSmokeProfile.Prepare(options.SourceProfileRoot, runRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", options.SidecarRoot ?? AppContext.BaseDirectory);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_STREAM_DIAGNOSTICS", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_AUTOUPDATE", "1");
 
-            Console.Error.WriteLine("Starting opt-in real-provider Avalonia.Headless Live Smoke.");
+            Console.Error.WriteLine("Starting opt-in real-provider Avalonia.Headless Live Smoke observation.");
             using var headless = HeadlessUnitTestSession.StartNew(typeof(LiveSmokeApp), AvaloniaTestIsolationLevel.PerTest);
-            var runResult = await headless.Dispatch(
-                () => RunAttemptsAsync(options, profile, runRoot, attempts),
+            submission = await headless.Dispatch(
+                () => RunAsync(options, profile, runRoot),
                 CancellationToken.None);
-            parentSubmissionCount = runResult.ParentSubmissionCount;
-            success = runResult.Success;
-            finalError = runResult.Error;
+            finalError = submission.Error;
         }
         catch (Exception exception)
         {
             finalError = exception.Message;
         }
 
+        var completed = submission?.Completed == true;
         var evidence = new LiveSmokeEvidence(
             runId,
             startedUtc,
@@ -84,33 +83,31 @@ internal static class Program
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
-            options.MaxAttempts,
-            parentSubmissionCount,
-            success,
+            submission?.ParentSubmitted == true ? 1 : 0,
+            completed,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
-            attempts,
-            success ? null : finalError ?? attempts.LastOrDefault()?.Error ?? "No attempt satisfied the Live Smoke proof.");
+            submission,
+            completed ? null : finalError ?? "The Live Smoke observation did not complete.");
         await File.WriteAllTextAsync(
             Path.Combine(runRoot, "evidence.json"),
             JsonSerializer.Serialize(evidence, JsonOptions));
 
         Console.Error.WriteLine($"Live Smoke evidence: {runRoot}");
-        if (!success)
+        if (!completed)
         {
             Console.Error.WriteLine(evidence.Error);
             return 1;
         }
 
-        Console.Error.WriteLine($"Live Smoke passed after {parentSubmissionCount} parent submission(s).");
+        Console.Error.WriteLine("Live Smoke observation completed after one parent submission.");
         return 0;
     }
 
-    private static async Task<LiveSmokeRunResult> RunAttemptsAsync(
+    private static async Task<LiveSmokeSubmissionEvidence> RunAsync(
         LiveSmokeOptions options,
         PreparedLiveSmokeProfile profile,
-        string runRoot,
-        List<LiveSmokeAttemptEvidence> attempts)
+        string runRoot)
     {
         var control = new OpenCodeControl
         {
@@ -124,164 +121,154 @@ internal static class Program
             Content = control,
         };
         var uiHost = new LiveSmokeUiHost(window, control);
-        var parentSubmissionCount = 0;
-        var success = false;
-        string? finalError = null;
+        var frames = new List<LiveSmokeFrameEvidence>();
+        var tokens = new LiveSmokeDiagnosticTokenMap();
+        LiveSmokeDiagnosticCollector? diagnosticCollector = null;
+        IOpenCodeSession? session = null;
+        var submitted = false;
         window.Show();
 
         try
         {
-            for (var attemptNumber = 1; attemptNumber <= options.MaxAttempts; attemptNumber++)
+            using var timeoutCts = new CancellationTokenSource(options.Timeout);
+            var cancellationToken = timeoutCts.Token;
+            Console.Error.WriteLine("Initializing selected sidecar/runtime.");
+            session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = options.WorkspacePath,
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                    SessionTitle = "OpenCodeAvalonia Live Smoke",
+                    PreferredAgent = options.Agent,
+                    PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
+                },
+                profile.RuntimeStorageRoot,
+                OpenCodePersistenceOptions.Disabled,
+                cancellationToken);
+            Console.Error.WriteLine("Verifying exact live catalog target.");
+            var selection = LiveSmokeValidation.RequireExactSelection(
+                session.Capabilities,
+                options.Agent,
+                options.ProviderId,
+                options.ModelId,
+                options.Variant);
+            uiHost.Attach(session);
+
+            await CaptureFrameAsync(0, "before-submit", runRoot, session, control, uiHost, tokens, frames, null, cancellationToken);
+            var existingAssistantIds = session.Messages
+                .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+                .Select(message => message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var initialMessageCount = session.Messages.Count;
+
+            diagnosticCollector = new LiveSmokeDiagnosticCollector(tokens, DateTimeOffset.UtcNow);
+            submitted = true;
+            Console.Error.WriteLine("Submitting one parent prompt for observation.");
+            await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(
+                new OpenCodePromptSubmission(options.Prompt, Array.Empty<OpenCodePromptAttachment>())
+                {
+                    Agent = options.Agent,
+                    Model = selection,
+                    Variant = options.Variant,
+                },
+                cancellationToken);
+
+            var response = await ObserveUntilTerminalAsync(
+                session,
+                control,
+                uiHost,
+                tokens,
+                existingAssistantIds,
+                initialMessageCount,
+                runRoot,
+                frames,
+                diagnosticCollector,
+                cancellationToken);
+            var responseText = response is null ? null : LiveSmokeValidation.ReadText(response);
+            bool? exactMetadata = response is null
+                ? null
+                : LiveSmokeValidation.HasExactResponseMetadata(response, options.Agent, selection);
+            await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
+            await diagnosticCollector.CaptureChildMessagesAsync(session, cancellationToken);
+            var diagnostics = diagnosticCollector.ToEvidence();
+
+            if (!string.IsNullOrWhiteSpace(responseText))
             {
-                using var attemptCts = new CancellationTokenSource(options.AttemptTimeout);
-                IOpenCodeSession? session = null;
-                var submitted = false;
-                try
-                {
-                    Console.Error.WriteLine($"Attempt {attemptNumber}: initializing selected sidecar/runtime.");
-                    session = await OpenCodeRuntime.StartSessionAsync(
-                        new OpenCodeRuntimeConfiguration
-                        {
-                            WorkspacePath = options.WorkspacePath,
-                            CreateSessionOnStart = true,
-                            RestoreLatestAutosaveOnStart = false,
-                            SessionTitle = "OpenCodeAvalonia Live Smoke",
-                            PreferredAgent = options.Agent,
-                            PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
-                        },
-                        profile.RuntimeStorageRoot,
-                        OpenCodePersistenceOptions.Disabled,
-                        attemptCts.Token);
-                    Console.Error.WriteLine($"Attempt {attemptNumber}: verifying exact live catalog target.");
-                    var selection = LiveSmokeValidation.RequireExactSelection(
-                        session.Capabilities,
-                        options.Agent,
-                        options.ProviderId,
-                        options.ModelId,
-                        options.Variant);
-                    uiHost.Attach(session);
-
-                    var existingAssistantIds = session.Messages
-                        .Where(message => message.Role == OpenCodeMessageRole.Assistant)
-                        .Select(message => message.Id)
-                        .ToHashSet(StringComparer.Ordinal);
-                    parentSubmissionCount++;
-                    submitted = true;
-                    Console.Error.WriteLine($"Attempt {attemptNumber}: submitting parent prompt {parentSubmissionCount}/{options.MaxAttempts}.");
-                    await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(
-                        new OpenCodePromptSubmission(options.Prompt, Array.Empty<OpenCodePromptAttachment>())
-                        {
-                            Agent = options.Agent,
-                            Model = selection,
-                            Variant = options.Variant,
-                        },
-                        attemptCts.Token);
-
-                    var response = await WaitForTerminalAssistantAsync(
-                        session,
-                        existingAssistantIds,
-                        attemptCts.Token);
-                    var responseText = LiveSmokeValidation.ReadText(response);
-                    var exactMetadata = LiveSmokeValidation.HasExactResponseMetadata(response, options.Agent, selection);
-                    var containsPong = LiveSmokeValidation.IsPongResponse(responseText);
-                    var screenshotPath = Path.Combine(runRoot, $"attempt-{attemptNumber}.png");
-                    var renderProof = await uiHost.CaptureAsync(screenshotPath, responseText, attemptCts.Token);
-                    var boundsPositive = renderProof.ControlWidth > 0
-                        && renderProof.ControlHeight > 0
-                        && renderProof.PixelWidth > 0
-                        && renderProof.PixelHeight > 0;
-                    success = exactMetadata && containsPong && renderProof.ResponseVisible && boundsPositive;
-                    attempts.Add(new LiveSmokeAttemptEvidence(
-                        attemptNumber,
-                        true,
-                        session.State,
-                        responseText,
-                        exactMetadata,
-                        containsPong,
-                        renderProof.ResponseVisible,
-                        renderProof.ControlWidth,
-                        renderProof.ControlHeight,
-                        renderProof.PixelWidth,
-                        renderProof.PixelHeight,
-                        renderProof.ScreenshotFileName,
-                        success ? null : "The terminal response did not satisfy every exact response/render proof."));
-
-                    if (success)
-                    {
-                        Console.WriteLine(responseText);
-                        break;
-                    }
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException || !attemptCts.IsCancellationRequested)
-                {
-                    attempts.Add(new LiveSmokeAttemptEvidence(
-                        attemptNumber,
-                        submitted,
-                        session?.State,
-                        null,
-                        false,
-                        false,
-                        false,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        exception.Message));
-                    finalError = exception.Message;
-                    if (!submitted)
-                    {
-                        break;
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    var message = $"Attempt timed out after {options.AttemptTimeout.TotalSeconds:0} seconds.";
-                    attempts.Add(new LiveSmokeAttemptEvidence(
-                        attemptNumber,
-                        submitted,
-                        session?.State,
-                        null,
-                        false,
-                        false,
-                        false,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        message));
-                    finalError = message;
-                }
-                finally
-                {
-                    if (session is not null)
-                    {
-                        try
-                        {
-                            await uiHost.ResetAsync(CancellationToken.None);
-                        }
-                        finally
-                        {
-                            await session.DisposeAsync();
-                        }
-                    }
-                }
+                Console.WriteLine(responseText);
             }
+
+            return new LiveSmokeSubmissionEvidence(
+                true,
+                true,
+                session.State,
+                responseText,
+                exactMetadata,
+                frames,
+                diagnostics,
+                null);
+        }
+        catch (OperationCanceledException)
+        {
+            var error = $"Observation timed out after {options.Timeout.TotalSeconds:0} seconds.";
+            return new LiveSmokeSubmissionEvidence(
+                false,
+                submitted,
+                session?.State,
+                null,
+                null,
+                frames,
+                await TryCaptureDiagnosticsAsync(control, session, diagnosticCollector),
+                error);
+        }
+        catch (Exception exception)
+        {
+            return new LiveSmokeSubmissionEvidence(
+                false,
+                submitted,
+                session?.State,
+                null,
+                null,
+                frames,
+                await TryCaptureDiagnosticsAsync(control, session, diagnosticCollector),
+                exception.Message);
         }
         finally
         {
+            if (session is not null)
+            {
+                try
+                {
+                    await uiHost.ResetAsync(CancellationToken.None);
+                }
+                finally
+                {
+                    await session.DisposeAsync();
+                }
+            }
+
             await uiHost.CloseAsync();
         }
-
-        return new LiveSmokeRunResult(success, parentSubmissionCount, finalError);
     }
 
-    private static async Task<OpenCodeMessage> WaitForTerminalAssistantAsync(
+    private static async Task<OpenCodeMessage?> ObserveUntilTerminalAsync(
         IOpenCodeSession session,
+        OpenCodeControl control,
+        LiveSmokeUiHost uiHost,
+        LiveSmokeDiagnosticTokenMap tokens,
         IReadOnlySet<string> existingAssistantIds,
+        int initialMessageCount,
+        string runRoot,
+        List<LiveSmokeFrameEvidence> frames,
+        LiveSmokeDiagnosticCollector diagnosticCollector,
         CancellationToken cancellationToken)
     {
+        const int maximumFrames = 600;
+        var stopwatch = Stopwatch.StartNew();
+        var nextCapture = TimeSpan.Zero;
+        var observedRunActivity = false;
+        OpenCodeMessage? latestAssistant = null;
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -290,53 +277,118 @@ internal static class Program
                 throw new InvalidOperationException(session.LastError ?? "The runtime entered a faulted state.");
             }
 
-            var response = session.Messages
+            latestAssistant = session.Messages
                 .Where(message => message.Role == OpenCodeMessageRole.Assistant
-                    && !existingAssistantIds.Contains(message.Id)
-                    && !string.IsNullOrWhiteSpace(LiveSmokeValidation.ReadText(message)))
+                    && !existingAssistantIds.Contains(message.Id))
                 .OrderBy(message => message.CreatedAt)
                 .LastOrDefault();
-            if (response is not null
-                && session.State == OpenCodeSessionState.Ready
-                && (response.Metadata.CompletedAt is not null || !string.IsNullOrWhiteSpace(response.Metadata.FinishReason)))
+            observedRunActivity |= session.State != OpenCodeSessionState.Ready
+                || session.IsBusy
+                || session.Messages.Count != initialMessageCount
+                || latestAssistant is not null;
+
+            if (frames.Count < maximumFrames && stopwatch.Elapsed >= nextCapture)
             {
-                return response;
+                await CaptureFrameAsync(
+                    frames.Count,
+                    "running",
+                    runRoot,
+                    session,
+                    control,
+                    uiHost,
+                    tokens,
+                    frames,
+                    diagnosticCollector,
+                    cancellationToken);
+                nextCapture = stopwatch.Elapsed + TimeSpan.FromMilliseconds(500);
+            }
+
+            if (observedRunActivity && session.State == OpenCodeSessionState.Ready && !session.IsBusy)
+            {
+                await CaptureFrameAsync(
+                    frames.Count,
+                    "terminal",
+                    runRoot,
+                    session,
+                    control,
+                    uiHost,
+                    tokens,
+                    frames,
+                    diagnosticCollector,
+                    cancellationToken);
+                return latestAssistant;
             }
 
             await Task.Delay(100, cancellationToken);
         }
     }
 
+    private static async Task CaptureFrameAsync(
+        int sequence,
+        string phase,
+        string runRoot,
+        IOpenCodeSession session,
+        OpenCodeControl control,
+        LiveSmokeUiHost uiHost,
+        LiveSmokeDiagnosticTokenMap tokens,
+        List<LiveSmokeFrameEvidence> frames,
+        LiveSmokeDiagnosticCollector? diagnosticCollector,
+        CancellationToken cancellationToken)
+    {
+        var fileName = $"frame-{sequence:0000}-{phase}.png";
+        var render = await uiHost.CaptureAsync(Path.Combine(runRoot, fileName), cancellationToken);
+        frames.Add(LiveSmokeDiagnostics.CreateFrameEvidence(sequence, phase, render, session, control, tokens));
+        if (diagnosticCollector is not null)
+        {
+            await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
+        }
+    }
+
+    private static async Task<LiveSmokeDiagnosticEvidence?> TryCaptureDiagnosticsAsync(
+        OpenCodeControl control,
+        IOpenCodeSession? session,
+        LiveSmokeDiagnosticCollector? diagnosticCollector)
+    {
+        if (session is null || diagnosticCollector is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            await diagnosticCollector.CaptureAsync(control, session, CancellationToken.None);
+            return diagnosticCollector.ToEvidence();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void PrintUsage(TextWriter writer)
     {
-        writer.WriteLine("Usage: dotnet run --project tools/OpenCodeAvalonia.LiveSmoke -p:OpenCodeAvaloniaLiveSmokeEnsureSidecar=true -- [options]");
+        writer.WriteLine("Usage: dotnet run --project tools/OpenCodeAvalonia.LiveSmoke -p:OpenCodeAvaloniaLiveSmokeEnsureSidecar=true -- --prompt <text> [options]");
         writer.WriteLine("Options:");
+        writer.WriteLine("  --prompt <text>            Required; submitted once without expected-output validation");
         writer.WriteLine("  --workspace <path>         Default: /home/operator/source/repos/chat");
-        writer.WriteLine("  --prompt <text>            Default: Output pong");
         writer.WriteLine("  --agent <name>             Default: build");
         writer.WriteLine("  --model <provider/model>   Default: openai/gpt-5.6-luna");
         writer.WriteLine("  --variant <name>           Default: low");
-        writer.WriteLine("  --attempts <1..5>          Default: 5 parent submissions maximum");
-        writer.WriteLine("  --timeout-seconds <1..1800> Default: 180 per attempt");
+        writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
         writer.WriteLine("  --sidecar-root <path>      Optional exact selected custom sidecar root/executable");
     }
 }
 
-internal sealed record LiveSmokeAttemptEvidence(
-    int Attempt,
+internal sealed record LiveSmokeSubmissionEvidence(
+    bool Completed,
     bool ParentSubmitted,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
-    bool ExactResponseMetadata,
-    bool ResponseContainsPong,
-    bool ResponseVisible,
-    double? ControlWidth,
-    double? ControlHeight,
-    int? PixelWidth,
-    int? PixelHeight,
-    string? ScreenshotFileName,
+    bool? ExactResponseMetadata,
+    IReadOnlyList<LiveSmokeFrameEvidence> Frames,
+    LiveSmokeDiagnosticEvidence? Diagnostics,
     string? Error);
 
 internal sealed record LiveSmokeEvidence(
@@ -347,15 +399,9 @@ internal sealed record LiveSmokeEvidence(
     string Agent,
     string Model,
     string Variant,
-    int MaximumParentAttempts,
     int ParentSubmissionCount,
-    bool Success,
+    bool Completed,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
-    IReadOnlyList<LiveSmokeAttemptEvidence> Attempts,
-    string? Error);
-
-internal sealed record LiveSmokeRunResult(
-    bool Success,
-    int ParentSubmissionCount,
+    LiveSmokeSubmissionEvidence? Submission,
     string? Error);

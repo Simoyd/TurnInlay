@@ -10,14 +10,11 @@ internal sealed record LiveSmokeOptions(
     string ProviderId,
     string ModelId,
     string Variant,
-    int MaxAttempts,
-    TimeSpan AttemptTimeout,
+    TimeSpan Timeout,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
 {
-    internal const int MaximumParentAttempts = 5;
-
     internal static bool TryParse(
         IReadOnlyList<string> args,
         [NotNullWhen(true)] out LiveSmokeOptions? options,
@@ -57,7 +54,12 @@ internal sealed record LiveSmokeOptions(
 
         var defaults = CreateDefaults(showHelp: false);
         var workspace = Read(values, "--workspace", defaults.WorkspacePath);
-        var prompt = Read(values, "--prompt", defaults.Prompt);
+        if (!values.TryGetValue("--prompt", out var prompt) || string.IsNullOrWhiteSpace(prompt))
+        {
+            error = "--prompt is required and must be non-empty.";
+            return false;
+        }
+
         var agent = Read(values, "--agent", defaults.Agent);
         var model = Read(values, "--model", $"{defaults.ProviderId}/{defaults.ModelId}");
         var variant = Read(values, "--variant", defaults.Variant);
@@ -66,7 +68,6 @@ internal sealed record LiveSmokeOptions(
         var sidecarRoot = ReadOptional(values, "--sidecar-root");
 
         if (string.IsNullOrWhiteSpace(workspace)
-            || string.IsNullOrWhiteSpace(prompt)
             || string.IsNullOrWhiteSpace(agent)
             || string.IsNullOrWhiteSpace(variant)
             || string.IsNullOrWhiteSpace(sourceProfile)
@@ -83,8 +84,7 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
-        if (!TryReadBoundedInt(values, "--attempts", defaults.MaxAttempts, 1, MaximumParentAttempts, out var attempts, out error)
-            || !TryReadBoundedInt(values, "--timeout-seconds", (int)defaults.AttemptTimeout.TotalSeconds, 1, 1800, out var timeoutSeconds, out error))
+        if (!TryReadBoundedInt(values, "--timeout-seconds", (int)defaults.Timeout.TotalSeconds, 1, 1800, out var timeoutSeconds, out error))
         {
             error ??= "A bounded numeric option was invalid.";
             return false;
@@ -98,7 +98,6 @@ internal sealed record LiveSmokeOptions(
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
             variant.Trim(),
-            attempts,
             TimeSpan.FromSeconds(timeoutSeconds),
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
@@ -113,7 +112,6 @@ internal sealed record LiveSmokeOptions(
         "--agent",
         "--model",
         "--variant",
-        "--attempts",
         "--timeout-seconds",
         "--source-profile",
         "--out",
@@ -126,12 +124,11 @@ internal sealed record LiveSmokeOptions(
         return new LiveSmokeOptions(
             showHelp,
             "/home/operator/source/repos/chat",
-            "Output pong",
+            string.Empty,
             "build",
             "openai",
             "gpt-5.6-luna",
             "low",
-            MaximumParentAttempts,
             TimeSpan.FromMinutes(3),
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
