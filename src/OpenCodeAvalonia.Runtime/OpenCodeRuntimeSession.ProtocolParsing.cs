@@ -338,6 +338,7 @@ public sealed partial class OpenCodeRuntimeSession
                     exactTaskOrigin.Background)
                 {
                     AgentProvenance = exactTaskOrigin.AgentProvenance,
+                    ChildTurnMessageId = exactTaskOrigin.ChildTurnMessageId,
                 }
                 : null,
             TaskOriginAmbiguous = taskOriginState == ExactTaskOriginParseState.Malformed,
@@ -389,6 +390,7 @@ public sealed partial class OpenCodeRuntimeSession
             || !TryGetRequiredSingleString(originElement, "sourceMessageId", out var originSourceMessageId)
             || !TryGetRequiredSingleString(originElement, "toolCallId", out var originSourceToolCallId)
             || !TryGetRequiredSingleString(originElement, "childSessionId", out var originChildSessionId)
+            || !TryReadOptionalSingleText(originElement, out var childTurnMessageId, "childTurnMessageId")
             || !TryReadExactTaskOriginAgent(originElement, out var originAgent, out var agentProvenance))
         {
             return ExactTaskOriginParseState.Malformed;
@@ -427,6 +429,7 @@ public sealed partial class OpenCodeRuntimeSession
             originSourceMessageId.Trim(),
             originSourceToolCallId.Trim(),
             originChildSessionId.Trim(),
+            childTurnMessageId,
             originAgent,
             agentProvenance,
             Background: false);
@@ -1347,6 +1350,10 @@ public sealed partial class OpenCodeRuntimeSession
         var inputAgent = toolName == "task"
             ? ParseTaskInputAgent(inputSources)
             : TaskInputAgentFacts.Absent;
+        string? suppliedTaskId = null;
+        var taskInputClassification = toolName == "task"
+            ? ClassifyTaskInput(inputSources, out suppliedTaskId)
+            : OpenCodeTaskInputClassification.Unknown;
 
         return new OpenCodeToolPresentationFacts
         {
@@ -1370,15 +1377,15 @@ public sealed partial class OpenCodeRuntimeSession
             BackgroundMalformed = IsMergedBooleanMalformed(inputSources, "background"),
             TaskChildSessionId = taskMetadata.ChildSessionId,
             TaskParentSessionId = taskMetadata.ParentSessionId,
+            TaskSuppliedSessionId = suppliedTaskId,
+            TaskChildTurnMessageId = taskMetadata.ChildTurnMessageId,
             TaskMetadataTitle = taskMetadata.Title,
             TaskMetadataDescription = taskMetadata.Description,
             TaskMetadataAgent = taskMetadata.Agent,
             TaskMetadataModel = taskMetadata.Model,
             TaskMetadataBackground = taskMetadata.Background,
             TaskMetadataMalformed = taskMetadata.Malformed,
-            TaskInputClassification = toolName == "task"
-                ? ClassifyTaskInput(inputSources)
-                : OpenCodeTaskInputClassification.Unknown,
+            TaskInputClassification = taskInputClassification,
         };
     }
 
@@ -1425,6 +1432,7 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly record struct TaskMetadataPresentationFacts(
         string? ChildSessionId,
         string? ParentSessionId,
+        string? ChildTurnMessageId,
         string? Title,
         string? Description,
         string? Agent,
@@ -1432,13 +1440,14 @@ public sealed partial class OpenCodeRuntimeSession
         bool? Background,
         bool Malformed)
     {
-        public static TaskMetadataPresentationFacts Empty { get; } = new(null, null, null, null, null, null, null, false);
+        public static TaskMetadataPresentationFacts Empty { get; } = new(null, null, null, null, null, null, null, null, false);
     }
 
     private readonly record struct TaskMetadataSourceFacts(
         bool Present,
         string? ChildSessionId,
         string? ParentSessionId,
+        string? ChildTurnMessageId,
         string? Title,
         string? Description,
         string? Agent,
@@ -1490,6 +1499,7 @@ public sealed partial class OpenCodeRuntimeSession
         return new TaskMetadataPresentationFacts(
             source.ChildSessionId,
             source.ParentSessionId,
+            source.ChildTurnMessageId,
             source.Title,
             source.Description,
             source.Agent,
@@ -1502,24 +1512,26 @@ public sealed partial class OpenCodeRuntimeSession
     {
         if (source is null)
         {
-            return new TaskMetadataSourceFacts(false, null, null, null, null, null, null, null, false);
+            return new TaskMetadataSourceFacts(false, null, null, null, null, null, null, null, null, false);
         }
 
         var element = source.Value;
         if (!TryReadOptionalSingleText(element, out var childSessionId, "sessionID")
             || !TryReadOptionalSingleText(element, out var parentSessionId, "parentSessionID", "parentID")
+            || !TryReadOptionalSingleText(element, out var childTurnMessageId, "childTurnMessageId")
             || !TryReadOptionalSingleText(element, out var title, "title")
             || !TryReadOptionalSingleText(element, out var description, "description", "summary")
             || !TryReadOptionalSingleText(element, out var agent, "agent")
             || !TryReadOptionalSingleBoolean(element, "background", out var background))
         {
-            return new TaskMetadataSourceFacts(true, null, null, null, null, null, null, null, true);
+            return new TaskMetadataSourceFacts(true, null, null, null, null, null, null, null, null, true);
         }
 
         return new TaskMetadataSourceFacts(
             true,
             childSessionId,
             parentSessionId,
+            childTurnMessageId,
             title,
             description,
             agent,
@@ -1898,8 +1910,9 @@ public sealed partial class OpenCodeRuntimeSession
             || (partPresent && statePresent && part != state);
     }
 
-    private static OpenCodeTaskInputClassification ClassifyTaskInput(StructuredFactSources sources)
+    private static OpenCodeTaskInputClassification ClassifyTaskInput(StructuredFactSources sources, out string? taskId)
     {
+        taskId = null;
         if (sources.PartContainerMalformed || sources.StateContainerMalformed)
         {
             return OpenCodeTaskInputClassification.Malformed;
@@ -1909,11 +1922,13 @@ public sealed partial class OpenCodeRuntimeSession
         var state = ClassifyTaskInputSource(sources.State, out var stateTaskId);
         if (part == OpenCodeTaskInputClassification.Unknown)
         {
+            taskId = stateTaskId;
             return state;
         }
 
         if (state == OpenCodeTaskInputClassification.Unknown)
         {
+            taskId = partTaskId;
             return part;
         }
 
@@ -1928,6 +1943,7 @@ public sealed partial class OpenCodeRuntimeSession
             return OpenCodeTaskInputClassification.Ambiguous;
         }
 
+        taskId = partTaskId;
         return part;
     }
 
@@ -2168,6 +2184,7 @@ public sealed partial class OpenCodeRuntimeSession
         string SourceMessageId,
         string SourceToolCallId,
         string ChildSessionId,
+        string? ChildTurnMessageId,
         string? Agent,
         OpenCodeTaskOriginAgentProvenance AgentProvenance,
         bool Background);

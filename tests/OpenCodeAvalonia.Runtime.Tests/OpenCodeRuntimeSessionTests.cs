@@ -1122,9 +1122,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 },
             },
         ]);
-        server.SetMessages(
+        var firstTaskMessage = server.CreateTaskMessage(
+            "msg-task-first",
+            "call-task-first",
+            childSessionId,
             session.SessionId,
-            [server.CreateTaskMessage("msg-task-first", "call-task-first", childSessionId, session.SessionId, status: "completed")]);
+            status: "completed",
+            createdAtMilliseconds: 10_000);
+        server.SetMessages(session.SessionId, [firstTaskMessage]);
         server.SetExactTaskChildSessions(("msg-task-first", "call-task-first", childSessionId, session.SessionId));
 
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
@@ -1217,7 +1222,7 @@ public sealed class OpenCodeRuntimeSessionTests
         server.SetMessages(
             session.SessionId,
             [
-                server.CreateTaskMessage("msg-task-first", "call-task-first", childSessionId, session.SessionId, status: "completed"),
+                firstTaskMessage,
                 resumedMessage,
             ]);
         server.SetExactTaskChildSessions(("msg-task-resumed", "call-task-resumed", childSessionId, session.SessionId));
@@ -1240,6 +1245,26 @@ public sealed class OpenCodeRuntimeSessionTests
             && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied
             && lifecycle.SourceMessageId == resumedKey.SourceMessageId
             && lifecycle.ToolCallId == resumedKey.ToolCallId);
+
+        server.SetMessages(
+            session.SessionId,
+            [
+                server.CreateTaskMessage(
+                    "msg-task-first",
+                    "call-task-first",
+                    childSessionId,
+                    session.SessionId,
+                    status: "completed",
+                    description: "Revised first task",
+                    createdAtMilliseconds: 10_000),
+                resumedMessage,
+            ]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        Assert.False(session.ChildTaskActivitySummaries.ContainsKey(firstKey));
+        Assert.DoesNotContain(session.ChildTaskLifecycles, lifecycle =>
+            lifecycle.Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
+            && lifecycle.SourceMessageId == firstKey.SourceMessageId
+            && lifecycle.ToolCallId == firstKey.ToolCallId);
 
         server.SetMessages(session.SessionId, [resumedMessage]);
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
@@ -1736,6 +1761,10 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     status = "running",
                     title = "Provider-only subagent upper",
+                    input = new
+                    {
+                        task_id = "child-upper",
+                    },
                     metadata = new
                     {
                         openai = new { itemId = "provider-row-upper" },
@@ -1760,7 +1789,25 @@ public sealed class OpenCodeRuntimeSessionTests
         server.SetChildrenPayload(new object[]
         {
             new { id = "child-lower", parentSessionId = session.SessionId, title = "Child lower route row" },
-            new { id = "child-upper", parentSessionId = session.SessionId, title = "Child upper route row" },
+            new
+            {
+                id = "child-upper",
+                parentSessionId = session.SessionId,
+                title = "Child upper route row",
+                metadata = new
+                {
+                    taskOrigin = new
+                    {
+                        parentSessionId = session.SessionId,
+                        sourceMessageId = "msg-task",
+                        toolCallId = "call-task-upper",
+                        childSessionId = "child-upper",
+                        childTurnMessageId = "child-turn-upper",
+                        agent = "general",
+                        background = false,
+                    },
+                },
+            },
         });
         server.SetMessages(session.SessionId,
         [
@@ -1778,6 +1825,17 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(server.CountRequests($"/session/{session.SessionId}/message") > messageRequestsBeforeDiff);
         AssertTaskLifecycle(session.ChildTaskLifecycles, session.SessionId, "msg-task", "call-task-lower", "child-lower");
         AssertTaskLifecycle(session.ChildTaskLifecycles, session.SessionId, "msg-task", "call-task-upper", "child-upper");
+        var exactSupplied = Assert.Single(session.ChildTaskLifecycles, lifecycle => lifecycle.ToolCallId == "call-task-upper");
+        Assert.Equal(OpenCodeTaskBindingAuthority.ExactLiveOrigin, exactSupplied.Authority);
+        Assert.Equal(OpenCodeTaskInputClassification.Supplied, exactSupplied.InputClassification);
+        Assert.True((bool)typeof(OpenCodeChildTaskLifecycle)
+            .GetProperty("InvocationActivityAuthorized", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(exactSupplied)!);
+        Assert.Equal(
+            "child-turn-upper",
+            typeof(OpenCodeChildTaskLifecycle)
+                .GetProperty("ChildTurnMessageId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(exactSupplied));
         AssertChildSessionReference(session.Capabilities.ChildSessions, session.SessionId, "msg-task", "call-task-lower", "child-lower");
         AssertChildSessionReference(session.Capabilities.ChildSessions, session.SessionId, "msg-task", "call-task-upper", "child-upper");
         var transitions = session.ExportTaskMetadataTransitions(100);
@@ -1800,6 +1858,24 @@ public sealed class OpenCodeRuntimeSessionTests
                 && transition.ChildSessionId is not null
                 && transition.ChildSessionId.StartsWith("childSession:", StringComparison.Ordinal)
                 && !transition.ChildSessionId.Contains("child-upper", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{\"sessionID\":\"child\",\"sessionID\":\"other\"}")]
+    [InlineData("{\"sessionID\":\"other\",\"sessionID\":\"child\"}")]
+    [InlineData("{\"sessionID\":\"child\",\"sessionId\":\"other\"}")]
+    [InlineData("{\"sessionId\":\"other\",\"sessionID\":\"child\"}")]
+    [InlineData("{\"sessionID\":42}")]
+    public void EventSessionAuthorityRejectsDuplicateAliasAndNonStringValues(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "GetPreferredEventSessionId",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var sessionId = method.Invoke(null, [document.RootElement]);
+
+        Assert.Null(sessionId);
     }
 
     [Fact]
@@ -14576,10 +14652,15 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         status = "running",
                         title = "Route-richer subagent upper",
+                        input = new
+                        {
+                            task_id = "child-upper",
+                        },
                         metadata = new
                         {
                             sessionID = "child-upper",
                             parentSessionID = sessionId,
+                            childTurnMessageId = "child-turn-upper",
                             openai = new { itemId = "provider-row-upper" },
                         },
                     },
@@ -15844,7 +15925,9 @@ public sealed class OpenCodeRuntimeSessionTests
             string callId,
             string childSessionId,
             string parentSessionId,
-            string status = "running")
+            string status = "running",
+            string description = "Task",
+            long? createdAtMilliseconds = null)
         {
             return new
             {
@@ -15855,7 +15938,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     agent = "assistant",
                     time = new
                     {
-                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                        created = createdAtMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     },
                     model = new
                     {
@@ -15873,10 +15956,10 @@ public sealed class OpenCodeRuntimeSessionTests
                         state = new
                         {
                             status,
-                            title = "Task",
+                            title = description,
                             input = new
                             {
-                                description = "Task",
+                                description,
                                 subagent_type = "general",
                             },
                             output = status == "completed" ? "done" : null,

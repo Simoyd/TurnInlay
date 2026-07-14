@@ -717,7 +717,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task PendingFreshTaskThatBecomesRunningSuppliedPublishesNoTaskEvents()
+    public async Task ExactSuppliedTaskProjectsAuthorizedActivityWithoutPublishingTaskEvents()
     {
         await _session.Dispatch(async () =>
         {
@@ -739,6 +739,15 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeToolStatus.Pending, Assert.Single(control.SessionBoundTasks).Status);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Work", "input", null, null)];
+            var summary = new OpenCodeTaskActivitySummary(
+                "glob",
+                OpenCodeToolStatus.Running,
+                "Current resumed turn",
+                DateTimeOffset.UtcNow);
+            session.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>
+            {
+                [new OpenCodeSessionBoundTaskKey("parent-1", "msg-task", "tool-1")] = summary,
+            };
             session.ChildTaskLifecycles =
             [
                 pending with
@@ -752,7 +761,21 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Empty(started);
             Assert.Empty(finished);
-            Assert.Equal(OpenCodeTaskInputClassification.Supplied, Assert.Single(control.SessionBoundTasks).InputClassification);
+            var unauthorized = Assert.Single(control.SessionBoundTasks);
+            Assert.Equal(OpenCodeTaskInputClassification.Supplied, unauthorized.InputClassification);
+            Assert.Null(unauthorized.ActivitySummary);
+
+            var authorizedLifecycle = session.ChildTaskLifecycles[0] with { };
+            SetAnyProperty(authorizedLifecycle, "ChildTurnMessageId", "child-turn-1");
+            SetAnyProperty(authorizedLifecycle, "InvocationActivityAuthorized", true);
+            session.ChildTaskLifecycles = [authorizedLifecycle];
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await Task.Delay(50);
+
+            var authorized = Assert.Single(control.SessionBoundTasks);
+            Assert.Equal(summary, authorized.ActivitySummary);
+            Assert.Empty(started);
+            Assert.Empty(finished);
             return true;
         }, CancellationToken.None);
     }

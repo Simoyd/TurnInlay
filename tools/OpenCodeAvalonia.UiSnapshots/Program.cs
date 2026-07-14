@@ -520,7 +520,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             || !HasActivitySummary(toolsByCallId, "task-completed", "↳ 12 toolcalls · 1m 5s")
             || !HasNoActivitySummary(toolsByCallId, "task-resumed"))
         {
-            return PopupProof.Failed("Task fixture summaries were not semantically valid before capture: active and completed lines are required, while the resumed line must remain absent.");
+            return PopupProof.Failed("Task fixture summaries were not semantically valid before capture: active and completed lines are required, while the inexact resumed line must remain absent.");
         }
 
         var bash = toolButtons.FirstOrDefault(button =>

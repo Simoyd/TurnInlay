@@ -21,7 +21,9 @@ public sealed partial class OpenCodeRuntimeSession
         try
         {
             _childTaskActivityConnectionGeneration++;
-            var changed = ReconcileChildTaskActivitySubscriptions(GetPublishableChildTasks());
+            var changed = ReconcileChildTaskActivitySubscriptions(
+                GetPublishableChildTasks(),
+                allowDurableBoundaryBootstrap: true);
             return changed && RebuildChildTaskActivitySummaries();
         }
         finally
@@ -32,15 +34,17 @@ public sealed partial class OpenCodeRuntimeSession
 
     private OpenCodeSessionBoundTask[] GetPublishableChildTasks()
     {
-        return GetSafeActiveChildTasksInOrder()
-            .Where(static task => task.CanPublishTaskEvents
+        return GetSafeActiveChildTasksInOrder(includeResumedActivity: true)
+            .Where(static task => task.CanPublishInvocationActivity
                 && task.Status == OpenCodeToolStatus.Running
                 && IsBoundedChildTaskActivityIdentity(task.ChildSession.SessionId))
             .TakeLast(PendingChildTaskActivityMaxChildren)
             .ToArray();
     }
 
-    private bool ReconcileChildTaskActivitySubscriptions(IReadOnlyList<OpenCodeSessionBoundTask> safeActiveTasks)
+    private bool ReconcileChildTaskActivitySubscriptions(
+        IReadOnlyList<OpenCodeSessionBoundTask> safeActiveTasks,
+        bool allowDurableBoundaryBootstrap = false)
     {
         var eligibleKeys = safeActiveTasks.Select(static task => task.TaskKey).ToHashSet();
         foreach (var pair in _childTaskActivitySubscriptions.ToArray())
@@ -57,7 +61,10 @@ public sealed partial class OpenCodeRuntimeSession
         var changed = false;
         foreach (var task in safeActiveTasks)
         {
-            _ = EnsureChildTaskActivitySubscription(task, out var subscriptionChanged);
+            _ = EnsureChildTaskActivitySubscription(
+                task,
+                out var subscriptionChanged,
+                allowDurableBoundaryBootstrap);
             changed |= subscriptionChanged;
         }
 
@@ -66,16 +73,33 @@ public sealed partial class OpenCodeRuntimeSession
 
     private ChildTaskActivitySubscriptionState EnsureChildTaskActivitySubscription(
         OpenCodeSessionBoundTask task,
-        out bool changed)
+        out bool changed,
+        bool allowDurableBoundaryBootstrap = false,
+        ChildTaskMessageOwnership? messageOwnership = null)
     {
         var childSessionId = task.ChildSession.SessionId.Trim();
         var activityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
         if (_childTaskActivitySubscriptions.TryGetValue(task.TaskKey, out var existing)
             && string.Equals(existing.ChildSessionId, childSessionId, StringComparison.Ordinal)
+            && string.Equals(existing.ExactTurnMessageId, task.ChildTurnMessageId, StringComparison.Ordinal)
+            && existing.RequiresExactTurnBoundary == (task.InputClassification == OpenCodeTaskInputClassification.Supplied)
             && existing.ConnectionGeneration == _childTaskActivityConnectionGeneration
             && existing.ActivityGeneration == activityGeneration)
         {
             changed = false;
+            if (ApplyChildTaskMessageOwnership(existing, messageOwnership))
+            {
+                MarkChildTaskActivitySubscriptionFailed(existing);
+                changed = true;
+            }
+
+            if (!existing.Failed
+                && !existing.InitializationStarted
+                && (!existing.RequiresExactTurnBoundary || existing.BoundaryObserved || allowDurableBoundaryBootstrap))
+            {
+                StartChildTaskActivityInitialization(task.TaskKey, existing);
+            }
+
             return existing;
         }
 
@@ -93,21 +117,138 @@ public sealed partial class OpenCodeRuntimeSession
             childSessionId,
             _childTaskActivityConnectionGeneration,
             activityGeneration,
+            task.ChildTurnMessageId,
+            task.InputClassification == OpenCodeTaskInputClassification.Supplied,
             cancellation);
         if (_pendingChildTaskActivity.TryGetValue(childSessionId, out var pending))
         {
-            ApplyChildTaskActivityObservation(
-                state.BufferedActivity,
-                new ChildTaskActivityObservation(pending.ObservedActivity.Tools.Values.ToArray()),
-                PendingChildTaskActivityMaxParts);
-            state.BufferedRetrySummary = pending.RetrySummary;
-            state.HasBufferedRetryUpdate = pending.RetrySummary is not null;
+            if (pending.ConflictDetected || pending.ObservedActivity.ConflictDetected)
+            {
+                MarkChildTaskActivitySubscriptionFailed(state);
+            }
+            else
+            {
+                foreach (var ownership in pending.MessageOwnership.Values)
+                {
+                    if (ApplyChildTaskMessageOwnership(state, ownership))
+                    {
+                        MarkChildTaskActivitySubscriptionFailed(state);
+                        break;
+                    }
+                }
+
+                var pendingObservation = FilterChildTaskActivityObservation(
+                    state,
+                    new ChildTaskActivityObservation(pending.ObservedActivity.Tools.Values.ToArray()));
+                if (!state.Failed && pendingObservation is not null)
+                {
+                    ApplyChildTaskActivityObservation(
+                        state.BufferedActivity,
+                        pendingObservation,
+                        PendingChildTaskActivityMaxParts);
+                    if (state.BufferedActivity.ConflictDetected)
+                    {
+                        MarkChildTaskActivitySubscriptionFailed(state);
+                    }
+                }
+                if (!state.Failed && !state.RequiresExactTurnBoundary)
+                {
+                    state.BufferedRetrySummary = pending.RetrySummary;
+                    state.HasBufferedRetryUpdate = pending.RetrySummary is not null;
+                }
+            }
             RemovePendingChildTaskActivity(childSessionId);
         }
 
+        if (ApplyChildTaskMessageOwnership(state, messageOwnership))
+        {
+            MarkChildTaskActivitySubscriptionFailed(state);
+        }
+
         _childTaskActivitySubscriptions[task.TaskKey] = state;
+        if (!state.Failed
+            && (!state.RequiresExactTurnBoundary || state.BoundaryObserved || allowDurableBoundaryBootstrap))
+        {
+            StartChildTaskActivityInitialization(task.TaskKey, state);
+        }
+
+        return state;
+    }
+
+    private static bool ApplyChildTaskMessageOwnership(
+        ChildTaskActivitySubscriptionState state,
+        ChildTaskMessageOwnership? ownership)
+    {
+        if (ownership is null || string.IsNullOrWhiteSpace(state.ExactTurnMessageId))
+        {
+            return false;
+        }
+
+        if (state.ConflictingMessageIds.Contains(ownership.MessageId))
+        {
+            return true;
+        }
+
+        if (state.MessageOwnership.TryGetValue(ownership.MessageId, out var existing))
+        {
+            if (existing == ownership)
+            {
+                return false;
+            }
+
+            state.MessageOwnership.Remove(ownership.MessageId);
+            state.ConflictingMessageIds.Add(ownership.MessageId);
+            state.AuthorizedAssistantMessageIds.Remove(ownership.MessageId);
+            if (string.Equals(ownership.MessageId, state.ExactTurnMessageId, StringComparison.Ordinal))
+            {
+                state.BoundaryObserved = false;
+            }
+
+            return true;
+        }
+
+        state.MessageOwnership.Add(ownership.MessageId, ownership);
+
+        if (ownership.Role == OpenCodeMessageRole.User
+            && string.Equals(ownership.MessageId, state.ExactTurnMessageId, StringComparison.Ordinal))
+        {
+            state.BoundaryObserved = true;
+            return false;
+        }
+
+        if (ownership.Role == OpenCodeMessageRole.Assistant
+            && string.Equals(ownership.ParentMessageId, state.ExactTurnMessageId, StringComparison.Ordinal))
+        {
+            state.AuthorizedAssistantMessageIds.Add(ownership.MessageId);
+        }
+
+        return false;
+    }
+
+    private static void MarkChildTaskActivitySubscriptionFailed(ChildTaskActivitySubscriptionState state)
+    {
+        state.Failed = true;
+        state.FailureReason = "conflicting-exact-turn-facts";
+        state.BoundaryObserved = false;
+        state.AuthorizedAssistantMessageIds.Clear();
+        state.BufferedActivity.Clear();
+        state.BufferedRetrySummary = null;
+        state.HasBufferedRetryUpdate = false;
+        CancelChildTaskActivitySubscription(state);
+    }
+
+    private void StartChildTaskActivityInitialization(
+        OpenCodeSessionBoundTaskKey taskKey,
+        ChildTaskActivitySubscriptionState state)
+    {
+        if (state.InitializationStarted)
+        {
+            return;
+        }
+
+        state.InitializationStarted = true;
         var initialization = Task.Run(
-            () => InitializeChildTaskActivitySubscriptionAsync(task.TaskKey, state, cancellation.Token),
+            () => InitializeChildTaskActivitySubscriptionAsync(taskKey, state, state.InitializationCts.Token),
             CancellationToken.None);
         TrackChildTaskActivityInitialization(initialization);
         RecordDiagnosticEvent(
@@ -115,12 +256,11 @@ public sealed partial class OpenCodeRuntimeSession
             "session.messages",
             false,
             "state-init:started",
-            task.TaskKey.SourceMessageId,
+            taskKey.SourceMessageId,
             null,
             null,
             null,
             routeMode: "state-plus-stream");
-        return state;
     }
 
     private async Task InitializeChildTaskActivitySubscriptionAsync(
@@ -130,7 +270,10 @@ public sealed partial class OpenCodeRuntimeSession
     {
         try
         {
-            var snapshot = await FetchChildTaskActivitySnapshotAsync(state.ChildSessionId, cancellationToken).ConfigureAwait(false);
+            var snapshot = await FetchChildTaskActivitySnapshotAsync(
+                state.ChildSessionId,
+                state.RequiresExactTurnBoundary ? state.ExactTurnMessageId : null,
+                cancellationToken).ConfigureAwait(false);
             var changed = false;
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -139,17 +282,34 @@ public sealed partial class OpenCodeRuntimeSession
                     || !ReferenceEquals(current, state)
                     || state.ActivityGeneration != Interlocked.Read(ref _childTaskActivityGeneration)
                     || state.ConnectionGeneration != _childTaskActivityConnectionGeneration
-                    || !TryGetCurrentPublishableChildTask(taskKey, state.ChildSessionId, out _))
+                    || !TryGetCurrentPublishableChildTask(
+                        taskKey,
+                        state.ChildSessionId,
+                        state.ExactTurnMessageId,
+                        out _))
                 {
                     return;
                 }
 
                 var merged = new ChildTaskObservedActivityState();
-                ApplyChildTaskActivityObservation(merged, snapshot, ChildTaskMaxParts);
+                foreach (var ownership in snapshot.MessageOwnership)
+                {
+                    if (ApplyChildTaskMessageOwnership(state, ownership))
+                    {
+                        throw new ChildTaskAcquisitionException("activity-message-conflict");
+                    }
+                }
+
+                ApplyChildTaskActivityObservation(merged, snapshot.Observation, ChildTaskMaxParts);
                 ApplyChildTaskActivityObservation(
                     merged,
                     new ChildTaskActivityObservation(state.BufferedActivity.Tools.Values.ToArray()),
                     ChildTaskMaxParts);
+                if (merged.ConflictDetected)
+                {
+                    throw new ChildTaskAcquisitionException("activity-tool-conflict");
+                }
+
                 if (merged.Tools.Count == 0)
                 {
                     _observedChildTaskActivity.Remove(taskKey);
@@ -239,6 +399,7 @@ public sealed partial class OpenCodeRuntimeSession
                 state.BufferedRetrySummary = null;
                 state.HasBufferedRetryUpdate = false;
                 state.Failed = true;
+                state.FailureReason = "state-init-failed";
                 RecordDiagnosticEvent(
                     "child-task-activity",
                     "session.messages",
@@ -260,16 +421,19 @@ public sealed partial class OpenCodeRuntimeSession
     private bool TryGetCurrentPublishableChildTask(
         OpenCodeSessionBoundTaskKey taskKey,
         string childSessionId,
+        string? exactTurnMessageId,
         out OpenCodeSessionBoundTask task)
     {
         task = GetPublishableChildTasks()
             .SingleOrDefault(candidate => candidate.TaskKey == taskKey
-                && string.Equals(candidate.ChildSession.SessionId, childSessionId, StringComparison.Ordinal))!;
+                && string.Equals(candidate.ChildSession.SessionId, childSessionId, StringComparison.Ordinal)
+                && string.Equals(candidate.ChildTurnMessageId, exactTurnMessageId, StringComparison.Ordinal))!;
         return task is not null;
     }
 
-    private async Task<ChildTaskActivityObservation> FetchChildTaskActivitySnapshotAsync(
+    private async Task<ChildTaskActivitySnapshot> FetchChildTaskActivitySnapshotAsync(
         string childSessionId,
+        string? exactTurnMessageId,
         CancellationToken cancellationToken)
     {
         var path = $"/session/{Uri.EscapeDataString(childSessionId)}/message?limit={ChildTaskActivityBootstrapMessageLimit.ToString(CultureInfo.InvariantCulture)}";
@@ -280,6 +444,8 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var tools = new List<ObservedChildToolPart>();
+        var messageOwnership = new Dictionary<string, ChildTaskMessageOwnership>(StringComparer.Ordinal);
+        var boundaryFound = string.IsNullOrWhiteSpace(exactTurnMessageId);
         var messageCount = 0;
         var partCount = 0;
         foreach (var message in page.Document.RootElement.EnumerateArray())
@@ -293,6 +459,7 @@ public sealed partial class OpenCodeRuntimeSession
                 || !TryGetRequiredSingleString(info, "id", out var messageId)
                 || !TryGetRequiredSingleString(info, "role", out var role)
                 || role is not ("user" or "assistant")
+                || !TryReadOptionalSingleText(info, out var parentMessageId, "parentID")
                 || !TryReadOptionalSingleText(info, out var messageOwner, "sessionID")
                 || !string.IsNullOrWhiteSpace(messageOwner)
                     && !string.Equals(messageOwner, childSessionId, StringComparison.Ordinal)
@@ -306,6 +473,28 @@ public sealed partial class OpenCodeRuntimeSession
 
             var ordinal = 0;
             var createdAt = TryReadChildActivityMessageCreatedAt(info);
+            var normalizedMessageId = messageId.Trim();
+            var ownership = new ChildTaskMessageOwnership(
+                normalizedMessageId,
+                string.IsNullOrWhiteSpace(parentMessageId) ? null : parentMessageId.Trim(),
+                role == "user" ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant);
+            if (messageOwnership.TryGetValue(normalizedMessageId, out var existingOwnership)
+                && existingOwnership != ownership)
+            {
+                throw new ChildTaskAcquisitionException("activity-message-conflict");
+            }
+
+            messageOwnership.TryAdd(normalizedMessageId, ownership);
+            if (role == "user"
+                && !string.IsNullOrWhiteSpace(exactTurnMessageId)
+                && string.Equals(normalizedMessageId, exactTurnMessageId, StringComparison.Ordinal))
+            {
+                boundaryFound = true;
+            }
+
+            var assistantAuthorized = role == "assistant"
+                && (string.IsNullOrWhiteSpace(exactTurnMessageId)
+                    || string.Equals(parentMessageId, exactTurnMessageId, StringComparison.Ordinal));
             foreach (var part in parts.EnumerateArray())
             {
                 partCount++;
@@ -314,12 +503,12 @@ public sealed partial class OpenCodeRuntimeSession
                     throw new ChildTaskAcquisitionException("activity-part-cap");
                 }
 
-                if (role == "assistant"
+                if (assistantAuthorized
                     && part.ValueKind == JsonValueKind.Object
                     && IsToolPart(part)
                     && TryReadObservedChildToolPart(
                         part,
-                        messageId.Trim(),
+                        normalizedMessageId,
                         childSessionId,
                         createdAt,
                         ordinal,
@@ -333,7 +522,24 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        return new ChildTaskActivityObservation(tools);
+        if (!boundaryFound)
+        {
+            throw new ChildTaskAcquisitionException("activity-turn-boundary-missing");
+        }
+
+        var validatedActivity = new ChildTaskObservedActivityState();
+        ApplyChildTaskActivityObservation(
+            validatedActivity,
+            new ChildTaskActivityObservation(tools),
+            ChildTaskActivityBootstrapMaxParts);
+        if (validatedActivity.ConflictDetected)
+        {
+            throw new ChildTaskAcquisitionException("activity-tool-conflict");
+        }
+
+        return new ChildTaskActivitySnapshot(
+            new ChildTaskActivityObservation(validatedActivity.Tools.Values.ToArray()),
+            messageOwnership.Values.ToArray());
     }
 
     private void BufferChildTaskActivityObservation(
@@ -350,13 +556,33 @@ public sealed partial class OpenCodeRuntimeSession
         if (observation is not null && IsBoundedPendingChildTaskActivityObservation(observation))
         {
             ApplyChildTaskActivityObservation(state.BufferedActivity, observation, PendingChildTaskActivityMaxParts);
+            if (state.BufferedActivity.ConflictDetected)
+            {
+                MarkChildTaskActivitySubscriptionFailed(state);
+                return;
+            }
         }
 
-        if (replaceRetrySummary)
+        if (replaceRetrySummary && !state.RequiresExactTurnBoundary)
         {
             state.HasBufferedRetryUpdate = true;
             state.BufferedRetrySummary = NormalizePendingChildTaskActivitySummary(retrySummary);
         }
+    }
+
+    private static ChildTaskActivityObservation? FilterChildTaskActivityObservation(
+        ChildTaskActivitySubscriptionState state,
+        ChildTaskActivityObservation? observation)
+    {
+        if (observation is null || !state.RequiresExactTurnBoundary)
+        {
+            return observation;
+        }
+
+        var tools = observation.Tools
+            .Where(tool => state.AuthorizedAssistantMessageIds.Contains(tool.Identity.MessageId))
+            .ToArray();
+        return tools.Length == 0 ? null : new ChildTaskActivityObservation(tools);
     }
 
     private static void CancelChildTaskActivitySubscription(ChildTaskActivitySubscriptionState state)
@@ -423,6 +649,8 @@ public sealed partial class OpenCodeRuntimeSession
         string childSessionId,
         long connectionGeneration,
         long activityGeneration,
+        string? exactTurnMessageId,
+        bool requiresExactTurnBoundary,
         CancellationTokenSource initializationCts)
     {
         public string ChildSessionId { get; } = childSessionId;
@@ -430,6 +658,18 @@ public sealed partial class OpenCodeRuntimeSession
         public long ConnectionGeneration { get; } = connectionGeneration;
 
         public long ActivityGeneration { get; } = activityGeneration;
+
+        public string? ExactTurnMessageId { get; } = exactTurnMessageId;
+
+        public bool RequiresExactTurnBoundary { get; } = requiresExactTurnBoundary;
+
+        public bool BoundaryObserved { get; set; }
+
+        public Dictionary<string, ChildTaskMessageOwnership> MessageOwnership { get; } = new(StringComparer.Ordinal);
+
+        public HashSet<string> ConflictingMessageIds { get; } = new(StringComparer.Ordinal);
+
+        public HashSet<string> AuthorizedAssistantMessageIds { get; } = new(StringComparer.Ordinal);
 
         public CancellationTokenSource InitializationCts { get; } = initializationCts;
 
@@ -439,8 +679,16 @@ public sealed partial class OpenCodeRuntimeSession
 
         public bool HasBufferedRetryUpdate { get; set; }
 
+        public bool InitializationStarted { get; set; }
+
         public bool Initialized { get; set; }
 
         public bool Failed { get; set; }
+
+        public string? FailureReason { get; set; }
     }
+
+    private sealed record ChildTaskActivitySnapshot(
+        ChildTaskActivityObservation Observation,
+        IReadOnlyList<ChildTaskMessageOwnership> MessageOwnership);
 }

@@ -10,7 +10,9 @@ internal static class OpenCodeTaskActivitySummaryProjection
         OpenCodeTaskInputClassification effectiveInputClassification,
         IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> activitySummariesByTaskKey)
     {
-        if (effectiveInputClassification != OpenCodeTaskInputClassification.Fresh)
+        if (effectiveInputClassification != OpenCodeTaskInputClassification.Fresh
+            && (effectiveInputClassification != OpenCodeTaskInputClassification.Supplied
+                || !lifecycle.InvocationActivityAuthorized))
         {
             return null;
         }

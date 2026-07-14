@@ -1372,17 +1372,24 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         string callId,
         string tool,
         string title,
-        long? createdAtMilliseconds = null)
+        long? createdAtMilliseconds = null,
+        string? parentMessageId = null)
     {
+        var info = new Dictionary<string, object?>
+        {
+            ["id"] = messageId,
+            ["role"] = "assistant",
+            ["sessionID"] = childSessionId,
+            ["time"] = new { created = createdAtMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+        };
+        if (parentMessageId is not null)
+        {
+            info["parentID"] = parentMessageId;
+        }
+
         return new
         {
-            info = new
-            {
-                id = messageId,
-                role = "assistant",
-                sessionID = childSessionId,
-                time = new { created = createdAtMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
-            },
+            info,
             parts = new object[]
             {
                 new
@@ -1394,6 +1401,34 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     callID = callId,
                     tool,
                     state = new { status = "completed", title },
+                },
+            },
+        };
+    }
+
+    private static object CreateChildUserMessage(
+        string childSessionId,
+        string messageId,
+        long? createdAtMilliseconds = null)
+    {
+        return new
+        {
+            info = new
+            {
+                id = messageId,
+                role = "user",
+                sessionID = childSessionId,
+                time = new { created = createdAtMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+            },
+            parts = new object[]
+            {
+                new
+                {
+                    id = $"part-{messageId}",
+                    messageID = messageId,
+                    sessionID = childSessionId,
+                    type = "text",
+                    text = "bounded test prompt",
                 },
             },
         };
@@ -1764,7 +1799,535 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task SharedGlobalChildActivityForKnownSuppliedTaskIsNeverRetainedOrPublished()
+    public async Task SharedGlobalChildActivityForExactSuppliedTaskUsesOnlyItsTurnBoundary()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-exact-supplied");
+        const string parentSessionId = "ses-parent-exact-supplied";
+        const string childSessionId = "child-exact-supplied";
+        const string messageId = "msg-task-exact-supplied";
+        const string callId = "call-task-exact-supplied";
+        const string turnMessageId = "child-turn-exact-supplied";
+        const string oldTurnMessageId = "child-turn-old";
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: turnMessageId),
+        ]);
+        server.SetMessages(childSessionId,
+        [
+            CreateChildUserMessage(childSessionId, oldTurnMessageId, 1_000),
+            CreateChildToolMessage(
+                childSessionId,
+                "child-message-old-tool",
+                "child-part-old-tool",
+                "child-call-old-tool",
+                "read",
+                "Must not inherit",
+                2_000,
+                oldTurnMessageId),
+            CreateChildUserMessage(childSessionId, turnMessageId, 3_000),
+        ]);
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: turnMessageId);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Any(static lifecycle =>
+                lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+                && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+        Assert.DoesNotContain(server.MessageRequestPaths, path => path.StartsWith($"/session/{childSessionId}/message?limit=80", StringComparison.Ordinal));
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new
+            {
+                id = turnMessageId,
+                role = "user",
+                sessionID = childSessionId,
+            },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action == "state-init:completed:tools0"),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new
+            {
+                id = "child-message-delayed-old-tool",
+                role = "assistant",
+                parentID = oldTurnMessageId,
+                sessionID = childSessionId,
+            },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "child-part-delayed-old-tool",
+                messageID = "child-message-delayed-old-tool",
+                sessionID = childSessionId,
+                type = "tool",
+                callID = "child-call-delayed-old-tool",
+                tool = "read",
+                state = new { status = "running", title = "Delayed old turn" },
+            },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action == "exact-bound:rejected:tool-outside-exact-turn"),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new
+            {
+                id = "child-message-current-tool",
+                role = "assistant",
+                parentID = turnMessageId,
+                sessionID = childSessionId,
+            },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "child-part-current-tool",
+                messageID = "child-message-current-tool",
+                sessionID = childSessionId,
+                type = "tool",
+                callID = "child-call-current-tool",
+                tool = "glob",
+                state = new { status = "running", title = "Current resumed turn" },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.ToolName == "glob"
+                && summary.Title == "Current resumed turn",
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(parent.ChildTaskActivitySummaries.Values, summary => summary.Title == "Must not inherit");
+
+        var exactTurnSummary = parent.ChildTaskActivitySummaries[key];
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = childSessionId,
+            status = new { type = "retry", attempt = 2, message = "Delayed prior-turn retry" },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action == "exact-bound:rejected:retry-outside-exact-turn"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(exactTurnSummary, parent.ChildTaskActivitySummaries[key]);
+
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = childSessionId,
+            status = new { type = "idle" },
+        });
+        await Task.Delay(50);
+        Assert.Equal(exactTurnSummary, parent.ChildTaskActivitySummaries[key]);
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new
+            {
+                id = "child-message-current-tool",
+                role = "assistant",
+                parentID = oldTurnMessageId,
+                sessionID = childSessionId,
+            },
+        });
+        await WaitUntilAsync(
+            () => !parent.ChildTaskActivitySummaries.ContainsKey(key)
+                && parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                    entry.Kind == "child-task-activity"
+                    && entry.Action == "exact-bound:rejected:conflicting-exact-turn-facts"),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingExactSuppliedActivityRequiresConflictFreeTurnAuthority(bool conflictingOwnershipFirst)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-pending-exact-supplied");
+        const string parentSessionId = "ses-parent-pending-exact-supplied";
+        const string childSessionId = "child-pending-exact-supplied";
+        const string messageId = "msg-task-pending-exact-supplied";
+        const string callId = "call-task-pending-exact-supplied";
+        const string turnMessageId = "child-turn-pending-exact-supplied";
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: turnMessageId),
+        ]);
+        server.SetMessages(childSessionId, [CreateChildUserMessage(childSessionId, turnMessageId, 1_000)]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = turnMessageId, role = "user", sessionID = childSessionId },
+        });
+        if (conflictingOwnershipFirst)
+        {
+            server.PushGlobalEvent(workspace, "message.updated", new
+            {
+                sessionID = childSessionId,
+                info = new { id = "child-message-pending-exact", role = "assistant", parentID = "child-turn-other", sessionID = childSessionId },
+            });
+        }
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = "child-message-pending-exact", role = "assistant", parentID = turnMessageId, sessionID = childSessionId },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "child-part-pending-exact",
+                messageID = "child-message-pending-exact",
+                sessionID = childSessionId,
+                type = "tool",
+                callID = "child-call-pending-exact",
+                tool = "glob",
+                state = new { status = "running", title = "Promoted current turn" },
+            },
+        });
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: turnMessageId);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "exact-supplied-reconciliation", direct: false);
+
+        if (conflictingOwnershipFirst)
+        {
+            await WaitUntilAsync(
+                () => GetPendingChildTaskActivityCount(parent) == 0,
+                TimeSpan.FromSeconds(3));
+            Assert.Empty(parent.ChildTaskActivitySummaries);
+        }
+        else
+        {
+            await WaitUntilAsync(
+                () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                    && summary.ToolName == "glob"
+                    && summary.Title == "Promoted current turn",
+                TimeSpan.FromSeconds(3));
+        }
+
+        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+    }
+
+    [Theory]
+    [InlineData("part", false)]
+    [InlineData("part", true)]
+    [InlineData("call", false)]
+    [InlineData("call", true)]
+    public async Task ExactSuppliedActivityRejectsToolIdentityCollisionsInEitherOrder(string collision, bool reverse)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-child-activity-{collision}-collision-{reverse}");
+        const string parentSessionId = "ses-parent-exact-supplied-collision";
+        const string childSessionId = "child-exact-supplied-collision";
+        const string messageId = "msg-task-exact-supplied-collision";
+        const string callId = "call-task-exact-supplied-collision";
+        const string turnMessageId = "child-turn-exact-supplied-collision";
+        const string assistantMessageId = "child-message-exact-supplied-collision";
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: turnMessageId),
+        ]);
+        server.SetMessages(childSessionId, [CreateChildUserMessage(childSessionId, turnMessageId, 1_000)]);
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: turnMessageId);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = turnMessageId, role = "user", sessionID = childSessionId },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action == "state-init:completed:tools0"),
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = assistantMessageId, role = "assistant", parentID = turnMessageId, sessionID = childSessionId },
+        });
+
+        var firstPartId = collision == "part" ? "part-shared" : reverse ? "part-b" : "part-a";
+        var secondPartId = collision == "part" ? "part-shared" : reverse ? "part-a" : "part-b";
+        var firstCallId = collision == "call" ? "call-shared" : reverse ? "call-b" : "call-a";
+        var secondCallId = collision == "call" ? "call-shared" : reverse ? "call-a" : "call-b";
+        var firstTitle = reverse ? "Second identity first" : "First identity first";
+        var secondTitle = reverse ? "First identity second" : "Second identity second";
+        PushChildTool(firstPartId, firstCallId, firstTitle);
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.Title == firstTitle,
+            TimeSpan.FromSeconds(3));
+
+        PushChildTool(secondPartId, secondCallId, secondTitle);
+        await WaitUntilAsync(
+            () => !parent.ChildTaskActivitySummaries.ContainsKey(key)
+                && parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                    entry.Kind == "child-task-activity"
+                    && entry.Action == "exact-bound:rejected:conflicting-tool-identity"),
+            TimeSpan.FromSeconds(3));
+
+        void PushChildTool(string partId, string childCallId, string title)
+        {
+            server.PushGlobalEvent(workspace, "message.part.updated", new
+            {
+                sessionID = childSessionId,
+                part = new
+                {
+                    id = partId,
+                    messageID = assistantMessageId,
+                    sessionID = childSessionId,
+                    type = "tool",
+                    callID = childCallId,
+                    tool = "glob",
+                    state = new { status = "running", title },
+                },
+            });
+        }
+    }
+
+    [Fact]
+    public async Task ExactSuppliedActivityRejectsConflictingSnapshotBoundaryIdentity()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-snapshot-boundary-conflict");
+        const string parentSessionId = "ses-parent-snapshot-boundary-conflict";
+        const string childSessionId = "child-snapshot-boundary-conflict";
+        const string messageId = "msg-task-snapshot-boundary-conflict";
+        const string callId = "call-task-snapshot-boundary-conflict";
+        const string turnMessageId = "child-turn-snapshot-boundary-conflict";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: turnMessageId),
+        ]);
+        server.SetMessages(childSessionId,
+        [
+            CreateChildUserMessage(childSessionId, turnMessageId, 1_000),
+            new
+            {
+                info = new
+                {
+                    id = turnMessageId,
+                    role = "assistant",
+                    parentID = "different-turn",
+                    sessionID = childSessionId,
+                    time = new { created = 2_000L },
+                },
+                parts = Array.Empty<object>(),
+            },
+        ]);
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: turnMessageId);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = turnMessageId, role = "user", sessionID = childSessionId },
+        });
+
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(static entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action == "state-init:failed:activity-message-conflict"),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+    }
+
+    [Fact]
+    public async Task ExactSuppliedChildActivityReinitializesOnlyItsTurnAfterReconnect()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-exact-supplied-reconnect");
+        const string parentSessionId = "ses-parent-exact-supplied-reconnect";
+        const string childSessionId = "child-exact-supplied-reconnect";
+        const string messageId = "msg-task-exact-supplied-reconnect";
+        const string callId = "call-task-exact-supplied-reconnect";
+        const string turnMessageId = "child-turn-exact-supplied-reconnect";
+        const string oldTurnMessageId = "child-turn-old-reconnect";
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: turnMessageId),
+        ]);
+        server.SetMessages(childSessionId,
+        [
+            CreateChildUserMessage(childSessionId, oldTurnMessageId, 1_000),
+            CreateChildToolMessage(childSessionId, "child-message-old-reconnect", "child-part-old-reconnect", "child-call-old-reconnect", "read", "Must not reappear", 2_000, oldTurnMessageId),
+            CreateChildUserMessage(childSessionId, turnMessageId, 3_000),
+            CreateChildToolMessage(childSessionId, "child-message-initial-reconnect", "child-part-initial-reconnect", "child-call-initial-reconnect", "glob", "Initial resumed state", 4_000, turnMessageId),
+        ]);
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: turnMessageId);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = turnMessageId, role = "user", sessionID = childSessionId },
+        });
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.Title == "Initial resumed state",
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(childSessionId,
+        [
+            CreateChildUserMessage(childSessionId, oldTurnMessageId, 1_000),
+            CreateChildToolMessage(childSessionId, "child-message-old-reconnect", "child-part-old-reconnect", "child-call-old-reconnect", "read", "Must not reappear", 2_000, oldTurnMessageId),
+            CreateChildUserMessage(childSessionId, turnMessageId, 3_000),
+            CreateChildToolMessage(childSessionId, "child-message-recovered-reconnect", "child-part-recovered-reconnect", "child-call-recovered-reconnect", "bash", "Recovered resumed state", 5_000, turnMessageId),
+        ]);
+        server.PushGlobalServerConnected();
+
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.ToolName == "bash"
+                && summary.Title == "Recovered resumed state",
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(parent.ChildTaskActivitySummaries.Values, summary => summary.Title == "Must not reappear");
+        Assert.True(server.MessageRequestPaths.Count(path => path.StartsWith($"/session/{childSessionId}/message?limit=80", StringComparison.Ordinal)) >= 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedGlobalChildActivityForSuppliedTaskWithoutMatchingTurnBoundaryIsNotPublished(bool mismatchedBoundary)
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -1773,8 +2336,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         const string childSessionId = "child-supplied";
         const string messageId = "msg-task-supplied";
         const string callId = "call-task-supplied";
+        var metadataTurnMessageId = mismatchedBoundary ? "turn-metadata" : null;
+        var originTurnMessageId = mismatchedBoundary ? "turn-origin" : null;
         server.SetSessionInfo(parentSessionId, workspace);
-        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId, taskId: childSessionId)]);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                messageId,
+                callId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: metadataTurnMessageId),
+        ]);
         await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspace,
@@ -1803,9 +2377,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 && entry.EventType == "message.part.updated"
                 && entry.Action == "received"),
             TimeSpan.FromSeconds(3));
-        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
 
-        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            messageId,
+            callId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: originTurnMessageId);
         await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
         await WaitUntilAsync(
             () => parent.ChildTaskLifecycles.Any(static lifecycle =>
@@ -1922,7 +2502,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Theory]
-    [InlineData("supplied")]
     [InlineData("malformed")]
     [InlineData("ambiguous")]
     [InlineData("background")]
@@ -3651,6 +4230,38 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.DoesNotContain("{not-json", json, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("\"sessionID\":\"ses-target\",\"sessionID\":\"ses-other\"")]
+    [InlineData("\"sessionID\":\"ses-other\",\"sessionID\":\"ses-target\"")]
+    [InlineData("\"sessionID\":\"ses-target\",\"sessionId\":\"ses-other\"")]
+    [InlineData("\"sessionId\":\"ses-other\",\"sessionID\":\"ses-target\"")]
+    [InlineData("\"sessionID\":42")]
+    public async Task GlobalHubRejectsAmbiguousOrNonStringOuterSessionAuthority(string sessionProperties)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-ambiguous-global-session");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var deliveries = 0;
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-target",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref deliveries);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await Task.Delay(50);
+        var deliveryCountBeforeAmbiguousEvent = Volatile.Read(ref deliveries);
+
+        server.PushGlobalRaw(
+            $"{{\"directory\":{JsonSerializer.Serialize(workspace)},\"payload\":{{\"type\":\"message.part.updated\",\"properties\":{{{sessionProperties},\"part\":{{\"id\":\"part-ambiguous\",\"messageID\":\"message-ambiguous\",\"type\":\"tool\",\"callID\":\"call-ambiguous\",\"tool\":\"glob\",\"state\":{{\"status\":\"running\",\"title\":\"Must not route\"}}}}}}}}}}");
+        await Task.Delay(100);
+
+        Assert.Equal(deliveryCountBeforeAmbiguousEvent, Volatile.Read(ref deliveries));
+    }
+
     [Fact]
     public async Task GlobalHubDiagnosticsRecordNoSubscriberDropsWithoutPayloadValues()
     {
@@ -5072,8 +5683,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             string toolCallId,
             string childSessionId,
             string directory,
-            bool background = false)
+            bool background = false,
+            string? childTurnMessageId = null)
         {
+            var taskOrigin = new Dictionary<string, object?>
+            {
+                ["parentSessionId"] = parentSessionId,
+                ["sourceMessageId"] = sourceMessageId,
+                ["toolCallId"] = toolCallId,
+                ["childSessionId"] = childSessionId,
+                ["agent"] = "general",
+                ["background"] = background,
+            };
+            if (childTurnMessageId is not null)
+            {
+                taskOrigin["childTurnMessageId"] = childTurnMessageId;
+            }
+
             SetChildSessions(parentSessionId,
             new object[]
             {
@@ -5085,15 +5711,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     directory,
                     metadata = new
                     {
-                        taskOrigin = new
-                        {
-                            parentSessionId,
-                            sourceMessageId,
-                            toolCallId,
-                            childSessionId,
-                            agent = "general",
-                            background,
-                        },
+                        taskOrigin,
                     },
                 },
             });
@@ -5108,7 +5726,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             string? taskId = null,
             bool includeInput = true,
             object? inputOverride = null,
-            bool background = false)
+            bool background = false,
+            string? childTurnMessageId = null)
         {
             var input = inputOverride ?? new Dictionary<string, object?>
             {
@@ -5120,17 +5739,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 inputDictionary["task_id"] = taskId;
             }
 
+            var metadata = new Dictionary<string, object?>
+            {
+                ["sessionID"] = childSessionId,
+                ["parentSessionID"] = parentSessionId,
+                ["background"] = background,
+            };
+            if (childTurnMessageId is not null)
+            {
+                metadata["childTurnMessageId"] = childTurnMessageId;
+            }
+
             var state = new Dictionary<string, object?>
             {
                 ["status"] = status,
                 ["title"] = "Task",
                 ["output"] = status == "completed" ? "done" : null,
-                ["metadata"] = new
-                {
-                    sessionID = childSessionId,
-                    parentSessionID = parentSessionId,
-                    background,
-                },
+                ["metadata"] = metadata,
             };
             if (includeInput)
             {

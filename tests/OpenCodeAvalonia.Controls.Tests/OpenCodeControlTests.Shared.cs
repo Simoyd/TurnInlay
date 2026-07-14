@@ -2372,6 +2372,13 @@ var value = {index};
         return (T)property!.GetValue(instance)!;
     }
 
+    private static void SetAnyProperty(object instance, string propertyName, object? value)
+    {
+        var property = instance.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.NotNull(property);
+        property!.SetValue(instance, value);
+    }
+
     private static IEnumerable<object> ReadViewModelMessages(OpenCodeControl control)
     {
         Assert.NotNull(control.DataContext);

@@ -695,25 +695,39 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         if (payload.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
         {
-            var hasSessionID = properties.TryGetProperty("sessionID", out _);
-            var hasSessionId = properties.TryGetProperty("sessionId", out _);
-            if (hasSessionID)
+            var hasSessionID = false;
+            var hasSessionId = false;
+            string? value = null;
+            string? source = null;
+            var found = false;
+            foreach (var property in properties.EnumerateObject())
             {
-                var direct = GetOptionalString(properties, "sessionID");
-                return string.IsNullOrWhiteSpace(direct)
-                    ? new GlobalEventSessionIdExtraction(null, "properties.sessionID", hasSessionID, hasSessionId, null)
-                    : new GlobalEventSessionIdExtraction(direct, "properties.sessionID", hasSessionID, hasSessionId, null);
+                if (property.Name == "sessionID")
+                {
+                    hasSessionID = true;
+                }
+                else if (property.Name == "sessionId")
+                {
+                    hasSessionId = true;
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (found
+                    || property.Value.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(property.Value.GetString()))
+                {
+                    return new GlobalEventSessionIdExtraction(null, source, hasSessionID, hasSessionId, null);
+                }
+
+                found = true;
+                value = property.Value.GetString();
+                source = $"properties.{property.Name}";
             }
 
-            if (hasSessionId)
-            {
-                var camel = GetOptionalString(properties, "sessionId");
-                return string.IsNullOrWhiteSpace(camel)
-                    ? new GlobalEventSessionIdExtraction(null, "properties.sessionId", hasSessionID, hasSessionId, null)
-                    : new GlobalEventSessionIdExtraction(camel, "properties.sessionId", hasSessionID, hasSessionId, null);
-            }
-
-            return new GlobalEventSessionIdExtraction(null, null, hasSessionID, hasSessionId, null);
+            return new GlobalEventSessionIdExtraction(value, source, hasSessionID, hasSessionId, null);
         }
 
         return new GlobalEventSessionIdExtraction(null, null, false, false, null);

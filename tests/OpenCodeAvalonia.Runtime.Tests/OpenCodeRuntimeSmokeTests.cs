@@ -189,6 +189,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         finally
         {
             script?.ReleaseFreshChildToolFollowUp();
+            script?.ReleaseResumeChildToolFollowUp();
 
             if (session is not null)
             {
@@ -324,16 +325,43 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 scenarioCts.Token);
 
             script.SetResumeTaskId(childSessionId);
-            await session.SubmitAsync(resumeParentPrompt, scenarioCts.Token);
+            var resumedSubmission = session.SubmitAsync(resumeParentPrompt, scenarioCts.Token);
+            await script.WaitForResumeChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
             await WaitUntilAsync(
                 () => lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
                     !Equals(
                         new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
                         freshKey)
                     && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied
-                    && lifecycle.Status == OpenCodeToolStatus.Completed),
+                    && lifecycle.Status == OpenCodeToolStatus.Running),
                 TimeSpan.FromSeconds(90),
                 () => DescribeSession(session));
+            var runningResumedLifecycle = Assert.Single(
+                lifecycleSession.ChildTaskLifecycles,
+                lifecycle => !Equals(
+                    new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
+                    freshKey)
+                    && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied);
+            var resumedKey = new OpenCodeSessionBoundTaskKey(
+                runningResumedLifecycle.ParentSessionId,
+                runningResumedLifecycle.SourceMessageId,
+                runningResumedLifecycle.ToolCallId);
+            await WaitUntilAsync(
+                () => activitySession.ChildTaskActivitySummaries.TryGetValue(resumedKey, out var summary)
+                    && summary.Kind is OpenCodeTaskActivitySummaryKind.Tool or OpenCodeTaskActivitySummaryKind.ToolCallCount,
+                TimeSpan.FromSeconds(90),
+                () => DescribeSession(session));
+            var runningResumedControlState = await ObservePumpedTaskControlStateAsync(
+                host,
+                resumedKey,
+                static state => state.HasSummary
+                    && state.VisualItemHasSummary
+                    && state.VisualSummaryVisible,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+
+            script.ReleaseResumeChildToolFollowUp();
+            await resumedSubmission;
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready
                     && lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
@@ -349,19 +377,24 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 lifecycle => !Equals(
                     new OpenCodeSessionBoundTaskKey(lifecycle.ParentSessionId, lifecycle.SourceMessageId, lifecycle.ToolCallId),
                     freshKey));
-            var resumedKey = new OpenCodeSessionBoundTaskKey(
-                resumedLifecycle.ParentSessionId,
-                resumedLifecycle.SourceMessageId,
-                resumedLifecycle.ToolCallId);
             Assert.Equal(childSessionId, resumedLifecycle.ChildSession.SessionId);
             Assert.NotEqual(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, resumedLifecycle.Authority);
             Assert.Equal(OpenCodeTaskInputClassification.Supplied, resumedLifecycle.InputClassification);
-            Assert.False(activitySession.ChildTaskActivitySummaries.ContainsKey(resumedKey));
+            await WaitUntilAsync(
+                () => activitySession.ChildTaskActivitySummaries.TryGetValue(resumedKey, out var summary)
+                    && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+                TimeSpan.FromSeconds(90),
+                () => DescribeSession(session));
+            var resumedSummary = activitySession.ChildTaskActivitySummaries[resumedKey];
+            Assert.Equal(1, resumedSummary.ToolCallCount);
+            Assert.True(resumedSummary.Duration is null || resumedSummary.Duration >= TimeSpan.Zero);
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
             var resumedControlState = await ObservePumpedTaskControlStateAsync(
                 host,
                 resumedKey,
-                static state => state.HasTask,
+                static state => state.HasSummary
+                    && state.SummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary
+                    && state.VisualSummaryVisible,
                 TimeSpan.FromSeconds(10),
                 scenarioCts.Token);
             var receiptControlState = await ObservePumpedTaskControlStateAsync(
@@ -395,17 +428,20 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             Assert.False(receiptControlState.CanNavigate);
             Assert.Equal(string.Empty, receiptControlState.ChildSessionId);
             Assert.Equal(finalControlState.ProjectedSummary, receiptControlState.ProjectedSummary);
-            Assert.False(
-                resumedControlState.HasSummary
-                || resumedControlState.ProjectedItemHasSummary
-                || resumedControlState.VisualSummaryVisible,
-                $"Resumed Task inherited a secondary line. {resumedControlState}");
+            Assert.True(
+                runningResumedControlState.VisibleSummary.StartsWith("↳ ", StringComparison.Ordinal),
+                $"Control did not render the running resumed Task secondary line. {runningResumedControlState}");
+            Assert.True(
+                resumedControlState.VisibleSummary.Contains("1 toolcall", StringComparison.Ordinal)
+                && (resumedSummary.Duration is null || resumedControlState.VisibleSummary.Contains('·', StringComparison.Ordinal)),
+                $"Control did not render the completed resumed Task secondary line. {resumedControlState}");
             Assert.Equal(0, resumedControlState.StartedCount);
             Assert.Equal(0, resumedControlState.FinishedCount);
         }
         finally
         {
             script.ReleaseFreshChildToolFollowUp();
+            script.ReleaseResumeChildToolFollowUp();
             uiShutdown.TrySetResult();
             await uiLifetime.WaitAsync(TimeSpan.FromSeconds(30));
         }
@@ -2937,6 +2973,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         private readonly object _sync = new();
         private readonly TaskCompletionSource _freshChildToolFollowUpEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _releaseFreshChildToolFollowUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _resumeChildToolFollowUpEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseResumeChildToolFollowUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _freshParentRequests;
         private int _freshChildRequests;
         private int _resumeParentRequests;
@@ -2951,6 +2989,16 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         public void ReleaseFreshChildToolFollowUp()
         {
             _releaseFreshChildToolFollowUp.TrySetResult();
+        }
+
+        public async Task WaitForResumeChildToolFollowUpAsync(TimeSpan timeout)
+        {
+            await _resumeChildToolFollowUpEntered.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+
+        public void ReleaseResumeChildToolFollowUp()
+        {
+            _releaseResumeChildToolFollowUp.TrySetResult();
         }
 
         public void SetResumeTaskId(string taskId)
@@ -3009,6 +3057,20 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 if (body.Contains(resumeChildPrompt, StringComparison.Ordinal))
                 {
                     _resumeChildRequests++;
+                    if (_resumeChildRequests == 1)
+                    {
+                        return ToolCall(
+                            "call_oca_glob_resume",
+                            "glob",
+                            new Dictionary<string, object?> { ["pattern"] = "*.md" });
+                    }
+
+                    if (_resumeChildRequests == 2)
+                    {
+                        _resumeChildToolFollowUpEntered.TrySetResult();
+                        return Text(_releaseResumeChildToolFollowUp.Task);
+                    }
+
                     return Text();
                 }
 

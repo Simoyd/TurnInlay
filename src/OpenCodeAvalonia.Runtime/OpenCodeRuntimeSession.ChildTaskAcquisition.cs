@@ -79,7 +79,8 @@ public sealed partial class OpenCodeRuntimeSession
                 InputAgentProvenance = receipt.InputAgentProvenance,
                 OriginBackground = false,
                 VerifiedDescription = receipt.Description,
-                InputClassification = OpenCodeTaskInputClassification.Fresh,
+                InputClassification = receipt.InputClassification,
+                InvocationActivityAuthorized = receipt.InvocationActivityAuthorized,
             });
         }
 
@@ -108,7 +109,8 @@ public sealed partial class OpenCodeRuntimeSession
             if (lifecycle.Status != OpenCodeToolStatus.Completed
                 || lifecycle.Authority != OpenCodeTaskBindingAuthority.ExactLiveOrigin
                 || lifecycle.OriginBackground != false
-                || lifecycle.InputClassification != OpenCodeTaskInputClassification.Fresh
+                || lifecycle.InputClassification is not (OpenCodeTaskInputClassification.Fresh or OpenCodeTaskInputClassification.Supplied)
+                || !lifecycle.InvocationActivityAuthorized
                 || string.IsNullOrWhiteSpace(lifecycle.OriginAgent)
                 || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId))
             {
@@ -122,7 +124,7 @@ public sealed partial class OpenCodeRuntimeSession
             if (!TryFindLiveTaskTool(key, out var sourceMessage, out var sourceTool)
                 || sourceTool.Status != OpenCodeToolStatus.Completed
                 || sourceTool.PresentationFacts is not { } facts
-                || facts.TaskInputClassification != OpenCodeTaskInputClassification.Fresh
+                || facts.TaskInputClassification != lifecycle.InputClassification
                 || facts.BackgroundMalformed
                 || facts.Background == true)
             {
@@ -137,7 +139,9 @@ public sealed partial class OpenCodeRuntimeSession
                 _requestWorkspacePath,
                 _childTaskParentGeneration,
                 CreateTaskRevision(lifecycle, sourceMessage, sourceTool),
-                _timeProvider.GetTimestamp());
+                _timeProvider.GetTimestamp(),
+                lifecycle.InputClassification,
+                lifecycle.ChildTurnMessageId);
             if (HasCurrentVerifiedCompletedTaskReceipt(request))
             {
                 continue;
@@ -193,7 +197,8 @@ public sealed partial class OpenCodeRuntimeSession
             tool.PresentationFacts?.TaskInputClassification ?? OpenCodeTaskInputClassification.Unknown,
             tool.PresentationFacts?.Background,
             tool.PresentationFacts?.BackgroundMalformed ?? false,
-            message.CreatedAt);
+            message.CreatedAt,
+            lifecycle.ChildTurnMessageId);
     }
 
     private void EnqueueChildTaskAcquisition(ChildTaskAcquisitionRequest request)
@@ -522,9 +527,14 @@ public sealed partial class OpenCodeRuntimeSession
                 if (!TryFindLiveTaskTool(receipt.TaskKey, out var message, out var tool)
                     || tool.Status != OpenCodeToolStatus.Completed
                     || tool.PresentationFacts is not { } facts
-                    || facts.TaskInputClassification != OpenCodeTaskInputClassification.Fresh
+                    || facts.TaskInputClassification != receipt.InputClassification
                     || facts.BackgroundMalformed
-                    || facts.Background == true)
+                    || facts.Background == true
+                    || receipt.ParentGeneration != _childTaskParentGeneration
+                    || !string.Equals(
+                        receipt.SourceRevisionFingerprint,
+                        CreateTaskSourceRevisionFingerprint(message, tool),
+                        StringComparison.Ordinal))
                 {
                     return false;
                 }
@@ -535,7 +545,6 @@ public sealed partial class OpenCodeRuntimeSession
                 }
 
                 return exact.Length == 1
-                    && receipt.ParentGeneration == _childTaskParentGeneration
                     && string.Equals(
                         receipt.RevisionFingerprint,
                         CreateTaskRevisionFingerprint(CreateTaskRevision(exact[0], message, tool)),
@@ -605,7 +614,12 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task AcquireCompletedTaskReceiptAsync(ChildTaskAcquisitionRequest request, CancellationToken cancellationToken)
     {
         var preflight = await FetchExactTaskOriginAsync(request, cancellationToken).ConfigureAwait(false);
-        var aggregate = await FetchCompleteChildAggregateAsync(request.ChildSessionId, cancellationToken).ConfigureAwait(false);
+        var aggregate = await FetchCompleteChildAggregateAsync(
+            request.ChildSessionId,
+            request.InputClassification == OpenCodeTaskInputClassification.Supplied
+                ? request.ChildTurnMessageId
+                : null,
+            cancellationToken).ConfigureAwait(false);
         var postflight = await FetchExactTaskOriginAsync(request, cancellationToken).ConfigureAwait(false);
         if (!Equals(preflight, postflight))
         {
@@ -658,7 +672,10 @@ public sealed partial class OpenCodeRuntimeSession
                 summary,
                 DateTimeOffset.UtcNow,
                 request.ParentGeneration,
-                CreateTaskRevisionFingerprint(request.Revision));
+                CreateTaskRevisionFingerprint(request.Revision),
+                CreateTaskSourceRevisionFingerprint(sourceMessage, sourceTool),
+                request.InputClassification,
+                InvocationActivityAuthorized: true);
             if (!StoreVerifiedCompletedTaskReceipt(receipt))
             {
                 return;
@@ -708,6 +725,9 @@ public sealed partial class OpenCodeRuntimeSession
             || origin.AgentProvenance != request.Revision.AgentProvenance
             || origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
                 && !string.Equals(NormalizeTaskAgent(origin.Agent), request.Agent, StringComparison.OrdinalIgnoreCase)
+            || request.InputClassification == OpenCodeTaskInputClassification.Supplied
+                && (string.IsNullOrWhiteSpace(request.ChildTurnMessageId)
+                    || !string.Equals(origin.ChildTurnMessageId, request.ChildTurnMessageId, StringComparison.Ordinal))
             || origin.Background)
         {
             throw new ChildTaskAcquisitionException("origin-unavailable");
@@ -718,12 +738,14 @@ public sealed partial class OpenCodeRuntimeSession
             request.ChildSessionId,
             request.Agent,
             request.Revision.AgentProvenance,
+            request.ChildTurnMessageId,
             Background: false,
             WorkspaceTarget: request.WorkspaceTarget);
     }
 
     private async Task<ChildTaskAggregate> FetchCompleteChildAggregateAsync(
         string childSessionId,
+        string? exactTurnMessageId,
         CancellationToken cancellationToken)
     {
         var messages = new Dictionary<string, ChildAggregateMessage>(StringComparer.Ordinal);
@@ -766,7 +788,7 @@ public sealed partial class OpenCodeRuntimeSession
             var next = pageResult.NextCursor;
             if (next is null)
             {
-                return AggregateMessages(messages.Values);
+                return AggregateMessages(messages.Values, exactTurnMessageId);
             }
 
             if (page == ChildTaskMaxPages || !cursorSet.Add(next))
@@ -796,6 +818,7 @@ public sealed partial class OpenCodeRuntimeSession
         if (!TryGetRequiredSingleString(info, "id", out var id)
             || !TryGetRequiredSingleString(info, "role", out var roleText)
             || !TryGetOptionalAggregateString(info, "sessionID", out var owner)
+            || !TryGetOptionalAggregateString(info, "parentID", out var parentMessageId)
             || roleText is not ("user" or "assistant")
             || !string.IsNullOrWhiteSpace(owner) && !string.Equals(owner.Trim(), childSessionId, StringComparison.Ordinal))
         {
@@ -851,6 +874,7 @@ public sealed partial class OpenCodeRuntimeSession
             id.Trim(),
             roleText == "user" ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
             string.IsNullOrWhiteSpace(owner) ? null : owner.Trim(),
+            string.IsNullOrWhiteSpace(parentMessageId) ? null : parentMessageId.Trim(),
             created,
             completed,
             normalizedParts.ToArray());
@@ -913,12 +937,29 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static ChildTaskAggregate AggregateMessages(IEnumerable<ChildAggregateMessage> source)
+    private static ChildTaskAggregate AggregateMessages(
+        IEnumerable<ChildAggregateMessage> source,
+        string? exactTurnMessageId)
     {
         var messages = source
             .OrderBy(static message => message.CreatedAt ?? DateTimeOffset.MaxValue)
             .ThenBy(static message => message.Id, StringComparer.Ordinal)
             .ToArray();
+        if (!string.IsNullOrWhiteSpace(exactTurnMessageId))
+        {
+            if (messages.Count(message => message.Role == OpenCodeMessageRole.User
+                    && string.Equals(message.Id, exactTurnMessageId, StringComparison.Ordinal)) != 1)
+            {
+                throw new ChildTaskAcquisitionException("turn-boundary-unavailable");
+            }
+
+            messages = messages
+                .Where(message => message.Role == OpenCodeMessageRole.User
+                        && string.Equals(message.Id, exactTurnMessageId, StringComparison.Ordinal)
+                    || message.Role == OpenCodeMessageRole.Assistant
+                        && string.Equals(message.ParentMessageId, exactTurnMessageId, StringComparison.Ordinal))
+                .ToArray();
+        }
         var identifiedParts = new Dictionary<string, ChildAggregatePartFact>(StringComparer.Ordinal);
         var identifiedToolCalls = new Dictionary<string, ChildAggregateToolCallFact>(StringComparer.Ordinal);
         foreach (var message in messages)
@@ -1215,6 +1256,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         return left.Role == right.Role
             && string.Equals(left.OwnerSessionId, right.OwnerSessionId, StringComparison.Ordinal)
+            && string.Equals(left.ParentMessageId, right.ParentMessageId, StringComparison.Ordinal)
             && left.CreatedAt == right.CreatedAt
             && left.CompletedAt == right.CompletedAt
             && left.Parts.Count == right.Parts.Count
@@ -1253,7 +1295,38 @@ public sealed partial class OpenCodeRuntimeSession
             revision.InputClassification.ToString(),
             revision.InputBackground?.ToString() ?? string.Empty,
             revision.BackgroundMalformed.ToString(),
-            revision.SourceCreatedAt.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture));
+            revision.SourceCreatedAt.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture),
+            revision.ChildTurnMessageId ?? string.Empty);
+    }
+
+    private static string CreateTaskSourceRevisionFingerprint(OpenCodeMessage message, OpenCodeToolMessagePart tool)
+    {
+        var facts = tool.PresentationFacts;
+        return HashStructuralIdentity(
+            tool.Status.ToString(),
+            message.CreatedAt.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture),
+            tool.Title ?? string.Empty,
+            tool.Input ?? string.Empty,
+            tool.Summary ?? string.Empty,
+            tool.ErrorText ?? string.Empty,
+            facts?.Description ?? string.Empty,
+            facts?.SubagentType ?? string.Empty,
+            facts?.InputAgentProvenance.ToString() ?? string.Empty,
+            facts?.Background?.ToString() ?? string.Empty,
+            facts?.BackgroundMalformed.ToString() ?? string.Empty,
+            facts?.TaskChildSessionId ?? string.Empty,
+            facts?.TaskParentSessionId ?? string.Empty,
+            facts?.TaskSuppliedSessionId ?? string.Empty,
+            facts?.TaskChildTurnMessageId ?? string.Empty,
+            facts?.TaskMetadataTitle ?? string.Empty,
+            facts?.TaskMetadataDescription ?? string.Empty,
+            facts?.TaskMetadataAgent ?? string.Empty,
+            facts?.TaskMetadataModel?.ProviderId ?? string.Empty,
+            facts?.TaskMetadataModel?.ModelId ?? string.Empty,
+            facts?.TaskMetadataModel?.Variant ?? string.Empty,
+            facts?.TaskMetadataBackground?.ToString() ?? string.Empty,
+            facts?.TaskMetadataMalformed.ToString() ?? string.Empty,
+            facts?.TaskInputClassification.ToString() ?? string.Empty);
     }
 
     private sealed class ChildTaskScheduledState(ChildTaskAcquisitionRequest latest)
@@ -1275,7 +1348,9 @@ public sealed partial class OpenCodeRuntimeSession
         string WorkspaceTarget,
         long ParentGeneration,
         ChildTaskRevision Revision,
-        long EnqueuedTimestamp);
+        long EnqueuedTimestamp,
+        OpenCodeTaskInputClassification InputClassification,
+        string? ChildTurnMessageId);
 
     private sealed record ChildTaskRevision(
         string ChildSessionId,
@@ -1288,13 +1363,15 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeTaskInputClassification InputClassification,
         bool? InputBackground,
         bool BackgroundMalformed,
-        DateTimeOffset SourceCreatedAt);
+        DateTimeOffset SourceCreatedAt,
+        string? ChildTurnMessageId);
 
     private sealed record ExactTaskOriginReceipt(
         OpenCodeSessionBoundTaskKey TaskKey,
         string ChildSessionId,
         string Agent,
         OpenCodeTaskOriginAgentProvenance AgentProvenance,
+        string? ChildTurnMessageId,
         bool Background,
         string WorkspaceTarget);
 
@@ -1307,12 +1384,16 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeTaskActivitySummary? Summary,
         DateTimeOffset Timestamp,
         long ParentGeneration,
-        string RevisionFingerprint);
+        string RevisionFingerprint,
+        string SourceRevisionFingerprint,
+        OpenCodeTaskInputClassification InputClassification,
+        bool InvocationActivityAuthorized);
 
     private sealed record ChildAggregateMessage(
         string Id,
         OpenCodeMessageRole Role,
         string? OwnerSessionId,
+        string? ParentMessageId,
         DateTimeOffset? CreatedAt,
         DateTimeOffset? CompletedAt,
         IReadOnlyList<ChildAggregatePart> Parts);

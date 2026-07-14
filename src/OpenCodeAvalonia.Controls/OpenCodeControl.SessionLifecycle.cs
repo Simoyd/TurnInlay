@@ -909,6 +909,8 @@ public partial class OpenCodeControl
                 AppendFingerprintValue(builder, lifecycle.OriginBackground?.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.VerifiedDescription);
                 AppendFingerprintValue(builder, ((int)lifecycle.InputClassification).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, lifecycle.ChildTurnMessageId);
+                AppendFingerprintValue(builder, lifecycle.InvocationActivityAuthorized.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.ChildSession.SessionId);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.ParentSessionId);
                 AppendFingerprintValue(builder, lifecycle.ChildSession.Title);
@@ -926,6 +928,7 @@ public partial class OpenCodeControl
                     AppendFingerprintValue(builder, origin.SourceMessageId);
                     AppendFingerprintValue(builder, origin.ToolCallId);
                     AppendFingerprintValue(builder, origin.ChildSessionId);
+                    AppendFingerprintValue(builder, origin.ChildTurnMessageId);
                     AppendFingerprintValue(builder, origin.Agent);
                     AppendFingerprintValue(builder, ((int)origin.AgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     AppendFingerprintValue(builder, origin.Background.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -1069,7 +1072,9 @@ public partial class OpenCodeControl
             && left.InputAgentProvenance == right.InputAgentProvenance
             && left.OriginBackground == right.OriginBackground
             && string.Equals(left.VerifiedDescription, right.VerifiedDescription, StringComparison.Ordinal)
-            && left.InputClassification == right.InputClassification;
+            && left.InputClassification == right.InputClassification
+            && string.Equals(left.ChildTurnMessageId, right.ChildTurnMessageId, StringComparison.Ordinal)
+            && left.InvocationActivityAuthorized == right.InvocationActivityAuthorized;
     }
 
     private void PublishSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> tasks, bool force)
@@ -1201,6 +1206,8 @@ public partial class OpenCodeControl
             OriginBackground = lifecycle.OriginBackground,
             VerifiedDescription = lifecycle.VerifiedDescription,
             InputClassification = eligibility.InputClassification,
+            ChildTurnMessageId = lifecycle.ChildTurnMessageId,
+            InvocationActivityAuthorized = lifecycle.InvocationActivityAuthorized,
         };
         return true;
     }

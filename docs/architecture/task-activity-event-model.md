@@ -3,8 +3,8 @@
 ## Status
 
 - The Task secondary-line regression is repaired through one bounded state-plus-stream lifecycle; no aggregate-event, polling, or conditional fallback path was added.
-- A single absent or blank-string optional `task_id` now matches upstream fresh-Task semantics. Nonblank strings remain supplied/resumed, and duplicate or non-string values remain fail-closed.
-- Each exact fresh foreground Task waits for stable `Running` state, initializes current child activity from bounded `session.messages(childSessionId)` state, merges canonical live `message.part.updated` observations received during initialization, and continues from the live stream. Reconnection repeats the same initialization.
+- A single absent or blank-string optional `task_id` matches upstream fresh-Task semantics. Nonblank strings are supplied/resumed, and duplicate or non-string values remain fail-closed.
+- Each exact fresh foreground Task waits for stable `Running` state, initializes current child activity from bounded `session.messages(childSessionId)` state, merges canonical live `message.part.updated` observations received during initialization, and continues from the live stream. An exact supplied invocation uses that same lifecycle only when the supplied child id and private child-turn boundary agree across parent metadata, child origin, and child prompt; assistant activity and completion totals are filtered to that turn. Reconnection repeats exact-turn initialization.
 - One post-repair real-provider Live Smoke with the exact selected sidecar, `build`, and `openai/gpt-5.6-luna`/`low` showed the existing running secondary line and final count/duration line in the rendered headless `OpenCodeControl`.
 
 ## Proven Change Chronology
@@ -67,8 +67,8 @@ The repair uses one defined state-plus-stream subscription lifecycle:
 
 1. Match upstream Task semantics exactly: a single absent or blank-string `task_id` is a fresh Task; a nonblank string is a supplied/resumed Task; duplicate or non-string values remain malformed/fail-closed.
 2. Continue using exact live parent/message/tool/child identity plus agent and foreground provenance as publication authority.
-3. When one exact fresh foreground child binding reaches stable `Running` state, always initialize its bounded current activity from the authoritative `session.messages(childSessionId)` route. Pending observations remain unpublished; if that row later resolves supplied/resumed, they are discarded without initialization or Task events.
-4. Buffer same-child `message.part.updated` observations while initialization is in flight, then merge/deduplicate by stable message/part/call identity and continue with those live edges for low-latency updates.
+3. When one exact fresh foreground child binding reaches stable `Running` state, initialize its bounded current activity from the authoritative `session.messages(childSessionId)` route. For supplied/resumed bindings, additionally require exact supplied-child and child-turn agreement, wait for the child user boundary on first connection, and include only assistant messages whose `parentID` equals that boundary. Pending observations remain unpublished and are discarded when authority does not resolve exactly. Task events remain fresh-only.
+4. Use `message.updated` only to establish bounded user/assistant message ownership. Buffer same-child `message.part.updated` observations while initialization is in flight, then merge/deduplicate authorized observations by stable message/part/call identity and continue with those live edges for low-latency updates.
 5. Repeat the same initialization only when a new binding generation or event-stream reconnection starts. Do not poll, parse `message.updated` part arrays, or switch mechanisms after an edge appears absent.
 6. Keep bounded part/message counts and identifiers, normalize presentation strings, publish summary-only data, and never expose child transcript/tool input/output through the control contract.
 
@@ -83,7 +83,7 @@ The implemented repair is covered by:
 3. pre-repair redacted cumulative event provenance and authoritative child-state shapes identify the failure without serializing raw payloads/input/output;
 4. pre-repair rendered evidence reproduces the running exact Task with positive bounds and the missing secondary line;
 5. that regression evidence captures exact binding, completed child state, and the real Glob tool part;
-6. deterministic state initialization, in-flight edge merge, richer canonical ordering preservation, reconnection, pending-to-supplied exclusion, initialization-failure, stale undo, disposal-drain, and blank-input classification tests;
+6. deterministic state initialization, exact resumed-turn ownership/isolation, in-flight edge merge, richer canonical ordering preservation, reconnection, pending-to-supplied exclusion, initialization-failure, stale undo, disposal-drain, and blank-input classification tests;
 7. the full fast suite and selected-sidecar `Risk=RuntimeSidecar` suite;
 8. one exact-final-candidate real-provider run where initialization completed, an exact-bound live Glob part was applied, the running control rendered `↳ Glob: …`, and completion rendered `↳ 1 toolcall · 21.8s`.
 

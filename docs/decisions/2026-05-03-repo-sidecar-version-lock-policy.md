@@ -4,13 +4,13 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. The selected source/gitlink and both operational pins advance to published upstream commit `41d309a55549038fe99669670735ffda34584d79` on `Simoyd/opencode` branch `avalonia/workflow-policy-streamline`. That commit changes only the upstream developer `/commit` command to stop after a local commit; its parent `737a16a012f4c08a5234e00b2d77ac1fd883fccf` remains the previously validated runtime-semantic source. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact-selected-source local dev-sidecar revalidation passed and is recorded below and in `plans/2026-07-12-proportional-workflow-policy-plan.md`; no release artifact built from the new source has been built, published, or proven.
+Accepted policy; candidate source advancement validation in progress. The active resumed-Task candidate advances the selected gitlink and both operational pins from published commit `41d309a55549038fe99669670735ffda34584d79` to published commit `f6211c5e223b8f3a322d7b9ee2858025126145a2` on `avalonia/resumed-task-turn-boundary`. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. The candidate commit adds the private exact Task child-turn metadata contract and is now reachable for the parent gitlink; selected-source sidecar revalidation must still pass before this status can return to an unqualified accepted source state.
 
 ## Current Evidence
 
-- Published upstream commit `41d309a55549038fe99669670735ffda34584d79` is reachable from the task-scoped branch and is runtime-source-equivalent to its validated parent except for `.opencode/command/commit.md`.
-- The forced `linux-x64` selected-source build passed with stamp source/gitlink `41d309a55549038fe99669670735ffda34584d79`, identity hash `64E61230D693236F3C76D25C1603E1AC0B8810362CE5F0EBF3340B38447B600E`, source-lock SHA-256 `25047d9bbbe2ec453af514f25e7df00cd9b505e0d97bcbc5b006265c969722aa`, and normalization-plan fingerprint `21eefd4b3257ed0300b0e64f5d3aea02d2b7dda9a858599fb91eca0477511ac1`. The executable SHA-256 is `682d91517aa8799853eb8ba9ae4b85d2bd60e3c143a8b0018e5eae605b3ecd8d`, mode `0755`, and size `150386816` bytes.
-- Focused SidecarEnsure tests passed 323 with 1 Windows-only skip; the final fast suite passed 1,986 with 1 Windows-only skip; helper-driven `Risk=RuntimeSidecar` passed 52/52. This is local dev-artifact/runtime proof, not release, OAuth/provider, GUI/UI, or live Windows/managed-WSL proof.
+- Published upstream commit `41d309a55549038fe99669670735ffda34584d79` remains reachable and retains its earlier exact-source build/suite evidence.
+- Candidate commit `f6211c5e223b8f3a322d7b9ee2858025126145a2` is published and reachable on `origin/avalonia/resumed-task-turn-boundary`; the parent candidate records the matching gitlink and operational pins. Its focused Bun test is blocked because the existing checkout lacks `@opentui/solid/preload`; no dependency installation is authorized.
+- Candidate deterministic Runtime/Controls regressions pass and the solution builds with sidecar provisioning disabled. Exact-source sidecar provisioning, selected-sidecar tests, canonical fast/risk suites, and real-provider proof remain pending and cannot reuse the prior artifact evidence.
 
 ## Decision
 

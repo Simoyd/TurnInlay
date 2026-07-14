@@ -52,6 +52,42 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 request.PathAndQuery));
     }
 
+    [Fact]
+    public async Task CompleteAggregateIsolatesExactResumedTurn()
+    {
+        const string oldTurn = "turn-old";
+        const string resumedTurn = "turn-resumed";
+        var handler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(new object[]
+        {
+            BuildInvocationMessage(oldTurn, "user", 1_000),
+            BuildInvocationMessage("assistant-old", "assistant", 2_000, 3_000, oldTurn, "call-old"),
+            BuildInvocationMessage(resumedTurn, "user", 10_000),
+            BuildInvocationMessage("assistant-resumed-a", "assistant", 11_000, 12_000, resumedTurn, "call-resumed-a"),
+            BuildInvocationMessage("assistant-resumed-b", "assistant", 13_000, 16_000, resumedTurn, "call-resumed-b"),
+        })));
+        await using var session = CreateSession(handler);
+
+        var aggregate = await FetchAggregateAsync(session, resumedTurn);
+
+        Assert.Equal(2, GetProperty<int>(aggregate, "ToolCallCount"));
+        Assert.Equal(TimeSpan.FromSeconds(6), GetProperty<TimeSpan?>(aggregate, "Duration"));
+    }
+
+    [Fact]
+    public async Task CompleteAggregateRejectsMissingResumedTurnBoundary()
+    {
+        var handler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(new object[]
+        {
+            BuildInvocationMessage("turn-other", "user", 1_000),
+            BuildInvocationMessage("assistant-other", "assistant", 2_000, 3_000, "turn-other", "call-other"),
+        })));
+        await using var session = CreateSession(handler);
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => FetchAggregateAsync(session, "turn-missing"));
+
+        AssertAcquisitionFailure(exception, "turn-boundary-unavailable");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(99)]
@@ -969,6 +1005,10 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         enqueue.Invoke(session, [CreateSchedulerRequest(2)]);
         Assert.True(GetCollectionCount(GetPrivateField(session, "_childTaskSchedulerQueue")) <= 62);
         Assert.True(GetPrivateField<SemaphoreSlim>(session, "_childTaskSchedulerSignal").CurrentCount <= 62);
+        var queuedKeys = Assert.IsAssignableFrom<IEnumerable>(GetPrivateField(session, "_childTaskSchedulerQueue"))
+            .Cast<OpenCodeSessionBoundTaskKey>()
+            .ToArray();
+        Assert.Equal(["message-3", "message-2"], queuedKeys.Select(static key => key.SourceMessageId));
 
         releaseWorkers.TrySetResult();
         await WaitUntilAsync(() =>
@@ -980,12 +1020,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             }
         }, TimeSpan.FromSeconds(5));
 
-        lock (aggregatePaths)
-        {
-            Assert.True(
-                aggregatePaths.IndexOf("/session/child-3/message") < aggregatePaths.IndexOf("/session/child-2/message"),
-                string.Join(",", aggregatePaths));
-        }
+        Assert.Contains("/session/child-3/message", aggregatePaths);
+        Assert.Contains("/session/child-2/message", aggregatePaths);
     }
 
     [Theory]
@@ -1140,6 +1176,9 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 DateTimeOffset.UnixEpoch,
                 0L,
                 fingerprint,
+                "source-fingerprint",
+                OpenCodeTaskInputClassification.Fresh,
+                true,
             ],
             culture: null)!;
         var store = typeof(OpenCodeRuntimeSession).GetMethod(
@@ -1392,6 +1431,52 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         };
     }
 
+    private static object BuildInvocationMessage(
+        string messageId,
+        string role,
+        long created,
+        long? completed = null,
+        string? parentMessageId = null,
+        string? callId = null)
+    {
+        var info = new Dictionary<string, object?>
+        {
+            ["id"] = messageId,
+            ["role"] = role,
+            ["sessionID"] = ChildSessionId,
+            ["time"] = new { created, completed },
+        };
+        if (parentMessageId is not null)
+        {
+            info["parentID"] = parentMessageId;
+        }
+
+        var parts = role == "assistant"
+            ? new object[]
+            {
+                new
+                {
+                    id = $"part-{messageId}",
+                    type = "tool",
+                    tool = "glob",
+                    callID = callId,
+                    messageID = messageId,
+                    sessionID = ChildSessionId,
+                },
+            }
+            : new object[]
+            {
+                new
+                {
+                    id = $"part-{messageId}",
+                    type = "text",
+                    messageID = messageId,
+                    sessionID = ChildSessionId,
+                },
+            };
+        return new { info, parts };
+    }
+
     private static object BuildMessageWithPartCount(int count)
     {
         return new
@@ -1470,12 +1555,14 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             timeProvider: timeProvider);
     }
 
-    private static async Task<object> FetchAggregateAsync(OpenCodeRuntimeSession session)
+    private static async Task<object> FetchAggregateAsync(
+        OpenCodeRuntimeSession session,
+        string? exactTurnMessageId = null)
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "FetchCompleteChildAggregateAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var task = (Task)method.Invoke(session, new object[] { ChildSessionId, CancellationToken.None })!;
+        var task = (Task)method.Invoke(session, new object?[] { ChildSessionId, exactTurnMessageId, CancellationToken.None })!;
         await task;
         return task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
@@ -1519,6 +1606,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 false,
                 false,
                 sourceCreatedAt ?? DateTimeOffset.UnixEpoch,
+                null,
             },
             culture: null)!;
         var requestType = owner.GetNestedType("ChildTaskAcquisitionRequest", BindingFlags.NonPublic)!;
@@ -1536,6 +1624,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 0L,
                 revision,
                 enqueuedTimestamp ?? Stopwatch.GetTimestamp(),
+                OpenCodeTaskInputClassification.Fresh,
+                null,
             },
             culture: null)!;
     }
