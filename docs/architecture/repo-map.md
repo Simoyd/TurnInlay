@@ -86,6 +86,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/architecture/repo-map.md` | This file |
 | `docs/architecture/task-metadata-drop-bug.md` | Proven live upstream/custom-sidecar task metadata race evidence, non-goals, and fix-shape guidance |
 | `docs/architecture/task-metadata-fix-golden-plan.md` | Locked docs-only plan for the task metadata fix sequence, fallback order, and DebugHost copy-JSON proof requirements |
+| `docs/architecture/task-activity-event-model.md` | Paused Task secondary-line regression chronology, aggregate-state versus edge-event behavior, failed Windows acceptance, and future edge-first plus bounded-reconciliation direction |
 | `docs/architecture/upstream-opencode-investigation.md` | Upstream seam and UI-surface research record, with historical notes where later fork seams supersede early findings |
 | `docs/architecture/adapter-strategy-*.md` | Historical adapter-strategy rationale from 2026-04-22; not current runtime/sidecar authority |
 | `docs/architecture/*feature*.md` | Future-looking feature considerations, not shipped-feature promises |

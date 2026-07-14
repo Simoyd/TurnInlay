@@ -1,15 +1,17 @@
 # Task Secondary-Line Regression — Max-Confidence Plan v4
 
+> **Supersession note (2026-07-14):** repeated Windows QA rejected the implemented edge-only candidate because the previously visible Task secondary line remained absent. Task-line product work is paused. Current event-model truth and future direction live in `docs/architecture/task-activity-event-model.md`; the next active scope is the separate real-provider headless Live Smoke utility.
+
 ## Status
 
-- Phase: automated-green and targeted-review-verified; awaiting one operator-owned Windows confirmation.
+- Phase: product candidate rejected by repeated Windows QA; implementation paused pending Live Smoke evidence.
 - Frozen plan: Plan v4, synthesized after two holistic challenges and a dedicated source-level root-cause investigation on 2026-07-13; execution evidence is recorded below without reopening plan scope.
 - Planning confidence: `planning-saturated`; the later explicit implementation prompt was received and branch-B implementation is complete.
 - Candidate lineage: provisional `67f3dc0`, cumulative-review repair `6094461`, lifecycle-race repair `3b93c6f`, and Undo/Redo acceptance repair `ef27438`; the final entry-stamp closure is included with this ledger update.
 - Planning HEAD before this revision: `9a99e4569fe341f87d1d6344125a0974ea54beb2`.
 - Historical comparison baseline: branch base `474eb7e39236648008096b8181cd01831fa1eb04`, which contains the pre-Plan-v6 child-summary pipeline. Treat it as the source-comparison baseline, not as independently re-proven operator acceptance.
 - Trigger: operator smoke showed the exact `Scout Task — <description> — <status>` primary row but no running or completed secondary line for a fresh tool-using Task.
-- Current acceptance: automated evidence and required hard-risk review are accepted; one operator-owned Windows confirmation remains.
+- Current acceptance: rejected. Automated evidence covered the modeled edge path but did not preserve the operator's live secondary-line behavior.
 - Human decisions: none.
 
 ## Goal
@@ -392,6 +394,7 @@ Stop for a human decision only if evidence shows the repair requires weakening a
 
 ## Blockers And Residual Risks
 
+- **Superseding pause — 2026-07-14:** repeated operator-owned Windows runs against the current checkout reported that the previously visible Task secondary line remained absent. Commit review confirmed that aggregate `message.updated` child activity extraction existed through `67f3dc0` and was removed at `6094461`; all later product candidates inherited the removal. Automated edge-event proof therefore did not represent the operator's working live route. This product repair is not accepted and is paused. Current understanding and the required edge-first plus bounded aggregate/reconciliation direction live in `docs/architecture/task-activity-event-model.md`. Build the real-provider headless Live Smoke utility before resuming this bug; do not request more Windows diagnostic iterations.
 - Running branch B was selected after two complete-slow-suite runs proved that the canonical child tool event can arrive before exact binding, remain permanently unpublished for 30/90 seconds, and leave the session held in `WaitingForTool`. Root-cause investigation `session-id-0270` traced the one-shot drop to the pre-binding activity gates and absence of replay. The bounded product repair is implemented and awaits final cumulative validation/review.
 - The completed path did not reproduce a product projection defect: the completed canonical/public/projected row retained its final summary, and opening the existing completed Working disclosure materialized the identity-matched visual row with visible positive bounds. The initial completed visual failure inspected a deliberately collapsed/non-materialized nested row and was not a product divergence.
 - The proven defect was representative-proof integrity: `control-tool-projection` used an invalid non-empty-child verified receipt and its preflight did not require Task summary semantics. The fixture now uses a blank-child receipt and preflight requires active/final summaries plus resumed exclusion.
@@ -510,7 +513,9 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 - [x] Completed post-review final-tree fast, focused, risk, selected-artifact, and complete-slow validation.
 - [x] Created automated-green candidate commits and completed targeted re-review through `ef27438`.
 - [x] Completed targeted closure verification of the final handler-entry generation stamp at `7857192`; all targeted hard risks are closed.
-- [ ] Request one final operator confirmation against the exact final candidate.
+- [x] Received repeated Windows rejection evidence: the previously visible secondary line remained absent; current product candidate is not accepted.
+- [x] Paused Task-line implementation and recorded aggregate-state versus edge-event chronology and future direction in `docs/architecture/task-activity-event-model.md`.
+- [ ] Resume Task-line implementation only after real-provider headless Live Smoke exists and proves the exercised live event provenance/UI path.
 - [x] Preserved the validated automated product repair in durable task-branch commits.
 
 ## Manual Blocker And Bypass Ledger
@@ -520,10 +525,10 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 | Repeated manual diagnosis/screenshots/logs | none | explicitly rejected | none | automated proof must reproduce the regression |
 | Operator logs, secrets, runtime config, or personal data | operator | not requested | sanitized deterministic fixtures only | no effect; product proof must not depend on them |
 | Selected current-RID artifact path | implementation owner | exact affected Task proof passed on final source; prior broad risk/slow passes remain applicable and unrelated later broad flakes passed exact reruns | no fake/source-only substitution | satisfied for automated acceptance |
-| Windows GUI confirmation | operator | not run | none for visual acceptance | one final run against product `C/T`; docs-only `D` records status; otherwise visual acceptance remains open |
+| Windows GUI confirmation | operator | failed/rejected after repeated runs | none | candidate is not accepted; no more Windows diagnostic iteration before Live Smoke evidence |
 | Interactive GUI launch by agent | operator authorization | unauthorized | none | agent reports `not run`; never launches implicitly |
 | Upstream change | human decision if required | not planned | none | stop if selected artifact lacks the required seam |
 
 ## Next Action
 
-Request the one operator-owned Windows confirmation against product commit `7857192`, then record its result in the docs-only closeout commit.
+Build and prove the opt-in real-provider headless Live Smoke utility. Do not modify the paused Task secondary-line product path in that scope.
