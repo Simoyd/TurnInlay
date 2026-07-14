@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Finalizing
+Status: Complete
 
 ## Goal
 
@@ -46,7 +46,7 @@ The first authorized scenario submits `Output pong` up to five parent attempts a
 - [x] Provision/verify the repo-selected current-RID custom sidecar through the supported helper route.
 - [x] Run the authorized real-provider Pong smoke with no more than five parent submissions.
 - [x] Inspect generated screenshot and evidence for expected rendered content/bounds and sensitive-data containment.
-- [ ] Complete diff/secret/conflict/status review and create the task-branch commit.
+- [x] Complete diff/secret/conflict/status review and create the task-branch commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -81,3 +81,4 @@ The artifacts are sensitive, ignored, local-only manual evidence and must not be
 - Product runtime/control code and the paused Task secondary-line candidate were not modified.
 - Normal builds/tests do not provision the Live Smoke sidecar or contact a provider; the explicit MSBuild property remains required for the one-command manual ensure route.
 - The exact provider budget is exhausted for this task. Final source validation therefore uses the already-captured terminal frames plus the deterministic acceptance-predicate test rather than an unauthorized sixth submission.
+- Implementation, tests, docs, and the digest anchor were committed as `f951565` (`feat: add live provider headless smoke`).
