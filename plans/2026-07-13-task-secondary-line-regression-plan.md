@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: final Undo/Redo review repairs are owner-validated and await durable commit, targeted verification, and operator confirmation.
+- Phase: final event-entry generation-stamp closure awaits targeted verification and operator confirmation.
 - Frozen plan: Plan v4, synthesized after two holistic challenges and a dedicated source-level root-cause investigation on 2026-07-13; execution evidence is recorded below without reopening plan scope.
 - Planning confidence: `planning-saturated`; the later explicit implementation prompt was received and branch-B implementation is complete.
-- Provisional reviewed candidate: commit `67f3dc027a849f0eb872b1517c03517da79cf2a8`, tree `b9a3780060a73ebdb6a5df121bb24b77050e5acf`; accepted review fixes are not yet committed.
+- Candidate lineage: provisional `67f3dc0`, cumulative-review repair `6094461`, lifecycle-race repair `3b93c6f`, and Undo/Redo acceptance repair `ef27438`; the final entry-stamp closure is included with this ledger update.
 - Planning HEAD before this revision: `9a99e4569fe341f87d1d6344125a0974ea54beb2`.
 - Historical comparison baseline: branch base `474eb7e39236648008096b8181cd01831fa1eb04`, which contains the pre-Plan-v6 child-summary pipeline. Treat it as the source-comparison baseline, not as independently re-proven operator acceptance.
 - Trigger: operator smoke showed the exact `Scout Task — <description> — <status>` primary row but no running or completed secondary line for a fresh tool-using Task.
@@ -52,7 +52,7 @@ Evidence established during implementation:
 - candidate-red executable composition proof localized running branch B to canonical activity arriving before exact binding;
 - selected-artifact natural ordering reproduced the missing running summary and later passed through the attached Control after repair;
 - the completed path retained its summary and required opening the intentionally collapsed Working disclosure for visual materialization;
-- repaired provisional-candidate build, fast/risk/slow, selected-artifact, and snapshot proof passed before cumulative review; post-review final-tree validation is in progress;
+- repaired candidate build, focused/full-fast, risk/slow, selected-artifact, and snapshot proof is recorded below; every final affected path passed after the last source mutation;
 - Windows confirmation remains operator-owned and not run.
 
 ## Scope
@@ -432,6 +432,7 @@ Implementation cumulative review:
 | `session-id-0269` | commit `67f3dc027a849f0eb872b1517c03517da79cf2a8`, tree `b9a3780060a73ebdb6a5df121bb24b77050e5acf`, base `14bca04` | concurrency, expiry, reset/dispose, authority/privacy, bounds, event authority, tests, and live-truth docs | six P1 findings; exact/Unknown retention, timer invalidation/clear/drain, elapsed-time wrap safety, noncanonical `message.updated` deauthorization, pending-only child-id gating, and docs/test gaps were repaired. The requested 513-unit exact-child positive was not added because the pre-existing structural parser normalizes task child identities to 160 text elements before exact binding; the candidate's additional pre-match 512 check was nevertheless removed from the exact path. |
 | `session-id-0269` | commit `609446165bbcbd6047b2028aaa02d90ea2473fca`, tree `554c8dc7a0d55d2f4b2ceca0794be5e88b0bed41` | targeted R-01–R-06 remediation review | R-01/R-03/R-04/R-05 verified; R-02/R-06 remained open through three P1 adjacencies: an in-flight event writer after clear, event-after-definitive-disqualification retention, and missing Undo/Redo invalidation. All three are repaired in the next candidate through post-lock event/activity-generation revalidation, a shared pre-retention disqualification predicate, and accepted-revert invalidation/drain. |
 | `session-id-0269` | commit `3b93c6f64fae171c23bf904236ed802f81afa73f`, tree `dac35f970675b80caf90ff20a3104f7583438aad` | targeted N-01/N-02/N-03/R-06 verification | N-01 and N-02 verified. N-03 remained open because accepted revert invalidation still honored caller cancellation and activity generation was stamped after event receipt. Both are repaired in the next candidate by making post-acceptance invalidation non-cancellable and stamping generation at event receipt; timer-count and FIFO barriers prove stale writers never retain. |
+| `session-id-0269` | commit `ef27438d5129249fad408c81ea581d079c2a12cb`, tree `fd86951ec32deae6d1409980b64e7ed8b5496403` | targeted N-03/R-06 closure verification | Non-cancellable accepted invalidation verified. One instruction-window P1 remained because generation was stamped after JSON parsing; the final closure moves the stamp to handler entry before parsing or event-type extraction. |
 
 Accepted review repair proof covers Unknown→Fresh promotion; supplied/malformed/ambiguous/background/terminal/conflicting pre-retention rejection and later drop; 64×64 capacity and every retained identity component; retry replacement/tool preservation/idle clearing; bounded oversized title/retry normalization; near-`long.MaxValue` timestamp wrap and exact expiry boundary; noncanonical message-array rejection; queued late-callback and in-flight-writer reset/disposal barriers; and Undo/Redo invalidation/drain with empty private/public state.
 
@@ -506,9 +507,10 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 - [x] Completed targeted remediation review on `6094461`; repaired its three remaining P1 lifecycle adjacencies and expanded the focused matrix to 26 passing cases.
 - [x] Completed targeted verification on `3b93c6f`; repaired its two remaining Undo/Redo acceptance gaps and expanded the focused matrix to 27 passing cases.
 - [x] Completed post-review final-tree fast, focused, risk, selected-artifact, and complete-slow validation.
-- [ ] Create the automated-green post-review candidate task commit and complete targeted re-review.
+- [x] Created automated-green candidate commits and completed targeted re-review through `ef27438`.
+- [ ] Complete targeted closure verification of the final handler-entry generation stamp.
 - [ ] Request one final operator confirmation against the exact final candidate.
-- [ ] Commit and hand off the validated product repair.
+- [x] Preserved the validated automated product repair in durable task-branch commits.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -516,11 +518,11 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 | --- | --- | --- | --- | --- |
 | Repeated manual diagnosis/screenshots/logs | none | explicitly rejected | none | automated proof must reproduce the regression |
 | Operator logs, secrets, runtime config, or personal data | operator | not requested | sanitized deterministic fixtures only | no effect; product proof must not depend on them |
-| Selected current-RID artifact path | implementation owner | passed on final source candidate through exact, all-slow, and final RuntimeSidecar runs | no fake/source-only substitution | satisfied for automated acceptance |
+| Selected current-RID artifact path | implementation owner | exact affected Task proof passed on final source; prior broad risk/slow passes remain applicable and unrelated later broad flakes passed exact reruns | no fake/source-only substitution | satisfied for automated acceptance |
 | Windows GUI confirmation | operator | not run | none for visual acceptance | one final run against product `C/T`; docs-only `D` records status; otherwise visual acceptance remains open |
 | Interactive GUI launch by agent | operator authorization | unauthorized | none | agent reports `not run`; never launches implicitly |
 | Upstream change | human decision if required | not planned | none | stop if selected artifact lacks the required seam |
 
 ## Next Action
 
-Commit the final Undo/Redo acceptance repairs and evidence ledger, complete targeted verification of N-03/R-06 closure, then request the one operator-owned Windows confirmation against the final product commit.
+Complete targeted verification of the handler-entry generation-stamp closure, then request the one operator-owned Windows confirmation against the final product commit.

@@ -3877,6 +3877,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken,
         bool? managedGlobalDirectoryMatched = null)
     {
+        var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
         if (!root.TryGetProperty("type", out var typeProperty) || typeProperty.ValueKind != JsonValueKind.String)
@@ -3891,8 +3892,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var eventReceivedTimestamp = Stopwatch.GetTimestamp();
-        var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
-
         if (type == "server.heartbeat")
         {
             return;
