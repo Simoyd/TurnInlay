@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Finalizing committed-run confirmation
+Status: Complete
 
 ## Goal
 
@@ -85,10 +85,11 @@ The artifacts are sensitive, ignored, local-only manual evidence and must not be
 - Normal builds/tests do not provision the Live Smoke sidecar or contact a provider; the explicit MSBuild property remains required for the one-command manual ensure route.
 - The original five-submission provider budget was exhausted during implementation. The user then authorized up to five additional final-confirmation submissions; the committed runner passed on the first, leaving four unused.
 - Implementation, tests, docs, and the digest anchor were committed as `f951565` (`feat: add live provider headless smoke`).
+- Final committed-source provider confirmation and its evidence anchor were committed as `356fedb` (`docs: record committed live smoke proof`).
 
 ## Final Committed-Run Confirmation
 
 - 2026-07-14: The user explicitly authorized up to five additional parent submissions because the final acceptance-predicate source had not itself received a provider-backed rerun after the original five-submission ceiling was exhausted.
 - [x] Run the committed final utility with an additional ceiling of five parent submissions.
 - [x] Inspect the resulting evidence and screenshot against the final terminal-frame predicate.
-- [ ] Record exact validation and create the updated task-branch handoff commit.
+- [x] Record exact validation and create the updated task-branch handoff commit.
