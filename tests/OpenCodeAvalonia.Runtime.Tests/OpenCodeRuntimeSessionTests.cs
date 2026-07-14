@@ -637,13 +637,33 @@ public sealed class OpenCodeRuntimeSessionTests
                 },
             },
         });
+        await Task.Delay(100);
+        Assert.Equal(summary, session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")]);
+
+        foreach (var index in new[] { 1, 2 })
+        {
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = "child-live",
+                part = new
+                {
+                    id = $"part-canonical-count-{index}",
+                    messageID = "child-msg-canonical-count",
+                    type = "tool",
+                    callID = $"call-canonical-count-{index}",
+                    tool = index == 1 ? "bash" : "read",
+                    state = new { status = "running" },
+                },
+            });
+        }
+
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var aggregateCount)
-                && aggregateCount.Kind == OpenCodeTaskActivitySummaryKind.ToolCallCount
-                && aggregateCount.ToolCallCount == 3,
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var canonicalCount)
+                && canonicalCount.Kind == OpenCodeTaskActivitySummaryKind.ToolCallCount
+                && canonicalCount.ToolCallCount == 3,
             TimeSpan.FromSeconds(3));
 
-        var longCommand = "first line\n" + new string('x', 220) + "\tlast\u0001";
+        var longCommand = "first line\n" + new string('x', 10_000) + "\tlast\u0001";
         server.PushEvent("message.part.updated", new
         {
             sessionID = "child-live",
@@ -826,12 +846,28 @@ public sealed class OpenCodeRuntimeSessionTests
                 },
             },
         });
+        await Task.Delay(100);
+        Assert.Equal("Back to active", session.ChildTaskActivitySummaries[new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live")].Title);
+
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = "child-live",
+            part = new
+            {
+                id = "part-canonical-latest",
+                messageID = "child-msg-canonical-latest",
+                type = "tool",
+                callID = "call-canonical-latest",
+                tool = "edit",
+                state = new { status = "completed", title = "Canonical latest titled" },
+            },
+        });
         await WaitUntilAsync(
-            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var aggregateTitled)
-                && aggregateTitled.Kind == OpenCodeTaskActivitySummaryKind.Tool
-                && aggregateTitled.Status == OpenCodeToolStatus.Completed
-                && aggregateTitled.ToolName == "edit"
-                && aggregateTitled.Title == "Aggregate latest titled",
+            () => session.ChildTaskActivitySummaries.TryGetValue(new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task-live"), out var canonicalTitled)
+                && canonicalTitled.Kind == OpenCodeTaskActivitySummaryKind.Tool
+                && canonicalTitled.Status == OpenCodeToolStatus.Completed
+                && canonicalTitled.ToolName == "edit"
+                && canonicalTitled.Title == "Canonical latest titled",
             TimeSpan.FromSeconds(3));
 
         server.PushEvent("message.part.updated", new
@@ -856,7 +892,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(OpenCodeTaskActivitySummaryKind.Tool, summary.Kind);
         Assert.Equal(OpenCodeToolStatus.Completed, summary.Status);
         Assert.Equal("edit", summary.ToolName);
-        Assert.Equal("Aggregate latest titled", summary.Title);
+        Assert.Equal("Canonical latest titled", summary.Title);
 
         server.PushEvent("message.part.updated", new
         {
@@ -883,7 +919,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task ChildActivityMessageEventsUseCanonicalOrderAndRejectForeignOrAmbiguousContainers()
+    public async Task ChildActivityUsesCanonicalPartEventsAndRejectsMessagePartArrays()
     {
         using var server = new FakeOpenCodeServer();
         server.RejectFilteredEventStreams();
@@ -894,27 +930,18 @@ public sealed class OpenCodeRuntimeSessionTests
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
         var taskKey = new OpenCodeSessionBoundTaskKey(session.SessionId, "msg-task", "call-task");
 
-        server.PushEvent("message.updated", new
+        server.PushEvent("message.part.updated", new
         {
             sessionID = "child-order",
-            info = new
+            part = new
             {
+                type = "tool",
                 id = "message-newer",
-                sessionID = "child-order",
+                messageID = "message-newer",
+                callID = "call-newer",
+                tool = "edit",
                 time = new { created = 2_000L },
-                parts = new object[]
-                {
-                    new
-                    {
-                        id = "part-newer",
-                        messageID = "message-newer",
-                        sessionID = "child-order",
-                        type = "tool",
-                        callID = "call-newer",
-                        tool = "edit",
-                        state = new { status = "running", title = "Canonical newer" },
-                    },
-                },
+                state = new { status = "running", title = "Canonical newer" },
             },
         });
         await WaitUntilAsync(
@@ -922,27 +949,19 @@ public sealed class OpenCodeRuntimeSessionTests
                 && summary.Title == "Canonical newer",
             TimeSpan.FromSeconds(3));
 
-        server.PushEvent("message.updated", new
+        server.PushEvent("message.part.updated", new
         {
             sessionID = "child-order",
-            info = new
+            part = new
             {
-                id = "message-older-z",
+                type = "tool",
+                id = "part-older",
+                messageID = "message-older-z",
                 sessionID = "child-order",
+                callID = "call-older",
+                tool = "bash",
                 time = new { created = 1_000L },
-                parts = new object[]
-                {
-                    new
-                    {
-                        id = "part-older",
-                        messageID = "message-older-z",
-                        sessionID = "child-order",
-                        type = "tool",
-                        callID = "call-older",
-                        tool = "bash",
-                        state = new { status = "running", title = "Late-delivered older" },
-                    },
-                },
+                state = new { status = "running", title = "Late-delivered older" },
             },
         });
         await Task.Delay(100);
