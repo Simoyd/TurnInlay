@@ -286,8 +286,8 @@
                                     KeyDown="OnTranscriptDetailToggleKeyDown"
                                     automation:AutomationProperties.Name="Working transcript details">
                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Working.ToggleGlyph}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Working.DisplayText}" />
+                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Working.ToggleGlyph}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Working.DisplayText}" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
                            </StackPanel>
@@ -301,8 +301,8 @@
                                     KeyDown="OnTranscriptDetailToggleKeyDown"
                                     automation:AutomationProperties.Name="Compaction summary details">
                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding CompactionSummary}">
-                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
                             </StackPanel>
@@ -316,8 +316,8 @@
                                      KeyDown="OnTranscriptDetailToggleKeyDown"
                                      automation:AutomationProperties.Name="Generated context details">
                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding GeneratedContext}">
-                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
                             <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
@@ -518,9 +518,9 @@
                                   automation:AutomationProperties.Name="{Binding Tool.AutomationName}"
                                   automation:AutomationProperties.HelpText="{Binding Tool.AutomationHelpText}">
                             <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                              <TextBlock Grid.Column="0" Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ToggleGlyph}" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                              <TextBlock Grid.Column="2" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextTrimming="None" TextWrapping="NoWrap" />
+                              <TextBlock Grid.Column="0" Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.ToggleGlyph}" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextTrimming="None" TextWrapping="NoWrap" VerticalAlignment="Center" />
                               <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                             </Grid>
                           </Button>
