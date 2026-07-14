@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Ready for task-branch handoff commit
+Status: Complete
 
 ## Goal
 
@@ -30,7 +30,7 @@ Correct `OpenCodeAvalonia.LiveSmoke` into a prompt-required observational harnes
 - [x] Run the smallest useful authorized live diagnostic sequence.
 - [x] Inspect frames and redacted provenance; establish the verified failure mechanism.
 - [x] Update durable diagnosis/current-state records and recommend the product fix.
-- [ ] Review diff, evidence security, process cleanup, and create task-branch commit(s).
+- [x] Review diff, evidence security, process cleanup, and create task-branch commit(s).
 
 ## Manual Blocker And Bypass Ledger
 
@@ -68,7 +68,7 @@ Correct `OpenCodeAvalonia.LiveSmoke` into a prompt-required observational harnes
 - **Passed final:** canonical fast suite with 2,210 passed and four Windows-only skips.
 - **Passed final:** `Risk=RuntimeSidecar` through the selected-sidecar script with 54/54 matching tests.
 - **Passed final:** `git diff --check`, ignored evidence mode/digest inspection, and no lingering Live Smoke sidecar process.
-- **Pending:** final diff/staged/status review and task-branch commit.
+- **Passed:** final diff/staged/status review and task-branch implementation/diagnosis commit `2ce6073` (`fix: make live smoke observational`).
 
 ## Ignored Evidence Anchor
 
