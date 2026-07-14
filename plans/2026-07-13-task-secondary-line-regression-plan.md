@@ -2,14 +2,14 @@
 
 ## Status
 
-- Phase: second-review repairs are owner-validated and await durable commit, final targeted re-review, and operator confirmation.
+- Phase: final Undo/Redo review repairs are owner-validated and await durable commit, targeted verification, and operator confirmation.
 - Frozen plan: Plan v4, synthesized after two holistic challenges and a dedicated source-level root-cause investigation on 2026-07-13; execution evidence is recorded below without reopening plan scope.
 - Planning confidence: `planning-saturated`; the later explicit implementation prompt was received and branch-B implementation is complete.
 - Provisional reviewed candidate: commit `67f3dc027a849f0eb872b1517c03517da79cf2a8`, tree `b9a3780060a73ebdb6a5df121bb24b77050e5acf`; accepted review fixes are not yet committed.
 - Planning HEAD before this revision: `9a99e4569fe341f87d1d6344125a0974ea54beb2`.
 - Historical comparison baseline: branch base `474eb7e39236648008096b8181cd01831fa1eb04`, which contains the pre-Plan-v6 child-summary pipeline. Treat it as the source-comparison baseline, not as independently re-proven operator acceptance.
 - Trigger: operator smoke showed the exact `Scout Task — <description> — <status>` primary row but no running or completed secondary line for a fresh tool-using Task.
-- Current acceptance: affected automated evidence is green after the second review repairs; final targeted review and one operator-owned Windows confirmation remain.
+- Current acceptance: affected automated evidence is green after the final review repairs; targeted verification and one operator-owned Windows confirmation remain.
 - Human decisions: none.
 
 ## Goal
@@ -405,7 +405,7 @@ Stop for a human decision only if evidence shows the repair requires weakening a
 - Branch-B bounded design: pending state is session/workspace-local and keyed only by bounded child identity; capacity is 64 children × 64 normalized tool identities, each identity is at most 512 UTF-16 code units, and expiry is ten monotonic seconds through the injected `TimeProvider`. Pending state is non-public/non-persisted, stores no raw child payload/transcript, promotes only through one active exact/fresh/foreground binding, and drops supplied/malformed/ambiguous/background/terminal or expired state. One replaceable retry slot is retained per child; ordinary tool observations do not clear it, while idle/busy status replacement may. Reset clears pending state, and disposal cancels then drains timer callbacks before synchronization primitives are released.
 - Completed-path finding: canonical/public/projected final summary was present; the missing visual was inside the intentional collapsed Working disclosure. Opening that existing disclosure produced identity-matched visible text with positive bounds.
 - Snapshot proof: `control-tool-projection` now uses a valid blank-child verified receipt; semantic preflight requires `↳ Glob: Scanning fixture files`, `↳ 12 toolcalls · 1m 5s`, and no resumed summary. Headless 900x700 and 360x700 generation, exact dimensions, sanitized manifest, and owner inspection passed.
-- Final second-review-repair validation passed for the affected candidate: solution build with zero warnings; full fast suite (2,203 passed, 4 Windows-only skipped); expanded focused child-activity/lifecycle matrix (26); and exact selected-current-RID natural-order attached-Control proof. The previously clean `Risk=RuntimePolling` (2), `Risk=RuntimeSidecar` (54), and complete slow suite (35) remain applicable outside the later child-activity lifecycle delta; the affected selected-artifact test and every broad-run failure were rerun exactly and passed. Later broad sidecar attempts encountered intermittent unrelated fake-provider max-step/request-routing failures in reasoning, active-run, staged-context, and create/stream/cancel tests; each exact rerun passed, including the selected Task proof. Earlier unrelated broad-fast flakes also passed exact reruns and the final full fast run passed cleanly. The sanitized 900x700/360x700 snapshots remain applicable because no post-provisional Controls, snapshot-fixture, or visual code changed. `Risk=ControlRichSurface` is not applicable because product Control synchronization/capability code did not change. Manual Windows smoke is not run.
+- Final repair validation passed for every affected path: solution build with zero warnings; focused child-activity/lifecycle matrix (27); exact selected-current-RID natural-order attached-Control proof; and a clean full fast suite immediately before the final two-line event-stamp/non-cancellable-revert change (2,203 passed, 4 Windows-only skipped). The final broad-fast attempt hit unrelated acquisition-order and Zellij headless-cleanup flakes; exact reruns passed. The previously clean `Risk=RuntimePolling` (2), `Risk=RuntimeSidecar` (54), and complete slow suite (35) remain applicable outside the later narrow lifecycle delta; all affected Task proof and review tests were rerun on final source. Later broad sidecar attempts encountered intermittent unrelated fake-provider max-step/request-routing failures in reasoning, active-run, staged-context, and create/stream/cancel tests; each exact rerun passed, including the selected Task proof. The sanitized 900x700/360x700 snapshots remain applicable because no post-provisional Controls, snapshot-fixture, or visual code changed. `Risk=ControlRichSurface` is not applicable because product Control synchronization/capability code did not change. Manual Windows smoke is not run.
 
 ## Review Record
 
@@ -431,6 +431,7 @@ Implementation cumulative review:
 | --- | --- | --- | --- |
 | `session-id-0269` | commit `67f3dc027a849f0eb872b1517c03517da79cf2a8`, tree `b9a3780060a73ebdb6a5df121bb24b77050e5acf`, base `14bca04` | concurrency, expiry, reset/dispose, authority/privacy, bounds, event authority, tests, and live-truth docs | six P1 findings; exact/Unknown retention, timer invalidation/clear/drain, elapsed-time wrap safety, noncanonical `message.updated` deauthorization, pending-only child-id gating, and docs/test gaps were repaired. The requested 513-unit exact-child positive was not added because the pre-existing structural parser normalizes task child identities to 160 text elements before exact binding; the candidate's additional pre-match 512 check was nevertheless removed from the exact path. |
 | `session-id-0269` | commit `609446165bbcbd6047b2028aaa02d90ea2473fca`, tree `554c8dc7a0d55d2f4b2ceca0794be5e88b0bed41` | targeted R-01–R-06 remediation review | R-01/R-03/R-04/R-05 verified; R-02/R-06 remained open through three P1 adjacencies: an in-flight event writer after clear, event-after-definitive-disqualification retention, and missing Undo/Redo invalidation. All three are repaired in the next candidate through post-lock event/activity-generation revalidation, a shared pre-retention disqualification predicate, and accepted-revert invalidation/drain. |
+| `session-id-0269` | commit `3b93c6f64fae171c23bf904236ed802f81afa73f`, tree `dac35f970675b80caf90ff20a3104f7583438aad` | targeted N-01/N-02/N-03/R-06 verification | N-01 and N-02 verified. N-03 remained open because accepted revert invalidation still honored caller cancellation and activity generation was stamped after event receipt. Both are repaired in the next candidate by making post-acceptance invalidation non-cancellable and stamping generation at event receipt; timer-count and FIFO barriers prove stale writers never retain. |
 
 Accepted review repair proof covers Unknown→Fresh promotion; supplied/malformed/ambiguous/background/terminal/conflicting pre-retention rejection and later drop; 64×64 capacity and every retained identity component; retry replacement/tool preservation/idle clearing; bounded oversized title/retry normalization; near-`long.MaxValue` timestamp wrap and exact expiry boundary; noncanonical message-array rejection; queued late-callback and in-flight-writer reset/disposal barriers; and Undo/Redo invalidation/drain with empty private/public state.
 
@@ -503,6 +504,7 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 - [x] Created provisional candidate commit `67f3dc0` and completed cumulative hard-risk review `session-id-0269`.
 - [x] Repaired the first cumulative review findings and passed the expanded focused and Runtime-fast validation.
 - [x] Completed targeted remediation review on `6094461`; repaired its three remaining P1 lifecycle adjacencies and expanded the focused matrix to 26 passing cases.
+- [x] Completed targeted verification on `3b93c6f`; repaired its two remaining Undo/Redo acceptance gaps and expanded the focused matrix to 27 passing cases.
 - [x] Completed post-review final-tree fast, focused, risk, selected-artifact, and complete-slow validation.
 - [ ] Create the automated-green post-review candidate task commit and complete targeted re-review.
 - [ ] Request one final operator confirmation against the exact final candidate.
@@ -521,4 +523,4 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 
 ## Next Action
 
-Commit the second-review repairs and evidence ledger, complete final targeted verification of the three lifecycle adjacencies, then request the one operator-owned Windows confirmation against the final product commit.
+Commit the final Undo/Redo acceptance repairs and evidence ledger, complete targeted verification of N-03/R-06 closure, then request the one operator-owned Windows confirmation against the final product commit.

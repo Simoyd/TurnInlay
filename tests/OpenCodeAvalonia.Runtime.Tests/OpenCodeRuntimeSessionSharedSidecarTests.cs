@@ -1228,6 +1228,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     public async Task StartingNewConversationRejectsActivityEventAlreadyWaitingForStateLock()
     {
         using var server = new MultiSessionOpenCodeServer();
+        var clock = new AdjustableTimeProvider();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
         var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-reset-writer");
         const string parentSessionId = "ses-parent-reset-writer";
@@ -1239,10 +1240,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             WorkspacePath = workspace,
             ExistingSessionId = parentSessionId,
             CreateSessionOnStart = false,
-        });
+        }, timeProvider: clock);
 
         await parent.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var initialTimerCount = clock.CreatedTimerCount;
         var stateLock = GetStateLock(parent);
         await stateLock.WaitAsync();
         Task reset;
@@ -1267,6 +1269,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await Task.Delay(100);
         Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
         Assert.Empty(parent.ChildTaskActivitySummaries);
+        Assert.Equal(initialTimerCount, clock.CreatedTimerCount);
     }
 
     [Fact]
@@ -1507,6 +1510,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     public async Task SharedGlobalActivityAfterDefinitiveDisqualificationIsNeverRetained(string disqualification)
     {
         using var server = new MultiSessionOpenCodeServer();
+        var clock = new AdjustableTimeProvider();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
         var workspace = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-child-activity-state-first-{disqualification}");
         var parentSessionId = $"ses-parent-state-first-{disqualification}";
@@ -1545,10 +1549,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             WorkspacePath = workspace,
             ExistingSessionId = parentSessionId,
             CreateSessionOnStart = false,
-        });
+        }, timeProvider: clock);
 
         await parent.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var initialTimerCount = clock.CreatedTimerCount;
         PushPendingChildToolActivity(server, workspace, childSessionId, $"state-first-{disqualification}");
         await WaitUntilAsync(
             () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
@@ -1556,10 +1561,21 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 && entry.EventType == "message.part.updated"
                 && entry.Action == "received"),
             TimeSpan.FromSeconds(3));
-        await Task.Delay(100);
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = parentSessionId,
+            status = new { type = "idle" },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse"
+                && entry.EventType == "session.status"
+                && entry.SessionMatched == true),
+            TimeSpan.FromSeconds(3));
 
         Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
         Assert.Empty(parent.ChildTaskActivitySummaries);
+        Assert.Equal(initialTimerCount, clock.CreatedTimerCount);
     }
 
     [Fact]
@@ -1591,6 +1607,64 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await InvokeAcceptedRuntimeRevertCursorAsync(parent, null);
         Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
         Assert.Empty(parent.ChildTaskActivitySummaries);
+    }
+
+    [Fact]
+    public async Task AcceptedUndoRejectsActivityEventAlreadyWaitingForStateLock()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var clock = new AdjustableTimeProvider();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-undo-writer");
+        const string parentSessionId = "ses-parent-undo-writer";
+        const string childSessionId = "child-undo-writer";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateAssistantMessage("msg-undo-writer", "UNDO")]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        }, timeProvider: clock);
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var initialTimerCount = clock.CreatedTimerCount;
+        var stateLock = GetStateLock(parent);
+        await stateLock.WaitAsync();
+        Task undo;
+        try
+        {
+            undo = InvokeAcceptedRuntimeRevertCursorAsync(parent, "msg-undo-writer");
+            await Task.Delay(100);
+            PushPendingChildToolActivity(server, workspace, childSessionId, "undo-writer");
+            await WaitUntilAsync(
+                () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "sse"
+                    && entry.EventType == "message.part.updated"
+                    && entry.Action == "received"),
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await undo.WaitAsync(TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = parentSessionId,
+            status = new { type = "idle" },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse"
+                && entry.EventType == "session.status"
+                && entry.SessionMatched == true),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+        Assert.Equal(initialTimerCount, clock.CreatedTimerCount);
     }
 
     [Fact]
@@ -3843,7 +3917,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "ApplyAcceptedRuntimeRevertCursorAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(method);
-        var task = Assert.IsAssignableFrom<Task>(method!.Invoke(session, [revertMessageId, CancellationToken.None]));
+        var task = Assert.IsAssignableFrom<Task>(method!.Invoke(session, [revertMessageId]));
         await task.ConfigureAwait(false);
     }
 
@@ -3897,6 +3971,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private readonly object _gate = new();
         private readonly List<AdjustableTimer> _timers = [];
         private long _timestamp;
+        private int _createdTimerCount;
 
         public AdjustableTimeProvider(long initialTimestamp = 0)
         {
@@ -3904,6 +3979,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         }
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public int CreatedTimerCount => Volatile.Read(ref _createdTimerCount);
 
         public override long GetTimestamp()
         {
@@ -3915,6 +3992,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            Interlocked.Increment(ref _createdTimerCount);
             var timer = new AdjustableTimer(this, callback, state, dueTime, period);
             lock (_gate)
             {

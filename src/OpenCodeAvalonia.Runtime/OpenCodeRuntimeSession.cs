@@ -2294,7 +2294,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             using var document = await SendAndReadDocumentAsync(request.Item1, request.Item2, request.Item3, cancellationToken).ConfigureAwait(false);
             if (action is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Redo)
             {
-                await ApplyAcceptedRuntimeRevertCursorAsync(action == OpenCodeRuntimeActionKind.Undo ? sourceMessageId : null, cancellationToken).ConfigureAwait(false);
+                await ApplyAcceptedRuntimeRevertCursorAsync(action == OpenCodeRuntimeActionKind.Undo ? sourceMessageId : null).ConfigureAwait(false);
             }
 
             QueueRefresh(
@@ -2313,12 +2313,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task ApplyAcceptedRuntimeRevertCursorAsync(string? revertMessageId, CancellationToken cancellationToken)
+    private async Task ApplyAcceptedRuntimeRevertCursorAsync(string? revertMessageId)
     {
         ITimer? pendingChildTaskActivityTimer = null;
         try
         {
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await _stateLock.WaitAsync().ConfigureAwait(false);
             try
             {
                 pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
@@ -3891,6 +3891,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var eventReceivedTimestamp = Stopwatch.GetTimestamp();
+        var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
 
         if (type == "server.heartbeat")
         {
@@ -4004,6 +4005,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     parentChildActivityEventCandidate,
                     eventLoopSessionId,
                     generation,
+                    childTaskActivityGeneration,
                     cancellationToken).ConfigureAwait(false))
             {
                 NotifyChanged(OpenCodeSessionChangeKind.ToolActivity);
@@ -4542,9 +4544,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         bool allowPendingObservation,
         string eventLoopSessionId,
         long eventLoopGeneration,
+        long childTaskActivityGeneration,
         CancellationToken cancellationToken)
     {
-        var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
         var normalizedChildSessionId = GetPreferredEventSessionId(properties)?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedChildSessionId))
         {
