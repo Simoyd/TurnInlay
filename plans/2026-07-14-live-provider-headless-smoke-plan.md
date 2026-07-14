@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Complete
+Status: Finalizing committed-run confirmation
 
 ## Goal
 
@@ -52,7 +52,7 @@ The first authorized scenario submits `Output pong` up to five parent attempts a
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Real provider authorization | Real GPT 5.6 Luna/low response | Existing propagated provider auth and permission to submit up to five parent prompts | Provider access is operator-owned external state | None; fail closed if unavailable | Explicitly authorized in the current task | Resolved | Five parent submissions total were consumed; exact-target terminal Pong and screenshots were captured, and no further provider submission was made |
+| Real provider authorization | Real GPT 5.6 Luna/low response | Existing propagated provider auth and permission to submit up to five parent prompts, followed by explicit authorization for up to five additional final-confirmation prompts | Provider access is operator-owned external state | None; fail closed if unavailable | Explicitly authorized in the current task and final-confirmation follow-up | Resolved | The original five were consumed during implementation proof; the committed final runner passed on the first additional submission, so the remaining four were not used |
 | External source-dev profile | Exact config/auth inputs | Read-only access to propagated config/auth | Repo workflow forbids mutating files outside the assigned task worktree | Copy content into ignored run-local profile; do not mutate source | Explicit copy permission granted | Resolved | Source/target equality was verified without printing auth; each run used a private ignored copy |
 
 ## Validation Record
@@ -62,7 +62,8 @@ The first authorized scenario submits `Output pong` up to five parent attempts a
 - **Passed:** `dotnet test tests/OpenCodeAvalonia.LiveSmoke.Tests/OpenCodeAvalonia.LiveSmoke.Tests.csproj --no-restore -m:1` with 10/10.
 - **Passed after exact rerun:** the first canonical fast-suite run had one unrelated three-second timeout in `SubmittedPromptPartialRefreshPreservesNonLexicalPartIdsForLaterSseUpdates`; its exact rerun passed 1/1. The final canonical `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` then passed 2,214 tests with four Windows-only skips and no failures.
 - **Passed:** `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` provisioned/verified the selected `linux-x64` app-local sidecar and passed 54/54 matching tests.
-- **Passed with bounded artifact reconciliation:** five parent prompts total were submitted across the authorized live iterations. Every completed provider response was `pong` with exact `build`, `openai/gpt-5.6-luna`, and `low` metadata. The first command-level timeout occurred before submission (`message_count=0`) and did not consume budget. The final two attempts each reached Runtime `Ready`, exact metadata, Pong text, 900x700 positive control/pixel bounds, and terminal screenshots with visible prompt, `pong`, exact footer/pickers, no startup overlay, and no `Responding` status. The runner reported a false negative because the initial terminal predicate treated the control's always-present idle `Stop` label as active-run state; final source removes only that false condition, and deterministic coverage proves `Stop` is accepted while `Responding` is rejected. No sixth provider prompt was submitted after the cap was exhausted.
+- **Passed with bounded artifact reconciliation:** five parent prompts total were submitted across the original authorized live iterations. Every completed provider response was `pong` with exact `build`, `openai/gpt-5.6-luna`, and `low` metadata. The first command-level timeout occurred before submission (`message_count=0`) and did not consume budget. The final two original-budget attempts each reached Runtime `Ready`, exact metadata, Pong text, 900x700 positive control/pixel bounds, and terminal screenshots with visible prompt, `pong`, exact footer/pickers, no startup overlay, and no `Responding` status. The runner reported a false negative because the initial terminal predicate treated the control's always-present idle `Stop` label as active-run state; final source removes only that false condition, and deterministic coverage proves `Stop` is accepted while `Responding` is rejected. No sixth provider prompt was submitted under the original cap.
+- **Passed final committed-source confirmation:** after the user explicitly authorized up to five additional parent submissions, `dotnet run --project tools/OpenCodeAvalonia.LiveSmoke/OpenCodeAvalonia.LiveSmoke.csproj -p:OpenCodeAvaloniaLiveSmokeEnsureSidecar=true -- --workspace /home/operator/source/repos/chat --prompt "Output pong" --agent build --model openai/gpt-5.6-luna --variant low --attempts 5 --timeout-seconds 180` passed on attempt 1. Evidence records Runtime `Ready`, exact response metadata, `pong`, visible terminal rendering, 900x700 positive bounds/pixels, 46 copied config files, and copied/verified auth. The inspected screenshot has no startup overlay or `Responding` status; the always-present idle `Stop` label is correctly accepted. Only one of the five additional submissions was used, and no Live Smoke sidecar process remained.
 - **Passed:** subjective local screenshot inspection confirmed clean dark-theme control rendering, visible user prompt and `pong`, exact `build`/OpenAI GPT-5.6 Luna/low labels, no startup overlay, and no active `Responding` row.
 - **Not applicable:** Windows GUI smoke; this utility is intentionally Avalonia.Headless and no Windows app was launched.
 
@@ -75,10 +76,19 @@ The artifacts are sensitive, ignored, local-only manual evidence and must not be
 | `artifacts/live-smoke/20260714-173625017-8f877a39/evidence.json` | `b242c1b78a5001ea1819fa5c740d72ea1592ac34f7ef3753eddc614320bd7ede` | 1,448 | 600 | Final two exact-target live attempts; ignored/local, do not publish |
 | `artifacts/live-smoke/20260714-173625017-8f877a39/attempt-1.png` | `f63eccfc48be9769932e4fefe4fe1d626844c7a67c0a9ca97cd0a534eb883384` | 21,797 | 600 | First final terminal rendered frame; ignored/local, do not publish |
 | `artifacts/live-smoke/20260714-173625017-8f877a39/attempt-2.png` | `160f9ba6b36a7d0097a2e2ce9e3a6cd031a5bb4a8dfbe0692ea02b43ff93ed0b` | 21,793 | 600 | Second final terminal rendered frame; ignored/local, do not publish |
+| `artifacts/live-smoke/20260714-175236174-98dc03b9/evidence.json` | `37a7d0bc6389237160543909d8d88be53bb806157a5d5f5570c29cbde6c8c5ff` | 796 | 600 | Successful final committed-source confirmation; ignored/local, do not publish |
+| `artifacts/live-smoke/20260714-175236174-98dc03b9/attempt-1.png` | `f63eccfc48be9769932e4fefe4fe1d626844c7a67c0a9ca97cd0a534eb883384` | 21,797 | 600 | Successful final committed-source terminal frame; ignored/local, do not publish |
 
 ## Completion Notes
 
 - Product runtime/control code and the paused Task secondary-line candidate were not modified.
 - Normal builds/tests do not provision the Live Smoke sidecar or contact a provider; the explicit MSBuild property remains required for the one-command manual ensure route.
-- The exact provider budget is exhausted for this task. Final source validation therefore uses the already-captured terminal frames plus the deterministic acceptance-predicate test rather than an unauthorized sixth submission.
+- The original five-submission provider budget was exhausted during implementation. The user then authorized up to five additional final-confirmation submissions; the committed runner passed on the first, leaving four unused.
 - Implementation, tests, docs, and the digest anchor were committed as `f951565` (`feat: add live provider headless smoke`).
+
+## Final Committed-Run Confirmation
+
+- 2026-07-14: The user explicitly authorized up to five additional parent submissions because the final acceptance-predicate source had not itself received a provider-backed rerun after the original five-submission ceiling was exhausted.
+- [x] Run the committed final utility with an additional ceiling of five parent submissions.
+- [x] Inspect the resulting evidence and screenshot against the final terminal-frame predicate.
+- [ ] Record exact validation and create the updated task-branch handoff commit.
