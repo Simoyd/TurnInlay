@@ -33,11 +33,11 @@ The aggregate event supplied observations, not binding authority. Exact structur
 
 The exact selected sidecar source now defines `message.updated` as session/message information only and `message.part.updated` as the event carrying a complete part. The selected sidecar's own run client initializes subagent detail from bounded `session.messages(childSessionId)` state and then consumes live part events. Therefore, a `message.updated` payload with an embedded `parts[]` array is not the current authoritative protocol and must not be restored as a compatibility fallback.
 
-## Current Edge-Only Candidate
+## Rejected Pre-Repair Edge-Only Candidate
 
-The current candidate uses `message.part.updated` for low-latency child tool activity and `session.status` for retry/status observations. Unknown same-directory activity can enter a bounded private pending state and later promote after one exact/fresh/foreground binding.
+The rejected candidate used `message.part.updated` for low-latency child tool activity and `session.status` for retry/status observations. Unknown same-directory activity could enter a bounded private pending state and later promote after one exact/fresh/foreground binding.
 
-This path is edge-triggered:
+That path was edge-triggered:
 
 - it can update immediately when the expected event is emitted and delivered;
 - it observes one transition rather than reconstructing the current child message;

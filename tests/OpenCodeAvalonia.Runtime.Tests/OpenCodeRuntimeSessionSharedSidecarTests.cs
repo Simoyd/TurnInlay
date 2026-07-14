@@ -1085,6 +1085,83 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             TimeSpan.FromSeconds(3));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedGlobalChildActivityPreservesCanonicalOrderWhenOlderPartUpdates(bool updateDuringInitialization)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-child-activity-order-{updateDuringInitialization}");
+        var parentSessionId = $"ses-parent-order-{updateDuringInitialization}";
+        var childSessionId = $"child-order-{updateDuringInitialization}";
+        var messageId = $"msg-task-order-{updateDuringInitialization}";
+        var callId = $"call-task-order-{updateDuringInitialization}";
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        var requestEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRequest = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId)]);
+        server.SetMessages(childSessionId,
+        [
+            CreateChildToolMessage(childSessionId, "child-message-older", "child-part-older", "child-call-older", "glob", "Older snapshot", 1_000),
+            CreateChildToolMessage(childSessionId, "child-message-newer", "child-part-newer", "child-call-newer", "read", "Newer snapshot", 2_000),
+        ]);
+        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        if (updateDuringInitialization)
+        {
+            server.GateMessageRoute(childSessionId, requestEntered, releaseRequest);
+        }
+
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        if (updateDuringInitialization)
+        {
+            await requestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        else
+        {
+            await WaitUntilAsync(
+                () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                    && summary.Title == "Newer snapshot",
+                TimeSpan.FromSeconds(3));
+        }
+
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "child-part-older",
+                messageID = "child-message-older",
+                sessionID = childSessionId,
+                type = "tool",
+                callID = "child-call-older",
+                tool = "glob",
+                state = new { status = "completed", title = "Older live update" },
+            },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "child-task-activity"
+                && entry.Action.Contains(updateDuringInitialization ? "buffered:state-init-in-flight" : "observed:tool-no-change", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(3));
+        releaseRequest.TrySetResult(true);
+
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.ToolName == "read"
+                && summary.Title == "Newer snapshot",
+            TimeSpan.FromSeconds(3));
+    }
+
     [Fact]
     public async Task SharedGlobalChildActivityDoesNotUseLiveEdgeWhenMandatoryStateInitializationFails()
     {
@@ -1294,7 +1371,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         string partId,
         string callId,
         string tool,
-        string title)
+        string title,
+        long? createdAtMilliseconds = null)
     {
         return new
         {
@@ -1303,7 +1381,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 id = messageId,
                 role = "assistant",
                 sessionID = childSessionId,
-                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                time = new { created = createdAtMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
             },
             parts = new object[]
             {

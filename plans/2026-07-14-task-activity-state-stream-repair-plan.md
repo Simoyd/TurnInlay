@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Ready for provisional review commit
+Status: In progress — cumulative review fixes
 
 ## Goal
 
@@ -46,6 +46,7 @@ Repair the verified Task secondary-line regression through one canonical lifecyc
 - **Passed:** one real-provider Live Smoke submission at `artifacts/live-smoke/20260714-201605907-44081dc7`. It recorded exact live origin, fresh foreground classification, blank-string `task_id`, mandatory state initialization completion, exact-bound live Glob application, a rendered running `↳ Glob: …` line, and a rendered completed `↳ 1 toolcall · 3.9s` line.
 - **Passed:** representative ignored `evidence.json` mode `600`, size `198302`, SHA-256 `f6836d9f16ff26b71cf10e1128c6bddabc165c830253d3eb7a90c53280ff1d05`; all captured PNGs were mode `600`, and no Live Smoke sidecar process remained.
 - **Root-cause review:** read-only investigate task `session-id-0268` identified the transient pending-to-supplied gate and active-pagination event flood. Accepted fixes are reflected above; its broader terminal-refresh catch-up observation is a separate existing transcript-reconciliation concern and was not turned into a fallback or silently broadened into this repair.
+- **Cumulative candidate review:** read-only investigate task `session-id-0267` reviewed provisional commit `d639f14`. Accepted blockers: preserve authoritative snapshot ordering when an older same-identity live part updates, add in-flight and steady-stream order regressions, rerun Live Smoke on the final behavior candidate, and mark the old edge-only section historical. The broader terminal-refresh concern remains separately out of scope.
 - Pending: final `git diff --check`, staged review, ignored evidence inspection, process cleanup, and task-branch commit.
 
 ## Acceptance

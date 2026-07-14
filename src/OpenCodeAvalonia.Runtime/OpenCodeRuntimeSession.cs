@@ -4995,9 +4995,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     continue;
                 }
 
+                var order = MergeChildTaskActivityOrder(existing.Order, tool.Order);
                 state.Tools[tool.Identity] = tool.TitledSummary is null
-                    ? existing with { Order = tool.Order }
-                    : tool;
+                    ? existing with { Order = order }
+                    : tool with { Order = order };
                 continue;
             }
 
@@ -5008,6 +5009,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             state.Tools.Add(tool.Identity, tool);
         }
+    }
+
+    private static ChildTaskActivityOrder MergeChildTaskActivityOrder(
+        ChildTaskActivityOrder existing,
+        ChildTaskActivityOrder incoming)
+    {
+        return new ChildTaskActivityOrder(
+            existing.MessageCreatedAt ?? incoming.MessageCreatedAt,
+            existing.MessageId,
+            existing.PartOrdinal == int.MaxValue ? incoming.PartOrdinal : existing.PartOrdinal,
+            existing.PartId);
     }
 
     private static OpenCodeTaskActivitySummary? SelectChildTaskActivitySummary(ChildTaskObservedActivityState state)
