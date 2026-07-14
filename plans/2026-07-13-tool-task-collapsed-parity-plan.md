@@ -1,5 +1,7 @@
 # Tool And Foreground-Task Collapsed Transcript Parity — Plan v6
 
+> **Acceptance reopened:** operator candidate smoke at `41c4ffdda6f773944b4b9b7bc3c5b657ffb55c2a` shows the Task primary grammar but no live or completed secondary line, including a fresh tool-using Task. The evidence-first repair route is `plans/2026-07-13-task-secondary-line-regression-plan.md`. This execution record remains implementation history and must not be read as current visual acceptance for the secondary-line outcome.
+
 ## Status
 
 - Task ID: `TTC-PARITY-2026-07-13`
