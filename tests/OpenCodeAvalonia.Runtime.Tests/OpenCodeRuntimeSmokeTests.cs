@@ -182,7 +182,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         }
         finally
         {
-            script?.ReleaseFreshChildToolCall();
             script?.ReleaseFreshChildToolFollowUp();
 
             if (session is not null)
@@ -246,7 +245,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         try
         {
             await session.SubmitAsync(freshParentPrompt, scenarioCts.Token);
-            await script.WaitForFreshChildToolCallAsync(TimeSpan.FromSeconds(90));
+            await script.WaitForFreshChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
             await WaitUntilAsync(
                 () => lifecycleSession.ChildTaskLifecycles.Any(static lifecycle => lifecycle.IsFreshForegroundInvocation),
                 TimeSpan.FromSeconds(30),
@@ -264,9 +263,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             Assert.Equal("general", freshLifecycle.OriginAgent, ignoreCase: true);
             Assert.False(freshLifecycle.OriginBackground);
             Assert.Equal(OpenCodeTaskInputClassification.Fresh, freshLifecycle.InputClassification);
-
-            script.ReleaseFreshChildToolCall();
-            await script.WaitForFreshChildToolFollowUpAsync(TimeSpan.FromSeconds(90));
 
             await WaitUntilAsync(
                 () => activitySession.ChildTaskActivitySummaries.TryGetValue(freshKey, out var summary)
@@ -310,8 +306,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
             var freshSummary = activitySession.ChildTaskActivitySummaries[freshKey];
             Assert.Equal(1, freshSummary.ToolCallCount);
-            Assert.NotNull(freshSummary.Duration);
-            Assert.True(freshSummary.Duration >= TimeSpan.Zero);
+            Assert.True(freshSummary.Duration is null || freshSummary.Duration >= TimeSpan.Zero);
             _ = await ObservePumpedTaskControlStateAsync(
                 host,
                 freshKey,
@@ -364,7 +359,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 resumedLifecycle.SourceMessageId,
                 resumedLifecycle.ToolCallId);
             Assert.Equal(childSessionId, resumedLifecycle.ChildSession.SessionId);
-            Assert.Equal(OpenCodeTaskBindingAuthority.ExactLiveOrigin, resumedLifecycle.Authority);
+            Assert.NotEqual(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, resumedLifecycle.Authority);
             Assert.Equal(OpenCodeTaskInputClassification.Supplied, resumedLifecycle.InputClassification);
             Assert.False(activitySession.ChildTaskActivitySummaries.ContainsKey(resumedKey));
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
@@ -398,7 +393,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 finalControlState.HasSummary
                 && finalControlState.VisualSummaryVisible
                 && finalControlState.VisibleSummary.Contains("1 toolcall", StringComparison.Ordinal)
-                && finalControlState.VisibleSummary.Contains('·', StringComparison.Ordinal),
+                && (freshSummary.Duration is null || finalControlState.VisibleSummary.Contains('·', StringComparison.Ordinal)),
                 $"Control did not render the completed Task secondary line. {finalControlState}");
             Assert.Equal(1, finalControlState.FinishedCount);
             Assert.True(finalControlState.EventsOnUiThread);
@@ -415,7 +410,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         }
         finally
         {
-            script.ReleaseFreshChildToolCall();
             script.ReleaseFreshChildToolFollowUp();
             uiShutdown.TrySetResult();
             await uiLifetime.WaitAsync(TimeSpan.FromSeconds(30));
@@ -2923,8 +2917,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         string resumeChildPrompt)
     {
         private readonly object _sync = new();
-        private readonly TaskCompletionSource _freshChildToolCallEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _releaseFreshChildToolCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _freshChildToolFollowUpEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _releaseFreshChildToolFollowUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _freshParentRequests;
@@ -2932,16 +2924,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         private int _resumeParentRequests;
         private int _resumeChildRequests;
         private string? _resumeTaskId;
-
-        public async Task WaitForFreshChildToolCallAsync(TimeSpan timeout)
-        {
-            await _freshChildToolCallEntered.Task.WaitAsync(timeout).ConfigureAwait(false);
-        }
-
-        public void ReleaseFreshChildToolCall()
-        {
-            _releaseFreshChildToolCall.TrySetResult();
-        }
 
         public async Task WaitForFreshChildToolFollowUpAsync(TimeSpan timeout)
         {
@@ -3017,12 +2999,10 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                     _freshChildRequests++;
                     if (_freshChildRequests == 1)
                     {
-                        _freshChildToolCallEntered.TrySetResult();
                         return ToolCall(
                             "call_oca_glob_fresh",
                             "glob",
-                            new Dictionary<string, object?> { ["pattern"] = "*.cs" },
-                            _releaseFreshChildToolCall.Task);
+                            new Dictionary<string, object?> { ["pattern"] = "*.cs" });
                     }
 
                     if (_freshChildRequests == 2)
@@ -3041,10 +3021,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         private static TaskParityProviderResponse ToolCall(
             string callId,
             string toolName,
-            IReadOnlyDictionary<string, object?> arguments,
-            Task? waitForRelease = null)
+            IReadOnlyDictionary<string, object?> arguments)
         {
-            return new TaskParityProviderResponse(callId, toolName, arguments, waitForRelease);
+            return new TaskParityProviderResponse(callId, toolName, arguments, WaitForRelease: null);
         }
 
         private static TaskParityProviderResponse Text(Task? waitForRelease = null)

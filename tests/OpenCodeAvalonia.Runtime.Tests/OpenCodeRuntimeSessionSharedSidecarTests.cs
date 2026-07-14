@@ -979,6 +979,266 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(server.EventRequestPaths);
     }
 
+    [Fact]
+    public async Task SharedGlobalChildActivityBeforeExactBindingPromotesAfterReconciliation()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-prebinding");
+        const string parentSessionId = "ses-parent-prebinding";
+        const string childSessionId = "child-prebinding";
+        const string messageId = "msg-task-prebinding";
+        const string callId = "call-task-prebinding";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId)]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(parent.ChildTaskLifecycles, static lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin);
+
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "part-child-prebinding",
+                messageID = "child-msg-prebinding",
+                type = "tool",
+                callID = "call-child-prebinding",
+                tool = "glob",
+                state = new
+                {
+                    status = "running",
+                    title = "Inventory before binding",
+                },
+            },
+        });
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse"
+                && entry.EventType == "message.part.updated"
+                && entry.Action is "received" or "ignored-session-mismatch"),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+
+        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Any(static lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin),
+            TimeSpan.FromSeconds(3));
+
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.Kind == OpenCodeTaskActivitySummaryKind.Tool
+                && summary.ToolName == "glob"
+                && summary.Title == "Inventory before binding",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task SharedGlobalChildActivityBeforeExactBindingExpiresWithoutPublication()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var clock = new AdjustableTimeProvider();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-expiry");
+        const string parentSessionId = "ses-parent-expiry";
+        const string childSessionId = "child-expiry";
+        const string messageId = "msg-task-expiry";
+        const string callId = "call-task-expiry";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId)]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        }, timeProvider: clock);
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "part-child-expiry",
+                messageID = "child-msg-expiry",
+                type = "tool",
+                callID = "call-child-expiry",
+                tool = "glob",
+                state = new { status = "running", title = "Must expire" },
+            },
+        });
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
+
+        clock.Advance(TimeSpan.FromSeconds(11));
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 0, TimeSpan.FromSeconds(3));
+
+        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Any(static lifecycle => lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin),
+            TimeSpan.FromSeconds(3));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+    }
+
+    [Fact]
+    public async Task SharedGlobalChildActivityBeforeSuppliedBindingIsDroppedWithoutPublication()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-supplied");
+        const string parentSessionId = "ses-parent-supplied";
+        const string childSessionId = "child-supplied";
+        const string messageId = "msg-task-supplied";
+        const string callId = "call-task-supplied";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId, taskId: childSessionId)]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "part-child-supplied",
+                messageID = "child-msg-supplied",
+                type = "tool",
+                callID = "call-child-supplied",
+                tool = "glob",
+                state = new { status = "running", title = "Must not promote" },
+            },
+        });
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
+
+        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        await WaitUntilAsync(
+            () => parent.ChildTaskLifecycles.Any(static lifecycle =>
+                lifecycle.Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
+                && lifecycle.InputClassification == OpenCodeTaskInputClassification.Supplied),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+    }
+
+    [Fact]
+    public async Task SharedGlobalPrebindingChildActivityEnforcesCapacityAndIdentityBounds()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-bounds");
+        const string parentSessionId = "ses-parent-bounds";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateAssistantMessage("msg-bounds", "BOUNDS")]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        for (var index = 0; index < 65; index++)
+        {
+            server.PushGlobalEvent(workspace, "message.part.updated", new
+            {
+                sessionID = $"child-bounds-{index}",
+                part = new
+                {
+                    id = $"part-bounds-{index}",
+                    messageID = $"message-bounds-{index}",
+                    type = "tool",
+                    callID = $"call-bounds-{index}",
+                    tool = "glob",
+                    state = new { status = "running", title = "Bounded" },
+                },
+            });
+        }
+
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 64, TimeSpan.FromSeconds(3));
+        Assert.Equal(64, GetPendingChildTaskActivityCount(parent));
+
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = new string('x', 513),
+            part = new
+            {
+                id = "part-oversized-child",
+                messageID = "message-oversized-child",
+                type = "tool",
+                callID = "call-oversized-child",
+                tool = "glob",
+                state = new { status = "running", title = "Must reject" },
+            },
+        });
+        await Task.Delay(100);
+        Assert.Equal(64, GetPendingChildTaskActivityCount(parent));
+        Assert.Empty(parent.ChildTaskActivitySummaries);
+    }
+
+    [Fact]
+    public async Task SharedGlobalPrebindingChildRetryPromotesOnlyLatestRetry()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-retry");
+        const string parentSessionId = "ses-parent-retry";
+        const string childSessionId = "child-retry";
+        const string messageId = "msg-task-retry";
+        const string callId = "call-task-retry";
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetMessages(parentSessionId, [server.CreateTaskMessage(messageId, callId, childSessionId, parentSessionId)]);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = childSessionId,
+            status = new { type = "retry", attempt = 2, message = "first retry" },
+        });
+        server.PushGlobalEvent(workspace, "session.status", new
+        {
+            sessionID = childSessionId,
+            status = new { type = "retry", attempt = 3, message = "latest retry" },
+        });
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
+
+        server.SetExactTaskChildSession(parentSessionId, messageId, callId, childSessionId, workspace);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        var key = new OpenCodeSessionBoundTaskKey(parentSessionId, messageId, callId);
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
+                && summary.Kind == OpenCodeTaskActivitySummaryKind.Retry
+                && summary.RetryAttempt == 3
+                && summary.Title == "latest retry",
+            TimeSpan.FromSeconds(3));
+    }
+
     [Theory]
     [InlineData("permission.asked", true)]
     [InlineData("question.asked", false)]
@@ -2892,7 +3152,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         OpenCodeRuntimeConfiguration configuration,
         string? storageRoot = null,
         OpenCodePersistenceOptions? persistenceOptions = null,
-        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null)
+        OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
+        TimeProvider? timeProvider = null)
     {
         return new OpenCodeRuntimeSession(
             configuration,
@@ -2901,7 +3162,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             persistenceOptions: persistenceOptions,
             sidecarLeaseProvider: leaseProvider,
             httpClientFactory: server.CreateClient,
-            workspaceIdentityComparer: workspaceIdentityComparer);
+            workspaceIdentityComparer: workspaceIdentityComparer,
+            timeProvider: timeProvider);
     }
 
     private static OpenCodeWorkspaceIdentityComparer CreateMappedDriveWorkspaceIdentityComparer()
@@ -2995,6 +3257,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         return lease.SlowLaneLimiter;
     }
 
+    private static int GetPendingChildTaskActivityCount(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_pendingChildTaskActivity",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return Assert.IsAssignableFrom<System.Collections.ICollection>(field!.GetValue(session)).Count;
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;
@@ -3019,6 +3290,121 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     private static bool HasText(OpenCodeMessage message, string text)
     {
         return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == text);
+    }
+
+    private sealed class AdjustableTimeProvider : TimeProvider
+    {
+        private readonly object _gate = new();
+        private readonly List<AdjustableTimer> _timers = [];
+        private long _timestamp;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp()
+        {
+            lock (_gate)
+            {
+                return _timestamp;
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new AdjustableTimer(this, callback, state, dueTime, period);
+            lock (_gate)
+            {
+                _timers.Add(timer);
+            }
+
+            return timer;
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            AdjustableTimer[] due;
+            lock (_gate)
+            {
+                _timestamp += delta.Ticks;
+                due = _timers.Where(timer => timer.IsDue(_timestamp)).ToArray();
+            }
+
+            foreach (var timer in due)
+            {
+                timer.Fire();
+            }
+        }
+
+        private void Remove(AdjustableTimer timer)
+        {
+            lock (_gate)
+            {
+                _timers.Remove(timer);
+            }
+        }
+
+        private sealed class AdjustableTimer : ITimer
+        {
+            private readonly AdjustableTimeProvider _owner;
+            private readonly TimerCallback _callback;
+            private readonly object? _state;
+            private long _dueTimestamp;
+            private TimeSpan _period;
+            private bool _disposed;
+
+            public AdjustableTimer(AdjustableTimeProvider owner, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                _owner = owner;
+                _callback = callback;
+                _state = state;
+                Change(dueTime, period);
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                if (_disposed)
+                {
+                    return false;
+                }
+
+                _period = period;
+                _dueTimestamp = dueTime == Timeout.InfiniteTimeSpan
+                    ? long.MaxValue
+                    : checked(_owner.GetTimestamp() + dueTime.Ticks);
+                return true;
+            }
+
+            public bool IsDue(long timestamp) => !_disposed && timestamp >= _dueTimestamp;
+
+            public void Fire()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _dueTimestamp = _period == Timeout.InfiniteTimeSpan
+                    ? long.MaxValue
+                    : checked(_dueTimestamp + _period.Ticks);
+                _callback(_state);
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _owner.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class GlobalHubDiagnosticProbe : IDisposable
@@ -3512,8 +3898,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             string callId,
             string childSessionId,
             string parentSessionId,
-            string status = "running")
+            string status = "running",
+            string? taskId = null)
         {
+            var input = new Dictionary<string, object?>
+            {
+                ["description"] = "Task",
+                ["subagent_type"] = "general",
+            };
+            if (taskId is not null)
+            {
+                input["task_id"] = taskId;
+            }
+
             return new
             {
                 info = new
@@ -3542,11 +3939,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                         {
                             status,
                             title = "Task",
-                            input = new
-                            {
-                                description = "Task",
-                                subagent_type = "general",
-                            },
+                            input,
                             output = status == "completed" ? "done" : null,
                             metadata = new
                             {
