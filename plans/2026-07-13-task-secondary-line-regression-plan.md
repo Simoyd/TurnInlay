@@ -2,14 +2,14 @@
 
 ## Status
 
-- Phase: final event-entry generation-stamp closure awaits targeted verification and operator confirmation.
+- Phase: automated-green and targeted-review-verified; awaiting one operator-owned Windows confirmation.
 - Frozen plan: Plan v4, synthesized after two holistic challenges and a dedicated source-level root-cause investigation on 2026-07-13; execution evidence is recorded below without reopening plan scope.
 - Planning confidence: `planning-saturated`; the later explicit implementation prompt was received and branch-B implementation is complete.
 - Candidate lineage: provisional `67f3dc0`, cumulative-review repair `6094461`, lifecycle-race repair `3b93c6f`, and Undo/Redo acceptance repair `ef27438`; the final entry-stamp closure is included with this ledger update.
 - Planning HEAD before this revision: `9a99e4569fe341f87d1d6344125a0974ea54beb2`.
 - Historical comparison baseline: branch base `474eb7e39236648008096b8181cd01831fa1eb04`, which contains the pre-Plan-v6 child-summary pipeline. Treat it as the source-comparison baseline, not as independently re-proven operator acceptance.
 - Trigger: operator smoke showed the exact `Scout Task — <description> — <status>` primary row but no running or completed secondary line for a fresh tool-using Task.
-- Current acceptance: affected automated evidence is green after the final review repairs; targeted verification and one operator-owned Windows confirmation remain.
+- Current acceptance: automated evidence and required hard-risk review are accepted; one operator-owned Windows confirmation remains.
 - Human decisions: none.
 
 ## Goal
@@ -433,6 +433,7 @@ Implementation cumulative review:
 | `session-id-0269` | commit `609446165bbcbd6047b2028aaa02d90ea2473fca`, tree `554c8dc7a0d55d2f4b2ceca0794be5e88b0bed41` | targeted R-01–R-06 remediation review | R-01/R-03/R-04/R-05 verified; R-02/R-06 remained open through three P1 adjacencies: an in-flight event writer after clear, event-after-definitive-disqualification retention, and missing Undo/Redo invalidation. All three are repaired in the next candidate through post-lock event/activity-generation revalidation, a shared pre-retention disqualification predicate, and accepted-revert invalidation/drain. |
 | `session-id-0269` | commit `3b93c6f64fae171c23bf904236ed802f81afa73f`, tree `dac35f970675b80caf90ff20a3104f7583438aad` | targeted N-01/N-02/N-03/R-06 verification | N-01 and N-02 verified. N-03 remained open because accepted revert invalidation still honored caller cancellation and activity generation was stamped after event receipt. Both are repaired in the next candidate by making post-acceptance invalidation non-cancellable and stamping generation at event receipt; timer-count and FIFO barriers prove stale writers never retain. |
 | `session-id-0269` | commit `ef27438d5129249fad408c81ea581d079c2a12cb`, tree `fd86951ec32deae6d1409980b64e7ed8b5496403` | targeted N-03/R-06 closure verification | Non-cancellable accepted invalidation verified. One instruction-window P1 remained because generation was stamped after JSON parsing; the final closure moves the stamp to handler entry before parsing or event-type extraction. |
+| `session-id-0269` | commit `78571920c4d09ac1310c6744d69cb14a66c86218`, tree `b4f203d148b0ad740f5fb558434229349ad1ac9c` | final targeted N-03/R-06 closure confirmation | `targeted-verified`; handler-entry receipt stamping, post-lock revalidation, non-cancellable accepted Undo/Redo invalidation, drain order, tests, and plan truth verified with no new P0/P1 findings. All targeted hard risks are closed. |
 
 Accepted review repair proof covers Unknown→Fresh promotion; supplied/malformed/ambiguous/background/terminal/conflicting pre-retention rejection and later drop; 64×64 capacity and every retained identity component; retry replacement/tool preservation/idle clearing; bounded oversized title/retry normalization; near-`long.MaxValue` timestamp wrap and exact expiry boundary; noncanonical message-array rejection; queued late-callback and in-flight-writer reset/disposal barriers; and Undo/Redo invalidation/drain with empty private/public state.
 
@@ -508,7 +509,7 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 - [x] Completed targeted verification on `3b93c6f`; repaired its two remaining Undo/Redo acceptance gaps and expanded the focused matrix to 27 passing cases.
 - [x] Completed post-review final-tree fast, focused, risk, selected-artifact, and complete-slow validation.
 - [x] Created automated-green candidate commits and completed targeted re-review through `ef27438`.
-- [ ] Complete targeted closure verification of the final handler-entry generation stamp.
+- [x] Completed targeted closure verification of the final handler-entry generation stamp at `7857192`; all targeted hard risks are closed.
 - [ ] Request one final operator confirmation against the exact final candidate.
 - [x] Preserved the validated automated product repair in durable task-branch commits.
 
@@ -525,4 +526,4 @@ The targeted Plan v4 review was clean. No later plan mutation changed architectu
 
 ## Next Action
 
-Complete targeted verification of the handler-entry generation-stamp closure, then request the one operator-owned Windows confirmation against the final product commit.
+Request the one operator-owned Windows confirmation against product commit `7857192`, then record its result in the docs-only closeout commit.
