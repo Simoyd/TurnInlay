@@ -165,6 +165,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private const int PendingChildTaskActivityMaxIdentityLength = 512;
     private static readonly TimeSpan PendingChildTaskActivityLifetime = TimeSpan.FromSeconds(10);
     private readonly Dictionary<string, PendingChildTaskActivityState> _pendingChildTaskActivity = new(StringComparer.Ordinal);
+    private long _childTaskActivityGeneration;
     private readonly object _pendingChildTaskActivityTimerSync = new();
     private ITimer? _pendingChildTaskActivityTimer;
     private long _pendingChildTaskActivityTimerGeneration;
@@ -1160,7 +1161,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 try
                 {
                     ClearQueuedRefresh();
-                    pendingChildTaskActivityTimer = DetachPendingChildTaskActivityTimer();
+                    pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
                     ClearActiveSessionState();
                 }
                 finally
@@ -2314,16 +2315,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task ApplyAcceptedRuntimeRevertCursorAsync(string? revertMessageId, CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ITimer? pendingChildTaskActivityTimer = null;
         try
         {
-            _revertMessageId = string.IsNullOrWhiteSpace(revertMessageId) ? null : revertMessageId;
-            RebuildCombinedState();
-            UpdateCapabilitiesFromMessages(Messages);
+            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
+                _revertMessageId = string.IsNullOrWhiteSpace(revertMessageId) ? null : revertMessageId;
+                RebuildCombinedState();
+                UpdateCapabilitiesFromMessages(Messages);
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
         }
         finally
         {
-            _stateLock.Release();
+            await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
@@ -3213,7 +3223,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await _stateLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            pendingChildTaskActivityTimer = DetachPendingChildTaskActivityTimer();
+            pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
             ClearChildTaskActivitySummaries();
         }
         finally
@@ -3988,7 +3998,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             if ((parentChildActivityEventMatched || parentChildActivityEventCandidate)
-                && await TryApplySafeChildTaskActivityAsync(type, properties, parentChildActivityEventCandidate, cancellationToken).ConfigureAwait(false))
+                && await TryApplySafeChildTaskActivityAsync(
+                    type,
+                    properties,
+                    parentChildActivityEventCandidate,
+                    eventLoopSessionId,
+                    generation,
+                    cancellationToken).ConfigureAwait(false))
             {
                 NotifyChanged(OpenCodeSessionChangeKind.ToolActivity);
             }
@@ -4524,8 +4540,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string type,
         JsonElement properties,
         bool allowPendingObservation,
+        string eventLoopSessionId,
+        long eventLoopGeneration,
         CancellationToken cancellationToken)
     {
+        var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
         var normalizedChildSessionId = GetPreferredEventSessionId(properties)?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedChildSessionId))
         {
@@ -4555,12 +4574,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (childTaskActivityGeneration != Interlocked.Read(ref _childTaskActivityGeneration)
+                || !IsCurrentEventLoopSession(eventLoopSessionId, eventLoopGeneration))
+            {
+                return false;
+            }
+
             var safeMatches = GetSafeActiveChildTasksInOrder()
                 .Where(task => string.Equals(task.ChildSession.SessionId, childSessionKey, StringComparison.Ordinal))
                 .ToArray();
             if (safeMatches.Length == 0 && allowPendingObservation)
             {
-                RetainPendingChildTaskActivity(childSessionKey, observation, childStatus is not null, summary);
+                if (GetDefinitivelyDisqualifiedChildSessionIds().Contains(childSessionKey))
+                {
+                    RemovePendingChildTaskActivity(childSessionKey);
+                }
+                else
+                {
+                    RetainPendingChildTaskActivity(childSessionKey, observation, childStatus is not null, summary);
+                }
+
                 return false;
             }
 
@@ -5099,6 +5132,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
+    private ITimer? InvalidatePendingChildTaskActivity()
+    {
+        Interlocked.Increment(ref _childTaskActivityGeneration);
+        _pendingChildTaskActivity.Clear();
+        return DetachPendingChildTaskActivityTimer();
+    }
+
     private async Task DrainPendingChildTaskActivityTimerAsync(ITimer? timer)
     {
         if (timer is not null)
@@ -5265,6 +5305,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        var disqualifiedChildSessionIds = GetDefinitivelyDisqualifiedChildSessionIds();
+
+        foreach (var childSessionId in _pendingChildTaskActivity.Keys
+                     .Where(disqualifiedChildSessionIds.Contains)
+                     .ToArray())
+        {
+            _pendingChildTaskActivity.Remove(childSessionId);
+        }
+
+        SchedulePendingChildTaskActivityExpiry();
+    }
+
+    private HashSet<string> GetDefinitivelyDisqualifiedChildSessionIds()
+    {
         var disqualifiedChildSessionIds = ExtractChildTaskLifecycles(_liveMessages, SessionId, Capabilities.ChildSessions)
             .Where(static lifecycle => !string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId))
             .GroupBy(static lifecycle => lifecycle.ChildSession.SessionId, StringComparer.Ordinal)
@@ -5306,14 +5360,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             disqualifiedChildSessionIds.Add(childSessionId);
         }
 
-        foreach (var childSessionId in _pendingChildTaskActivity.Keys
-                     .Where(disqualifiedChildSessionIds.Contains)
-                     .ToArray())
-        {
-            _pendingChildTaskActivity.Remove(childSessionId);
-        }
-
-        SchedulePendingChildTaskActivityExpiry();
+        return disqualifiedChildSessionIds;
     }
 
     private static bool RemoveInactiveChildActivitySummaries(
