@@ -25,8 +25,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 5 submitted parent prompts.
-- Remaining: 45 submitted-prompt budget units. A manual provider-backed compaction action will also consume one budget unit conservatively.
+- Used: 6 submitted parent prompts.
+- Remaining: 44 submitted-prompt budget units. A manual provider-backed compaction action also consumes one budget unit conservatively when reached.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 - Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
@@ -35,6 +35,7 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - Third-run limitation: only the target session had provider activity. The next distinct candidate submits an explicitly supplied prompt to the alternate live workspace session so both controls and shared-sidecar parent sessions are active during switching.
 - Fourth corrected run: target and alternate parent prompts ran concurrently, creating three and two foreground Scout Tasks respectively, while the harness performed twenty-two SampleHost-style workspace switches. The target remounted with three exact foreground lifecycles and final summaries of 5,389 ms, 10,274 ms, and 8,414 ms; no generic row appeared (`artifacts/live-smoke/20260715-210037579-52319483`).
 - Tab-only reproduction is saturated across one/three target Tasks, one/two active parent sessions, Tasks born while detached, full-turn detachment, and 12/14/22 switches. The next distinct candidate isolates the operator-reported compaction factor with one setup prompt, one manual compaction action, and one foreground inactive-workspace observation prompt in the same target session.
+- First compaction-sequence attempt was inconclusive before compaction: the setup Scout requested approval for `external_directory /*`, remained in `waitingForTool`, and timed out after 600 seconds. One setup parent prompt was submitted; compaction and the observation prompt were not reached (`artifacts/live-smoke/20260715-210810060-f0e57ef5`). No approval was granted or bypassed. Retry with exact authorized in-workspace file paths and explicit no-glob/no-other-path constraints.
 
 ## Diagnostic Follow-up Authorization
 
@@ -429,6 +430,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified and exercised | No further provider use |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request authorizes harness work and reproduction but excludes product repair | Later explicit implementation prompt after the corrected mechanism is proven | None | Blocked by scope | Stop after durable reproduction/diagnostic handoff |
+| First compaction setup approval | Model attempted `external_directory /*` despite a read-only workspace check | Retry with exact `/home/operator/source/repos/chat/AGENTS.md` reads and explicit prohibition on globbing/other paths | Do not auto-approve or widen filesystem access | Bypassed safely by narrower prompt; first attempt timed out | Retry once with exact path |
 
 ## Validation Record
 
@@ -472,6 +474,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Concurrent-workspace prompt canonical fast suite: passed, 2,301 tests with four Windows-only skips.
 - Compaction-sequence harness focused tests: passed, 22/22.
 - Compaction-sequence canonical fast suite: failed one untouched Runtime concurrency test after 2,300 passes and four Windows-only skips: `StartingNewConversationRejectsActivityEventAlreadyWaitingForStateLock` expected zero late activity events and observed one. The exact test rerun passed 1/1. No Live Smoke test failed.
+- First compaction-sequence live attempt: timed out after 600 seconds in setup because an `external_directory /*` approval remained pending; compaction and corrected observation were not run.
 
 ### Dedicated Route Review
 
