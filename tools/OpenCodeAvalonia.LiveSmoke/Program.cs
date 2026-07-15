@@ -497,14 +497,13 @@ internal static class Program
                 }
             }
 
-            if (detachedTaskKey is { } taskKey && !detachProbeFinished)
+            if (detachedTaskKey is not null && !detachProbeFinished)
             {
-                var taskFinished = IsTaskFinished(session, taskKey);
                 var parentFinished = observedRunActivity && session.State == OpenCodeSessionState.Ready && !session.IsBusy;
-                if (taskFinished || parentFinished)
+                if (parentFinished)
                 {
                     detachProbeFinished = true;
-                    Console.Error.WriteLine("Recreating the target pane host and hydrating the same control after the inactive Task finished.");
+                    Console.Error.WriteLine("Recreating the target pane host and hydrating the same control after the inactive parent turn finished.");
                     await uiHost.ShowTargetWorkspaceAsync(cancellationToken);
                     var remountedFrame = await CaptureFrameAsync(
                         frames.Count,
@@ -642,25 +641,6 @@ internal static class Program
         }
     }
 
-    private static bool IsTaskFinished(IOpenCodeSession session, OpenCodeSessionBoundTaskKey taskKey)
-    {
-        if (session is IOpenCodeChildTaskLifecycleSession lifecycleSession
-            && lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
-                string.Equals(lifecycle.ParentSessionId, taskKey.ParentSessionId, StringComparison.Ordinal)
-                && string.Equals(lifecycle.SourceMessageId, taskKey.SourceMessageId, StringComparison.Ordinal)
-                && string.Equals(lifecycle.ToolCallId, taskKey.ToolCallId, StringComparison.Ordinal)
-                && lifecycle.IsFinished))
-        {
-            return true;
-        }
-
-        return session.Messages
-            .Where(message => string.Equals(message.Id, taskKey.SourceMessageId, StringComparison.Ordinal))
-            .SelectMany(static message => message.Parts.OfType<OpenCodeToolMessagePart>())
-            .Any(part => string.Equals(part.CallId, taskKey.ToolCallId, StringComparison.Ordinal)
-                && part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
-    }
-
     private static async Task<LiveSmokeDiagnosticEvidence?> TryCaptureDiagnosticsAsync(
         OpenCodeControl control,
         IOpenCodeSession? session,
@@ -693,7 +673,7 @@ internal static class Program
         writer.WriteLine("  --variant <name>           Default: low");
         writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
-        writer.WriteLine("  --detach-control-during-task Emulate inactive SampleHost workspace until the first exact Task finishes");
+        writer.WriteLine("  --detach-control-during-task Emulate inactive SampleHost workspace until the parent turn finishes");
         writer.WriteLine("  --task-remount-cycles <0..20> Extra SampleHost-style workspace cycles while that Task is active");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");

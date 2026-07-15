@@ -23,10 +23,12 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 1.
-- Remaining: 49.
+- Used: 2.
+- Remaining: 48.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
+- Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
+- Second-run limitation: the harness remounted the target as soon as the first child Task completed. The next candidate remains inactive until the whole parent turn finishes so later Task rows can be created, run, and complete while detached.
 
 ## Diagnostic Follow-up Authorization
 
@@ -458,6 +460,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Corrected inactive-workspace pre-provider harness candidate: committed as `0e80da8` (`test: emulate SampleHost inactive workspace lifecycle`).
 - Dual-session alternate-workspace harness focused tests: passed, 20/20.
 - Dual-session alternate-workspace canonical fast suite: passed, 2,300 tests with four Windows-only skips.
+- Parent-terminal inactive-workspace harness focused tests: passed, 20/20.
+- Parent-terminal inactive-workspace canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 
 ### Dedicated Route Review
 
