@@ -40,12 +40,22 @@ internal sealed class LiveSmokeUiHost
 {
     private readonly Window _window;
     private readonly OpenCodeControl _control;
+    private readonly OpenCodeControl _backgroundControl;
 
     internal LiveSmokeUiHost(Window window, OpenCodeControl control)
     {
         _window = window;
         _control = control;
+        _backgroundControl = new OpenCodeControl
+        {
+            StartupMode = OpenCodeControlStartupMode.HostManaged,
+            HeaderTitle = "Live Smoke Background",
+        };
     }
+
+    internal bool IsTargetControlMounted => ReferenceEquals(_window.Content, _control);
+
+    internal bool DetachedDuringTask { get; private set; }
 
     internal void Attach(IOpenCodeSession session)
     {
@@ -57,11 +67,46 @@ internal sealed class LiveSmokeUiHost
         return _control.ResetAsync(cancellationToken);
     }
 
+    internal async Task ShowBackgroundControlAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ShowBackgroundControl(cancellationToken));
+        }
+        else
+        {
+            ShowBackgroundControl(cancellationToken);
+        }
+
+        await PumpAsync(2);
+    }
+
+    internal async Task ShowTargetControlAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ShowTargetControl(cancellationToken));
+        }
+        else
+        {
+            ShowTargetControl(cancellationToken);
+        }
+
+        await PumpAsync(2);
+    }
+
     internal async Task<LiveSmokeRenderProof> CaptureAsync(
         string screenshotPath,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!IsTargetControlMounted)
+        {
+            throw new InvalidOperationException("The target OpenCodeControl must be mounted before capturing its rendered frame.");
+        }
+
         await PumpAsync(2);
         var visibleText = ReadVisibleText(_control)
             .Take(200)
@@ -99,7 +144,31 @@ internal sealed class LiveSmokeUiHost
     internal async Task CloseAsync()
     {
         await _control.ResetAsync();
+        await _backgroundControl.ResetAsync();
         _window.Close();
+    }
+
+    private void ShowBackgroundControl(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsTargetControlMounted)
+        {
+            return;
+        }
+
+        _window.Content = _backgroundControl;
+        DetachedDuringTask = true;
+    }
+
+    private void ShowTargetControl(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsTargetControlMounted)
+        {
+            return;
+        }
+
+        _window.Content = _control;
     }
 
     private static IEnumerable<string> ReadVisibleText(Control root)

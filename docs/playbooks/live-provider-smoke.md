@@ -31,6 +31,8 @@ dotnet run --project tools/OpenCodeAvalonia.LiveSmoke/OpenCodeAvalonia.LiveSmoke
 
 Append `--stop-on-generic-task` only when the authorized observation must abort on the first completed generic Task row without an activity summary.
 
+Append `--detach-control-during-task` only for an authorized inactive-workspace reproduction. The harness waits for the first exact active Task, swaps the rendered window to an idle host-managed `OpenCodeControl`, keeps the target session/control alive while detached, and remounts the same target control when that Task finishes. It adds no product UI and submits no additional prompt.
+
 The ensure step uses the same selected-source/current-RID artifact route as DebugHost. It does not accept official sidecars or ambient `PATH` executables.
 
 Use `--sidecar-root <path>` only for an exact repo-selected custom artifact. Other options are listed by:

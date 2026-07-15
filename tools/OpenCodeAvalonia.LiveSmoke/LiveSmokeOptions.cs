@@ -12,6 +12,7 @@ internal sealed record LiveSmokeOptions(
     string Variant,
     TimeSpan Timeout,
     bool StopOnGenericTask,
+    bool DetachControlDuringTask,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
@@ -26,6 +27,7 @@ internal sealed record LiveSmokeOptions(
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var stopOnGenericTask = false;
+        var detachControlDuringTask = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -44,6 +46,18 @@ internal sealed record LiveSmokeOptions(
                 }
 
                 stopOnGenericTask = true;
+                continue;
+            }
+
+            if (argument == "--detach-control-during-task")
+            {
+                if (detachControlDuringTask)
+                {
+                    error = "--detach-control-during-task may be supplied only once.";
+                    return false;
+                }
+
+                detachControlDuringTask = true;
                 continue;
             }
 
@@ -114,6 +128,7 @@ internal sealed record LiveSmokeOptions(
             variant.Trim(),
             TimeSpan.FromSeconds(timeoutSeconds),
             stopOnGenericTask,
+            detachControlDuringTask,
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
             string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
@@ -145,6 +160,7 @@ internal sealed record LiveSmokeOptions(
             "gpt-5.6-luna",
             "low",
             TimeSpan.FromMinutes(3),
+            false,
             false,
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),

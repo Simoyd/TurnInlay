@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using Xunit;
 
@@ -25,6 +28,7 @@ public sealed class LiveSmokeTests
         Assert.Equal("low", options.Variant);
         Assert.Equal("Inspect the current behavior", options.Prompt);
         Assert.False(options.StopOnGenericTask);
+        Assert.False(options.DetachControlDuringTask);
     }
 
     [Fact]
@@ -38,6 +42,22 @@ public sealed class LiveSmokeTests
         Assert.True(options.StopOnGenericTask);
         Assert.False(LiveSmokeOptions.TryParse(
             ["--prompt", "Inspect", "--stop-on-generic-task", "--stop-on-generic-task"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DetachControlDuringTaskFlagIsExplicitAndMayAppearWithoutAValue()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect the current behavior", "--detach-control-during-task"],
+            out var options,
+            out var error), error);
+
+        Assert.True(options.DetachControlDuringTask);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--detach-control-during-task", "--prompt", "Inspect", "--detach-control-during-task"],
             out _,
             out var duplicateError));
         Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
@@ -95,6 +115,31 @@ public sealed class LiveSmokeTests
         Assert.Equal(
             expected,
             LiveSmokeValidation.IsCompletedGenericTaskWithoutActivitySummary(body, status, hasActivitySummary));
+    }
+
+    [Fact]
+    public async Task UiHostDetachesAndRemountsTheSameTargetControl()
+    {
+        using var headless = HeadlessUnitTestSession.StartNew(typeof(LiveSmokeApp), AvaloniaTestIsolationLevel.PerTest);
+        await headless.Dispatch(async () =>
+        {
+            var target = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            var window = new Window { Width = 900, Height = 700, Content = target };
+            var host = new LiveSmokeUiHost(window, target);
+            window.Show();
+
+            Assert.True(host.IsTargetControlMounted);
+            await host.ShowBackgroundControlAsync(CancellationToken.None);
+            Assert.False(host.IsTargetControlMounted);
+            Assert.True(host.DetachedDuringTask);
+
+            await host.ShowTargetControlAsync(CancellationToken.None);
+            Assert.True(host.IsTargetControlMounted);
+            Assert.Same(target, window.Content);
+
+            await host.CloseAsync();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]

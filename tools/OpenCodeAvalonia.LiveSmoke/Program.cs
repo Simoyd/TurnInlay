@@ -88,6 +88,7 @@ internal static class Program
             submission?.ParentSubmitted == true ? 1 : 0,
             completed,
             stoppedOnGenericTask,
+            options.DetachControlDuringTask,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
             submission,
@@ -190,6 +191,7 @@ internal static class Program
                 frames,
                 diagnosticCollector,
                 options.StopOnGenericTask,
+                options.DetachControlDuringTask,
                 cancellationToken);
             if (observation.StoppedOnGenericTask)
             {
@@ -197,6 +199,7 @@ internal static class Program
                     false,
                     true,
                     true,
+                    uiHost.DetachedDuringTask,
                     session.State,
                     null,
                     null,
@@ -223,6 +226,7 @@ internal static class Program
                 true,
                 true,
                 false,
+                uiHost.DetachedDuringTask,
                 session.State,
                 responseText,
                 exactMetadata,
@@ -237,6 +241,7 @@ internal static class Program
                 false,
                 submitted,
                 false,
+                uiHost.DetachedDuringTask,
                 session?.State,
                 null,
                 null,
@@ -250,6 +255,7 @@ internal static class Program
                 false,
                 submitted,
                 false,
+                uiHost.DetachedDuringTask,
                 session?.State,
                 null,
                 null,
@@ -286,6 +292,7 @@ internal static class Program
         List<LiveSmokeFrameEvidence> frames,
         LiveSmokeDiagnosticCollector diagnosticCollector,
         bool stopOnGenericTask,
+        bool detachControlDuringTask,
         CancellationToken cancellationToken)
     {
         const int maximumFrames = 600;
@@ -293,6 +300,7 @@ internal static class Program
         var nextCapture = TimeSpan.Zero;
         var observedRunActivity = false;
         OpenCodeMessage? latestAssistant = null;
+        OpenCodeSessionBoundTaskKey? detachedTaskKey = null;
 
         while (true)
         {
@@ -311,6 +319,51 @@ internal static class Program
                 || session.IsBusy
                 || session.Messages.Count != initialMessageCount
                 || latestAssistant is not null;
+
+            if (detachControlDuringTask && !uiHost.DetachedDuringTask)
+            {
+                var activeTask = control.SessionBoundTasks.FirstOrDefault(static task => task.IsActive);
+                if (activeTask is not null)
+                {
+                    detachedTaskKey = activeTask.TaskKey;
+                    Console.Error.WriteLine("Detaching the target control while its exact Task is active.");
+                    await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                    continue;
+                }
+            }
+
+            if (!uiHost.IsTargetControlMounted)
+            {
+                var taskFinished = detachedTaskKey is { } taskKey && IsTaskFinished(session, taskKey);
+                var parentFinished = observedRunActivity && session.State == OpenCodeSessionState.Ready && !session.IsBusy;
+                if (!taskFinished && !parentFinished)
+                {
+                    await Task.Delay(100, cancellationToken);
+                    continue;
+                }
+
+                Console.Error.WriteLine("Remounting the target control after the hidden Task finished.");
+                await uiHost.ShowTargetControlAsync(cancellationToken);
+                var remountedFrame = await CaptureFrameAsync(
+                    frames.Count,
+                    "remounted",
+                    runRoot,
+                    session,
+                    control,
+                    uiHost,
+                    tokens,
+                    frames,
+                    diagnosticCollector,
+                    stopOnGenericTask,
+                    cancellationToken);
+                if (stopOnGenericTask && remountedFrame.CompletedGenericTaskWithoutActivitySummary)
+                {
+                    await StopAfterGenericTaskReproductionAsync(session, cancellationToken);
+                    return new LiveSmokeObservationResult(latestAssistant, true);
+                }
+
+                nextCapture = stopwatch.Elapsed + TimeSpan.FromMilliseconds(500);
+            }
 
             if (frames.Count < maximumFrames && stopwatch.Elapsed >= nextCapture)
             {
@@ -404,6 +457,25 @@ internal static class Program
         }
     }
 
+    private static bool IsTaskFinished(IOpenCodeSession session, OpenCodeSessionBoundTaskKey taskKey)
+    {
+        if (session is IOpenCodeChildTaskLifecycleSession lifecycleSession
+            && lifecycleSession.ChildTaskLifecycles.Any(lifecycle =>
+                string.Equals(lifecycle.ParentSessionId, taskKey.ParentSessionId, StringComparison.Ordinal)
+                && string.Equals(lifecycle.SourceMessageId, taskKey.SourceMessageId, StringComparison.Ordinal)
+                && string.Equals(lifecycle.ToolCallId, taskKey.ToolCallId, StringComparison.Ordinal)
+                && lifecycle.IsFinished))
+        {
+            return true;
+        }
+
+        return session.Messages
+            .Where(message => string.Equals(message.Id, taskKey.SourceMessageId, StringComparison.Ordinal))
+            .SelectMany(static message => message.Parts.OfType<OpenCodeToolMessagePart>())
+            .Any(part => string.Equals(part.CallId, taskKey.ToolCallId, StringComparison.Ordinal)
+                && part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    }
+
     private static async Task<LiveSmokeDiagnosticEvidence?> TryCaptureDiagnosticsAsync(
         OpenCodeControl control,
         IOpenCodeSession? session,
@@ -436,6 +508,7 @@ internal static class Program
         writer.WriteLine("  --variant <name>           Default: low");
         writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
+        writer.WriteLine("  --detach-control-during-task Swap to an idle control until the first exact Task finishes");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
         writer.WriteLine("  --sidecar-root <path>      Optional exact selected custom sidecar root/executable");
@@ -446,6 +519,7 @@ internal sealed record LiveSmokeSubmissionEvidence(
     bool Completed,
     bool ParentSubmitted,
     bool StoppedOnGenericTask,
+    bool DetachedControlDuringTask,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
     bool? ExactResponseMetadata,
@@ -464,6 +538,7 @@ internal sealed record LiveSmokeEvidence(
     int ParentSubmissionCount,
     bool Completed,
     bool StoppedOnGenericTask,
+    bool DetachControlDuringTaskRequested,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
     LiveSmokeSubmissionEvidence? Submission,

@@ -22,6 +22,21 @@ Preserve the current evidence and diagnosis for portable Zellij SampleHost conve
 - Used before the first reproduction run: 0.
 - Remaining before the first reproduction run: 50.
 
+After the mounted-control baseline:
+
+- Conservatively used: 4 LLM invocations (parent before Task, Scout before/after its tool, parent after Task).
+- Remaining: at least 46.
+- Result: operationally complete and healthy; the exact `Scout Task — Check top-level AGENTS` row retained `↳ 1 toolcall · 3.7s`, so the generic-row stop condition did not occur.
+
+## UI Affordance Precedent Brief
+
+- **Comparable/local precedent:** Zellij SampleHost removes inactive pane controls from their `Panel`, `Decorator`, or `ContentControl` parent while preserving each control/session instance; DebugHost has a same-instance detach/remount probe.
+- **Icons/chrome:** none. No icon candidate, glyph, tab, button, row, tooltip, or control slot is added; invented chrome is rejected because this is headless instrumentation rather than a host UI feature.
+- **Constraints:** preserve the exact target `OpenCodeControl` and session, leave session synchronization active while detached, use an idle host-managed control as the temporarily visible workspace, and make no product/control/runtime behavior change.
+- **Recommended pattern:** after the first exact Task becomes active, replace `Window.Content` with the idle control; when that same Task finishes, remount the original control and inspect its first rendered frame.
+- **Rejected alternatives:** a new fake session, product-level tab API, hidden visibility toggle, or synthetic Task data would not exercise the SampleHost detach/remount path.
+- **Accessibility/validation:** no interactive affordance is introduced, so automation, keyboard, hover, focus, and disabled-state requirements are not applicable. Deterministic CLI parsing/build/tests plus the headless mounted/detached/remounted evidence prove the harness path; product visual review remains not applicable.
+
 ## Operator Report
 
 - The operator builds with `scripts/package-zellij-samplehost-portable.cmd` / `scripts/package-zellij-samplehost-portable.ps1`, fully closes the prior app, and runs the newly built portable executable.
@@ -244,8 +259,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Preserve the research in this dated plan and route it from `plans/README.md`.
 - [x] Add and deterministically validate a Live Smoke stop-on-first-matching-row mode.
 - [x] Commit the validated harness before any provider use.
-- [ ] Run the smallest baseline scout-Task reproduction and account for parent/child invocations.
-- [ ] If baseline is inconclusive, emulate the relevant inactive-control lifecycle and retry within the remaining budget.
+- [x] Run the smallest baseline scout-Task reproduction and account conservatively for parent/child invocations.
+- [ ] Emulate one inactive-control detach/remount during the next exact Task and retry within the remaining budget.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
@@ -262,7 +277,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized, unused | Validate and commit the harness before the first submission |
+| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 4 used, at least 46 remain | Run one detach/remount Scout Task |
 | Live Smoke harness | Immediate stop requires mechanical rendered-row detection and cancellation | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Validated harness committed as `64fbc4c` before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -271,16 +286,18 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
 - Product code and public contracts: unchanged; no product repair is included.
-- Focused Live Smoke tests: passed, 13/13.
+- Focused Live Smoke tests: passed, 15/15, including exact flag parsing and same-target headless detach/remount proof.
 - Live Smoke project build: passed with 0 warnings and 0 errors.
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
-- Canonical fast suite: passed, 2,293 tests with four Windows-only skips.
+- Immediate-stop canonical fast suite: passed, 2,293 tests with four Windows-only skips.
+- Detach/remount canonical fast suite: passed, 2,295 tests with four Windows-only skips.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
-- Live portable reproduction: not run by the agent; operator-owned evidence is recorded above.
+- Portable SampleHost reproduction: not run; this pass uses the explicitly authorized headless Live Smoke path.
 - Manual UI validation: not run.
-- Live Smoke provider reproduction: pending under the follow-up authorization above.
+- Live Smoke mounted-control baseline: passed operationally; one exact Scout Task completed with `1 toolcall · 3.7s` and did not reproduce the generic row.
+- Live Smoke inactive-control reproduction: pending.
 
 ## Current Next Action
 
-Validate and commit the opt-in immediate-stop harness, then submit the authorized single-scout baseline. If the exact generic completed row appears, abort immediately and report the minimal reproduction sequence without diagnosis; otherwise add only the smallest Live Smoke lifecycle emulation justified by the observed baseline.
+Validate and commit the one-Task detach/remount extension, then repeat the same authorized single-scout prompt. If the exact generic completed row appears after remount, abort immediately and report the minimal reproduction sequence without diagnosis.
