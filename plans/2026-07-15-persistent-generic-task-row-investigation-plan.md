@@ -281,7 +281,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Emulate one inactive-control detach/remount during an exact Task and retry within the remaining budget.
 - [x] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
 - [ ] Run one explicitly background-scheduled Scout Task and stop on the first matching generic completed row.
-- [ ] Validate and independently review the dedicated authenticated-sidecar Live Smoke route before provider use.
+- [x] Validate and independently review the dedicated authenticated-sidecar Live Smoke route before provider use.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
@@ -299,7 +299,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
 | Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 16 used, at least 34 remain | Validate the dedicated background-enabled route, then run one Scout Task |
-| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Remediated; targeted re-review pending | Commit the validated remediation, then resume `session-id-0245` |
+| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified | Run the one authorized background Scout reproduction |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -335,8 +335,9 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Accepted remediation: supply the dedicated process through a one-use Live Smoke lease provider with credentials/provenance/liveness, bound abort and all post-trigger cleanup with process termination first, retain reproduction status despite cleanup failures, and add deterministic lease/abort/faulted-cleanup tests.
 - Targeted re-review: pending after remediation validation and commit.
 - First targeted re-review on `c7cc929` returned `targeted-failed`: lease security and cleanup ordering were resolved, but abort timeout still relied on cancellation cooperation. Accepted fix bounds the abort task itself and replaces the cooperative delay test with a token-ignoring task.
-- Second targeted re-review on `7716b42` found no P0/P1 and one P2 race where a task faulting between timeout and the completion check could skip late-fault observation. Accepted fix attaches the observer whenever an abort task was created; final targeted verification is pending.
+- Second targeted re-review on `7716b42` found no P0/P1 and one P2 race where a task faulting between timeout and the completion check could skip late-fault observation. The accepted fix attaches the observer whenever an abort task was created.
+- Final targeted re-review on `b497442` returned `targeted-verified` with no P0-P2 findings and explicitly authorized the single provider reproduction run.
 
 ## Current Next Action
 
-Validate, commit, and independently review the dedicated authenticated-sidecar Live Smoke route. Then submit one authorized background Scout prompt; if the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.
+Submit one authorized background Scout prompt through the targeted-verified dedicated selected-sidecar route. If the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.
