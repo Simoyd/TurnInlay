@@ -21,7 +21,7 @@ internal static class LiveSmokeReproductionStop
         }
         catch
         {
-            if (abortTask is { IsCompleted: false })
+            if (abortTask is not null)
             {
                 _ = ObserveLateCompletionAsync(abortTask);
             }

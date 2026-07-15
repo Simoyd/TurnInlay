@@ -335,6 +335,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Accepted remediation: supply the dedicated process through a one-use Live Smoke lease provider with credentials/provenance/liveness, bound abort and all post-trigger cleanup with process termination first, retain reproduction status despite cleanup failures, and add deterministic lease/abort/faulted-cleanup tests.
 - Targeted re-review: pending after remediation validation and commit.
 - First targeted re-review on `c7cc929` returned `targeted-failed`: lease security and cleanup ordering were resolved, but abort timeout still relied on cancellation cooperation. Accepted fix bounds the abort task itself and replaces the cooperative delay test with a token-ignoring task.
+- Second targeted re-review on `7716b42` found no P0/P1 and one P2 race where a task faulting between timeout and the completion check could skip late-fault observation. Accepted fix attaches the observer whenever an abort task was created; final targeted verification is pending.
 
 ## Current Next Action
 
