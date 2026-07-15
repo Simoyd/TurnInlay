@@ -34,6 +34,12 @@ After one hide-until-complete cycle:
 - Result: the same target control detached while the exact Scout Task was active, remounted after it finished, and retained `↳ 1 toolcall · 3.2s`; the generic-row stop condition did not occur.
 - Next narrowing: repeat target/idle remount cycles while one exact Task is still active, then leave it hidden until completion.
 
+After repeated target/idle switching:
+
+- Conservatively used: 4 more LLM invocations; 12 cumulative, at least 38 remaining.
+- Result: six requested remount cycles produced twelve actual target/idle switches before completion; the Scout row retained `↳ 1 toolcall · 4.0s`, so the generic-row stop condition did not occur.
+- Next narrowing: request one real Scout Task with explicit background scheduling and let the existing immediate-stop detector judge only the rendered row shape.
+
 ## UI Affordance Precedent Brief
 
 - **Comparable/local precedent:** Zellij SampleHost removes inactive pane controls from their `Panel`, `Decorator`, or `ContentControl` parent while preserving each control/session instance; DebugHost has a same-instance detach/remount probe.
@@ -267,7 +273,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Commit the validated harness before any provider use.
 - [x] Run the smallest baseline scout-Task reproduction and account conservatively for parent/child invocations.
 - [x] Emulate one inactive-control detach/remount during an exact Task and retry within the remaining budget.
-- [ ] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
+- [x] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
+- [ ] Run one explicitly background-scheduled Scout Task and stop on the first matching generic completed row.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
@@ -284,7 +291,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 8 used, at least 42 remain | Run one repeated-switch Scout Task |
+| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 12 used, at least 38 remain | Run one background-scheduled Scout Task |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -307,8 +314,9 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Manual UI validation: not run.
 - Live Smoke mounted-control baseline: passed operationally; one exact Scout Task completed with `1 toolcall · 3.7s` and did not reproduce the generic row.
 - Live Smoke single inactive-control cycle: passed operationally; the target detached during the Task, remounted after completion with `1 toolcall · 3.2s`, and did not reproduce the generic row.
-- Live Smoke repeated-switch reproduction: pending.
+- Live Smoke repeated-switch reproduction: passed operationally; twelve actual control switches occurred and the row completed with `1 toolcall · 4.0s`, without reproducing the generic row.
+- Live Smoke background-scheduled Task reproduction: pending.
 
 ## Current Next Action
 
-Validate and commit bounded repeated remount cycles, then repeat the same authorized single-scout prompt with six cycles. If the exact generic completed row appears on any mounted frame, abort immediately and report the minimal reproduction sequence without diagnosis.
+Submit one authorized prompt that explicitly asks the primary agent to schedule a Scout Task with `background=true`. If the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.
