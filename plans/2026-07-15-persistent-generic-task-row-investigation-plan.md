@@ -2,11 +2,19 @@
 
 Date: 2026-07-15
 
-Status: Active bounded Live Smoke reproduction; product diagnosis and repair are not authorized
+Status: Diagnostic pass complete; product repair is not authorized
 
 ## Goal
 
-Preserve the current evidence and diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. The 2026-07-15 follow-up explicitly authorizes Live Smoke-only harness changes and up to 50 live LLM invocations to reproduce the visible symptom. It does not authorize product, sidecar, control, runtime, or SampleHost repair or a full diagnosis in this pass.
+Preserve the evidence and completed diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. The first 2026-07-15 follow-up authorized Live Smoke-only harness changes and bounded provider use to reproduce the visible symptom. The later follow-up authorized a full diagnostic pass, one mixed background/foreground comparison within an additional 30-provider-prompt budget, and a repair recommendation. Product, sidecar, control, runtime, SampleHost, or launcher repair remains unauthorized.
+
+## Diagnostic Follow-up Authorization
+
+- Scope: complete the causal trace and recommend the narrow correct repair; do not implement product behavior.
+- Additional provider-prompt budget: 30 submitted prompts.
+- Used: one mixed background-then-foreground prompt.
+- Remaining: 29 submitted prompts. No further provider use is needed because the mixed run and source trace are conclusive for the reproduced mechanism.
+- Required distinction: proving the background-row mechanism does not by itself prove how the operator's portable managed-WSL launch enabled the experimental background schema.
 
 ## Live Smoke Reproduction Authorization
 
@@ -45,6 +53,12 @@ After requesting background scheduling through the normal built-in launch:
 - Conservatively used: 4 more LLM invocations; 16 cumulative, at least 34 remaining.
 - Result: the selected sidecar's normal launch scrub kept the experimental feature disabled, the exposed Task schema omitted `background`, and the model used a normal foreground Scout Task that retained `↳ 1 toolcall · 3.7s`; the generic-row stop condition did not occur.
 - Next narrowing: a Live Smoke-only dedicated launch of the same selected artifact, retaining generated Basic authentication and isolated state while explicitly enabling the experimental flag. Runtime product launch policy remains unchanged.
+
+After the dedicated background-enabled reproduction:
+
+- Conservatively used: 4 more LLM invocations; 20 cumulative under the original budget, at least 30 remaining.
+- Result: the exact completed generic row reproduced; immediate-stop preserved `artifacts/live-smoke/20260715-190940448-b9dd00ab`.
+- The later diagnostic follow-up created a separate 30-submitted-prompt budget. One mixed background/foreground prompt was used from that budget; 29 remain.
 
 ## UI Affordance Precedent Brief
 
@@ -123,9 +137,75 @@ No direct source path was found where compaction intentionally converts all late
 - `ClearActiveSessionState()` clears transcript, Task activity, receipts, and session state but does not recreate or reset the runtime route-support envelope (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:13167-13211`).
 - A same-process `/new` result therefore cannot distinguish persisted-conversation corruption from all runtime-instance-scoped state.
 
+## Verified Reproduced Mechanism
+
+The bounded selected-sidecar run reproduced the exact visible symptom without tab switching or compaction:
+
+```text
+Tool — task: Check top-level AGENTS — Completed
+```
+
+The matching frame had one capability child session, zero `OpenCodeChildTaskLifecycle` values, zero activity summaries, and zero bound Tasks (`artifacts/live-smoke/20260715-190940448-b9dd00ab/evidence.json`, frame 7). The causal chain is complete:
+
+1. Upstream accepts `background=true` only when `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` enables the experimental schema (`upstream/opencode/packages/opencode/src/effect/runtime-flags.ts:10-14`, `43`; `upstream/opencode/packages/opencode/src/tool/task.ts:56-61`, `123-128`, `372-379`).
+2. The Task tool writes `taskOrigin.background=true`, starts the child asynchronously, and returns a parent tool result immediately with `Background task started` while the embedded child state is still running (`task.ts:185-207`, `295-329`). The parent tool invocation therefore becomes `Completed`; that status means scheduling returned, not that the child finished.
+3. Runtime deliberately rejects background origin and metadata from exact and inferred Task lifecycle projection (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:348-386`; `OpenCodeRuntimeSession.cs:12632-12648`, `12848-12898`). Child activity and verified completion acquisition are likewise foreground-only (`OpenCodeRuntimeSession.ChildTaskAcquisition.cs:97-157`).
+4. Controls independently reject background lifecycle/input (`src/OpenCodeAvalonia.Controls/OpenCodeSessionBoundTaskEligibility.cs:88-101`, `197-202`). With no usable bound Task, `OpenCodeToolPresentation` falls back to generic wording and cannot attach the child summary (`OpenCodeToolPresentation.cs:95-160`, `242-257`).
+5. Upstream later injects child completion as a separate synthetic parent message instead of updating the original Task row (`task.ts:238-275`), so the original generic `Completed` row persists.
+
+No tab-remount, compaction, stale artifact, route poisoning, or activity-only defect is required to explain this reproduced row.
+
+## Mixed-Run Non-Poisoning Proof
+
+The follow-up mixed run submitted one background Scout Task and then one foreground Scout Task in the same runtime (`artifacts/live-smoke/20260715-192332173-ba0e55a0/evidence.json`):
+
+- The background row remained `Tool — task: Check top-level AGENTS — Completed`, with no lifecycle, binding, or summary.
+- The immediately following foreground row became `Scout Task — Check top-level README — Completed` with `↳ 1 toolcall · 4.6s`.
+- Diagnostics repeatedly showed no authoritative child for the background row while the foreground row acquired an exact authoritative child and final 4,680 ms summary.
+- The background completion appeared separately as a synthetic parent message while its original row remained generic.
+
+This rejects sticky runtime/session poisoning as a necessary cause of the reproduced mechanism and shows that the failure is row-local background classification. It does not prove that a separate sticky-route defect can never produce similar wording in another run.
+
+## Portable Managed-WSL Trigger Assessment
+
+The likely portable trigger is a real post-login environment-scrub asymmetry, but its occurrence in the operator's distro remains unproven:
+
+- Direct current-RID launch removes named unsupported variables and every `OPENCODE_EXPERIMENTAL_*` variable (`src/OpenCodeAvalonia.Runtime/OpenCodeSidecarConnectionSecurity.cs:56-93`, `175-184`, `260-271`).
+- Managed WSL first allowlists the Windows host environment, then invokes `/bin/sh -lc` (`OpenCodeSidecarConnectionSecurity.cs:186-258`; `OpenCodeManagedWslRunnerSupervisor.cs:63`, `76-81`). A distro login profile can therefore export new variables after the Windows allowlist.
+- The in-distro runner cleanup unsets broad `OPENCODE_EXPERIMENTAL` but not variables with the `OPENCODE_EXPERIMENTAL_*` prefix before launching the selected sidecar (`OpenCodeManagedWslRunnerSupervisor.cs:178-209`, `239`). Probe/install/version scripts and the manual WSL launcher have the same exact-list gap (`OpenCodeManagedWslSidecarProvisioner.cs:72-85`, `216-220`; `tools/OpenCodeAvalonia.OpenCodeLauncher/Program.cs:97-113`, `217-255`).
+- Upstream reads `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` independently, so a login source that exports that specific variable can expose background Task input even when broad `OPENCODE_EXPERIMENTAL` is absent.
+
+The Windows environment is not the leak: it is cleared. The credible reintroduction point is distro login initialization. No user profile or environment contents were inspected, so the exact operator trigger remains a bounded manual confirmation rather than verified incident fact.
+
+## Repair Recommendation
+
+### Priority 1: stop unintended background enablement
+
+If background Task parity is not current product policy, make every managed-WSL post-login cleanup remove all `OPENCODE_EXPERIMENTAL_*` variables, matching direct launch. Apply the same policy to final runner, probe/install/version paths, and the manual WSL launcher without discarding required login environment such as provider credentials, `HOME`, XDG defaults, or tool `PATH`.
+
+Required implementation proof would include deterministic generated-shell tests for the known background flag plus an arbitrary experimental-prefix variable, the canonical fast suite, selected-sidecar schema proof that `background` is omitted, and the documented Windows-host `Risk=RuntimeWslLifecycle` route. Those changes and validations are future implementation scope, not part of this diagnostic pass.
+
+### Priority 2: treat intentional background presentation as a separate product slice
+
+A Controls-only wording fallback would be misleading because it would still show the parent scheduling result as child completion. Merely removing Runtime exclusions would also be incorrect because foreground completion acquisition would freeze partial child state as soon as scheduling returned.
+
+Honest background support requires:
+
+- separate dispatch/scheduling status from child execution status (`Queued|Running|Completed|Error|Cancelled|Unknown` or an equivalent explicit contract);
+- valid exact background identity without weakening ambiguity/source checks;
+- per-invocation parent/message/call, child-session, child-turn, job, and revision identity rather than description/order matching;
+- running activity and duration derived from the exact child turn, not the parent tool status or whole reused child session;
+- child navigation only while exact ownership remains current;
+- terminal per-invocation receipts so later `taskOrigin` movement cannot rewrite prior rows;
+- explicit promotion and extension semantics, including the current mismatch where promotion updates parent metadata while child `taskOrigin` may retain its prior mode;
+- structured terminal updates carrying exact invocation identity instead of relying only on the current synthetic completion text; and
+- `Unknown`/orphaned recovery after process-local background registry loss rather than fabricated `Completed` status.
+
+Existing foreground `TaskStarted`/`TaskFinished` events can remain foreground-only unless hosts need a distinct background contract. Presentation should add an explicit background mode label only after child execution state is modeled, for example `Scout Task (background) — <description> — Running|Completed`, preserving current exact navigation, summary, automation, disclosure, and host-boundary rules.
+
 ## Ranked Candidate Mechanisms
 
-The rankings below are evidence-guided hypotheses, not live diagnoses.
+The rankings below preserve the pre-reproduction hypothesis record. The later live evidence selected background classification for the reproduced mechanism as documented above; the other entries remain possible explanations only for distinct future reproductions with different row facts.
 
 ### 1. Background or promoted Task classification
 
@@ -263,6 +343,9 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Initial review ruled down tab detachment as the direct reset path and identified the missing combined hidden-Task/remount test.
 - Continuation incorporated the portable-build correction and classified background, sticky route support, same-child origin movement, managed-WSL environment, compaction, and hidden-tab mechanisms.
 - Reviewer verdict: `comprehensive-incomplete` because source reach is mapped but no live row classification or Task Truth capture identifies the mechanism actually occurring.
+- Final independent root-cause/recommendation review: `session-id-0244`.
+- Final reviewer verdict: `comprehensive-complete`; the reproduced background-classification chain is verified, the mixed run excludes sticky poisoning as necessary for this mechanism, and managed-WSL experimental-prefix leakage is a statically credible but operator-unconfirmed trigger.
+- Final review found no P0. It classified the scheduling-versus-child-status conflation and managed-WSL post-login scrub gap as P1, and process-local background-registry recovery limits as P2.
 
 ## Flat Done Ledger
 
@@ -280,28 +363,33 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Run the smallest baseline scout-Task reproduction and account conservatively for parent/child invocations.
 - [x] Emulate one inactive-control detach/remount during an exact Task and retry within the remaining budget.
 - [x] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
-- [ ] Run one explicitly background-scheduled Scout Task and stop on the first matching generic completed row.
+- [x] Run one explicitly background-scheduled Scout Task and stop on the first matching generic completed row.
 - [x] Validate and independently review the dedicated authenticated-sidecar Live Smoke route before provider use.
-- [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
-- [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
-- [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
-- [ ] Isolate active-tab/no-compaction, compaction-only, and hidden-tab-only cases if still needed.
-- [ ] Obtain redacted Task Truth only if the issue reproduces in DebugHost or a later explicitly authorized diagnostic surface.
+- [x] Stop the initial live work on the first matching completed generic Task row and preserve the ignored evidence.
+- [x] Use the later diagnostic authorization for one mixed background/foreground run and preserve the ignored evidence.
+- [x] Prove the reproduced mechanism is row-local rather than sticky runtime/session poisoning.
+- [x] Trace background scheduling metadata through upstream, Runtime, Controls, and presentation fallback.
+- [x] Verify the managed-WSL post-login experimental-prefix scrub gap statically without inspecting user environment.
+- [x] Define separate narrow recommendations for unintended enablement and intentional background parity.
+- [x] Obtain a final independent comprehensive root-cause/recommendation review.
+- [x] Classify operator `background` / `task_id` observation as unnecessary for the reproduced Live Smoke mechanism; retain it only if the exact historical portable incident must be attributed.
+- [x] Classify same-process `/new`, full restart, compaction-only, and tab-only comparisons as unnecessary for this reproduced mechanism after the mixed run; retain them only for a future foreground-classified generic row.
+- [x] Classify DebugHost Task Truth as unnecessary for this reproduced mechanism; retain it only for a future row whose background classification is absent or ambiguous.
 - [ ] Select an implementation branch only after a later explicit user instruction.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed evidence or decision | Bypass/fallback | Status | Next action |
 | --- | --- | --- | --- | --- | --- |
-| Fresh Task classification | Cannot distinguish expected background exclusion from exact-binding failure | Local observation of `background`, blank/nonblank `task_id`, and background output wording only | None; do not infer from screenshot text | Blocked on operator observation | Inspect one newly invoked generic row without sharing raw content |
-| Sticky route hypothesis | Source mechanism is plausible but no 404/route-state evidence exists | Same-process `/new` versus full-restart result or Task Truth route facts | Visual persistence alone is not sufficient | Blocked on manual reproduction | Run the two-step comparison |
-| Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
-| Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
-| Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 16 used, at least 34 remain | Validate the dedicated background-enabled route, then run one Scout Task |
-| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified | Run the one authorized background Scout reproduction |
+| Exact historical operator trigger | Live Smoke proves the mechanism but not which portable target/profile enabled it | Confirm only whether the affected pane used managed WSL and whether its login initialization exported the specific background flag | Do not inspect or share unrelated environment/profile contents | Open caveat; not needed for reproduced root cause | Confirm only if incident attribution is required before repair |
+| Sticky route hypothesis | A distinct foreground-classified generic row could still have another cause | Same-process `/new` versus full restart or Task Truth route facts | Do not generalize this background diagnosis to all possible rows | Deferred / not needed for reproduced mechanism | Reopen only if a fresh generic row has background absent/false |
+| Compaction versus tab switching | Both occurred near the historical report | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Deferred / ruled unnecessary for reproduced mechanism | Reopen only for a foreground-classified reproduction |
+| Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Deferred / unnecessary for current mechanism | No action unless future evidence disagrees |
+| Product behavior decision | Background Task parity may be desired | Explicit human promotion after the unintended-enablement repair decision | Keep current foreground-only policy and scrub experimental prefixes | Not requested | Ask one product decision before any presentation implementation |
+| Additional live provider use | Further prompts no longer improve confidence in the selected mechanism | Later user authorized 30 additional submitted prompts | Preserve remaining budget; use source/evidence instead | Resolved; one used, 29 remain | No further provider use |
+| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified and exercised | No further provider use |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
-| Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
+| Product implementation | Current request authorizes diagnosis/recommendation but excludes repair | Later explicit implementation prompt selecting scrub-only or background-parity scope | None | Blocked by scope | Stop after durable diagnostic handoff |
 
 ## Validation Record
 
@@ -327,7 +415,13 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Live Smoke single inactive-control cycle: passed operationally; the target detached during the Task, remounted after completion with `1 toolcall · 3.2s`, and did not reproduce the generic row.
 - Live Smoke repeated-switch reproduction: passed operationally; twelve actual control switches occurred and the row completed with `1 toolcall · 4.0s`, without reproducing the generic row.
 - Live Smoke background request through normal launch: passed operationally but remained foreground because the feature flag was intentionally scrubbed; row completed with `1 toolcall · 3.7s`.
-- Live Smoke dedicated background-enabled route and reproduction: pending validation/review.
+- Live Smoke dedicated background-enabled route: passed deterministic validation and targeted security/lifecycle review before provider use.
+- Live Smoke dedicated background reproduction: passed; exact generic completed row reproduced with one capability child, zero lifecycles, zero summaries, and zero bound Tasks in `artifacts/live-smoke/20260715-190940448-b9dd00ab`.
+- Live Smoke mixed background/foreground comparison: passed; background row remained generic while the same-runtime foreground row projected exactly with one tool call and 4,680 ms in `artifacts/live-smoke/20260715-192332173-ba0e55a0`.
+- Final diagnostic source trace: passed for selected upstream, Runtime, Core, Controls, managed-WSL runner/probe/launcher, and existing exclusion tests.
+- Final independent root-cause/recommendation review: passed with `comprehensive-complete` verdict (`session-id-0244`).
+- Product build/tests for the final diagnostic-only plan update: not applicable; no product, contract, build, test, runtime, sidecar, or launcher behavior changed.
+- Manual portable UI validation: not run; operator-specific managed-WSL profile enablement remains unconfirmed.
 
 ### Dedicated Route Review
 
@@ -340,4 +434,4 @@ Do not fabricate duration, infer child identity from description/order, expose r
 
 ## Current Next Action
 
-Submit one authorized background Scout prompt through the targeted-verified dedicated selected-sidecar route. If the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.
+Stop provider use and hand off the diagnosis. If implementation is later authorized, repair the managed-WSL post-login `OPENCODE_EXPERIMENTAL_*` scrub gap first. Treat intentional background Task presentation as a separate product decision and implement it only with an honest child-execution lifecycle rather than a Controls-only wording fallback.
