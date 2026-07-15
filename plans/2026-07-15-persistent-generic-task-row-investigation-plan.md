@@ -243,7 +243,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Record existing diagnostic limitations and conditional future repair branches.
 - [x] Preserve the research in this dated plan and route it from `plans/README.md`.
 - [x] Add and deterministically validate a Live Smoke stop-on-first-matching-row mode.
-- [ ] Commit the validated harness before any provider use.
+- [x] Commit the validated harness before any provider use.
 - [ ] Run the smallest baseline scout-Task reproduction and account for parent/child invocations.
 - [ ] If baseline is inconclusive, emulate the relevant inactive-control lifecycle and retry within the remaining budget.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
@@ -263,7 +263,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
 | Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized, unused | Validate and commit the harness before the first submission |
-| Live Smoke harness | Immediate stop requires mechanical rendered-row detection and cancellation | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Authorized | Add exact opt-in stop mode |
+| Live Smoke harness | Immediate stop requires mechanical rendered-row detection and cancellation | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Validated harness committed as `64fbc4c` before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
 ## Validation Record
@@ -276,6 +276,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
 - Canonical fast suite: passed, 2,293 tests with four Windows-only skips.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
+- Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
 - Live portable reproduction: not run by the agent; operator-owned evidence is recorded above.
 - Manual UI validation: not run.
 - Live Smoke provider reproduction: pending under the follow-up authorization above.
