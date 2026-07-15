@@ -86,12 +86,13 @@ The implemented repair is covered by:
 6. deterministic state initialization, exact resumed-turn ownership/isolation, missed-boundary and tool-before-ownership ordering, prebinding and pending-to-running tool promotion, malformed-state rejection, full-buffer identity conflict, in-flight edge merge, richer canonical ordering preservation, reconnection, pending-to-supplied exclusion, initialization-failure, stale undo, disposal-drain, and blank-input classification tests;
 7. the canonical fast command with exact reruns for unrelated suite-only races, plus a passing 54-test selected-sidecar `Risk=RuntimeSidecar` suite;
 8. one exact-final-candidate real-provider run where initialization completed, an exact-bound live Glob part was applied, the running control rendered `↳ Glob: …`, and completion rendered `↳ 1 toolcall · 21.8s`.
+9. one explicitly approved resumed-candidate real-provider submission where two exact parent Task rows reused one child, the fresh receipt remained `↳ 1 toolcall · 3.4s`, the supplied row rendered `↳ Glob: …` while running, and that row finalized independently as `↳ 1 toolcall · 3.3s`.
 
 The Live Smoke tool is manual, opt-in evidence. It must not become CI, a model-response scorecard, a gold-answer fixture, or an LLM-as-judge test suite.
 
 ## Current Boundaries
 
-- The real-provider result verifies this bug's functional behavior; it does not claim that arbitrary model responses or tool choices are deterministic.
+- The real-provider results verify both fresh and supplied/resumed functional behavior for the observed runs; they do not claim that arbitrary model responses or tool choices are deterministic.
 - The repair does not restore noncanonical `message.updated.parts[]`, add polling, or retain a hidden fallback.
 - Child transcript, tool input/output, raw identifiers, routes, headers, and initialization failures remain private and absent from the control contract.
-- The pre-repair runs remain valid regression evidence; the exact-final-candidate post-repair run is the acceptance proof for the implemented repair.
+- The pre-repair runs remain valid regression evidence; the exact-final fresh run plus the explicitly approved supplied/resumed run are the real-provider acceptance observations for the implemented repair.

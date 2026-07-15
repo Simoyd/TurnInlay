@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: In progress — deterministic implementation is complete; real-provider Live Smoke awaits exact prompt approval
+Status: Complete
 
 ## Goal
 
@@ -28,14 +28,14 @@ Make each exact foreground resumed Task invocation show its own running child ac
 - [x] Preserve prior receipts, malformed/inexact/background exclusion, operator-routing policy, lifecycle cancellation/reconnect bounds, conflict-aware message/tool identity, turn-scoped retry exclusion, and source-revision invalidation in deterministic coverage.
 - [x] Update deterministic Runtime/Controls/selected-sidecar/snapshot tests and current docs, including missed-boundary, tool-before-ownership, prebinding, pending-to-running, malformed-state, and full-buffer conflict cases.
 - [x] Run focused validation, the canonical fast command, full solution build, and every matching slow risk group. The final build and 54-test sidecar-risk group passed; the fast command's one unrelated suite-only failure passed immediately by exact-name rerun and remains recorded below.
-- [ ] Run minimal authorized real-provider Live Smoke proof for fresh then resumed use of one child.
+- [x] Run one explicitly approved real-provider Live Smoke submission for fresh then resumed use of one child and inspect the bounded local evidence.
 - [x] Complete comprehensive and targeted independent lifecycle review with no remaining P0-P2 findings.
-- [ ] Complete final diff/security/artifact checks and the closing task-branch commit.
+- [x] Complete final diff/security/artifact checks and task-branch commits.
 
 ## Manual Blocker And Bypass Ledger
 
 - **Custom-sidecar contract:** explicitly authorized by the user. The boundary remains private and is not added to public control contracts.
-- **Real-provider access:** available through the existing opt-in Live Smoke profile. Up to 30 Live Smoke calls are authorized; zero calls have been used for this resumed-path proof. Execution remains blocked until the exact submitted prompt is shown to and approved by the user.
+- **Real-provider access:** resolved. The user approved one exact prompt and one submission was used from the authorized budget of 30; no additional provider call is required.
 - **Model nondeterminism:** prompts can request sequential tools and child reuse but cannot guarantee response content. Mechanical target, binding, boundary, event, summary, and rendered-control observations remain authoritative; no LLM judge or scorecard will be added.
 - **Windows GUI smoke:** not requested. Headless Live Smoke is authorized; desktop app launch remains manual/operator-owned.
 - **Fallback/bypass:** none authorized. Missing, conflicting, stale, or out-of-bound turn authority fails closed.
@@ -51,7 +51,10 @@ Make each exact foreground resumed Task invocation show its own running child ac
 - Targeted ordering review task `session-id-0264` found three P1 mechanisms after artifact stress: pending-tool promotion could lose bootstrap intent, malformed tool state could count as activity, and a full pre-ownership buffer could hide identity conflict. The write owner repaired all three, added direct/prebinding/pending-to-running/malformed-state/full-buffer proof, and targeted re-review returned `targeted-verified` with no remaining P0-P2 findings.
 - Final focused remediation proof passed 11/11. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` passed 54/54, including the selected exact-sidecar fresh/resumed Control proof. `dotnet build OpenCodeAvalonia.sln --no-restore -m:1` passed with 0 warnings and 0 errors. The canonical fast command had the single unrelated suite-only failure recorded above; its exact rerun passed.
 - Final selected artifact identity: source/gitlink `f6211c5e223b8f3a322d7b9ee2858025126145a2`; executable SHA-256 `6cd8e932958f6480be107fe21f8cb1e670fedcb75e7ad4d052e5275471d4430b`, size `150415488`, mode `755`; stamp SHA-256 `d6c2f6c996d5530129ab14664e83665ca6c32238fc1ac72b9a20973fa10501b8`, size `6775`, mode `600`. Both are ignored build evidence, not commit candidates.
+- One explicitly approved `build` + `openai/gpt-5.6-luna`/`low` Live Smoke submission completed operationally at ignored local path `artifacts/live-smoke/20260715-010714950-5bf75712`. It created two exact foreground Task rows over one reused child: the fresh row rendered and retained `1 toolcall · 3.4s`; the supplied row was classified `supplied`, rendered `Glob: …` while running, and finalized independently as `1 toolcall · 3.3s`. The first receipt remained unchanged, each final receipt counted one tool, and the resumed row did not inherit the child's earlier Glob. Evidence anchors (all regular mode `600`, local-only, never commit/share without review): `evidence.json` SHA-256 `3018fc7b211ae69c934009b554157ed1335181237ca22662acad7672093da0e5`, size `405242`; `frame-0019-running.png` SHA-256 `8a4b7304c2dbce7d527bf935d9decfd23a3362ccff303c853425cb6acb18e02d`, size `70508`; `frame-0021-running.png` SHA-256 `b9385e0deba910a523e463825897a7d6a8e4354db6fd862af4bb3ad2b9fb579e`, size `68603`; `frame-0025-terminal.png` SHA-256 `9c7a560cc6413f7d7cdaf8515083d23af690079ffd06594c9095c99c3961f779`, size `59740`.
 
 ## Acceptance
 
 One reused child session must produce two separate exact parent Task rows. The resumed row must show running activity and a final count/duration derived only from its new child turn; the first row's receipt must remain unchanged. Nonexistent/mismatched supplied ids, missing/conflicting turn boundaries, malformed/ambiguous/background origins, stale events, and unrelated operator routes must remain fail-closed. Final Live Smoke must show the existing rendered secondary-line UI for the resumed row without fallback behavior.
+
+Acceptance is satisfied by the deterministic exact-turn/fail-closed suites, the selected-sidecar artifact proof, and the one approved real-provider observation recorded above.
