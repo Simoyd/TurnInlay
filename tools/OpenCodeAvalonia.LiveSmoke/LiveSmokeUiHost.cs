@@ -39,21 +39,28 @@ internal sealed record LiveSmokeRenderProof(
 internal sealed class LiveSmokeUiHost
 {
     private readonly Window _window;
+    private readonly Grid _paneGrid;
     private readonly OpenCodeControl _control;
-    private readonly OpenCodeControl _backgroundControl;
+    private readonly OpenCodeControl _idleControl;
+    private Border _activePaneHost;
 
     internal LiveSmokeUiHost(Window window, OpenCodeControl control)
     {
         _window = window;
         _control = control;
-        _backgroundControl = new OpenCodeControl
+        _idleControl = new OpenCodeControl
         {
             StartupMode = OpenCodeControlStartupMode.HostManaged,
-            HeaderTitle = "Live Smoke Background",
+            HeaderTitle = "Live Smoke Idle Workspace",
         };
+        _paneGrid = new Grid();
+        _activePaneHost = CreatePaneHost(control);
+        _paneGrid.Children.Add(_activePaneHost);
+        _window.Content = _paneGrid;
     }
 
-    internal bool IsTargetControlMounted => ReferenceEquals(_window.Content, _control);
+    internal bool IsTargetControlMounted => ReferenceEquals(_activePaneHost.Parent, _paneGrid)
+        && ReferenceEquals(_activePaneHost.Child, _control);
 
     internal bool DetachedDuringTask { get; private set; }
 
@@ -69,31 +76,53 @@ internal sealed class LiveSmokeUiHost
         return _control.ResetAsync(cancellationToken);
     }
 
-    internal async Task ShowBackgroundControlAsync(CancellationToken cancellationToken)
+    internal async Task ShowInactiveWorkspaceAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Border paneHost;
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            await Dispatcher.UIThread.InvokeAsync(() => ShowBackgroundControl(cancellationToken));
+            paneHost = await Dispatcher.UIThread.InvokeAsync(() => CommitWorkspacePlaceholder(targetWorkspace: false, cancellationToken));
         }
         else
         {
-            ShowBackgroundControl(cancellationToken);
+            paneHost = CommitWorkspacePlaceholder(targetWorkspace: false, cancellationToken);
+        }
+
+        await PumpAsync(2);
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => HydrateWorkspace(paneHost, _idleControl, cancellationToken));
+        }
+        else
+        {
+            HydrateWorkspace(paneHost, _idleControl, cancellationToken);
         }
 
         await PumpAsync(2);
     }
 
-    internal async Task ShowTargetControlAsync(CancellationToken cancellationToken)
+    internal async Task ShowTargetWorkspaceAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Border paneHost;
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            await Dispatcher.UIThread.InvokeAsync(() => ShowTargetControl(cancellationToken));
+            paneHost = await Dispatcher.UIThread.InvokeAsync(() => CommitWorkspacePlaceholder(targetWorkspace: true, cancellationToken));
         }
         else
         {
-            ShowTargetControl(cancellationToken);
+            paneHost = CommitWorkspacePlaceholder(targetWorkspace: true, cancellationToken);
+        }
+
+        await PumpAsync(2);
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => HydrateWorkspace(paneHost, _control, cancellationToken));
+        }
+        else
+        {
+            HydrateWorkspace(paneHost, _control, cancellationToken);
         }
 
         await PumpAsync(2);
@@ -146,33 +175,70 @@ internal sealed class LiveSmokeUiHost
     internal async Task CloseAsync()
     {
         await _control.ResetAsync();
-        await _backgroundControl.ResetAsync();
+        await _idleControl.ResetAsync();
         _window.Close();
     }
 
-    private void ShowBackgroundControl(CancellationToken cancellationToken)
+    private Border CommitWorkspacePlaceholder(bool targetWorkspace, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!IsTargetControlMounted)
+        if (targetWorkspace == IsTargetControlMounted)
         {
-            return;
+            return _activePaneHost;
         }
 
-        _window.Content = _backgroundControl;
-        DetachedDuringTask = true;
+        DetachControl(_activePaneHost.Child);
+        _paneGrid.Children.Remove(_activePaneHost);
+        _activePaneHost = CreatePaneHost(new TextBlock
+        {
+            Text = targetWorkspace ? "Hydrating target workspace" : "Hydrating idle workspace",
+        });
+        _paneGrid.Children.Add(_activePaneHost);
+        DetachedDuringTask |= !targetWorkspace;
         ControlSwitchCount++;
+        return _activePaneHost;
     }
 
-    private void ShowTargetControl(CancellationToken cancellationToken)
+    private void HydrateWorkspace(Border paneHost, OpenCodeControl control, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (IsTargetControlMounted)
+        if (!ReferenceEquals(_activePaneHost, paneHost) || !ReferenceEquals(paneHost.Parent, _paneGrid))
+        {
+            throw new InvalidOperationException("The Live Smoke workspace placeholder was replaced before hydration completed.");
+        }
+
+        DetachControl(control);
+        paneHost.Child = control;
+    }
+
+    private static Border CreatePaneHost(Control child)
+    {
+        return new Border
+        {
+            Focusable = false,
+            Child = child,
+        };
+    }
+
+    private static void DetachControl(Control? control)
+    {
+        if (control is null)
         {
             return;
         }
 
-        _window.Content = _control;
-        ControlSwitchCount++;
+        switch (control.Parent)
+        {
+            case Panel parentPanel:
+                parentPanel.Children.Remove(control);
+                break;
+            case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, control):
+                parentDecorator.Child = null;
+                break;
+            case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, control):
+                parentContentControl.Content = null;
+                break;
+        }
     }
 
     private static IEnumerable<string> ReadVisibleText(Control root)

@@ -2,11 +2,22 @@
 
 Date: 2026-07-15
 
-Status: Diagnostic pass complete; product repair is not authorized
+Status: Active corrected inactive-workspace reproduction; product repair is not authorized
 
 ## Goal
 
-Preserve the evidence and completed diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. The first 2026-07-15 follow-up authorized Live Smoke-only harness changes and bounded provider use to reproduce the visible symptom. The later follow-up authorized a full diagnostic pass, one mixed background/foreground comparison within an additional 30-provider-prompt budget, and a repair recommendation. Product, sidecar, control, runtime, SampleHost, or launcher repair remains unauthorized.
+Preserve the evidence and complete the corrected diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. The earlier Live Smoke work proved that upstream experimental `background=true` can create the same visible row, but the operator clarified that “background” means a normal foreground Task continuing while its SampleHost workspace tab is inactive. The experimental-background run is therefore a ruled-out lookalike unless actual incident metadata later proves otherwise. Current authorization covers Live Smoke-only harness changes and up to 50 newly submitted provider prompts to reproduce the real inactive-workspace lifecycle. Product, sidecar, control, runtime, SampleHost, or launcher repair remains unauthorized.
+
+## Corrected Problem Statement And Authorization
+
+- “Background workspace” means the SampleHost removes the inactive tab's existing `OpenCodeControl` from the rendered pane tree while its normal session continues running.
+- It does not mean the upstream Task tool's experimental `background=true` mode.
+- Use normal product launch policy with experimental background subagents disabled.
+- Emulate the real SampleHost pane lifecycle in Live Smoke: detach the target control from a pane `Border`, remove that pane host from the persistent pane grid, mount another workspace's host/control, then recreate a target placeholder host and asynchronously remount the same target control instance.
+- Submit at most 50 new parent prompts. Stop immediately on the first completed generic Task row without an activity summary and preserve the ignored local evidence.
+- Start with one normal foreground Scout Task, switch away only after exact Task activation, perform bounded target/idle workspace cycles, leave the target inactive through completion, then return.
+- If tab-only execution stays healthy, isolate compaction separately; do not combine it with the first reproduction attempt.
+- Do not use `--enable-background-subagents` in this corrected pass.
 
 ## Diagnostic Follow-up Authorization
 
@@ -15,6 +26,8 @@ Preserve the evidence and completed diagnosis for portable Zellij SampleHost con
 - Used: one mixed background-then-foreground prompt.
 - Remaining: 29 submitted prompts. No further provider use is needed because the mixed run and source trace are conclusive for the reproduced mechanism.
 - Required distinction: proving the background-row mechanism does not by itself prove how the operator's portable managed-WSL launch enabled the experimental background schema.
+
+Supersession note: this section records the earlier lookalike investigation. The corrected authorization above now governs active reproduction work.
 
 ## Live Smoke Reproduction Authorization
 
@@ -65,8 +78,8 @@ After the dedicated background-enabled reproduction:
 - **Comparable/local precedent:** Zellij SampleHost removes inactive pane controls from their `Panel`, `Decorator`, or `ContentControl` parent while preserving each control/session instance; DebugHost has a same-instance detach/remount probe.
 - **Icons/chrome:** none. No icon candidate, glyph, tab, button, row, tooltip, or control slot is added; invented chrome is rejected because this is headless instrumentation rather than a host UI feature.
 - **Constraints:** preserve the exact target `OpenCodeControl` and session, leave session synchronization active while detached, use an idle host-managed control as the temporarily visible workspace, and make no product/control/runtime behavior change.
-- **Recommended pattern:** after the first exact Task becomes active, replace `Window.Content` with the idle control; when that same Task finishes, remount the original control and inspect its first rendered frame.
-- **Rejected alternatives:** a new fake session, product-level tab API, hidden visibility toggle, or synthetic Task data would not exercise the SampleHost detach/remount path.
+- **Recommended pattern:** keep one persistent root/pane grid, host each workspace control under a pane `Border`, and emulate `CommitRenderPlaceholders(...)`: detach the inactive control, remove/prune its pane host, mount the other workspace host/control, then create a new target placeholder host and asynchronously reattach the same target control after the workspace becomes active again.
+- **Rejected alternatives:** direct `Window.Content` replacement, a new fake session, product-level tab API, hidden visibility toggle, or synthetic Task data would not faithfully exercise the SampleHost pane-host pruning and placeholder/hydration path.
 - **Accessibility/validation:** no interactive affordance is introduced, so automation, keyboard, hover, focus, and disabled-state requirements are not applicable. Deterministic CLI parsing/build/tests plus the headless mounted/detached/remounted evidence prove the harness path; product visual review remains not applicable.
 
 ## Operator Report
@@ -137,7 +150,7 @@ No direct source path was found where compaction intentionally converts all late
 - `ClearActiveSessionState()` clears transcript, Task activity, receipts, and session state but does not recreate or reset the runtime route-support envelope (`src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:13167-13211`).
 - A same-process `/new` result therefore cannot distinguish persisted-conversation corruption from all runtime-instance-scoped state.
 
-## Verified Reproduced Mechanism
+## Verified Experimental-Background Lookalike
 
 The bounded selected-sidecar run reproduced the exact visible symptom without tab switching or compaction:
 
@@ -153,7 +166,7 @@ The matching frame had one capability child session, zero `OpenCodeChildTaskLife
 4. Controls independently reject background lifecycle/input (`src/OpenCodeAvalonia.Controls/OpenCodeSessionBoundTaskEligibility.cs:88-101`, `197-202`). With no usable bound Task, `OpenCodeToolPresentation` falls back to generic wording and cannot attach the child summary (`OpenCodeToolPresentation.cs:95-160`, `242-257`).
 5. Upstream later injects child completion as a separate synthetic parent message instead of updating the original Task row (`task.ts:238-275`), so the original generic `Completed` row persists.
 
-No tab-remount, compaction, stale artifact, route poisoning, or activity-only defect is required to explain this reproduced row.
+No tab-remount, compaction, stale artifact, route poisoning, or activity-only defect is required to explain this experimental-background row. That statement applies only to the deliberately enabled lookalike run, not to the operator's naturally occurring portable SampleHost incident.
 
 ## Mixed-Run Non-Poisoning Proof
 
@@ -164,24 +177,26 @@ The follow-up mixed run submitted one background Scout Task and then one foregro
 - Diagnostics repeatedly showed no authoritative child for the background row while the foreground row acquired an exact authoritative child and final 4,680 ms summary.
 - The background completion appeared separately as a synthetic parent message while its original row remained generic.
 
-This rejects sticky runtime/session poisoning as a necessary cause of the reproduced mechanism and shows that the failure is row-local background classification. It does not prove that a separate sticky-route defect can never produce similar wording in another run.
+This rejects sticky runtime/session poisoning as a necessary cause of the deliberately enabled experimental-background lookalike and shows that run was row-local classification. It does not diagnose the operator's inactive-workspace incident or prove that a separate foreground route/projection defect cannot produce similar wording.
 
 ## Portable Managed-WSL Trigger Assessment
 
-The likely portable trigger is a real post-login environment-scrub asymmetry, but its occurrence in the operator's distro remains unproven:
+The earlier investigation found a real post-login environment-scrub asymmetry, but the operator reports never enabling background subagents and the portable build script does not set either experimental flag:
 
 - Direct current-RID launch removes named unsupported variables and every `OPENCODE_EXPERIMENTAL_*` variable (`src/OpenCodeAvalonia.Runtime/OpenCodeSidecarConnectionSecurity.cs:56-93`, `175-184`, `260-271`).
 - Managed WSL first allowlists the Windows host environment, then invokes `/bin/sh -lc` (`OpenCodeSidecarConnectionSecurity.cs:186-258`; `OpenCodeManagedWslRunnerSupervisor.cs:63`, `76-81`). A distro login profile can therefore export new variables after the Windows allowlist.
 - The in-distro runner cleanup unsets broad `OPENCODE_EXPERIMENTAL` but not variables with the `OPENCODE_EXPERIMENTAL_*` prefix before launching the selected sidecar (`OpenCodeManagedWslRunnerSupervisor.cs:178-209`, `239`). Probe/install/version scripts and the manual WSL launcher have the same exact-list gap (`OpenCodeManagedWslSidecarProvisioner.cs:72-85`, `216-220`; `tools/OpenCodeAvalonia.OpenCodeLauncher/Program.cs:97-113`, `217-255`).
 - Upstream reads `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` independently, so a login source that exports that specific variable can expose background Task input even when broad `OPENCODE_EXPERIMENTAL` is absent.
 
-The Windows environment is not the leak: it is cleared. The credible reintroduction point is distro login initialization. No user profile or environment contents were inspected, so the exact operator trigger remains a bounded manual confirmation rather than verified incident fact.
+The Windows environment is not the leak: it is cleared. A distro login profile remains a technically possible reintroduction point, but no user profile or environment contents were inspected and no incident evidence selected this route. Treat it as an unrelated hardening observation, not the current root cause.
 
-## Repair Recommendation
+## Superseded Lookalike Repair Recommendation
+
+The recommendations below apply only if experimental background subagents are intentionally addressed later. They are not selected implementation work for the corrected inactive-workspace incident.
 
 ### Priority 1: stop unintended background enablement
 
-If background Task parity is not current product policy, make every managed-WSL post-login cleanup remove all `OPENCODE_EXPERIMENTAL_*` variables, matching direct launch. Apply the same policy to final runner, probe/install/version paths, and the manual WSL launcher without discarding required login environment such as provider credentials, `HOME`, XDG defaults, or tool `PATH`.
+If background Task parity is not product policy, a future hardening task could make every managed-WSL post-login cleanup remove all `OPENCODE_EXPERIMENTAL_*` variables, matching direct launch. Apply the same policy to final runner, probe/install/version paths, and the manual WSL launcher without discarding required login environment such as provider credentials, `HOME`, XDG defaults, or tool `PATH`.
 
 Required implementation proof would include deterministic generated-shell tests for the known background flag plus an arbitrary experimental-prefix variable, the canonical fast suite, selected-sidecar schema proof that `background` is omitted, and the documented Windows-host `Risk=RuntimeWslLifecycle` route. Those changes and validations are future implementation scope, not part of this diagnostic pass.
 
@@ -346,6 +361,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Final independent root-cause/recommendation review: `session-id-0244`.
 - Final reviewer verdict: `comprehensive-complete`; the reproduced background-classification chain is verified, the mixed run excludes sticky poisoning as necessary for this mechanism, and managed-WSL experimental-prefix leakage is a statically credible but operator-unconfirmed trigger.
 - Final review found no P0. It classified the scheduling-versus-child-status conflation and managed-WSL post-login scrub gap as P1, and process-local background-registry recovery limits as P2.
+- Scope correction after review: the reviewer verified only the deliberately enabled experimental-background lookalike. The operator clarified that the real incident concerns a normal foreground Task while its SampleHost workspace control is inactive. No review verdict currently diagnoses that incident.
 
 ## Flat Done Ledger
 
@@ -375,21 +391,27 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Classify operator `background` / `task_id` observation as unnecessary for the reproduced Live Smoke mechanism; retain it only if the exact historical portable incident must be attributed.
 - [x] Classify same-process `/new`, full restart, compaction-only, and tab-only comparisons as unnecessary for this reproduced mechanism after the mixed run; retain them only for a future foreground-classified generic row.
 - [x] Classify DebugHost Task Truth as unnecessary for this reproduced mechanism; retain it only for a future row whose background classification is absent or ambiguous.
+- [x] Correct the durable record so experimental background is a ruled-out lookalike rather than the operator-incident diagnosis.
+- [x] Identify the fidelity gap between direct `Window.Content` replacement and SampleHost pane-host pruning plus placeholder/hydration.
+- [x] Implement and deterministically validate faithful inactive-workspace pane-host lifecycle emulation in Live Smoke.
+- [ ] Commit the corrected harness before new provider use.
+- [ ] Run the smallest normal foreground inactive-workspace reproduction under the new 50-prompt budget.
+- [ ] Stop on the first exact generic-row match or document healthy evidence before any next narrowing.
 - [ ] Select an implementation branch only after a later explicit user instruction.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed evidence or decision | Bypass/fallback | Status | Next action |
 | --- | --- | --- | --- | --- | --- |
-| Exact historical operator trigger | Live Smoke proves the mechanism but not which portable target/profile enabled it | Confirm only whether the affected pane used managed WSL and whether its login initialization exported the specific background flag | Do not inspect or share unrelated environment/profile contents | Open caveat; not needed for reproduced root cause | Confirm only if incident attribution is required before repair |
+| Exact historical operator trigger | Experimental Live Smoke proves only a lookalike mechanism | Reproduce a normal foreground Task through faithful inactive-workspace control lifecycle | Do not attribute from similar screenshot wording | Active | Implement faithful pane-host emulation and run one prompt |
 | Sticky route hypothesis | A distinct foreground-classified generic row could still have another cause | Same-process `/new` versus full restart or Task Truth route facts | Do not generalize this background diagnosis to all possible rows | Deferred / not needed for reproduced mechanism | Reopen only if a fresh generic row has background absent/false |
 | Compaction versus tab switching | Both occurred near the historical report | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Deferred / ruled unnecessary for reproduced mechanism | Reopen only for a foreground-classified reproduction |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Deferred / unnecessary for current mechanism | No action unless future evidence disagrees |
-| Product behavior decision | Background Task parity may be desired | Explicit human promotion after the unintended-enablement repair decision | Keep current foreground-only policy and scrub experimental prefixes | Not requested | Ask one product decision before any presentation implementation |
+| Product behavior decision | The actual inactive-workspace divergence is not yet known | First divergent Runtime/Controls/rendering evidence from a normal foreground Task | Do not select a repair before reproduction | Blocked on corrected reproduction | Reproduce first |
 | Additional live provider use | Further prompts no longer improve confidence in the selected mechanism | Later user authorized 30 additional submitted prompts | Preserve remaining budget; use source/evidence instead | Resolved; one used, 29 remain | No further provider use |
 | Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified and exercised | No further provider use |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
-| Product implementation | Current request authorizes diagnosis/recommendation but excludes repair | Later explicit implementation prompt selecting scrub-only or background-parity scope | None | Blocked by scope | Stop after durable diagnostic handoff |
+| Product implementation | Current request authorizes harness work and reproduction but excludes product repair | Later explicit implementation prompt after the corrected mechanism is proven | None | Blocked by scope | Stop after durable reproduction/diagnostic handoff |
 
 ## Validation Record
 
@@ -422,6 +444,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Final independent root-cause/recommendation review: passed with `comprehensive-complete` verdict (`session-id-0244`).
 - Product build/tests for the final diagnostic-only plan update: not applicable; no product, contract, build, test, runtime, sidecar, or launcher behavior changed.
 - Manual portable UI validation: not run; operator-specific managed-WSL profile enablement remains unconfirmed.
+- Corrected inactive-workspace harness focused tests: passed, 20/20. The lifecycle test proves the persistent root, target-control detachment, old pane-host pruning, idle-host hydration, new target-host creation, and same target-control remount.
+- Corrected inactive-workspace pre-provider canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 
 ### Dedicated Route Review
 
@@ -434,4 +458,4 @@ Do not fabricate duration, infer child identity from description/order, expose r
 
 ## Current Next Action
 
-Stop provider use and hand off the diagnosis. If implementation is later authorized, repair the managed-WSL post-login `OPENCODE_EXPERIMENTAL_*` scrub gap first. Treat intentional background Task presentation as a separate product decision and implement it only with an honest child-execution lifecycle rather than a Controls-only wording fallback.
+Replace direct `Window.Content` swapping with faithful SampleHost pane-host pruning and placeholder/hydration emulation, validate and commit that harness, then submit one normal foreground Scout prompt with bounded repeated workspace switching. Stop immediately on the first completed generic Task row without an activity summary.

@@ -128,7 +128,6 @@ internal static class Program
         {
             Width = 900,
             Height = 700,
-            Content = control,
         };
         var uiHost = new LiveSmokeUiHost(window, control);
         var frames = new List<LiveSmokeFrameEvidence>();
@@ -442,8 +441,8 @@ internal static class Program
                 if (activeTask is not null)
                 {
                     detachedTaskKey = activeTask.TaskKey;
-                    Console.Error.WriteLine("Detaching the target control while its exact Task is active.");
-                    await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                    Console.Error.WriteLine("Switching to the inactive workspace while the target control's exact foreground Task is active.");
+                    await uiHost.ShowInactiveWorkspaceAsync(cancellationToken);
                     nextControlSwitch = stopwatch.Elapsed + TimeSpan.FromMilliseconds(200);
                     continue;
                 }
@@ -456,8 +455,8 @@ internal static class Program
                 if (taskFinished || parentFinished)
                 {
                     detachProbeFinished = true;
-                    Console.Error.WriteLine("Remounting the target control after the hidden Task finished.");
-                    await uiHost.ShowTargetControlAsync(cancellationToken);
+                    Console.Error.WriteLine("Recreating the target pane host and hydrating the same control after the inactive Task finished.");
+                    await uiHost.ShowTargetWorkspaceAsync(cancellationToken);
                     var remountedFrame = await CaptureFrameAsync(
                         frames.Count,
                         "remounted",
@@ -482,11 +481,11 @@ internal static class Program
                 {
                     if (uiHost.IsTargetControlMounted)
                     {
-                        await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                        await uiHost.ShowInactiveWorkspaceAsync(cancellationToken);
                     }
                     else
                     {
-                        await uiHost.ShowTargetControlAsync(cancellationToken);
+                        await uiHost.ShowTargetWorkspaceAsync(cancellationToken);
                         remainingRemountCycles--;
                     }
 
@@ -496,7 +495,7 @@ internal static class Program
                     && remainingRemountCycles == 0
                     && uiHost.IsTargetControlMounted)
                 {
-                    await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                    await uiHost.ShowInactiveWorkspaceAsync(cancellationToken);
                 }
 
                 if (!detachProbeFinished && !uiHost.IsTargetControlMounted)
@@ -645,8 +644,8 @@ internal static class Program
         writer.WriteLine("  --variant <name>           Default: low");
         writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
-        writer.WriteLine("  --detach-control-during-task Swap to an idle control until the first exact Task finishes");
-        writer.WriteLine("  --task-remount-cycles <0..20> Extra target/idle cycles while that Task is active");
+        writer.WriteLine("  --detach-control-during-task Emulate inactive SampleHost workspace until the first exact Task finishes");
+        writer.WriteLine("  --task-remount-cycles <0..20> Extra SampleHost-style workspace cycles while that Task is active");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");

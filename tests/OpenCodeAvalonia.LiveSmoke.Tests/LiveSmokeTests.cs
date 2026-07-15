@@ -247,26 +247,38 @@ public sealed class LiveSmokeTests
     }
 
     [Fact]
-    public async Task UiHostDetachesAndRemountsTheSameTargetControl()
+    public async Task UiHostPrunesPaneHostThenHydratesSameTargetControlInNewHost()
     {
         using var headless = HeadlessUnitTestSession.StartNew(typeof(LiveSmokeApp), AvaloniaTestIsolationLevel.PerTest);
         await headless.Dispatch(async () =>
         {
             var target = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
-            var window = new Window { Width = 900, Height = 700, Content = target };
+            var window = new Window { Width = 900, Height = 700 };
             var host = new LiveSmokeUiHost(window, target);
             window.Show();
 
             Assert.True(host.IsTargetControlMounted);
-            await host.ShowBackgroundControlAsync(CancellationToken.None);
+            var root = Assert.IsType<Grid>(window.Content);
+            var firstTargetHost = Assert.IsType<Border>(target.Parent);
+            Assert.Same(root, firstTargetHost.Parent);
+
+            await host.ShowInactiveWorkspaceAsync(CancellationToken.None);
             Assert.False(host.IsTargetControlMounted);
             Assert.True(host.DetachedDuringTask);
             Assert.Equal(1, host.ControlSwitchCount);
+            Assert.Null(target.Parent);
+            Assert.Null(firstTargetHost.Parent);
+            var idleHost = Assert.IsType<Border>(Assert.Single(root.Children));
+            Assert.IsType<OpenCodeControl>(idleHost.Child);
 
-            await host.ShowTargetControlAsync(CancellationToken.None);
+            await host.ShowTargetWorkspaceAsync(CancellationToken.None);
             Assert.True(host.IsTargetControlMounted);
-            Assert.Same(target, window.Content);
             Assert.Equal(2, host.ControlSwitchCount);
+            Assert.Null(idleHost.Parent);
+            var secondTargetHost = Assert.IsType<Border>(target.Parent);
+            Assert.NotSame(firstTargetHost, secondTargetHost);
+            Assert.Same(root, secondTargetHost.Parent);
+            Assert.Same(target, secondTargetHost.Child);
 
             await host.CloseAsync();
             return true;
