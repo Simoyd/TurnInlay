@@ -95,7 +95,10 @@ public sealed partial class OpenCodeRuntimeSession
 
             if (!existing.Failed
                 && !existing.InitializationStarted
-                && (!existing.RequiresExactTurnBoundary || existing.BoundaryObserved || allowDurableBoundaryBootstrap))
+                && (!existing.RequiresExactTurnBoundary
+                    || existing.BoundaryObserved
+                    || allowDurableBoundaryBootstrap
+                    || HasBufferedChildTaskToolObservation(existing)))
             {
                 StartChildTaskActivityInitialization(task.TaskKey, existing);
             }
@@ -167,7 +170,10 @@ public sealed partial class OpenCodeRuntimeSession
 
         _childTaskActivitySubscriptions[task.TaskKey] = state;
         if (!state.Failed
-            && (!state.RequiresExactTurnBoundary || state.BoundaryObserved || allowDurableBoundaryBootstrap))
+            && (!state.RequiresExactTurnBoundary
+                || state.BoundaryObserved
+                || allowDurableBoundaryBootstrap
+                || HasBufferedChildTaskToolObservation(state)))
         {
             StartChildTaskActivityInitialization(task.TaskKey, state);
         }
@@ -225,12 +231,20 @@ public sealed partial class OpenCodeRuntimeSession
         return false;
     }
 
-    private static void MarkChildTaskActivitySubscriptionFailed(ChildTaskActivitySubscriptionState state)
+    private static bool HasBufferedChildTaskToolObservation(ChildTaskActivitySubscriptionState state)
+    {
+        return state.BufferedActivity.Tools.Count > 0 || state.UnownedTools.Count > 0;
+    }
+
+    private static void MarkChildTaskActivitySubscriptionFailed(
+        ChildTaskActivitySubscriptionState state,
+        string failureReason = "conflicting-exact-turn-facts")
     {
         state.Failed = true;
-        state.FailureReason = "conflicting-exact-turn-facts";
+        state.FailureReason = failureReason;
         state.BoundaryObserved = false;
         state.AuthorizedAssistantMessageIds.Clear();
+        state.UnownedTools.Clear();
         state.BufferedActivity.Clear();
         state.BufferedRetrySummary = null;
         state.HasBufferedRetryUpdate = false;
@@ -299,12 +313,17 @@ public sealed partial class OpenCodeRuntimeSession
                         throw new ChildTaskAcquisitionException("activity-message-conflict");
                     }
                 }
+                var promotedUnowned = TakeAuthorizedUnownedChildTaskActivity(state);
 
                 ApplyChildTaskActivityObservation(merged, snapshot.Observation, ChildTaskMaxParts);
                 ApplyChildTaskActivityObservation(
                     merged,
                     new ChildTaskActivityObservation(state.BufferedActivity.Tools.Values.ToArray()),
                     ChildTaskMaxParts);
+                if (promotedUnowned is not null)
+                {
+                    ApplyChildTaskActivityObservation(merged, promotedUnowned, ChildTaskMaxParts);
+                }
                 if (merged.ConflictDetected)
                 {
                     throw new ChildTaskAcquisitionException("activity-tool-conflict");
@@ -582,6 +601,56 @@ public sealed partial class OpenCodeRuntimeSession
         var tools = observation.Tools
             .Where(tool => state.AuthorizedAssistantMessageIds.Contains(tool.Identity.MessageId))
             .ToArray();
+        foreach (var tool in observation.Tools.Where(tool => !state.AuthorizedAssistantMessageIds.Contains(tool.Identity.MessageId)))
+        {
+            if (state.MessageOwnership.ContainsKey(tool.Identity.MessageId))
+            {
+                continue;
+            }
+
+            if (state.UnownedTools.Keys.Any(identity =>
+                    (string.Equals(identity.PartId, tool.Identity.PartId, StringComparison.Ordinal)
+                        && identity != tool.Identity)
+                    || (string.Equals(identity.MessageId, tool.Identity.MessageId, StringComparison.Ordinal)
+                        && string.Equals(identity.ToolCallId, tool.Identity.ToolCallId, StringComparison.Ordinal)
+                        && identity != tool.Identity)))
+            {
+                MarkChildTaskActivitySubscriptionFailed(state, "conflicting-tool-identity");
+                return null;
+            }
+
+            if (state.UnownedTools.TryGetValue(tool.Identity, out var existing))
+            {
+                var order = MergeChildTaskActivityOrder(existing.Order, tool.Order);
+                state.UnownedTools[tool.Identity] = tool.TitledSummary is null
+                    ? existing with { Order = order }
+                    : tool with { Order = order };
+            }
+            else if (state.UnownedTools.Count < PendingChildTaskActivityMaxParts)
+            {
+                state.UnownedTools.Add(tool.Identity, tool);
+            }
+            else
+            {
+                MarkChildTaskActivitySubscriptionFailed(state, "activity-buffer-overflow");
+                return null;
+            }
+        }
+
+        return tools.Length == 0 ? null : new ChildTaskActivityObservation(tools);
+    }
+
+    private static ChildTaskActivityObservation? TakeAuthorizedUnownedChildTaskActivity(
+        ChildTaskActivitySubscriptionState state)
+    {
+        var tools = state.UnownedTools.Values
+            .Where(tool => state.AuthorizedAssistantMessageIds.Contains(tool.Identity.MessageId))
+            .ToArray();
+        foreach (var tool in tools)
+        {
+            state.UnownedTools.Remove(tool.Identity);
+        }
+
         return tools.Length == 0 ? null : new ChildTaskActivityObservation(tools);
     }
 
@@ -670,6 +739,8 @@ public sealed partial class OpenCodeRuntimeSession
         public HashSet<string> ConflictingMessageIds { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> AuthorizedAssistantMessageIds { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<ObservedChildToolIdentity, ObservedChildToolPart> UnownedTools { get; } = [];
 
         public CancellationTokenSource InitializationCts { get; } = initializationCts;
 

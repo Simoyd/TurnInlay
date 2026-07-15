@@ -389,6 +389,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             Assert.Equal(1, resumedSummary.ToolCallCount);
             Assert.True(resumedSummary.Duration is null || resumedSummary.Duration >= TimeSpan.Zero);
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
+            _ = await ObservePumpedTaskControlStateAsync(
+                host,
+                resumedKey,
+                static state => state.ProjectedItemSummaryKind == OpenCodeTaskActivitySummaryKind.FinalSummary,
+                TimeSpan.FromSeconds(10),
+                scenarioCts.Token);
+            var expandedResumedTaskRow = await Dispatcher.UIThread.InvokeAsync(
+                () => host.ExpandOwningWorkingRow(resumedKey),
+                DispatcherPriority.Background,
+                scenarioCts.Token);
+            Assert.True(expandedResumedTaskRow, "The completed resumed Task projection was not reachable from its Working disclosure.");
             var resumedControlState = await ObservePumpedTaskControlStateAsync(
                 host,
                 resumedKey,

@@ -2388,6 +2388,12 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("msg-task", lifecycle.ChildSession.SourceMessageId);
         Assert.Equal("call-task-live", lifecycle.ChildSession.SourceToolCallId);
 
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(child => child.SessionId == "child-live"
+                && child.SourceMessageId == "msg-task"
+                && child.SourceToolCallId == "call-task-live"),
+            TimeSpan.FromSeconds(3));
+
         var reference = Assert.Single(session.Capabilities.ChildSessions.Where(child => child.SessionId == "child-live"));
         Assert.Equal("Child row title", reference.Title);
         Assert.Equal("explore", reference.Agent);
