@@ -119,7 +119,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public void ReasoningTimingChangesRenderFingerprintAndVolatileNestedExpansionSurvivesReplacement()
+    public void ReasoningTimingChangesRenderFingerprintAndVolatileWorkingExpansionSurvivesReplacement()
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(1_750_000_000_000);
         var activePart = new OpenCodeReasoningMessagePart("**Nested**\n\nBody") { StartedAt = start };
@@ -147,26 +147,6 @@ public sealed partial class OpenCodeControlTests
         Assert.True(updatedReasoning.IsExpanded);
         Assert.Equal("Thought: Nested · 72ms", updatedReasoning.HeaderText);
 
-        var activeSummary = CreateTestMessage(
-            OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"),
-            OpenCodeMessageRole.Assistant,
-            [new OpenCodeCompactionSummaryMessagePart("summary", "summary", null, null, "source", [activeNested])]);
-        var completedSummary = activeSummary with
-        {
-            Parts = [new OpenCodeCompactionSummaryMessagePart("summary", "summary", null, null, "source", [completedNested])],
-        };
-        var summaryItem = new OpenCodeMessageViewItem(activeSummary.Id);
-        summaryItem.Apply(CreateReasoningRenderState(activeSummary, options));
-        var currentSummary = Assert.Single(summaryItem.Blocks).CompactionSummary!;
-        currentSummary.RestoreExpansionState(true, true);
-        var currentSummaryReasoning = Assert.Single(Assert.Single(currentSummary.Messages).Blocks).Reasoning!;
-        currentSummaryReasoning.RestoreExpansionState(true, true);
-
-        summaryItem.Apply(CreateReasoningRenderState(completedSummary, options));
-
-        var updatedSummary = Assert.Single(summaryItem.Blocks).CompactionSummary!;
-        Assert.True(updatedSummary.IsExpanded);
-        Assert.True(Assert.Single(Assert.Single(updatedSummary.Messages).Blocks).Reasoning!.IsExpanded);
     }
 
     [Fact]

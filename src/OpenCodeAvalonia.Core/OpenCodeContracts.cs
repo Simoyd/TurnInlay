@@ -657,11 +657,88 @@ public sealed record OpenCodeCompactionRangeReference(
     string? TailStartMessageId = null,
     string? SourceMessageId = null);
 
+public enum OpenCodeTranscriptWindowStatus
+{
+    Complete,
+    IndexRequired,
+    Indexing,
+    IndexFailed,
+    Stale,
+    RevertUnrepresentable,
+    TooLarge,
+}
+
+public enum OpenCodeCompactedTranscriptRangeStatus
+{
+    Complete,
+    Stale,
+    Unavailable,
+    TooLarge,
+}
+
+public sealed record OpenCodeTranscriptWindowCounts(
+    int DescriptorCount,
+    int MessageCount,
+    int PartCount,
+    int TextCodeUnits,
+    int DecodedBytes);
+
+public sealed record OpenCodeCompactionArchiveDescriptor(
+    string ArchiveId,
+    string ArchiveRevision,
+    string MarkerId,
+    string? TailStartMessageId,
+    string SourceMessageId,
+    string SummaryPreview,
+    int MessageCount,
+    int PartCount,
+    int TextCodeUnits,
+    int DecodedBytes);
+
+public sealed record OpenCodeTranscriptWindow(
+    OpenCodeTranscriptWindowStatus Status,
+    string SessionId,
+    string? SourceGeneration,
+    string? WindowRevision,
+    string? TailStartMessageId,
+    IReadOnlyList<OpenCodeCompactionArchiveDescriptor> ArchiveDescriptors,
+    IReadOnlyList<OpenCodeMessage> Tail,
+    OpenCodeTranscriptWindowCounts Counts)
+{
+    public static OpenCodeTranscriptWindow Empty(string sessionId, OpenCodeTranscriptWindowStatus status = OpenCodeTranscriptWindowStatus.Stale)
+    {
+        return new OpenCodeTranscriptWindow(
+            status,
+            sessionId,
+            null,
+            null,
+            null,
+            Array.Empty<OpenCodeCompactionArchiveDescriptor>(),
+            Array.Empty<OpenCodeMessage>(),
+            new OpenCodeTranscriptWindowCounts(0, 0, 0, 0, 0));
+    }
+
+    public bool IsArchiveEligible => Status == OpenCodeTranscriptWindowStatus.Complete
+                                     && !string.IsNullOrWhiteSpace(SourceGeneration)
+                                     && !string.IsNullOrWhiteSpace(WindowRevision);
+}
+
 public sealed record OpenCodeCompactedTranscriptRange(
     OpenCodeCompactionRangeReference Reference,
     IReadOnlyList<OpenCodeMessage> Messages,
     bool IsComplete,
-    string? Notice = null);
+    string? Notice = null)
+{
+    public OpenCodeCompactedTranscriptRangeStatus Status { get; init; } = IsComplete
+        ? OpenCodeCompactedTranscriptRangeStatus.Complete
+        : OpenCodeCompactedTranscriptRangeStatus.Unavailable;
+
+    public string? SourceGeneration { get; init; }
+
+    public string? ArchiveId { get; init; }
+
+    public string? ArchiveRevision { get; init; }
+}
 
 public enum OpenCodeTodoStatus
 {
@@ -876,22 +953,25 @@ public sealed record OpenCodeSessionSnapshot(
     OpenCodeSessionState RestoredState,
     string StatusText,
     string? LastError,
-    IReadOnlyList<OpenCodeMessage> Messages,
-    IReadOnlyList<OpenCodeToolActivity> ToolActivities,
-    OpenCodeSessionCapabilities Capabilities,
+    [property: JsonIgnore] IReadOnlyList<OpenCodeMessage> Messages,
+    [property: JsonIgnore] IReadOnlyList<OpenCodeToolActivity> ToolActivities,
+    [property: JsonIgnore] OpenCodeSessionCapabilities Capabilities,
     OpenCodeModelSelection? PreferredModel,
     string? PreferredVariant,
     string? PreferredAgent,
-    OpenCodeApprovalRequest? PendingApproval,
-    OpenCodeQuestionRequest? PendingQuestion,
+    [property: JsonIgnore] OpenCodeApprovalRequest? PendingApproval,
+    [property: JsonIgnore] OpenCodeQuestionRequest? PendingQuestion,
     IReadOnlyList<OpenCodeSnapshotCheckpointReference> CheckpointReferences,
     IReadOnlyList<OpenCodeSnapshotNotice> RestoreNotices,
     string? Title = null)
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
+
+    public string? SourceGeneration { get; init; }
 
     public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
 
+    [JsonIgnore]
     public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }
 
@@ -1572,10 +1652,12 @@ public interface IOpenCodeChildTaskActivitySession
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]
-public interface IOpenCodeCompactionRecallSession
+public interface IOpenCodeTranscriptWindowSession
 {
+    OpenCodeTranscriptWindow TranscriptWindow { get; }
+
     Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(
-        OpenCodeCompactionRangeReference reference,
+        OpenCodeCompactionArchiveDescriptor descriptor,
         CancellationToken cancellationToken = default);
 }
 

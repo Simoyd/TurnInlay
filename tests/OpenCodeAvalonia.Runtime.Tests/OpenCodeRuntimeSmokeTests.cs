@@ -731,7 +731,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready,
-                TimeSpan.FromSeconds(30));
+                TimeSpan.FromSeconds(30),
+                () => $"State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Window={((IOpenCodeTranscriptWindowSession)session).TranscriptWindow.Status}; Messages={session.Messages.Count}");
 
             var forkSourceMessage = session.Messages.Last(message => message.Role == OpenCodeMessageRole.User);
             var forkResult = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(

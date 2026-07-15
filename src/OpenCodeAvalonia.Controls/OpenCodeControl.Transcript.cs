@@ -362,52 +362,20 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
-        if (detail is OpenCodeCompactionSummaryViewItem { IsExpanded: true } summary)
+        if (detail is OpenCodeCompactionSummaryViewItem summary)
         {
-            _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
-                _lastPublishedSessionBoundTasks,
-                EffectiveFeatureToggles().ShowChildSessions);
-            TryStartCompactionFallbackRecall(summary);
+            if (summary.IsExpanded)
+            {
+                _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
+                    _lastPublishedSessionBoundTasks,
+                    EffectiveFeatureToggles().ShowChildSessions);
+            }
+
+            RequestArchiveMaterializationTransition(summary);
         }
 
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
         _pendingTranscriptDetailExpanderInteraction = null;
-    }
-
-    private void TryStartCompactionFallbackRecall(OpenCodeCompactionSummaryViewItem summary)
-    {
-        if (summary.ShouldRequestFallbackRecall)
-        {
-            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
-        }
-    }
-
-    private async Task RecallCompactedRangeForRowAsync(OpenCodeCompactionSummaryViewItem summary)
-    {
-        var generation = await Dispatcher.UIThread.InvokeAsync(summary.BeginFallbackRecall);
-        if (_activeSession is not IOpenCodeCompactionRecallSession recallSession || summary.Reference is null)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, "Compacted range recall is unavailable for this session."));
-            return;
-        }
-
-        try
-        {
-            var range = await recallSession.RecallCompactedRangeAsync(summary.Reference, CancellationToken.None).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (summary.ApplyFallbackRecall(generation, range))
-                {
-                    _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
-                        _lastPublishedSessionBoundTasks,
-                        EffectiveFeatureToggles().ShowChildSessions);
-                }
-            });
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, ex.Message));
-        }
     }
 
     private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
@@ -1387,7 +1355,7 @@ public partial class OpenCodeControl
     {
         if (sender is Button { CommandParameter: OpenCodeCompactionSummaryViewItem summary })
         {
-            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
+            RequestArchiveMaterializationTransition(summary);
         }
     }
 

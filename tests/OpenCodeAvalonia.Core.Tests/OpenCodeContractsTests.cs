@@ -300,7 +300,7 @@ public sealed class OpenCodeContractsTests
             typeof(IOpenCodeFileMentionSession),
             typeof(IOpenCodeConversationLifecycleSession),
             typeof(IOpenCodeSessionCatalogSession),
-            typeof(IOpenCodeCompactionRecallSession),
+            typeof(IOpenCodeTranscriptWindowSession),
             typeof(IOpenCodeRuntimeActionSession),
             typeof(IOpenCodeTaskProgressSession),
             typeof(IOpenCodeTranscriptWorkBoundarySession),
@@ -545,35 +545,19 @@ public sealed class OpenCodeContractsTests
         Assert.NotNull(restored);
         Assert.Equal(OpenCodeSessionSnapshot.CurrentSchemaVersion, restored!.SchemaVersion);
         Assert.Equal(OpenCodeSessionState.Ready, restored.RestoredState);
-        Assert.Single(restored.Messages);
-        Assert.Collection(
-            restored.Messages[0].Parts,
-            part =>
-            {
-                var text = Assert.IsType<OpenCodeTextMessagePart>(part);
-                Assert.Equal(OpenCodeTextFormat.Markdown, text.Format);
-            },
-            part => Assert.IsType<OpenCodeReasoningMessagePart>(part),
-            part =>
-            {
-                var tool = Assert.IsType<OpenCodeToolMessagePart>(part);
-                Assert.Contains("hello", tool.Input ?? string.Empty);
-                Assert.Equal("10ms", tool.Details["duration"]);
-                Assert.NotNull(tool.DisplayDescriptor);
-                Assert.Equal("Search - Completed", tool.DisplayDescriptor!.Header);
-                Assert.Equal("Matches", Assert.Single(tool.DisplayDescriptor.Details).Label);
-                var patchFile = Assert.Single(tool.DisplayDescriptor.PatchProgress!.Files);
-                Assert.Equal("src/App.cs", patchFile.Path);
-                Assert.Equal(1, patchFile.Additions);
-                Assert.Equal(0, patchFile.Deletions);
-            });
+        Assert.DoesNotContain("\"messages\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"toolActivities\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"capabilities\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"pendingApproval\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"pendingQuestion\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"workBoundaries\"", json, StringComparison.OrdinalIgnoreCase);
         Assert.Single(restored.CheckpointReferences);
         Assert.Single(restored.RestoreNotices);
         Assert.NotNull(restored.TranscriptPresentationState);
         var detailState = Assert.Single(restored.TranscriptPresentationState!.DetailExpansionStates);
         Assert.Equal("v1:tool|message:msg-1|call:tool-1", detailState.DetailKey);
         Assert.True(detailState.IsExpanded);
-        Assert.Equal("turn:msg-1", Assert.Single(restored.WorkBoundaries).WorkId);
+        Assert.Empty(restored.WorkBoundaries);
     }
 
     [Fact]

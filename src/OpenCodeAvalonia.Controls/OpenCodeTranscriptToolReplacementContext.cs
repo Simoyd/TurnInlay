@@ -200,7 +200,6 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             var nested = part switch
             {
                 OpenCodeWorkingSpanMessagePart working => working.Messages,
-                OpenCodeCompactionSummaryMessagePart summary => summary.Messages,
                 _ => Array.Empty<OpenCodeMessage>(),
             };
 

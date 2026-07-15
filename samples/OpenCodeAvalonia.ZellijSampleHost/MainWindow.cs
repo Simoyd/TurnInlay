@@ -3311,10 +3311,10 @@ public sealed class MainWindow : Window
             _ = DisposeCancellationTokenSourceAfterCompletionAsync(previousHydrationCts, previousHydrationTask);
         }
 
-        RunPendingRenderRequests();
+        _ = RunPendingRenderRequestsAsync();
     }
 
-    private void RunPendingRenderRequests()
+    private async Task RunPendingRenderRequestsAsync()
     {
         if (_renderSchedulerRunning)
         {
@@ -3334,7 +3334,7 @@ public sealed class MainWindow : Window
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
                     var placeholderStart = Stopwatch.GetTimestamp();
 #endif
-                    hydrationItems = CommitRenderPlaceholders(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
+                    hydrationItems = await CommitRenderPlaceholdersAsync(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
                     _diagnostics.Increment("render.placeholder.commit.total");
                     _diagnostics.Add("render.placeholder.item.total", hydrationItems.Count);
@@ -3387,7 +3387,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private IReadOnlyList<RenderHydrationItem> CommitRenderPlaceholders(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
+    private async Task<IReadOnlyList<RenderHydrationItem>> CommitRenderPlaceholdersAsync(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
     {
         focusedTarget ??= CaptureFocusedRestoreTarget();
         _lastRenderFocusRestoreTarget = focusedTarget;
@@ -3431,9 +3431,21 @@ public sealed class MainWindow : Window
             var visiblePaneIds = paneSlotAssignments
                 .Select(assignment => assignment.Pane.Id)
                 .ToHashSet(StringComparer.Ordinal);
+            var layoutFingerprint = CreateLayoutFingerprint(CurrentArrangement.Root);
+            var canCommitStableLayout = CanCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments);
+            var canRefreshExistingSlots = string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
+                                          && CanRefreshExistingPaneSlots(paneSlotAssignments);
+            var willRebuildPaneGrid = !canCommitStableLayout && !canRefreshExistingSlots;
+            var controlsToDrain = GetControlsThatWillDetach(paneSlotAssignments, visiblePaneIds, willRebuildPaneGrid);
+            await Task.WhenAll(controlsToDrain.Select(control => control.DrainArchiveMaterializationAsync()));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (generation != _renderGeneration)
+            {
+                return Array.Empty<RenderHydrationItem>();
+            }
+
             DetachMountedPaneControlsExcept(visiblePaneIds);
             PrunePaneSlotHostsExcept(visiblePaneIds);
-            var layoutFingerprint = CreateLayoutFingerprint(CurrentArrangement.Root);
             if (TryCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments))
             {
                 _paneGridLayoutFingerprint = layoutFingerprint;
@@ -4233,6 +4245,82 @@ public sealed class MainWindow : Window
         }
 
         return true;
+    }
+
+    private bool CanRefreshExistingPaneSlots(IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    {
+        return visiblePanes.All(assignment => _paneSlotHosts.ContainsKey(assignment.Pane.Id));
+    }
+
+    private bool CanCommitStablePaneGridLayout(ZellijResolvedNode root, IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    {
+        if (ContainsStackedNode(root))
+        {
+            return false;
+        }
+
+        var placements = CreatePaneSlotPlacements(root);
+        if (placements.Count != visiblePanes.Count)
+        {
+            return false;
+        }
+
+        var visiblePaneIds = placements
+            .Select(placement => placement.Assignment.Pane.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        if (_paneGrid.Children.Any(child => child is not Border host
+                                           || !_paneSlotHosts.Any(slot => ReferenceEquals(slot.Value, host) && visiblePaneIds.Contains(slot.Key))))
+        {
+            return false;
+        }
+
+        var columns = CreateSortedBoundaries(placements.SelectMany(static placement => new[] { placement.Rect.Left, placement.Rect.Right }));
+        var rows = CreateSortedBoundaries(placements.SelectMany(static placement => new[] { placement.Rect.Top, placement.Rect.Bottom }));
+        return columns.Count >= 2 && rows.Count >= 2;
+    }
+
+    private IReadOnlyList<OpenCodeControl> GetControlsThatWillDetach(
+        IReadOnlyList<ZellijPaneAssignment> assignments,
+        IReadOnlySet<string> visiblePaneIds,
+        bool willRebuildPaneGrid)
+    {
+        var controls = new HashSet<OpenCodeControl>(ReferenceEqualityComparer.Instance);
+        foreach (var mounted in _mountedPaneControls)
+        {
+            if (!visiblePaneIds.Contains(mounted.Key))
+            {
+                controls.Add(mounted.Value);
+            }
+        }
+
+        var assignmentsByPaneId = assignments.ToDictionary(assignment => assignment.Pane.Id, StringComparer.Ordinal);
+        foreach (var slot in _paneSlotHosts)
+        {
+            if (slot.Value.Child is not OpenCodeControl control)
+            {
+                continue;
+            }
+
+            if (willRebuildPaneGrid
+                || !assignmentsByPaneId.TryGetValue(slot.Key, out var assignment)
+                || ShouldKeepPanePlaceholder(FindPane(assignment.Pane.Id)))
+            {
+                controls.Add(control);
+            }
+        }
+
+        foreach (var assignment in assignments)
+        {
+            var pane = FindPane(assignment.Pane.Id);
+            if (pane.Control.Parent is not null
+                && (!_paneSlotHosts.TryGetValue(pane.Id, out var destinationHost)
+                    || !ReferenceEquals(pane.Control.Parent, destinationHost)))
+            {
+                controls.Add(pane.Control);
+            }
+        }
+
+        return controls.ToArray();
     }
 
     private bool TryCommitStablePaneGridLayout(ZellijResolvedNode root, IReadOnlyList<ZellijPaneAssignment> visiblePanes)

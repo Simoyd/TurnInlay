@@ -626,17 +626,44 @@ public sealed partial class OpenCodeRuntimeSession
         };
     }
 
-    private OpenCodeCompactedTranscriptRange ParseCompactedTranscriptRange(JsonElement root, OpenCodeCompactionRangeReference requestedReference)
+    private OpenCodeCompactedTranscriptRange ParseCompactedTranscriptRange(
+        JsonElement root,
+        OpenCodeCompactionArchiveDescriptor descriptor,
+        string expectedSourceGeneration)
     {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("OpenCode compacted transcript range recall must return an object.");
+        }
+
+        var status = GetOptionalString(root, "status") switch
+        {
+            "complete" => OpenCodeCompactedTranscriptRangeStatus.Complete,
+            "stale" => OpenCodeCompactedTranscriptRangeStatus.Stale,
+            "unavailable" => OpenCodeCompactedTranscriptRangeStatus.Unavailable,
+            "too_large" => OpenCodeCompactedTranscriptRangeStatus.TooLarge,
+            _ => throw new InvalidDataException("OpenCode compacted transcript range recall returned an unknown status."),
+        };
         var messagesElement = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("messages", out var messages)
             ? messages
             : root;
         var parsedMessages = new List<OpenCodeMessage>();
+        var parsedPartCount = 0;
         if (messagesElement.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in messagesElement.EnumerateArray())
             {
-                parsedMessages.Add(ParseMessageWithPartIds(item).Message);
+                var parsed = ParseMessageWithPartIds(item);
+                parsedMessages.Add(parsed.Message);
+                var rawPartCount = item.TryGetProperty("parts", out var rawParts) && rawParts.ValueKind == JsonValueKind.Array
+                    ? rawParts.GetArrayLength()
+                    : 0;
+                parsedPartCount = checked(parsedPartCount + rawPartCount);
+                if (parsedMessages.Count > TranscriptWindowMessageLimit
+                    || parsedPartCount > TranscriptWindowPartLimit)
+                {
+                    throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe message or part limit.");
+                }
             }
         }
 
@@ -647,11 +674,47 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("OpenCode compacted transcript range recall did not echo the requested compaction row reference.");
         }
 
+        var weakMessageId = GetOptionalString(referenceElement, "messageID") ?? GetOptionalString(referenceElement, "messageId");
         var reference = new OpenCodeCompactionRangeReference(
             GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? string.Empty,
             GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tailStartId") ?? GetOptionalString(referenceElement, "tail_start_id"),
-            GetOptionalString(referenceElement, "messageID") ?? GetOptionalString(referenceElement, "messageId") ?? GetOptionalString(referenceElement, "sourceMessageID") ?? GetOptionalString(referenceElement, "sourceMessageId"));
-        if (!IsMatchingCompactionRecallReference(requestedReference, reference))
+            descriptor.SourceMessageId);
+        var complete = root.TryGetProperty("complete", out var completeElement)
+                       && completeElement.ValueKind == JsonValueKind.True;
+        if (!complete || status != OpenCodeCompactedTranscriptRangeStatus.Complete)
+        {
+            if (parsedMessages.Count > 0)
+            {
+                throw new InvalidDataException("Incomplete OpenCode compacted transcript recall returned a partial body.");
+            }
+
+            return new OpenCodeCompactedTranscriptRange(reference, Array.Empty<OpenCodeMessage>(), false, GetOptionalString(root, "notice"))
+            {
+                Status = status,
+                SourceGeneration = GetOptionalString(root, "sourceGeneration"),
+                ArchiveId = GetOptionalString(root, "archiveID") ?? GetOptionalString(root, "archiveId"),
+                ArchiveRevision = GetOptionalString(root, "archiveRevision"),
+            };
+        }
+
+        var messagesRaw = messagesElement.GetRawText();
+        if (descriptor.MessageCount != parsedMessages.Count
+            || descriptor.PartCount != parsedPartCount
+            || descriptor.TextCodeUnits != messagesRaw.Length
+            || descriptor.DecodedBytes != Encoding.UTF8.GetByteCount(messagesRaw))
+        {
+            throw new InvalidDataException("OpenCode compacted transcript range counts did not match its archive descriptor.");
+        }
+
+        var sourceGeneration = GetOptionalString(root, "sourceGeneration");
+        var archiveId = GetOptionalString(root, "archiveID") ?? GetOptionalString(root, "archiveId");
+        var archiveRevision = GetOptionalString(root, "archiveRevision");
+        if (!string.Equals(descriptor.MarkerId, reference.MarkerId, StringComparison.Ordinal)
+            || !RequiredEchoMatches(descriptor.TailStartMessageId, reference.TailStartMessageId)
+            || !string.Equals(descriptor.MarkerId, weakMessageId, StringComparison.Ordinal)
+            || !string.Equals(expectedSourceGeneration, sourceGeneration, StringComparison.Ordinal)
+            || !string.Equals(descriptor.ArchiveId, archiveId, StringComparison.Ordinal)
+            || !string.Equals(descriptor.ArchiveRevision, archiveRevision, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("OpenCode compacted transcript range recall returned a different compaction row reference.");
         }
@@ -659,16 +722,14 @@ public sealed partial class OpenCodeRuntimeSession
         return new OpenCodeCompactedTranscriptRange(
             reference,
             parsedMessages.ToReadOnly(),
-            !root.TryGetProperty("complete", out var complete) || complete.ValueKind != JsonValueKind.False,
-            root.ValueKind == JsonValueKind.Object ? GetOptionalString(root, "notice") : null);
-    }
-
-    private static bool IsMatchingCompactionRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
-    {
-        return !string.IsNullOrWhiteSpace(actual.MarkerId)
-               && string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
-               && RequiredEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
-               && RequiredEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
+            true,
+            GetOptionalString(root, "notice"))
+        {
+            Status = status,
+            SourceGeneration = sourceGeneration,
+            ArchiveId = archiveId,
+            ArchiveRevision = archiveRevision,
+        };
     }
 
     private static bool RequiredEchoMatches(string? expected, string? actual)

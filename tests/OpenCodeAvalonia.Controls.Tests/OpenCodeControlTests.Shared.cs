@@ -42,13 +42,13 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
 
     private static OpenCodeCompactionSummaryViewItem CreateCompactionSummaryViewItem(bool canRecall, IReadOnlyList<OpenCodeMessage> localMessages)
     {
+        var messageCount = Math.Max(1, localMessages.Count);
         return new OpenCodeCompactionSummaryViewItem(
             "v1:test-compaction-summary",
             "Summary preview",
-            "Full summary",
-            new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"),
+            "generation-1",
+            new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "Summary preview", messageCount, messageCount, 15, 15),
             canRecall,
-            localMessages,
             messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }
 
@@ -117,7 +117,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptWindowSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -181,6 +181,8 @@ console.log("markdown");
 
         public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; set; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 
+        public OpenCodeTranscriptWindow TranscriptWindow { get; set; } = null!;
+
         public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; private set; } = Array.Empty<OpenCodeApprovalHistoryRecord>();
 
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
@@ -239,9 +241,13 @@ console.log("markdown");
 
         public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
 
-        public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
+        public OpenCodeCompactionArchiveDescriptor? LastCompactionRecallDescriptor { get; private set; }
 
         public OpenCodeCompactedTranscriptRange? CompactionRecallResult { get; set; }
+
+        public Func<OpenCodeCompactionArchiveDescriptor, CancellationToken, Task<OpenCodeCompactedTranscriptRange>>? CompactionRecallHandler { get; set; }
+
+        public int CompactionRecallCallCount { get; private set; }
 
         public int SubmitAsyncCallCount { get; private set; }
 
@@ -1538,14 +1544,27 @@ var value = {index};
                 .ToArray());
         }
 
-        public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
+        public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionArchiveDescriptor descriptor, CancellationToken cancellationToken = default)
         {
-            LastCompactionRecallReference = reference;
+            LastCompactionRecallDescriptor = descriptor;
+            CompactionRecallCallCount++;
+            if (CompactionRecallHandler is not null)
+            {
+                return CompactionRecallHandler(descriptor, cancellationToken);
+            }
+
+            var reference = new OpenCodeCompactionRangeReference(descriptor.MarkerId, descriptor.TailStartMessageId, descriptor.SourceMessageId);
             return Task.FromResult(CompactionRecallResult ?? new OpenCodeCompactedTranscriptRange(
                 reference,
                 [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)],
                 true,
-                "Loaded compacted range."));
+                "Loaded compacted range.")
+            {
+                Status = OpenCodeCompactedTranscriptRangeStatus.Complete,
+                SourceGeneration = TranscriptWindow?.SourceGeneration,
+                ArchiveId = descriptor.ArchiveId,
+                ArchiveRevision = descriptor.ArchiveRevision,
+            });
         }
 
         public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)

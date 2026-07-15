@@ -399,7 +399,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteShellCommandAsync), [typeof(OpenCodeShellCommandInvocation), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionKind), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionInvocation), typeof(CancellationToken)])!,
-            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RecallCompactedRangeAsync), [typeof(OpenCodeCompactionRangeReference), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.DrainArchiveMaterializationAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExportSessionSnapshotAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,

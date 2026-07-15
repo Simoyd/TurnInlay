@@ -218,6 +218,7 @@ public partial class OpenCodeControl
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _isAttachedToVisualTree = false;
+        CancelActiveArchiveMaterialization();
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
         CancelUnreadOperatorInputClearTimer();
@@ -429,6 +430,12 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.State)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            RevalidateActiveArchiveMaterialization();
+        }
         RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
         RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);

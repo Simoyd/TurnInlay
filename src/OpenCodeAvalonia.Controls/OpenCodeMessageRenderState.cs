@@ -187,19 +187,12 @@ internal sealed class OpenCodeMessageRenderState
         if (IsSyntheticCompactionSummaryMessage(message))
         {
             var summaryPart = message.Parts.OfType<OpenCodeCompactionSummaryMessagePart>().First();
-            var markerId = string.IsNullOrWhiteSpace(summaryPart.RecallMarkerId)
-                ? null
-                : summaryPart.RecallMarkerId;
-            var reference = markerId is null
-                ? null
-                : new OpenCodeCompactionRangeReference(markerId, summaryPart.RecallTailStartMessageId, summaryPart.SourceMessageId);
             var summary = new OpenCodeCompactionSummaryViewItem(
                 OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey(message.Id),
                 summaryPart.SummaryPreview,
-                summaryPart.FullSummary,
-                reference,
+                summaryPart.SourceGeneration,
+                summaryPart.Descriptor,
                 options.ShowCompactionRecall,
-                summaryPart.Messages,
                 nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, suppressEmptySummaryNotices: true));
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
@@ -217,7 +210,7 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeExternalTargetViewItem>(),
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
-                summaryPart.FullSummary,
+                summaryPart.SummaryPreview,
                 null,
                 false,
                 false,
@@ -829,13 +822,18 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeCompactionSummaryMessagePart summary:
                     hash.Add(8);
                     hash.Add(summary.SummaryPreview, StringComparer.Ordinal);
-                    hash.Add(summary.FullSummary, StringComparer.Ordinal);
-                    hash.Add(summary.RecallMarkerId, StringComparer.Ordinal);
-                    hash.Add(summary.RecallTailStartMessageId, StringComparer.Ordinal);
-                    hash.Add(summary.SourceMessageId, StringComparer.Ordinal);
-                    foreach (var compactedMessage in summary.Messages)
+                    hash.Add(summary.SourceGeneration, StringComparer.Ordinal);
+                    if (summary.Descriptor is { } archiveDescriptor)
                     {
-                        hash.Add(ComputeFingerprint(compactedMessage, options, suppressEmptyAssistantNotice: false));
+                        hash.Add(archiveDescriptor.ArchiveId, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.ArchiveRevision, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.MarkerId, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.TailStartMessageId, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.SourceMessageId, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.MessageCount);
+                        hash.Add(archiveDescriptor.PartCount);
+                        hash.Add(archiveDescriptor.TextCodeUnits);
+                        hash.Add(archiveDescriptor.DecodedBytes);
                     }
 
                     break;

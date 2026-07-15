@@ -6470,6 +6470,40 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     }
                 }
 
+                if (request.Method == HttpMethod.Get && suffix == "/transcript_window")
+                {
+                    lock (_sync)
+                    {
+                        var messagesJson = _messagesBySession.TryGetValue(sessionId, out var messages)
+                            ? messages
+                            : "[]";
+                        using var messagesDocument = JsonDocument.Parse(messagesJson);
+                        var tail = messagesDocument.RootElement.Clone();
+                        var partCount = tail.EnumerateArray().Sum(message =>
+                            message.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array
+                                ? parts.GetArrayLength()
+                                : 0);
+                        return JsonResponse(new
+                        {
+                            status = "complete",
+                            sessionID = sessionId,
+                            sourceGeneration = $"generation-{sessionId}",
+                            windowRevision = "window-1",
+                            tailStartID = (string?)null,
+                            archiveDescriptors = Array.Empty<object>(),
+                            tail,
+                            counts = new
+                            {
+                                descriptors = 0,
+                                messages = tail.GetArrayLength(),
+                                parts = partCount,
+                                textUnits = messagesJson.Length,
+                                decodedBytes = Encoding.UTF8.GetByteCount(messagesJson),
+                            },
+                        });
+                    }
+                }
+
                 if (request.Method == HttpMethod.Get && suffix == "/todo")
                 {
                     return JsonResponse(Array.Empty<object>());

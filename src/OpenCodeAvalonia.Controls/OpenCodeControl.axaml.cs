@@ -830,6 +830,7 @@ public partial class OpenCodeControl : UserControl
             cancellationToken.ThrowIfCancellationRequested();
             CancelAutomaticStartup();
             _shutdownCts.Cancel();
+            await DrainArchiveMaterializationAsync().ConfigureAwait(false);
 #if DEBUG
             timing.Mark("cancel-lifecycle");
 #endif
@@ -888,6 +889,7 @@ public partial class OpenCodeControl : UserControl
     {
         cancellationToken.ThrowIfCancellationRequested();
         CancelAutomaticStartup();
+        await DrainArchiveMaterializationAsync().ConfigureAwait(false);
 
         (IOpenCodeSession? Session, bool OwnsSession) previous;
         if (Dispatcher.UIThread.CheckAccess())
@@ -1344,18 +1346,6 @@ public partial class OpenCodeControl : UserControl
             ? null
             : capabilities.CurrentAgent;
         return new OpenCodeRunTarget(model, agent);
-    }
-
-    public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(reference);
-        EnsureSession();
-        if (_activeSession is not IOpenCodeCompactionRecallSession recallSession)
-        {
-            throw new NotSupportedException("The active session does not support compaction recall.");
-        }
-
-        return await recallSession.RecallCompactedRangeAsync(reference, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)

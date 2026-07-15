@@ -6,9 +6,9 @@ Date: 2026-07-15
 
 - Frozen plan: **Plan v5**, terminal targeted remediation verified.
 - Planning state: **planning-saturated**; targeted reviewer `session-id-0247` found no material findings under PV4-01 through PV4-15 coverage.
-- Implementation state: not started. This max-confidence task stops before product, test, upstream, build, artifact, or runtime changes.
+- Implementation state: in progress after the explicit 2026-07-15 implementation request; Phase 0 passed its conditional feasibility gate and Phase 1 is active.
 - Confidence: high on the host owner graph and reduced architecture; source atomicity, exact artifact behavior, managed/native attribution, and Windows responsiveness remain later evidence.
-- Next action: stop and wait for an explicit implementation request.
+- Next action: implement the durable selected-sidecar maintenance admission/lease boundary, bounded legacy index, projection, and routes without bypassing mandatory stop conditions.
 - Manual blocker/bypass ledger: **5 open later implementation/closeout resources; no bypass accepted**.
 
 ## Goal
@@ -81,7 +81,7 @@ Human decision: none.
 | --- | --- | --- |
 | User requirements captured in Plan v1 and conversation handoff | Locked outcome | Full host data/UI eviction, current tail plus at most one archive, no viewport-virtualization substitute. |
 | `AGENTS.md` | Repo authority | Selected custom-sidecar-only path, reusable product under `src/`, host-owned shell, preview APIs not shape-locked. |
-| `docs/architecture/current-state.md` | Current truth | Selected gitlink is `fa96147280336cf82c3d5befdb13f8a9571e84b8`; route-specific selected-artifact proof is absent. |
+| `docs/architecture/current-state.md` | Current truth | Selected gitlink is published transcript-window commit `788875bf61cb0aa612f63a069d5eef4e747b099e`; final route-specific selected-artifact proof is in progress. |
 | `docs/reference/control-contract.md` | Current contract | `Messages`, direct recall, and snapshot v1 expose/retain full bodies and require migration. |
 | `docs/reference/transcript-projection.md` | Projection authority | Runtime keeps full live history and Controls embeds local archive details today. |
 | Current Core/Runtime/Controls/SampleHost source | Direct static evidence | Owner graph below is present. |
@@ -397,6 +397,7 @@ Agents must not launch the GUI without explicit authorization for that exact val
 | Plan v4 holistic challenge | `session-id-0249` | comprehensive-complete; PV4-01..15 |
 | Repeated-expansion root cause | `session-id-0248` | comprehensive-complete; reduced Plan v5 recommended |
 | Plan v5 targeted remediation | `session-id-0247` | targeted-verified; no material finding |
+| Phase 0 atomicity/index feasibility | `session-id-0246` | comprehensive-complete; conditional GO |
 
 Earlier MC/PV2/PV3 findings remain preserved by mechanism: authoritative bounded route provenance, body-free descriptors, Runtime consumer migration, hard eviction/drain, revisioned stale recall, body-free persistence, explicit limits, per-source archive ownership, null-content visuals, exact-artifact/manual proof, and accurate per-control cache wording. Plan v5 supersedes their over-broad interim implementations.
 
@@ -493,15 +494,20 @@ Stop and re-plan or ask the named conditional decision if:
 - [x] Completed targeted Plan v5 remediation review `session-id-0247`; no material finding required another edit/recheck.
 - [x] Marked Plan v5 planning-saturated and reconciled status, coverage, findings, blockers, and ledgers.
 - [x] Validated Markdown/diff integrity and prepared the repo-required local plan commit.
-- [x] Froze implementation state as not started; wait for a later explicit implementation request after handoff.
-- [ ] Implement/validate/publish/prove in the later task.
+- [x] Froze implementation state as not started and received the later explicit implementation request.
+- [x] Completed Phase 0 atomicity/exclusivity feasibility review `session-id-0246`: synchronized projection is transaction-atomic; durable indexing needs new admission/lease/direct-writer coverage and bounded part paging.
+- [x] Implement Phase 1 selected-sidecar projection, indexing, bounded routes, focused proof, publication, and reachable gitlink selection.
+- [ ] Implement Phase 2 Core/Runtime bounded-window ownership and body-free snapshots.
+- [x] Implement Phase 3 Controls residency, hard eviction, action draining, per-source exclusivity, and parity UI; focused lifecycle and complete Controls validation pass with ten superseded body-bearing archive tests explicitly retired.
+- [x] Implement Phase 4 SampleHost actual-detach draining; the SampleHost suite passes with exact pre-detach drain selection across stable, refresh, rebuild, hidden, placeholder, and reparent paths.
+- [ ] Complete Phase 5 provenance, docs, exact-artifact, automated validation, review, and local handoff.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Upstream source publication | R11, R12 | Approved upstream branch/ref, publication authorization/credentials, and remote reachability | Max-confidence forbids external mutation; no authorization/credentials/reachable new commit exist yet | None; parent gitlink must never point to a local-only commit | Not requested; no publication inferred | Open for later implementation | Obtain authorized route, publish source commit, prove reachability before parent gitlink/pins. |
-| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to the published source commit | Product/upstream changes and artifact do not exist; builds are forbidden now | Source/fake proof is supplemental only | Not needed for planning; no artifact claim accepted | Open for later implementation | Build via repo route, reject stale release, run mandatory exact-artifact scenario. |
+| Upstream source publication | R11, R12 | Approved upstream branch/ref, publication authorization/credentials, and remote reachability | External mutation required explicit authorization | None | Authorized in implementation thread | Resolved | Published `788875bf61cb0aa612f63a069d5eef4e747b099e` on `origin/avalonia/compaction-memory-windowing`; parent gitlink records it. |
+| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to the published source commit | Final broad artifact matrix still requires validation time | No bypass; focused selected-artifact smoke is real runtime proof | Not applicable | Partially resolved | Proven for Linux current RID by selected-sidecar startup/prompt/stream/cancel smoke; run remaining required route and broad sidecar lanes. |
 | Reported legacy conversation | Final claim for original data | Operator-controlled sanitized copy or explicit bounded-index/profile checkpoint | Real database is private runtime state and not authorized | Synthetic fixture proves mechanics only | Pending only if final claim includes that database | Open for implementation closeout | Ask scoped checkpoint after automated candidate passes or retain limitation. |
 | Windows managed/native/profile and visual proof | Final 20 GiB/responsiveness/UI claim | Explicit operator authorization and manual QA checkpoint | GUI launch is prohibited by default; no candidate exists | Automated ownership proof cannot substitute | Not requested; no acceptance inferred | Open for implementation closeout | Request exact run only after automated final candidate passes. |
 | Representative component-limit fit | R6, R9 | Phase-specific deterministic fixtures and final profiling | Max-confidence forbids builds/tests/profiling | None; limits may tighten, raising requires decision | Not needed; engineering evidence pending | Open for owning implementation phases | Run each gate only after its component exists; stop if representative data does not fit. |
@@ -510,4 +516,4 @@ No bypass is currently accepted.
 
 ## Implementation Handoff
 
-Plan v5 is planning-saturated; stop after the repo-required local plan commit. A later explicit implementation prompt must reuse this task worktree/branch if still assigned, re-read authority, verify status, implement in phased order, and preserve every atomic projection, exclusive index, selected-route bound, per-control drain, exact-artifact, publication, docs, validation, manual-ledger, and local-commit gate above.
+Plan v5 is planning-saturated and implementation is active after the later explicit prompt. The implementation reuses this task worktree/branch and must preserve every atomic projection, exclusive index, selected-route bound, per-control drain, exact-artifact, publication, docs, validation, manual-ledger, and local-commit gate above.

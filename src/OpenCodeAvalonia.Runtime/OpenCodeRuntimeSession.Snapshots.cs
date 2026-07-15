@@ -58,30 +58,66 @@ public sealed partial class OpenCodeRuntimeSession
         cancellationToken.ThrowIfCancellationRequested();
         EnsureCanImportSnapshot();
 
-        ResetRestoredState();
-        ClearWorkBoundaries();
+        using var sessionDocument = await SendAndReadBoundedDocumentAsync(
+            HttpMethod.Get,
+            $"/session/{Uri.EscapeDataString(snapshot.SessionId)}",
+            64 * 1024,
+            null,
+            cancellationToken).ConfigureAwait(false);
+        var sessionInfo = ParseSessionInfo(sessionDocument.RootElement);
+        if (!IsSessionInfoInWorkspace(sessionInfo))
+        {
+            throw new InvalidOperationException("The snapshot source session belongs to a different workspace.");
+        }
 
-        _restoredMessagePrefix.AddRange(snapshot.Messages);
-        _restoredMessagePrefix.AddRange(CreateNoticeMessages(prepared.Notices));
-        _restoredPendingApproval = CreateImportedApproval(snapshot);
-        _restoredPendingQuestion = CreateImportedQuestion(snapshot);
-        _preferredModel = snapshot.PreferredModel is null
-            ? null
-            : new OpenCodeModelSelection(
-                snapshot.PreferredModel.ProviderId,
-                snapshot.PreferredModel.ModelId,
-                NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
-        _hasExplicitPreferredModel = _preferredModel is not null;
-        _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
-        _hasExplicitPreferredAgent = _preferredAgent is not null;
-        WorkBoundaries = prepared.WorkBoundaries;
-        _hasImportedWorkBoundaryFacts = prepared.WorkBoundaries.Count > 0;
-        UpdateTitle(snapshot.Title);
-        LastError = snapshot.LastError;
+        await _transcriptWindowOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        LiveMessageSnapshot candidate;
+        try
+        {
+            candidate = await FetchTranscriptWindowSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _transcriptWindowOperationLock.Release();
+        }
 
-        RebuildCombinedState();
-        UpdateCapabilitiesFromMessages(Messages);
-        SetState(snapshot.RestoredState, snapshot.StatusText);
+        if (candidate.Window is not { Status: OpenCodeTranscriptWindowStatus.Complete } candidateWindow
+            || !string.Equals(candidateWindow.SourceGeneration, snapshot.SourceGeneration, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The snapshot source generation is missing, stale, or was recreated.");
+        }
+
+        CancelEventLoopForSessionChange();
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ResetRestoredState();
+            ClearWorkBoundaries();
+            ApplySessionInfo(sessionInfo);
+            _liveMessages = candidate.Messages;
+            _livePartIdsByMessageId = candidate.PartIdsByMessageId;
+            TranscriptWindow = candidateWindow;
+            _preferredModel = snapshot.PreferredModel is null
+                ? null
+                : new OpenCodeModelSelection(
+                    snapshot.PreferredModel.ProviderId,
+                    snapshot.PreferredModel.ModelId,
+                    NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
+            _hasExplicitPreferredModel = _preferredModel is not null;
+            _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
+            _hasExplicitPreferredAgent = _preferredAgent is not null;
+            UpdateTitle(snapshot.Title ?? sessionInfo.Title);
+            LastError = snapshot.LastError;
+            RebuildCombinedState();
+            UpdateCapabilitiesFromMessages(Messages);
+            SetState(OpenCodeSessionState.Ready, snapshot.StatusText);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
         await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
             NotifyChanged(
@@ -96,7 +132,6 @@ public sealed partial class OpenCodeRuntimeSession
 
     private SnapshotImportPlan PrepareSnapshotImport(OpenCodeSessionSnapshot snapshot)
     {
-        snapshot = StripSnapshotEphemeralFacts(snapshot);
         if (snapshot.SchemaVersion != OpenCodeSessionSnapshot.CurrentSchemaVersion)
         {
             throw new NotSupportedException(
@@ -107,15 +142,25 @@ public sealed partial class OpenCodeRuntimeSession
                     OpenCodeSessionSnapshot.CurrentSchemaVersion));
         }
 
-        ValidateSnapshotStructure(snapshot);
-        ValidateSnapshotOwnedMetadataSafety(snapshot);
-        snapshot = MaterializeImportedPresentationFacts(snapshot);
+        RequireText(snapshot.SessionId, "SessionId");
+        RequireText(snapshot.WorkspacePath, "WorkspacePath");
+        RequireText(snapshot.SourceGeneration, "SourceGeneration");
+        if (snapshot.RestoredState != OpenCodeSessionState.Ready)
+        {
+            throw new InvalidDataException("Body-free snapshot schema 2 restores only a ready source reference.");
+        }
 
-        var importedWorkBoundaries = ValidateImportedWorkBoundaries(snapshot.WorkBoundaries, snapshot.Messages, out var droppedWorkBoundaryFacts)
-            ? snapshot.WorkBoundaries
-            : Array.Empty<OpenCodeTranscriptWorkBoundary>();
-        var notices = BuildImportNotices(snapshot, droppedWorkBoundaryFacts);
-        return new SnapshotImportPlan(snapshot, importedWorkBoundaries, notices);
+        if ((snapshot.Messages?.Count ?? 0) > 0
+            || (snapshot.ToolActivities?.Count ?? 0) > 0
+            || snapshot.PendingApproval is not null
+            || snapshot.PendingQuestion is not null
+            || (snapshot.WorkBoundaries?.Count ?? 0) > 0)
+        {
+            throw new InvalidDataException("Body-free snapshot schema 2 cannot contain transcript or actionable state.");
+        }
+
+        var notices = SanitizeSnapshotNotices(snapshot.RestoreNotices ?? Array.Empty<OpenCodeSnapshotNotice>());
+        return new SnapshotImportPlan(snapshot, Array.Empty<OpenCodeTranscriptWorkBoundary>(), notices);
     }
 
     private static OpenCodeSessionSnapshot MaterializeImportedPresentationFacts(OpenCodeSessionSnapshot snapshot)
@@ -526,7 +571,6 @@ public sealed partial class OpenCodeRuntimeSession
         if (State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling
             || _upstreamBusy
             || _liveMessages.Count > 0
-            || _restoredMessagePrefix.Count > 0
             || _livePendingApproval is not null
             || _livePendingQuestion is not null
             || _restoredPendingApproval is not null
@@ -851,56 +895,19 @@ public sealed partial class OpenCodeRuntimeSession
     private bool TryBuildStableSnapshotForCurrentState(OpenCodeSessionState capturedState, out OpenCodeSessionSnapshot snapshot)
     {
         snapshot = default!;
-        if (capturedState is not OpenCodeSessionState.Ready and not OpenCodeSessionState.WaitingForApproval)
+        if (capturedState != OpenCodeSessionState.Ready
+            || TranscriptWindow is not { Status: OpenCodeTranscriptWindowStatus.Complete, SourceGeneration: not null })
         {
             return false;
         }
 
-        var restoredState = capturedState;
-        var statusText = capturedState == OpenCodeSessionState.Ready ? "Ready" : StatusText;
-        OpenCodeApprovalRequest? pendingApproval = null;
-        OpenCodeQuestionRequest? pendingQuestion = null;
-        var notices = new List<OpenCodeSnapshotNotice>();
-
-        if (capturedState == OpenCodeSessionState.WaitingForApproval)
-        {
-            if (PendingApproval is not null)
-            {
-                if (IsApprovalRestorable(PendingApproval))
-                {
-                    pendingApproval = PendingApproval;
-                }
-                else
-                {
-                    restoredState = OpenCodeSessionState.Ready;
-                    statusText = "Ready";
-                    notices.Add(new OpenCodeSnapshotNotice(
-                        "pending-approval-downgraded",
-                        "The pending approval could not be restored safely and was downgraded to a ready boundary."));
-                }
-            }
-            else if (PendingQuestion is not null)
-            {
-                if (IsQuestionRestorable(PendingQuestion))
-                {
-                    pendingQuestion = PendingQuestion;
-                }
-                else
-                {
-                    restoredState = OpenCodeSessionState.Ready;
-                    statusText = "Ready";
-                    notices.Add(new OpenCodeSnapshotNotice(
-                        "pending-question-downgraded",
-                        "The pending question could not be restored safely and was downgraded to a ready boundary."));
-                }
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        snapshot = BuildStableSnapshot(capturedState, restoredState, statusText, pendingApproval, pendingQuestion, notices.ToReadOnly());
+        snapshot = BuildStableSnapshot(
+            capturedState,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotNotice>());
         return true;
     }
 
@@ -924,19 +931,20 @@ public sealed partial class OpenCodeRuntimeSession
             restoredState,
             SanitizeSnapshotOwnedText(statusText) ?? string.Empty,
             SanitizeSnapshotOwnedText(LastError),
-            SanitizeSnapshotMessages(Messages),
-            ToolActivities,
-            SanitizeSnapshotCapabilities(Capabilities),
+            Array.Empty<OpenCodeMessage>(),
+            Array.Empty<OpenCodeToolActivity>(),
+            OpenCodeSessionCapabilities.Empty,
             SanitizeSnapshotModel(model),
             SanitizeSnapshotOwnedText(variant),
             SanitizeSnapshotOwnedText(_preferredAgent),
-            pendingApproval,
-            pendingQuestion,
+            null,
+            null,
             BuildCheckpointReferences(Messages),
             SanitizeSnapshotNotices(restoreNotices),
             SanitizeSnapshotOwnedText(Title))
         {
-            WorkBoundaries = WorkBoundaries,
+            SourceGeneration = TranscriptWindow.SourceGeneration,
+            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>(),
         };
     }
 
@@ -1489,6 +1497,11 @@ public sealed partial class OpenCodeRuntimeSession
     {
         try
         {
+            if (new FileInfo(filePath).Length > 8 * 1024 * 1024)
+            {
+                return null;
+            }
+
             await using var stream = File.OpenRead(filePath);
             var snapshot = await JsonSerializer.DeserializeAsync<OpenCodeSessionSnapshot>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
             if (snapshot is not { SchemaVersion: OpenCodeSessionSnapshot.CurrentSchemaVersion })
@@ -1496,8 +1509,12 @@ public sealed partial class OpenCodeRuntimeSession
                 return null;
             }
 
-            ValidateSnapshotStructure(snapshot);
-            ValidateSnapshotOwnedMetadataSafety(snapshot);
+            if (string.IsNullOrWhiteSpace(snapshot.SessionId)
+                || string.IsNullOrWhiteSpace(snapshot.WorkspacePath)
+                || string.IsNullOrWhiteSpace(snapshot.SourceGeneration))
+            {
+                return null;
+            }
             return snapshot;
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)

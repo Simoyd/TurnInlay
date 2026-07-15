@@ -167,11 +167,8 @@ internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMess
 internal sealed record OpenCodeOriginalPromptMessagePart(string SourceMessageId, string Text, bool IsDisplayOnlyFallback) : OpenCodeMessagePart;
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
-    string FullSummary,
-    string? RecallMarkerId,
-    string? RecallTailStartMessageId,
-    string SourceMessageId,
-    IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
+    string? SourceGeneration,
+    OpenCodeCompactionArchiveDescriptor? Descriptor) : OpenCodeMessagePart;
 internal sealed record OpenCodeTodoBlockMessagePart(IReadOnlyList<OpenCodeTodoItem> Items) : OpenCodeMessagePart;
 internal sealed record OpenCodeActivityRowMessagePart(string Kind, string Title, string StatusText, string? DetailText) : OpenCodeMessagePart;
 internal sealed record OpenCodeTranscriptTodoBlockViewItem(IReadOnlyList<OpenCodeTranscriptTodoLineViewItem> Items)

@@ -1503,7 +1503,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+        var projected = ProjectTranscriptWindow(session, source, workBoundaries, renderOptions);
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
@@ -1554,7 +1554,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+        var projected = ProjectTranscriptWindow(session, source, workBoundaries, renderOptions);
         if (!HasSameMessageOrder(projected))
         {
             SyncMessages(session, workBoundaries, sessionBoundTasks, toggles, diagnosticsEnabled);
@@ -1838,8 +1838,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var message in projected)
         {
-            if (message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal)))
-                || message.Parts.OfType<OpenCodeCompactionSummaryMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal))))
+            if (message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal))))
             {
                 return message.Id;
             }

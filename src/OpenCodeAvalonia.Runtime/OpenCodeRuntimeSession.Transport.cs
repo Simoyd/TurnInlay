@@ -242,6 +242,100 @@ public sealed partial class OpenCodeRuntimeSession
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<JsonDocument> SendAndReadBoundedDocumentAsync(
+        HttpMethod method,
+        string path,
+        int maxBytes,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        EnsureServerLeaseRunning();
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return await ReadBoundedDocumentAsync(response, maxBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalBoundedDocumentAsync(
+        HttpMethod method,
+        string path,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        EnsureServerLeaseRunning();
+        using var request = new HttpRequestMessage(method, path);
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return await ReadBoundedDocumentAsync(response, maxBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonDocument> ReadBoundedDocumentAsync(
+        HttpResponseMessage response,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        var contentLength = response.Content.Headers.ContentLength;
+        if (contentLength.HasValue && contentLength.Value > maxBytes)
+        {
+            throw new InvalidDataException("OpenCode response exceeds the safe transcript body limit.");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream(Math.Min(maxBytes, 64 * 1024));
+        var chunk = new byte[64 * 1024];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (buffer.Length + read > maxBytes)
+            {
+                throw new InvalidDataException("OpenCode response exceeds the safe transcript body limit.");
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        var bytes = buffer.ToArray();
+        ValidateTranscriptJsonComplexity(bytes);
+        return JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 });
+    }
+
+    private static void ValidateTranscriptJsonComplexity(ReadOnlySpan<byte> bytes)
+    {
+        const int maxTokens = 1_000_000;
+        const int maxPropertiesAndElements = 250_000;
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = 64 });
+        var tokens = 0;
+        var propertiesAndElements = 0;
+        while (reader.Read())
+        {
+            tokens++;
+            if (reader.TokenType is JsonTokenType.PropertyName
+                or JsonTokenType.StartObject
+                or JsonTokenType.StartArray)
+            {
+                propertiesAndElements++;
+            }
+
+            if (tokens > maxTokens || propertiesAndElements > maxPropertiesAndElements)
+            {
+                throw new InvalidDataException("OpenCode transcript JSON exceeds the safe complexity limit.");
+            }
+        }
+    }
+
     private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
         HttpMethod method,
         string path,

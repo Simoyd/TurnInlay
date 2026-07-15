@@ -104,24 +104,22 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private string? _recallNoticeText;
     private bool _fallbackLoaded;
     private readonly bool _canRecall;
-    private readonly bool _hasSafeLocalMessages;
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
         string summaryPreview,
-        string fullSummary,
-        OpenCodeCompactionRangeReference? reference,
+        string? sourceGeneration,
+        OpenCodeCompactionArchiveDescriptor? descriptor,
         bool canRecall,
-        IReadOnlyList<OpenCodeMessage> localMessages,
         Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
-        FullSummary = fullSummary;
-        Reference = reference;
-        _canRecall = canRecall && reference is not null;
-        LocalMessages = localMessages;
-        _hasSafeLocalMessages = localMessages.Any(IsSafeLocalArchiveDetailMessage);
+        SourceGeneration = sourceGeneration;
+        Descriptor = descriptor;
+        _canRecall = canRecall
+                     && descriptor is not null
+                     && !string.IsNullOrWhiteSpace(sourceGeneration);
         MessageFactory = messageFactory;
     }
 
@@ -129,21 +127,19 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string SummaryPreview { get; }
 
-    public string FullSummary { get; }
+    public string? SourceGeneration { get; }
 
-    public OpenCodeCompactionRangeReference? Reference { get; }
+    public OpenCodeCompactionArchiveDescriptor? Descriptor { get; }
 
-    private IReadOnlyList<OpenCodeMessage> LocalMessages { get; }
+    public OpenCodeCompactionRangeReference? Reference => Descriptor is null
+        ? null
+        : new OpenCodeCompactionRangeReference(Descriptor.MarkerId, Descriptor.TailStartMessageId, Descriptor.SourceMessageId);
 
     private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
 
-    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? EnsureMessages() : Array.Empty<OpenCodeMessageViewItem>();
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? _messages : Array.Empty<OpenCodeMessageViewItem>();
 
-    public bool HasMessages => LocalMessages.Count > 0 || _messages.Count > 0;
-
-    public bool HasLocalMessages => LocalMessages.Count > 0;
-
-    public bool HasSafeLocalMessages => _hasSafeLocalMessages;
+    public bool HasMessages => _messages.Count > 0;
 
     public bool CanRecall => _canRecall;
 
@@ -185,9 +181,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string EmptyRecallText => "No earlier messages were archived for this compaction.";
 
-    public bool CanRetryRecall => CanRecall && !HasSafeLocalMessages && !IsRecallLoading;
+    public bool CanRetryRecall => CanRecall && !IsRecallLoading;
 
-    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasSafeLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
+    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
 
     public string DisplayText => string.Equals(SummaryPreview, "Compacted", StringComparison.Ordinal)
         ? "Compacted"
@@ -227,17 +223,17 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool ApplyFallbackRecall(int generation, OpenCodeCompactedTranscriptRange range)
     {
-        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
+        if (generation != _recallGeneration || !IsExpanded)
         {
             return false;
         }
 
-        if (Reference is not null && !IsMatchingRecallReference(Reference, range.Reference))
+        if (!IsMatchingRecall(range))
         {
             _messages = Array.Empty<OpenCodeMessageViewItem>();
             _fallbackLoaded = false;
             IsRecallLoading = false;
-            RecallErrorText = "Compacted range recall returned a different compaction row.";
+            RecallErrorText = "This compacted range is stale or unavailable.";
             RecallNoticeText = null;
             RaiseRecallStateChanged();
             return false;
@@ -254,22 +250,24 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         return true;
     }
 
-    private static bool IsMatchingRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
+    private bool IsMatchingRecall(OpenCodeCompactedTranscriptRange range)
     {
-        return string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
-               && OptionalEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
-               && OptionalEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
-    }
-
-    private static bool OptionalEchoMatches(string? expected, string? actual)
-    {
-        return string.IsNullOrWhiteSpace(expected)
-               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
+        return Descriptor is not null
+               && range.Status == OpenCodeCompactedTranscriptRangeStatus.Complete
+               && range.IsComplete
+               && string.Equals(SourceGeneration, range.SourceGeneration, StringComparison.Ordinal)
+               && string.Equals(Descriptor.ArchiveId, range.ArchiveId, StringComparison.Ordinal)
+               && string.Equals(Descriptor.ArchiveRevision, range.ArchiveRevision, StringComparison.Ordinal)
+               && string.Equals(Descriptor.MarkerId, range.Reference.MarkerId, StringComparison.Ordinal)
+               && string.Equals(Descriptor.TailStartMessageId, range.Reference.TailStartMessageId, StringComparison.Ordinal)
+               && string.Equals(Descriptor.SourceMessageId, range.Reference.SourceMessageId, StringComparison.Ordinal)
+               && Descriptor.MessageCount == range.Messages.Count
+               && range.Messages.All(IsSafeArchiveDetailMessage);
     }
 
     public bool ApplyFallbackRecallFailure(int generation, string message)
     {
-        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
+        if (generation != _recallGeneration || !IsExpanded)
         {
             return false;
         }
@@ -300,16 +298,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         RaiseRecallStateChanged();
     }
 
-    private IReadOnlyList<OpenCodeMessageViewItem> EnsureMessages()
-    {
-        if (_messages.Count == 0 && LocalMessages.Count > 0)
-        {
-            _messages = MessageFactory(LocalMessages);
-        }
-
-        return _messages;
-    }
-
     private void RaiseRecallStateChanged()
     {
         OnPropertyChanged(nameof(Messages));
@@ -319,7 +307,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
     }
 
-    private static bool IsSafeLocalArchiveDetailMessage(OpenCodeMessage message)
+    private static bool IsSafeArchiveDetailMessage(OpenCodeMessage message)
     {
         if (message.Metadata.IsSummaryMessage
             || OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id)
