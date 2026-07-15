@@ -638,7 +638,12 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
             var tools = Path.Combine(parent, "native-tools");
             Directory.CreateDirectory(tools);
             File.WriteAllText(Path.Combine(tools, "git"), string.Empty);
-            File.WriteAllText(Path.Combine(tools, "bun"), string.Empty);
+            var bunPath = Path.Combine(tools, OperatingSystem.IsWindows() ? "bun.exe" : "bun");
+            File.WriteAllText(bunPath, string.Empty);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(bunPath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
             var original = Environment.GetEnvironmentVariable("PATH");
             Environment.SetEnvironmentVariable("PATH", tools + Path.PathSeparator + original);
             return new TestEnvironment(original);

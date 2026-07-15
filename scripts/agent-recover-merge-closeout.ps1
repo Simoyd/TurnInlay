@@ -216,7 +216,7 @@ function Remove-RecoveryWorktree {
         }
     }
 
-    $status = Get-WorkflowStatusShort $Root
+    $status = Get-WorkflowTrackedStatusShort $Root
     if (-not [string]::IsNullOrWhiteSpace($status)) {
         Stop-Workflow "recovery-task-status" "Task worktree is not clean; refusing closeout recovery cleanup." @{
             taskWorktree = $Root

@@ -73,7 +73,13 @@ function New-TestCommit {
     return Invoke-TestGit $Repository @("rev-parse", "HEAD")
 }
 
-$testRoot = Join-Path $repoRoot ("artifacts/workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
+$testRootParent = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+    Join-Path ([System.IO.Path]::GetTempPath()) "OpenCodeAvalonia/workflow-script-tests"
+}
+else {
+    Join-Path $repoRoot "artifacts"
+}
+$testRoot = Join-Path $testRootParent ("workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
 $junctions = New-Object System.Collections.Generic.List[string]
 
 try {
@@ -158,11 +164,13 @@ try {
     New-Item -ItemType Directory -Path $externalEvidenceTarget | Out-Null
     $externalMarker = Join-Path $externalEvidenceTarget "keep.txt"
     [System.IO.File]::WriteAllText($externalMarker, "keep")
+    $evidenceSymlinkCreated = $false
     try {
         [System.IO.Directory]::CreateSymbolicLink((Join-Path $liveSmokeRoot "external-link"), $externalEvidenceTarget) | Out-Null
+        $evidenceSymlinkCreated = $true
     }
     catch {
-        # Symbolic-link creation can require additional privileges on Windows; the guarded path test still runs.
+        Write-Host "[workflow-tests:skip] Live Smoke external-link proof unavailable: $($_.Exception.Message)"
     }
 
     New-TestCommit $evidenceCleanupRepo "state.txt" "not-yet-published" | Out-Null
@@ -170,15 +178,47 @@ try {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
     } "Live Smoke evidence cleanup must not run before origin/dev contains the task tip."
     Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Pre-publication cleanup removed Live Smoke evidence."
-    Assert-True (Test-Path -LiteralPath $externalMarker) "Pre-publication cleanup touched external evidence content."
+    if ($evidenceSymlinkCreated) {
+        Assert-True (Test-Path -LiteralPath $externalMarker) "Pre-publication cleanup touched external evidence content."
+    }
 
     Invoke-TestGit $evidenceCleanupRepo @("update-ref", "refs/remotes/origin/dev", "HEAD") | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $evidenceCleanupRepo "tracked-dirty.txt"), "tracked")
+    Invoke-TestGit $evidenceCleanupRepo @("add", "--", "tracked-dirty.txt") | Out-Null
+    Assert-Throws {
+        Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+    } "Tracked task-worktree changes must preserve Live Smoke evidence."
+    Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Tracked-dirty cleanup removed Live Smoke evidence."
+    Invoke-TestGit $evidenceCleanupRepo @("reset", "--quiet", "HEAD", "--", "tracked-dirty.txt") | Out-Null
+    Remove-Item -LiteralPath (Join-Path $evidenceCleanupRepo "tracked-dirty.txt")
+
+    $unknownArtifact = Join-Path $evidenceCleanupRepo "unknown.txt"
+    [System.IO.File]::WriteAllText($unknownArtifact, "block later cleanup")
     $evidenceCleanupResult = Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo
     Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" $evidenceCleanupResult "Published Live Smoke cleanup reported the wrong result."
     Assert-True (-not (Test-Path -LiteralPath $liveSmokeRoot)) "Published Live Smoke evidence was not removed."
     Assert-True (Test-Path -LiteralPath $otherArtifact) "Live Smoke cleanup removed an unrelated ignored artifact."
-    Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a symbolic link outside the task worktree."
+    Assert-True (Test-Path -LiteralPath $unknownArtifact) "Live Smoke cleanup removed an unrelated untracked artifact."
+    if ($evidenceSymlinkCreated) {
+        Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a symbolic link outside the task worktree."
+    }
+    Assert-Throws {
+        Assert-WorkflowCleanupArtifactsSafe $evidenceCleanupRepo | Out-Null
+    } "Unknown artifacts must still block worktree removal after sensitive evidence cleanup."
     Assert-Equal "none" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Absent Live Smoke evidence should be a cleanup no-op."
+
+    Remove-Item -LiteralPath $unknownArtifact
+    $nestedEvidenceRepo = Join-Path $liveSmokeRoot "nested-repository"
+    New-Item -ItemType Directory -Path $nestedEvidenceRepo -Force | Out-Null
+    & git init --quiet --initial-branch=main $nestedEvidenceRepo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize nested Live Smoke repository fixture."
+    }
+    [System.IO.File]::WriteAllText((Join-Path $nestedEvidenceRepo "keep.txt"), "keep")
+    Assert-Throws {
+        Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+    } "Nested Git repositories must block complete Live Smoke evidence deletion."
+    Assert-True (Test-Path -LiteralPath (Join-Path $nestedEvidenceRepo ".git")) "Nested Git repository protection was bypassed."
 
     $shallowSource = Join-Path $testRoot "shallow-source"
     New-Item -ItemType Directory -Path $shallowSource | Out-Null
@@ -317,13 +357,43 @@ try {
     Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $forceIneligibleRoot) | Out-Null
 
     $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($repoRoot))
+        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($testRoot))
     }
     else {
         $null
     }
     $canRunNtfsPathTests = $null -ne $repoDrive -and $repoDrive.DriveType -eq [System.IO.DriveType]::Fixed
     if ($canRunNtfsPathTests) {
+        $junctionEvidenceRepo = Join-Path $testRoot "junction-evidence"
+        New-Item -ItemType Directory -Path $junctionEvidenceRepo | Out-Null
+        & git init --quiet --initial-branch=main $junctionEvidenceRepo
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to initialize junction Live Smoke repository fixture."
+        }
+        Invoke-TestGit $junctionEvidenceRepo @("config", "user.name", "Workflow Script Tests") | Out-Null
+        Invoke-TestGit $junctionEvidenceRepo @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $junctionEvidenceRepo ".gitignore"), "artifacts/`n")
+        Invoke-TestGit $junctionEvidenceRepo @("add", "--", ".gitignore") | Out-Null
+        Invoke-TestGit $junctionEvidenceRepo @("commit", "--quiet", "-m", "base") | Out-Null
+        Invoke-TestGit $junctionEvidenceRepo @("update-ref", "refs/remotes/origin/dev", "HEAD") | Out-Null
+
+        $junctionExternalTarget = Join-Path $testRoot "junction-evidence-external"
+        $junctionExternalMarker = Join-Path $junctionExternalTarget "keep.txt"
+        New-Item -ItemType Directory -Path $junctionExternalTarget | Out-Null
+        [System.IO.File]::WriteAllText($junctionExternalMarker, "keep")
+        $junctionEvidencePath = Join-Path (Join-Path $junctionEvidenceRepo "artifacts") "live-smoke"
+        New-Item -ItemType Directory -Path $junctionEvidencePath -Force | Out-Null
+        $junctionEvidenceLink = Join-Path $junctionEvidencePath "external-junction"
+        & cmd /c mklink /J $junctionEvidenceLink $junctionExternalTarget | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to create Live Smoke junction test fixture."
+        }
+        $junctions.Add($junctionEvidenceLink)
+
+        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo) "Published Live Smoke junction cleanup reported the wrong result."
+        Assert-True (-not (Test-Path -LiteralPath $junctionEvidencePath)) "Published Live Smoke junction evidence was not removed."
+        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Live Smoke cleanup followed a junction outside the task worktree."
+
         $worktreeParent = Join-Path $testRoot "worktrees"
         $protectedRoot = Join-Path $testRoot "protected"
         New-Item -ItemType Directory -Path $worktreeParent, $protectedRoot | Out-Null
@@ -389,7 +459,7 @@ try {
         } "Parent alias into the protected root must fail closed."
     }
     elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        Write-Host "Skipping NTFS path-identity tests because the checkout is accessed through a UNC path."
+        Write-Host "Skipping NTFS path-identity tests because no fixed-drive test root is available."
     }
 
     Write-Host "Workflow script tests passed."

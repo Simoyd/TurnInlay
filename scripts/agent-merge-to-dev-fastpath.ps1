@@ -199,7 +199,7 @@ function Remove-FastPathWorktree {
     )
 
     $script:FastPathState.cleanupAttempted = "yes"
-    $status = Get-WorkflowStatusShort $TaskRoot
+    $status = Get-WorkflowTrackedStatusShort $TaskRoot
     if (-not [string]::IsNullOrWhiteSpace($status)) {
         Stop-FastPath "cleanup-status" "Task worktree is not clean after push; leaving it in place." @{
             status = $status

@@ -156,7 +156,7 @@ function Remove-CompletedTaskWorktree {
         [string]$ProtectedRoot
     )
 
-    $status = Get-WorkflowStatusShort $TaskRoot
+    $status = Get-WorkflowTrackedStatusShort $TaskRoot
     if (-not [string]::IsNullOrWhiteSpace($status)) {
         Stop-Workflow "cleanup-status" "Task worktree is not clean after push; leaving it in place." @{
             taskRoot = $TaskRoot

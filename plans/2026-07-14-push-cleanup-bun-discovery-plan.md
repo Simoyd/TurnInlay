@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: In progress — implementation validated; independent hard-risk review pending
+Status: In progress — initial hard-risk review findings remediated; final validation and targeted re-review pending
 
 ## Goal
 
@@ -25,7 +25,9 @@ Make normal authorized push closeout delete repo-owned sensitive Live Smoke evid
 - [x] Add deterministic cleanup and Bun-discovery coverage.
 - [x] Update workflow/current procedure docs.
 - [x] Run focused tests, solution build, canonical fast tests, and applicable risk groups.
-- [ ] Complete independent destructive-cleanup/filesystem/publication review and remediate accepted findings.
+- [x] Complete initial independent destructive-cleanup/filesystem/publication and Bun-boundary review.
+- [x] Remediate accepted initial-review findings.
+- [ ] Complete final validation and targeted re-review of the remediated candidate.
 - [ ] Commit the completed task branch handoff.
 
 ## Manual Blocker And Bypass Ledger
@@ -49,3 +51,13 @@ After a successful authorized closeout, the helper proves remote containment, de
 - **Passed:** canonical fast suite, 2,275 passed with four Windows-only skips.
 - **Passed:** `Risk=RuntimeSidecar`, 54/54.
 - **Blocked:** `tests/WorkflowScripts.Tests.ps1` for the environment reason recorded above; the new tests remain deterministic and committed for a supported PowerShell route.
+- **Passed after review remediation:** focused SidecarEnsure Bun discovery/native workspace tests, 35/35.
+- **Passed after review remediation:** forced exact-source SidecarEnsure build with Bun absent from `PATH` and `BUN_INSTALL`; SidecarEnsure selected `/home/operator/.bun/bin/bun` and produced the selected sidecar.
+- **Passed after review remediation:** `dotnet build OpenCodeAvalonia.sln --no-restore -m:1`, 0 warnings/errors.
+- **Passed after review remediation:** canonical fast suite, 2,285 passed with four Windows-only skips. An initial run had two unrelated Avalonia headless thread-ownership flakes; both exact reruns passed, and the complete suite rerun then passed.
+- **Passed after review remediation:** `Risk=RuntimeSidecar`, 54/54.
+
+## Independent Review Ledger
+
+- Cleanup/filesystem/publication review `session-id-0263` failed provisional commit `56e07a9` on three P1 mechanisms: PowerShell 5.1-incompatible `Join-Path`, full-status gates that let unrelated untracked files preserve sensitive evidence, and symlink/nested-repository coverage that could pass without exercising the boundary. The candidate now uses nested `Join-Path`, tracked-only post-publication gates followed by unchanged full artifact classification, explicit symlink skip reporting, fixed-drive Windows junction coverage, and nested-repository blocking coverage.
+- Bun-boundary review `session-id-0262` found three P1 mechanisms: malformed/relative environment roots and PATHEXT traversal, non-runnable higher-precedence candidates masking valid installs, and omitted Homebrew prefixes. The candidate now normalizes fully qualified control-free non-traversing roots, uses fixed native executable names plus Unix execute checks with fallback, includes `/opt/homebrew/bin` and `/home/linuxbrew/.linuxbrew/bin`, and exposes bounded system-directory input for deterministic tests.

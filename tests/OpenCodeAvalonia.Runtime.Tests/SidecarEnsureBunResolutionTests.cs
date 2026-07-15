@@ -72,6 +72,128 @@ public sealed class SidecarEnsureBunResolutionTests : IDisposable
         Assert.Null(resolved);
     }
 
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("relative-home")]
+    [InlineData("../escaping-home")]
+    [InlineData("/absolute/../traversal-home")]
+    public void ExistingBunResolutionIgnoresUnsafeEnvironmentRoots(string unsafeRoot)
+    {
+        var observed = new List<string>();
+
+        var resolved = Program.ResolveExistingBunPath(
+            "\"\"",
+            unsafeRoot,
+            [unsafeRoot],
+            path =>
+            {
+                observed.Add(path);
+                return true;
+            },
+            []);
+
+        Assert.Null(resolved);
+        Assert.Empty(observed);
+    }
+
+    [Fact]
+    public void ExistingBunResolutionIgnoresControlContainingRoots()
+    {
+        var resolved = Program.ResolveExistingBunPath(
+            string.Empty,
+            root + "\0escape",
+            [root + "\nescape"],
+            _ => true,
+            []);
+
+        Assert.Null(resolved);
+    }
+
+    [Fact]
+    public void ExistingBunResolutionUsesOnlyNativeWindowsExecutableName()
+    {
+        var directory = Path.Combine(root, "windows-path");
+        var observed = new List<string>();
+
+        var resolved = Program.ResolveExistingBunPath(
+            directory,
+            null,
+            [],
+            path =>
+            {
+                observed.Add(path);
+                return path.EndsWith("bun.cmd", StringComparison.OrdinalIgnoreCase);
+            },
+            [],
+            isWindowsOverride: true);
+
+        Assert.Null(resolved);
+        Assert.Single(observed);
+        Assert.EndsWith("bun.exe", observed[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ExistingBunResolutionContinuesAfterNonRunnablePathShadow()
+    {
+        var shadowDirectory = CreateBun("shadow");
+        var bunInstall = Path.Combine(root, "usable-install");
+        var usableDirectory = CreateBun(Path.Combine("usable-install", "bin"));
+        var expected = Path.Combine(usableDirectory, BunExecutableName);
+
+        var resolved = Program.ResolveExistingBunPath(
+            shadowDirectory,
+            bunInstall,
+            [],
+            path => string.Equals(path, expected, StringComparison.Ordinal));
+
+        Assert.Equal(expected, resolved);
+    }
+
+    [Fact]
+    public void ExistingBunResolutionUsesInjectedSystemDirectoryAfterUserLocations()
+    {
+        var missingHome = Path.Combine(root, "missing-home");
+        var systemDirectory = CreateBun("system-homebrew");
+        var expected = Path.Combine(systemDirectory, BunExecutableName);
+
+        var resolved = Program.ResolveExistingBunPath(
+            string.Empty,
+            null,
+            [missingHome],
+            File.Exists,
+            [systemDirectory]);
+
+        Assert.Equal(expected, resolved);
+    }
+
+    [Fact]
+    public void SupportedSystemDirectoriesIncludePlatformHomebrewPrefix()
+    {
+        Assert.Contains(
+            "/opt/homebrew/bin",
+            Program.GetSupportedBunSystemDirectories(isWindows: false, isMacOS: true, isLinux: false));
+        Assert.Contains(
+            "/home/linuxbrew/.linuxbrew/bin",
+            Program.GetSupportedBunSystemDirectories(isWindows: false, isMacOS: false, isLinux: true));
+        Assert.Empty(Program.GetSupportedBunSystemDirectories(isWindows: true, isMacOS: false, isLinux: false));
+    }
+
+    [Fact]
+    public void RunnableBunCheckRejectsNonExecutableUnixFile()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var path = Path.Combine(CreateBun("unix-mode"), BunExecutableName);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.False(Program.IsRunnableBunExecutable(path));
+
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Assert.True(Program.IsRunnableBunExecutable(path));
+    }
+
     public void Dispose()
     {
         try

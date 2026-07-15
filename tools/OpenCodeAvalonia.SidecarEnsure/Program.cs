@@ -3723,7 +3723,7 @@ internal static class Program
                 Environment.GetEnvironmentVariable("HOME"),
                 Environment.GetEnvironmentVariable("USERPROFILE"),
             ],
-            File.Exists);
+            IsRunnableBunExecutable);
         if (!string.IsNullOrWhiteSpace(resolved))
         {
             return resolved;
@@ -3737,52 +3737,144 @@ internal static class Program
         string? pathValue,
         string? bunInstall,
         IEnumerable<string?> userHomePaths,
-        Func<string, bool> fileExists)
+        Func<string, bool> isRunnableExecutable,
+        IEnumerable<string?>? systemDirectories = null,
+        bool? isWindowsOverride = null)
     {
         ArgumentNullException.ThrowIfNull(userHomePaths);
-        ArgumentNullException.ThrowIfNull(fileExists);
+        ArgumentNullException.ThrowIfNull(isRunnableExecutable);
 
-        var pathMatch = TryResolveCommandPath("bun", pathValue, fileExists);
-        if (!string.IsNullOrWhiteSpace(pathMatch))
-        {
-            return pathMatch;
-        }
-
+        var isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        var executableName = isWindows ? "bun.exe" : "bun";
+        var comparer = isWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var candidateDirectories = new List<string>();
-        if (!string.IsNullOrWhiteSpace(bunInstall))
-        {
-            candidateDirectories.Add(Path.Combine(bunInstall.Trim().Trim('"'), "bin"));
-        }
 
-        foreach (var home in userHomePaths.Where(static home => !string.IsNullOrWhiteSpace(home))
-                     .Select(static home => home!.Trim().Trim('"'))
-                     .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+        if (!string.IsNullOrWhiteSpace(pathValue))
         {
-            candidateDirectories.Add(Path.Combine(home, ".bun", "bin"));
-            candidateDirectories.Add(Path.Combine(home, ".local", "share", "bun", "bin"));
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            candidateDirectories.Add("/usr/local/bin");
-            candidateDirectories.Add("/usr/bin");
-            candidateDirectories.Add("/opt/bun/bin");
-        }
-
-        foreach (var directory in candidateDirectories.Distinct(
-                     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
-        {
-            foreach (var extension in GetExecutableExtensions("bun"))
+            foreach (var pathEntry in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
-                var match = TryResolveExistingFile(Path.Combine(directory, "bun" + extension), fileExists);
-                if (!string.IsNullOrWhiteSpace(match))
-                {
-                    return match;
-                }
+                AddNormalizedDirectory(pathEntry);
+            }
+        }
+
+        var normalizedBunInstall = TryNormalizeAbsoluteBunDirectory(bunInstall);
+        if (normalizedBunInstall is not null)
+        {
+            AddNormalizedDirectory(Path.Combine(normalizedBunInstall, "bin"));
+        }
+
+        foreach (var homePath in userHomePaths)
+        {
+            var home = TryNormalizeAbsoluteBunDirectory(homePath);
+            if (home is null)
+            {
+                continue;
+            }
+
+            AddNormalizedDirectory(Path.Combine(home, ".bun", "bin"));
+            AddNormalizedDirectory(Path.Combine(home, ".local", "share", "bun", "bin"));
+        }
+
+        foreach (var systemDirectory in systemDirectories ?? GetSupportedBunSystemDirectories(
+                     isWindows,
+                     OperatingSystem.IsMacOS(),
+                     OperatingSystem.IsLinux()))
+        {
+            AddNormalizedDirectory(systemDirectory);
+        }
+
+        foreach (var directory in candidateDirectories.Distinct(comparer))
+        {
+            var match = TryResolveExistingFile(Path.Combine(directory, executableName), isRunnableExecutable);
+            if (!string.IsNullOrWhiteSpace(match))
+            {
+                return match;
             }
         }
 
         return null;
+
+        void AddNormalizedDirectory(string? directory)
+        {
+            var normalized = TryNormalizeAbsoluteBunDirectory(directory);
+            if (normalized is not null)
+            {
+                candidateDirectories.Add(normalized);
+            }
+        }
+    }
+
+    internal static IEnumerable<string> GetSupportedBunSystemDirectories(bool isWindows, bool isMacOS, bool isLinux)
+    {
+        if (isWindows)
+        {
+            yield break;
+        }
+
+        yield return "/usr/local/bin";
+        yield return "/usr/bin";
+        yield return "/opt/bun/bin";
+        if (isMacOS)
+        {
+            yield return "/opt/homebrew/bin";
+        }
+        else if (isLinux)
+        {
+            yield return "/home/linuxbrew/.linuxbrew/bin";
+        }
+    }
+
+    private static string? TryNormalizeAbsoluteBunDirectory(string? value)
+    {
+        var normalized = value?.Trim();
+        while (!string.IsNullOrEmpty(normalized)
+               && normalized.Length >= 2
+               && normalized[0] == '"'
+               && normalized[^1] == '"')
+        {
+            normalized = normalized[1..^1].Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(normalized)
+            || normalized.Contains('"')
+            || normalized.Any(char.IsControl)
+            || normalized.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Any(static segment => segment == "..")
+            || !Path.IsPathFullyQualified(normalized))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetFullPath(normalized);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool IsRunnableBunExecutable(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        try
+        {
+            const UnixFileMode executeMask = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+            return (File.GetUnixFileMode(path) & executeMask) != 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static string ResolveCommandPath(string name)

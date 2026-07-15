@@ -781,6 +781,11 @@ function Get-WorkflowStatusShort {
     return Invoke-WorkflowGit @("status", "--short") $RepoRoot "status" "Unable to inspect Git status."
 }
 
+function Get-WorkflowTrackedStatusShort {
+    param([string]$RepoRoot)
+    return Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $RepoRoot "tracked-status" "Unable to inspect tracked Git status."
+}
+
 function ConvertTo-WorkflowStatusRelativePath {
     param([string]$Path)
 
@@ -915,7 +920,7 @@ function Remove-WorkflowLiveSmokeEvidence {
         }
     }
 
-    $status = Get-WorkflowStatusShort $repoRoot
+    $status = Get-WorkflowTrackedStatusShort $repoRoot
     if (-not [string]::IsNullOrWhiteSpace($status)) {
         Stop-Workflow $Stage "Task worktree is not clean; refusing sensitive evidence cleanup." @{
             taskRoot = $repoRoot
@@ -931,7 +936,7 @@ function Remove-WorkflowLiveSmokeEvidence {
     }
 
     $relativePath = "artifacts/live-smoke"
-    $evidencePath = Join-Path $repoRoot "artifacts" "live-smoke"
+    $evidencePath = Join-Path (Join-Path $repoRoot "artifacts") "live-smoke"
     if (-not (Test-Path -LiteralPath $evidencePath)) {
         return "none"
     }
