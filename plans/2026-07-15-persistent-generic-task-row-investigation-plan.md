@@ -2,11 +2,25 @@
 
 Date: 2026-07-15
 
-Status: Research checkpoint; implementation is not authorized
+Status: Active bounded Live Smoke reproduction; product diagnosis and repair are not authorized
 
 ## Goal
 
-Preserve the current evidence and diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. This plan is a durable investigation handoff, not approval to change product behavior, sidecar behavior, diagnostics, tests, or UI.
+Preserve the current evidence and diagnosis for portable Zellij SampleHost conversations whose Task rows render persistently as generic tool rows without child activity or elapsed time. The 2026-07-15 follow-up explicitly authorizes Live Smoke-only harness changes and up to 50 live LLM invocations to reproduce the visible symptom. It does not authorize product, sidecar, control, runtime, or SampleHost repair or a full diagnosis in this pass.
+
+## Live Smoke Reproduction Authorization
+
+- Authorized maximum: 50 total LLM invocations, conservatively counting parent and child agent turns.
+- Initial prompt: `Use the task tool exactly once to dispatch a scout for one bounded read-only check: report whether this workspace has a top-level AGENTS.md. Wait for the scout to finish, then answer in one sentence. Do not edit files.`
+- Initial topology: one continuously mounted rendered `OpenCodeControl`; add a Live Smoke-only detach/remount or background-control emulation only if the baseline is inconclusive.
+- Stop condition: the first rendered completed `Tool — task:` row with no activity-summary second line.
+- On the first match, abort the active run immediately, preserve the triggering ignored local frame/evidence, make no further provider invocation, and report only the basic reproduction sequence. Root-cause analysis is deferred to a later user instruction.
+
+### Provider Invocation Ledger
+
+- Authorized: 50 total parent/child LLM invocations.
+- Used before the first reproduction run: 0.
+- Remaining before the first reproduction run: 50.
 
 ## Operator Report
 
@@ -16,7 +30,7 @@ Preserve the current evidence and diagnosis for portable Zellij SampleHost conve
 - Compaction may also occur near the failure, so tab detachment, hidden execution, and compaction have not yet been separated experimentally.
 - Once a conversation appears broken, later Task rows appear to remain broken.
 - Representative visible grammar is `Tool — task: <description> — Running|Completed`, with no second line containing child tool activity, tool count, or duration.
-- The operator expects the established two-line Task presentation and requested investigation/advice only. No implementation is authorized in this scope.
+- The operator expects the established two-line Task presentation. The later follow-up authorizes only the bounded Live Smoke reproduction and harness support described above; product implementation remains unauthorized.
 
 ## Highest-Value Diagnostic Fact
 
@@ -228,6 +242,11 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Define a safe no-code operator decision tree.
 - [x] Record existing diagnostic limitations and conditional future repair branches.
 - [x] Preserve the research in this dated plan and route it from `plans/README.md`.
+- [x] Add and deterministically validate a Live Smoke stop-on-first-matching-row mode.
+- [ ] Commit the validated harness before any provider use.
+- [ ] Run the smallest baseline scout-Task reproduction and account for parent/child invocations.
+- [ ] If baseline is inconclusive, emulate the relevant inactive-control lifecycle and retry within the remaining budget.
+- [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
 - [ ] Isolate active-tab/no-compaction, compaction-only, and hidden-tab-only cases if still needed.
@@ -243,16 +262,24 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Implementation | User explicitly requested advice/research preservation only | Later explicit implementation prompt | None | Blocked by scope | Preserve plan and stop |
+| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized, unused | Validate and commit the harness before the first submission |
+| Live Smoke harness | Immediate stop requires mechanical rendered-row detection and cancellation | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Authorized | Add exact opt-in stop mode |
+| Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
 ## Validation Record
 
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
-- Product build/tests: not applicable; this plan changes no product, contract, build, script, runtime, test, or UI behavior.
+- Product code and public contracts: unchanged; no product repair is included.
+- Focused Live Smoke tests: passed, 13/13.
+- Live Smoke project build: passed with 0 warnings and 0 errors.
+- Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
+- Canonical fast suite: passed, 2,293 tests with four Windows-only skips.
+- CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Live portable reproduction: not run by the agent; operator-owned evidence is recorded above.
 - Manual UI validation: not run.
+- Live Smoke provider reproduction: pending under the follow-up authorization above.
 
 ## Current Next Action
 
-Preserve this checkpoint without implementation. The smallest decisive operator observation is one newly invoked generic Task row's safe `background` and blank/nonblank `task_id` classification, followed—only if it is foreground/fresh—by same-process `/new` versus a full process restart.
+Validate and commit the opt-in immediate-stop harness, then submit the authorized single-scout baseline. If the exact generic completed row appears, abort immediately and report the minimal reproduction sequence without diagnosis; otherwise add only the smallest Live Smoke lifecycle emulation justified by the observed baseline.

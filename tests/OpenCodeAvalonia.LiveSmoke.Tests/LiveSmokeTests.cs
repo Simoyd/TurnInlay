@@ -24,6 +24,23 @@ public sealed class LiveSmokeTests
         Assert.Equal("gpt-5.6-luna", options.ModelId);
         Assert.Equal("low", options.Variant);
         Assert.Equal("Inspect the current behavior", options.Prompt);
+        Assert.False(options.StopOnGenericTask);
+    }
+
+    [Fact]
+    public void StopOnGenericTaskFlagIsExplicitAndMayAppearWithoutAValue()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--stop-on-generic-task", "--prompt", "Inspect the current behavior"],
+            out var options,
+            out var error), error);
+
+        Assert.True(options.StopOnGenericTask);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--stop-on-generic-task", "--stop-on-generic-task"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -60,6 +77,24 @@ public sealed class LiveSmokeTests
             "openai",
             "gpt-5.6-luna",
             "medium"));
+    }
+
+    [Theory]
+    [InlineData("Tool — task: Check workspace", " — Completed", false, true)]
+    [InlineData("Tool — task", "— Completed", false, true)]
+    [InlineData("Tool — task: Check workspace", " — Running", false, false)]
+    [InlineData("Tool — task: Check workspace", " — Completed", true, false)]
+    [InlineData("Scout Task — Check workspace", " — Completed", false, false)]
+    [InlineData("Tool — tasker: Check workspace", " — Completed", false, false)]
+    public void GenericTaskStopConditionMatchesOnlyCompletedRowsWithoutSummary(
+        string body,
+        string status,
+        bool hasActivitySummary,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            LiveSmokeValidation.IsCompletedGenericTaskWithoutActivitySummary(body, status, hasActivitySummary));
     }
 
     [Fact]

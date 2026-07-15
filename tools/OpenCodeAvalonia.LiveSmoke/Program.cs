@@ -75,6 +75,8 @@ internal static class Program
         }
 
         var completed = submission?.Completed == true;
+        var stoppedOnGenericTask = submission?.StoppedOnGenericTask == true;
+        var observationSucceeded = completed || stoppedOnGenericTask;
         var evidence = new LiveSmokeEvidence(
             runId,
             startedUtc,
@@ -85,22 +87,25 @@ internal static class Program
             options.Variant,
             submission?.ParentSubmitted == true ? 1 : 0,
             completed,
+            stoppedOnGenericTask,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
             submission,
-            completed ? null : finalError ?? "The Live Smoke observation did not complete.");
+            observationSucceeded ? null : finalError ?? "The Live Smoke observation did not complete.");
         await File.WriteAllTextAsync(
             Path.Combine(runRoot, "evidence.json"),
             JsonSerializer.Serialize(evidence, JsonOptions));
 
         Console.Error.WriteLine($"Live Smoke evidence: {runRoot}");
-        if (!completed)
+        if (!observationSucceeded)
         {
             Console.Error.WriteLine(evidence.Error);
             return 1;
         }
 
-        Console.Error.WriteLine("Live Smoke observation completed after one parent submission.");
+        Console.Error.WriteLine(stoppedOnGenericTask
+            ? "Live Smoke stopped immediately after reproducing a completed generic Task row without an activity summary."
+            : "Live Smoke observation completed after one parent submission.");
         return 0;
     }
 
@@ -155,7 +160,7 @@ internal static class Program
                 options.Variant);
             uiHost.Attach(session);
 
-            await CaptureFrameAsync(0, "before-submit", runRoot, session, control, uiHost, tokens, frames, null, cancellationToken);
+            await CaptureFrameAsync(0, "before-submit", runRoot, session, control, uiHost, tokens, frames, null, false, cancellationToken);
             var existingAssistantIds = session.Messages
                 .Where(message => message.Role == OpenCodeMessageRole.Assistant)
                 .Select(message => message.Id)
@@ -174,7 +179,7 @@ internal static class Program
                 },
                 cancellationToken);
 
-            var response = await ObserveUntilTerminalAsync(
+            var observation = await ObserveUntilTerminalAsync(
                 session,
                 control,
                 uiHost,
@@ -184,7 +189,23 @@ internal static class Program
                 runRoot,
                 frames,
                 diagnosticCollector,
+                options.StopOnGenericTask,
                 cancellationToken);
+            if (observation.StoppedOnGenericTask)
+            {
+                return new LiveSmokeSubmissionEvidence(
+                    false,
+                    true,
+                    true,
+                    session.State,
+                    null,
+                    null,
+                    frames,
+                    diagnosticCollector.ToEvidence(),
+                    null);
+            }
+
+            var response = observation.LatestAssistant;
             var responseText = response is null ? null : LiveSmokeValidation.ReadText(response);
             bool? exactMetadata = response is null
                 ? null
@@ -201,6 +222,7 @@ internal static class Program
             return new LiveSmokeSubmissionEvidence(
                 true,
                 true,
+                false,
                 session.State,
                 responseText,
                 exactMetadata,
@@ -214,6 +236,7 @@ internal static class Program
             return new LiveSmokeSubmissionEvidence(
                 false,
                 submitted,
+                false,
                 session?.State,
                 null,
                 null,
@@ -226,6 +249,7 @@ internal static class Program
             return new LiveSmokeSubmissionEvidence(
                 false,
                 submitted,
+                false,
                 session?.State,
                 null,
                 null,
@@ -251,7 +275,7 @@ internal static class Program
         }
     }
 
-    private static async Task<OpenCodeMessage?> ObserveUntilTerminalAsync(
+    private static async Task<LiveSmokeObservationResult> ObserveUntilTerminalAsync(
         IOpenCodeSession session,
         OpenCodeControl control,
         LiveSmokeUiHost uiHost,
@@ -261,6 +285,7 @@ internal static class Program
         string runRoot,
         List<LiveSmokeFrameEvidence> frames,
         LiveSmokeDiagnosticCollector diagnosticCollector,
+        bool stopOnGenericTask,
         CancellationToken cancellationToken)
     {
         const int maximumFrames = 600;
@@ -289,7 +314,7 @@ internal static class Program
 
             if (frames.Count < maximumFrames && stopwatch.Elapsed >= nextCapture)
             {
-                await CaptureFrameAsync(
+                var frame = await CaptureFrameAsync(
                     frames.Count,
                     "running",
                     runRoot,
@@ -299,13 +324,20 @@ internal static class Program
                     tokens,
                     frames,
                     diagnosticCollector,
+                    stopOnGenericTask,
                     cancellationToken);
+                if (stopOnGenericTask && frame.CompletedGenericTaskWithoutActivitySummary)
+                {
+                    await StopAfterGenericTaskReproductionAsync(session, cancellationToken);
+                    return new LiveSmokeObservationResult(latestAssistant, true);
+                }
+
                 nextCapture = stopwatch.Elapsed + TimeSpan.FromMilliseconds(500);
             }
 
             if (observedRunActivity && session.State == OpenCodeSessionState.Ready && !session.IsBusy)
             {
-                await CaptureFrameAsync(
+                var frame = await CaptureFrameAsync(
                     frames.Count,
                     "terminal",
                     runRoot,
@@ -315,15 +347,18 @@ internal static class Program
                     tokens,
                     frames,
                     diagnosticCollector,
+                    stopOnGenericTask,
                     cancellationToken);
-                return latestAssistant;
+                return new LiveSmokeObservationResult(
+                    latestAssistant,
+                    stopOnGenericTask && frame.CompletedGenericTaskWithoutActivitySummary);
             }
 
             await Task.Delay(100, cancellationToken);
         }
     }
 
-    private static async Task CaptureFrameAsync(
+    private static async Task<LiveSmokeFrameEvidence> CaptureFrameAsync(
         int sequence,
         string phase,
         string runRoot,
@@ -333,14 +368,39 @@ internal static class Program
         LiveSmokeDiagnosticTokenMap tokens,
         List<LiveSmokeFrameEvidence> frames,
         LiveSmokeDiagnosticCollector? diagnosticCollector,
+        bool stopOnGenericTask,
         CancellationToken cancellationToken)
     {
         var fileName = $"frame-{sequence:0000}-{phase}.png";
         var render = await uiHost.CaptureAsync(Path.Combine(runRoot, fileName), cancellationToken);
-        frames.Add(LiveSmokeDiagnostics.CreateFrameEvidence(sequence, phase, render, session, control, tokens));
-        if (diagnosticCollector is not null)
+        var frame = LiveSmokeDiagnostics.CreateFrameEvidence(sequence, phase, render, session, control, tokens);
+        frames.Add(frame);
+        if (diagnosticCollector is not null
+            && !(stopOnGenericTask && frame.CompletedGenericTaskWithoutActivitySummary))
         {
             await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
+        }
+
+        return frame;
+    }
+
+    private static async Task StopAfterGenericTaskReproductionAsync(
+        IOpenCodeSession session,
+        CancellationToken cancellationToken)
+    {
+        Console.Error.WriteLine("Completed generic Task row without an activity summary reproduced; stopping the active run now.");
+        if (!session.CanCancel)
+        {
+            return;
+        }
+
+        try
+        {
+            await session.CancelAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Console.Error.WriteLine("The explicit cancellation request failed; disposing the isolated runtime immediately.");
         }
     }
 
@@ -375,6 +435,7 @@ internal static class Program
         writer.WriteLine("  --model <provider/model>   Default: openai/gpt-5.6-luna");
         writer.WriteLine("  --variant <name>           Default: low");
         writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
+        writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
         writer.WriteLine("  --sidecar-root <path>      Optional exact selected custom sidecar root/executable");
@@ -384,6 +445,7 @@ internal static class Program
 internal sealed record LiveSmokeSubmissionEvidence(
     bool Completed,
     bool ParentSubmitted,
+    bool StoppedOnGenericTask,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
     bool? ExactResponseMetadata,
@@ -401,7 +463,12 @@ internal sealed record LiveSmokeEvidence(
     string Variant,
     int ParentSubmissionCount,
     bool Completed,
+    bool StoppedOnGenericTask,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
     LiveSmokeSubmissionEvidence? Submission,
     string? Error);
+
+internal sealed record LiveSmokeObservationResult(
+    OpenCodeMessage? LatestAssistant,
+    bool StoppedOnGenericTask);

@@ -33,6 +33,7 @@ internal sealed record LiveSmokeRenderProof(
     int PixelWidth,
     int PixelHeight,
     string ScreenshotFileName,
+    bool CompletedGenericTaskWithoutActivitySummary,
     IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
@@ -66,6 +67,7 @@ internal sealed class LiveSmokeUiHost
             .Take(200)
             .Select(static text => text.Length <= 500 ? text : text[..500] + "…")
             .ToArray();
+        var completedGenericTaskWithoutActivitySummary = HasCompletedGenericTaskWithoutActivitySummary(_control);
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -89,6 +91,7 @@ internal sealed class LiveSmokeUiHost
                 bitmap.PixelSize.Width,
                 bitmap.PixelSize.Height,
                 Path.GetFileName(screenshotPath),
+                completedGenericTaskWithoutActivitySummary,
                 visibleText);
         }
     }
@@ -127,6 +130,29 @@ internal sealed class LiveSmokeUiHost
             && control.Opacity > 0.01
             && control.GetVisualAncestors().OfType<Control>()
                 .All(ancestor => ancestor.IsVisible && ancestor.Opacity > 0.01);
+    }
+
+    private static bool HasCompletedGenericTaskWithoutActivitySummary(Control root)
+    {
+        foreach (var button in root.GetVisualDescendants().OfType<Button>()
+                     .Where(static button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)))
+        {
+            var textBlocks = button.GetVisualDescendants().OfType<TextBlock>()
+                .Where(IsEffectivelyVisible)
+                .ToArray();
+            var body = textBlocks.FirstOrDefault(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1)?.Text;
+            var status = textBlocks.FirstOrDefault(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2)?.Text;
+            var hasActivitySummary = textBlocks.Any(static block =>
+                Grid.GetRow(block) == 1
+                && Grid.GetColumn(block) == 1
+                && !string.IsNullOrWhiteSpace(block.Text));
+            if (LiveSmokeValidation.IsCompletedGenericTaskWithoutActivitySummary(body, status, hasActivitySummary))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static async Task PumpAsync(int passes)

@@ -11,6 +11,7 @@ internal sealed record LiveSmokeOptions(
     string ModelId,
     string Variant,
     TimeSpan Timeout,
+    bool StopOnGenericTask,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
@@ -24,6 +25,7 @@ internal sealed record LiveSmokeOptions(
         error = null;
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stopOnGenericTask = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -31,6 +33,18 @@ internal sealed record LiveSmokeOptions(
             {
                 options = CreateDefaults(showHelp: true);
                 return true;
+            }
+
+            if (argument == "--stop-on-generic-task")
+            {
+                if (stopOnGenericTask)
+                {
+                    error = "--stop-on-generic-task may be supplied only once.";
+                    return false;
+                }
+
+                stopOnGenericTask = true;
+                continue;
             }
 
             if (!KnownOptions.Contains(argument))
@@ -99,6 +113,7 @@ internal sealed record LiveSmokeOptions(
             model[(separator + 1)..].Trim(),
             variant.Trim(),
             TimeSpan.FromSeconds(timeoutSeconds),
+            stopOnGenericTask,
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
             string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
@@ -130,6 +145,7 @@ internal sealed record LiveSmokeOptions(
             "gpt-5.6-luna",
             "low",
             TimeSpan.FromMinutes(3),
+            false,
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
             null);
