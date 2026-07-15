@@ -137,6 +137,7 @@ internal static class Program
         IOpenCodeSession? session = null;
         IOpenCodeServerProcess? dedicatedSidecar = null;
         var submitted = false;
+        var reproductionObserved = false;
         window.Show();
 
         try
@@ -191,6 +192,7 @@ internal static class Program
                 cancellationToken);
             if (observation.StoppedOnGenericTask)
             {
+                reproductionObserved = true;
                 return new LiveSmokeSubmissionEvidence(
                     false,
                     true,
@@ -265,32 +267,47 @@ internal static class Program
         }
         finally
         {
-            try
+            if (reproductionObserved)
             {
-                if (session is not null)
+                var cleanupFailures = await LiveSmokeReproductionStop.CleanupAsync(
+                    dedicatedSidecar is null ? null : () => dedicatedSidecar.DisposeAsync().AsTask(),
+                    () => uiHost.ResetAsync(CancellationToken.None),
+                    session is null ? static () => Task.CompletedTask : () => session.DisposeAsync().AsTask(),
+                    uiHost.CloseAsync);
+                if (cleanupFailures.Count > 0)
                 {
-                    try
-                    {
-                        await uiHost.ResetAsync(CancellationToken.None);
-                    }
-                    finally
-                    {
-                        await session.DisposeAsync();
-                    }
+                    Console.Error.WriteLine($"Live Smoke retained the reproduction after {cleanupFailures.Count} bounded cleanup step(s) failed or timed out.");
                 }
             }
-            finally
+            else
             {
                 try
                 {
-                    if (dedicatedSidecar is not null)
+                    if (session is not null)
                     {
-                        await dedicatedSidecar.DisposeAsync();
+                        try
+                        {
+                            await uiHost.ResetAsync(CancellationToken.None);
+                        }
+                        finally
+                        {
+                            await session.DisposeAsync();
+                        }
                     }
                 }
                 finally
                 {
-                    await uiHost.CloseAsync();
+                    try
+                    {
+                        if (dedicatedSidecar is not null)
+                        {
+                            await dedicatedSidecar.DisposeAsync();
+                        }
+                    }
+                    finally
+                    {
+                        await uiHost.CloseAsync();
+                    }
                 }
             }
         }
@@ -334,28 +351,21 @@ internal static class Program
         EnableBackgroundSubagents(launch.StartInfo);
         var sidecar = await OpenCodeServerProcess.StartAsync(launch, cancellationToken);
         OpenCodeRuntimeSession? runtime = null;
-        HttpClient? initialClient = null;
         try
         {
-            HttpClient CreateClient(Uri endpoint)
-            {
-                var client = new HttpClient
-                {
-                    BaseAddress = endpoint,
-                    Timeout = Timeout.InfiniteTimeSpan,
-                };
-                OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, launch.Credentials);
-                client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(options.WorkspacePath));
-                return client;
-            }
-
-            initialClient = CreateClient(sidecar.Endpoint);
+            var credentials = launch.Credentials
+                ?? throw new InvalidOperationException("The selected dedicated sidecar launch did not provide generated credentials.");
+            var leaseProvider = new LiveSmokeDedicatedSidecarLeaseProvider(
+                sidecar.Endpoint,
+                credentials,
+                launch.Provenance,
+                () => sidecar.IsRunning);
             runtime = new OpenCodeRuntimeSession(
                 configuration,
-                initialClient,
+                httpClient: null,
                 profile.RuntimeStorageRoot,
                 OpenCodePersistenceOptions.Disabled,
-                httpClientFactory: CreateClient);
+                sidecarLeaseProvider: leaseProvider);
             await runtime.InitializeAsync(cancellationToken);
             return new LiveSmokeRuntimeStart(runtime, sidecar);
         }
@@ -366,10 +376,6 @@ internal static class Program
                 if (runtime is not null)
                 {
                     await runtime.DisposeAsync();
-                }
-                else
-                {
-                    initialClient?.Dispose();
                 }
             }
             finally
@@ -582,13 +588,9 @@ internal static class Program
             return;
         }
 
-        try
+        if (!await LiveSmokeReproductionStop.TryAbortAsync(session.CancelAsync, cancellationToken))
         {
-            await session.CancelAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            Console.Error.WriteLine("The explicit cancellation request failed; disposing the isolated runtime immediately.");
+            Console.Error.WriteLine("The bounded cancellation request failed or timed out; terminating the dedicated process next.");
         }
     }
 

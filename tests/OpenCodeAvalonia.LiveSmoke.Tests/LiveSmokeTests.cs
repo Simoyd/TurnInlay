@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 using Xunit;
 
 namespace OpenCodeAvalonia.LiveSmoke.Tests;
@@ -106,6 +107,88 @@ public sealed class LiveSmokeTests
             out _,
             out var duplicateError));
         Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DedicatedLeasePublishesCredentialsProvenanceAndLiveProcessAuthority()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("live-smoke", "private-password");
+        var provenance = new OpenCodeRuntimeDiagnosticSidecarProvenance(
+            "release-artifact",
+            "linux-x64",
+            "source-commit",
+            StampSourceMatched: true,
+            ExecutableHashMatched: true,
+            OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+            DiagnosticEnabled: true,
+            SourceLaunchDisabled: true,
+            "version",
+            "launch");
+        var running = true;
+        var provider = new LiveSmokeDedicatedSidecarLeaseProvider(
+            new Uri("http://127.0.0.1:54321"),
+            credentials,
+            provenance,
+            () => running);
+
+        await using var lease = await provider.AcquireAsync(
+            new OpenCodeSidecarLeaseRequest("/workspace", "127.0.0.1", 0, PureMode: false),
+            CancellationToken.None);
+        Assert.Same(credentials, lease.Credentials);
+        Assert.Same(provenance, lease.Provenance);
+        Assert.True(lease.IsRunning());
+        Assert.DoesNotContain("private-password", credentials.Redact("private-password"), StringComparison.Ordinal);
+
+        running = false;
+        Assert.False(lease.IsRunning());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.AcquireAsync(
+            new OpenCodeSidecarLeaseRequest("/workspace", "127.0.0.1", 0, PureMode: false),
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReproductionAbortIsBoundedWhenCancellationNeverCompletes()
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var aborted = await LiveSmokeReproductionStop.TryAbortAsync(
+            cancellationToken => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+            CancellationToken.None,
+            TimeSpan.FromMilliseconds(20));
+
+        Assert.False(aborted);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task ReproductionCleanupTerminatesProcessFirstAndRetainsLaterFailures()
+    {
+        var order = new List<string>();
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = await LiveSmokeReproductionStop.CleanupAsync(
+            () =>
+            {
+                order.Add("sidecar");
+                return Task.CompletedTask;
+            },
+            () =>
+            {
+                order.Add("reset");
+                return neverCompletes.Task;
+            },
+            () =>
+            {
+                order.Add("session");
+                throw new InvalidOperationException("dispose failed");
+            },
+            () =>
+            {
+                order.Add("close");
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromMilliseconds(20));
+
+        Assert.Equal(["sidecar", "reset", "session", "close"], order);
+        Assert.Equal(["control-reset", "session-dispose"], failures);
     }
 
     [Fact]

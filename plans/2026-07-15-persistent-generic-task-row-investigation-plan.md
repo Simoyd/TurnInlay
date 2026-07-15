@@ -299,7 +299,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
 | Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 16 used, at least 34 remain | Validate the dedicated background-enabled route, then run one Scout Task |
-| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver, generated credentials, authenticated client factory, and exact cleanup | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Pending validation/review | Build, test, commit, then run one independent security/lifecycle review |
+| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Remediated; targeted re-review pending | Commit the validated remediation, then resume `session-id-0245` |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -308,13 +308,14 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
 - Product code and public contracts: unchanged; no product repair is included.
-- Focused Live Smoke tests: passed, 17/17, including explicit dedicated-sidecar flag/environment isolation.
+- Focused Live Smoke tests: passed, 20/20, including dedicated lease credentials/provenance/liveness, bounded abort, and faulted-cleanup ordering.
 - Live Smoke project build: passed with 0 warnings and 0 errors.
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
 - Immediate-stop canonical fast suite: passed, 2,293 tests with four Windows-only skips.
 - Detach/remount canonical fast suite: passed, 2,295 tests with four Windows-only skips.
 - Repeated-switch canonical fast suite: passed, 2,296 tests with four Windows-only skips.
 - Dedicated background-sidecar canonical fast suite: passed, 2,297 tests with four Windows-only skips.
+- Security-remediated dedicated-route canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
 - Pre-provider detach/remount candidate: committed as `24ffe73` (`test: emulate hidden Task control lifecycle`).
@@ -326,6 +327,12 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Live Smoke repeated-switch reproduction: passed operationally; twelve actual control switches occurred and the row completed with `1 toolcall · 4.0s`, without reproducing the generic row.
 - Live Smoke background request through normal launch: passed operationally but remained foreground because the feature flag was intentionally scrubbed; row completed with `1 toolcall · 3.7s`.
 - Live Smoke dedicated background-enabled route and reproduction: pending validation/review.
+
+### Dedicated Route Review
+
+- Comprehensive security/lifecycle review `session-id-0245` on provisional commit `0395b1a` found three P1 blockers: injected clients bypassed Runtime lease liveness/redaction authority, cancellation/cleanup were not bounded strongly enough to preserve immediate-stop evidence, and tests overstated dedicated-route proof.
+- Accepted remediation: supply the dedicated process through a one-use Live Smoke lease provider with credentials/provenance/liveness, bound abort and all post-trigger cleanup with process termination first, retain reproduction status despite cleanup failures, and add deterministic lease/abort/faulted-cleanup tests.
+- Targeted re-review: pending after remediation validation and commit.
 
 ## Current Next Action
 
