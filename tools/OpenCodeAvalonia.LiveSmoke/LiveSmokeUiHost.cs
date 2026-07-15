@@ -71,9 +71,15 @@ internal sealed class LiveSmokeUiHost
         _control.Session = session;
     }
 
-    internal Task ResetAsync(CancellationToken cancellationToken)
+    internal void AttachIdleWorkspace(IOpenCodeSession session)
     {
-        return _control.ResetAsync(cancellationToken);
+        _idleControl.Session = session;
+    }
+
+    internal async Task ResetAsync(CancellationToken cancellationToken)
+    {
+        await _control.ResetAsync(cancellationToken);
+        await _idleControl.ResetAsync(cancellationToken);
     }
 
     internal async Task ShowInactiveWorkspaceAsync(CancellationToken cancellationToken)
@@ -174,8 +180,7 @@ internal sealed class LiveSmokeUiHost
 
     internal async Task CloseAsync()
     {
-        await _control.ResetAsync();
-        await _idleControl.ResetAsync();
+        await ResetAsync(CancellationToken.None);
         _window.Close();
     }
 

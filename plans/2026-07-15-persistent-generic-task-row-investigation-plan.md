@@ -16,8 +16,17 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - Emulate the real SampleHost pane lifecycle in Live Smoke: detach the target control from a pane `Border`, remove that pane host from the persistent pane grid, mount another workspace's host/control, then recreate a target placeholder host and asynchronously remount the same target control instance.
 - Submit at most 50 new parent prompts. Stop immediately on the first completed generic Task row without an activity summary and preserve the ignored local evidence.
 - Start with one normal foreground Scout Task, switch away only after exact Task activation, perform bounded target/idle workspace cycles, leave the target inactive through completion, then return.
+- Keep a second normal runtime session attached to the alternate workspace control so both controls have the same shared-sidecar/session topology as SampleHost tabs; submit no prompt to that alternate session.
 - If tab-only execution stays healthy, isolate compaction separately; do not combine it with the first reproduction attempt.
 - Do not use `--enable-background-subagents` in this corrected pass.
+
+### Corrected Provider Prompt Ledger
+
+- Authorized: 50 newly submitted parent prompts.
+- Used: 1.
+- Remaining: 49.
+- First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
+- First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 
 ## Diagnostic Follow-up Authorization
 
@@ -447,6 +456,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Corrected inactive-workspace harness focused tests: passed, 20/20. The lifecycle test proves the persistent root, target-control detachment, old pane-host pruning, idle-host hydration, new target-host creation, and same target-control remount.
 - Corrected inactive-workspace pre-provider canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 - Corrected inactive-workspace pre-provider harness candidate: committed as `0e80da8` (`test: emulate SampleHost inactive workspace lifecycle`).
+- Dual-session alternate-workspace harness focused tests: passed, 20/20.
+- Dual-session alternate-workspace canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 
 ### Dedicated Route Review
 

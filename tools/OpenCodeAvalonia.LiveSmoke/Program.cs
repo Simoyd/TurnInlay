@@ -134,6 +134,7 @@ internal static class Program
         var tokens = new LiveSmokeDiagnosticTokenMap();
         LiveSmokeDiagnosticCollector? diagnosticCollector = null;
         IOpenCodeSession? session = null;
+        IOpenCodeSession? idleSession = null;
         IOpenCodeServerProcess? dedicatedSidecar = null;
         var submitted = false;
         var reproductionObserved = false;
@@ -147,6 +148,13 @@ internal static class Program
             var runtimeStart = await StartRuntimeAsync(options, profile, cancellationToken);
             session = runtimeStart.Session;
             dedicatedSidecar = runtimeStart.DedicatedSidecar;
+            if (options.DetachControlDuringTask && !options.EnableBackgroundSubagents)
+            {
+                Console.Error.WriteLine("Starting a second normal runtime session for the alternate workspace control.");
+                idleSession = await StartIdleRuntimeAsync(options, profile, cancellationToken);
+                uiHost.AttachIdleWorkspace(idleSession);
+            }
+
             Console.Error.WriteLine("Verifying exact live catalog target.");
             var selection = LiveSmokeValidation.RequireExactSelection(
                 session.Capabilities,
@@ -197,6 +205,7 @@ internal static class Program
                     true,
                     true,
                     uiHost.DetachedDuringTask,
+                    idleSession is not null,
                     uiHost.ControlSwitchCount,
                     session.State,
                     null,
@@ -225,6 +234,7 @@ internal static class Program
                 true,
                 false,
                 uiHost.DetachedDuringTask,
+                idleSession is not null,
                 uiHost.ControlSwitchCount,
                 session.State,
                 responseText,
@@ -241,6 +251,7 @@ internal static class Program
                 submitted,
                 false,
                 uiHost.DetachedDuringTask,
+                idleSession is not null,
                 uiHost.ControlSwitchCount,
                 session?.State,
                 null,
@@ -256,6 +267,7 @@ internal static class Program
                 submitted,
                 false,
                 uiHost.DetachedDuringTask,
+                idleSession is not null,
                 uiHost.ControlSwitchCount,
                 session?.State,
                 null,
@@ -271,7 +283,9 @@ internal static class Program
                 var cleanupFailures = await LiveSmokeReproductionStop.CleanupAsync(
                     dedicatedSidecar is null ? null : () => dedicatedSidecar.DisposeAsync().AsTask(),
                     () => uiHost.ResetAsync(CancellationToken.None),
-                    session is null ? static () => Task.CompletedTask : () => session.DisposeAsync().AsTask(),
+                    session is null && idleSession is null
+                        ? static () => Task.CompletedTask
+                        : () => DisposeSessionsAsync(session, idleSession),
                     uiHost.CloseAsync);
                 if (cleanupFailures.Count > 0)
                 {
@@ -290,7 +304,7 @@ internal static class Program
                         }
                         finally
                         {
-                            await session.DisposeAsync();
+                            await DisposeSessionsAsync(session, idleSession);
                         }
                     }
                 }
@@ -317,15 +331,7 @@ internal static class Program
         PreparedLiveSmokeProfile profile,
         CancellationToken cancellationToken)
     {
-        var configuration = new OpenCodeRuntimeConfiguration
-        {
-            WorkspacePath = options.WorkspacePath,
-            CreateSessionOnStart = true,
-            RestoreLatestAutosaveOnStart = false,
-            SessionTitle = "OpenCodeAvalonia Live Smoke",
-            PreferredAgent = options.Agent,
-            PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
-        };
+        var configuration = CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke");
         if (!options.EnableBackgroundSubagents)
         {
             var session = await OpenCodeRuntime.StartSessionAsync(
@@ -383,6 +389,49 @@ internal static class Program
             }
 
             throw;
+        }
+    }
+
+    private static Task<IOpenCodeSession> StartIdleRuntimeAsync(
+        LiveSmokeOptions options,
+        PreparedLiveSmokeProfile profile,
+        CancellationToken cancellationToken)
+    {
+        return OpenCodeRuntime.StartSessionAsync(
+            CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke Idle Workspace"),
+            profile.RuntimeStorageRoot,
+            OpenCodePersistenceOptions.Disabled,
+            cancellationToken);
+    }
+
+    private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(LiveSmokeOptions options, string sessionTitle)
+    {
+        return new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = options.WorkspacePath,
+            CreateSessionOnStart = true,
+            RestoreLatestAutosaveOnStart = false,
+            SessionTitle = sessionTitle,
+            PreferredAgent = options.Agent,
+            PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
+        };
+    }
+
+    private static async Task DisposeSessionsAsync(IOpenCodeSession? targetSession, IOpenCodeSession? idleSession)
+    {
+        try
+        {
+            if (targetSession is not null)
+            {
+                await targetSession.DisposeAsync();
+            }
+        }
+        finally
+        {
+            if (idleSession is not null)
+            {
+                await idleSession.DisposeAsync();
+            }
         }
     }
 
@@ -658,6 +707,7 @@ internal sealed record LiveSmokeSubmissionEvidence(
     bool ParentSubmitted,
     bool StoppedOnGenericTask,
     bool DetachedControlDuringTask,
+    bool InactiveWorkspaceSessionAttached,
     int ControlSwitchCount,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
