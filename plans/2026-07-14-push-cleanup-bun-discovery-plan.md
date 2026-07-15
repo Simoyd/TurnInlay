@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Reopened during push closeout — live execution exposed ignored-parent deletion broadening; exact-path hotfix and republish are in progress
+Status: Complete with validation debt — live closeout exposed ignored-parent deletion broadening, exact-path hotfix `25256c2` is published to `origin/dev`, and the unavailable full Git-backed/native-junction harness remains recorded below
 
 ## Goal
 
@@ -69,3 +69,4 @@ After a successful authorized closeout, the helper proves remote containment, de
 - Targeted review of `eb93a40` verified every Bun finding and cleanup submodule sequencing, then found the Windows fixed-drive test gate still constructed `DriveInfo` for a UNC root before reaching its skip. The final gate now constructs `DriveInfo` only after a drive-letter-root check; UNC, mapped/network, invalid, and unavailable roots route to the explicit repository-local skip without external writes.
 - Final cleanup re-review `session-id-0263` verified the UNC gate and all prior cleanup remediations at `0d654d1` with no remaining P0/P1 finding. Final Bun re-review `session-id-0262` verified every Bun discovery, executable-access, precedence, system-location, and child-only environment finding at `eb93a40` with no remaining P0/P1 finding.
 - **Push-closeout incident:** after `99ec687` reached `origin/dev`, the first guarded cleanup invocation printed `Removing artifacts/` and removed the whole ignored disposable `artifacts/` directory. No tracked files or external paths were affected and Live Smoke evidence was removed, but sibling disposable caches were removed contrary to the exact-path contract. Root-cause review `session-id-0261` identified Git's `-X` ignored-parent traversal collapse. The hotfix replaces `git clean` with exact-path .NET directory deletion after parent/reparse/nested-Git preflight and strengthens sibling-preservation coverage; the blocked full PowerShell harness remains an explicit publication risk.
+- Comprehensive remediation review `session-id-0261` found no P0 and approved exact candidate `25256c2` for emergency republish because leaving the confirmed destructive selector on `origin/dev` was higher risk than the explicitly recorded harness gap. The review verified the dangerous Git deletion is absent, the target is fixed, parent/reparse/nested-Git guards and all three callers remain intact, sibling-preservation tests are material, and supplied PS5 exact-delete behavior passed. `25256c2` was then fast-forward-published and independently matched the remote `dev` tip before this docs-only closeout update.
