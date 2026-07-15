@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: In progress — second targeted-review findings remediated; final targeted re-review pending
+Status: Complete — implementation, available validation, independent review, and local task-branch handoff complete; native fixed-drive Windows workflow-harness execution remains blocked as recorded below
 
 ## Goal
 
@@ -27,8 +27,8 @@ Make normal authorized push closeout delete repo-owned sensitive Live Smoke evid
 - [x] Run focused tests, solution build, canonical fast tests, and applicable risk groups.
 - [x] Complete initial independent destructive-cleanup/filesystem/publication and Bun-boundary review.
 - [x] Remediate accepted initial-review findings.
-- [ ] Complete final validation and targeted re-review of the remediated candidate.
-- [ ] Commit the completed task branch handoff.
+- [x] Complete final validation and targeted re-review of the remediated candidate.
+- [x] Commit the completed task branch handoff.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -64,3 +64,4 @@ After a successful authorized closeout, the helper proves remote containment, de
 - Bun-boundary review `session-id-0262` found three P1 mechanisms: malformed/relative environment roots and PATHEXT traversal, non-runnable higher-precedence candidates masking valid installs, and omitted Homebrew prefixes. The candidate now normalizes fully qualified control-free non-traversing roots, uses fixed native executable names plus Unix execute checks with fallback, includes `/opt/homebrew/bin` and `/home/linuxbrew/.linuxbrew/bin`, and exposes bounded system-directory input for deterministic tests.
 - Targeted review of `06c7aae` found two residual P1 mechanisms plus one test-policy regression. Cleanup tracked status still observed untracked-only submodule state, Unix any-mode-bit checks did not prove effective executable access, and the attempted `%TEMP%` Windows fixture route violated repository-local write policy. The final candidate adds `--ignore-submodules=untracked` while preserving tracked submodule blocking and final recursive artifact classification, tests untracked/dirty/unknown submodule sequencing, uses libc `access(X_OK)` for effective Unix access with production-predicate fallback coverage, and restores every workflow fixture under the checkout's ignored `artifacts/` tree. Fixed-drive junction coverage now runs only from an authorized native fixed-drive checkout and otherwise reports the explicit skip/blocker.
 - Targeted review of `eb93a40` verified every Bun finding and cleanup submodule sequencing, then found the Windows fixed-drive test gate still constructed `DriveInfo` for a UNC root before reaching its skip. The final gate now constructs `DriveInfo` only after a drive-letter-root check; UNC, mapped/network, invalid, and unavailable roots route to the explicit repository-local skip without external writes.
+- Final cleanup re-review `session-id-0263` verified the UNC gate and all prior cleanup remediations at `0d654d1` with no remaining P0/P1 finding. Final Bun re-review `session-id-0262` verified every Bun discovery, executable-access, precedence, system-location, and child-only environment finding at `eb93a40` with no remaining P0/P1 finding.
