@@ -397,11 +397,17 @@ try {
     Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $forceIneligibleRoot) | Out-Null
     Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $forceIneligibleRoot) | Out-Null
 
-    $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($repoRoot))
-    }
-    else {
-        $null
+    $repoDrive = $null
+    if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        $repoPathRoot = [System.IO.Path]::GetPathRoot($repoRoot)
+        if ($repoPathRoot -match '^[A-Za-z]:\\$') {
+            try {
+                $repoDrive = New-Object -TypeName System.IO.DriveInfo -ArgumentList $repoPathRoot
+            }
+            catch {
+                Write-Host "[workflow-tests:skip] Fixed-drive inspection unavailable: $($_.Exception.Message)"
+            }
+        }
     }
     $canRunNtfsPathTests = $null -ne $repoDrive -and $repoDrive.DriveType -eq [System.IO.DriveType]::Fixed
     if ($canRunNtfsPathTests) {
