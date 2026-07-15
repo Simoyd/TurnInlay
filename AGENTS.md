@@ -33,6 +33,7 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
 | Bare `push it` after this agent created a task commit | classify both ancestry directions; equal/already-contained needs no push, task-ahead may fast-forward push to `origin/dev`, and divergence stops for intent review; never push `ai/...`; then run guarded root-sync/cleanup unless blocked |
+| Successful-closeout Live Smoke cleanup | after `origin/dev` containment is proven, normal merge, fast-path, recovery, and direct-agent closeout delete only the assigned task worktree's ignored `artifacts/live-smoke/` tree before artifact classification/worktree removal; no separate confirmation is required; never delete it before containment or from the protected root |
 | Initialized-submodule cleanup | After clean-state, artifact, ownership/path, registration, and `origin/dev` reachability checks pass, normal removal may retry once automatically with `git worktree remove --force` only when that task had an initialized clean submodule; never repeat force for locks or use raw recursive deletion; verify protected-root submodule alignment afterward |
 | Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
 
@@ -53,7 +54,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
    ```
 4. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
 5. Create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger` for broad/cross-cutting/multi-phase work, hard-risk security/filesystem/destructive/publication work, multiple writers or branch integration, upstream/runtime sidecar or artifact work, release work, explicit durable-plan requests, or any task with real manual blockers/bypasses. Ordinary bounded work may use a lightweight todo/acceptance check.
-6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout plus guarded root-sync/cleanup; do not push the task branch unless the user explicitly asks to push that specific branch.
+6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout plus guarded root-sync/cleanup; after containment, automatically delete that task worktree's ignored `artifacts/live-smoke/` evidence before cleanup without asking again; do not push the task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Routes
 

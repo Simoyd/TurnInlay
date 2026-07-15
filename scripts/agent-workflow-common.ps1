@@ -901,6 +901,71 @@ function Test-WorkflowAllowedArtifactAncestor {
     return $false
 }
 
+function Remove-WorkflowLiveSmokeEvidence {
+    param(
+        [string]$TaskRoot,
+        [string]$Stage = "cleanup-live-smoke"
+    )
+
+    $repoRoot = Get-WorkflowRepoRoot $TaskRoot
+    if (-not (Test-PathEqual $repoRoot $TaskRoot)) {
+        Stop-Workflow $Stage "Live Smoke cleanup target is not the task worktree Git root." @{
+            taskRoot = $TaskRoot
+            actualGitRoot = $repoRoot
+        }
+    }
+
+    $status = Get-WorkflowStatusShort $repoRoot
+    if (-not [string]::IsNullOrWhiteSpace($status)) {
+        Stop-Workflow $Stage "Task worktree is not clean; refusing sensitive evidence cleanup." @{
+            taskRoot = $repoRoot
+            status = $status
+        }
+    }
+
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "HEAD", "origin/dev") $repoRoot)) {
+        Stop-Workflow $Stage "Task branch tip is not reachable from origin/dev; refusing to delete Live Smoke evidence before publication is proven." @{
+            taskRoot = $repoRoot
+            next = "Push or verify containment in origin/dev, then rerun closeout cleanup."
+        }
+    }
+
+    $relativePath = "artifacts/live-smoke"
+    $evidencePath = Join-Path $repoRoot "artifacts" "live-smoke"
+    if (-not (Test-Path -LiteralPath $evidencePath)) {
+        return "none"
+    }
+
+    if (-not (Test-Path -LiteralPath $evidencePath -PathType Container)) {
+        Stop-Workflow $Stage "Expected Live Smoke evidence target is not a directory." @{
+            evidencePath = $evidencePath
+        }
+    }
+
+    if (-not (Test-WorkflowGitSuccess @("check-ignore", "--quiet", "--", $relativePath) $repoRoot)) {
+        Stop-Workflow $Stage "Live Smoke evidence target is not covered by the repository ignore policy; refusing automatic deletion." @{
+            evidencePath = $evidencePath
+        }
+    }
+
+    $tracked = Invoke-WorkflowGit @("ls-files", "--", $relativePath) $repoRoot $Stage "Unable to verify Live Smoke evidence is untracked."
+    if (-not [string]::IsNullOrWhiteSpace($tracked)) {
+        Stop-Workflow $Stage "Tracked files exist under the Live Smoke evidence target; refusing automatic deletion." @{
+            evidencePath = $evidencePath
+            tracked = $tracked
+        }
+    }
+
+    Invoke-WorkflowGit @("clean", "-fdX", "--", $relativePath) $repoRoot $Stage "Unable to remove ignored Live Smoke evidence after successful publication." | Out-Null
+    if (Test-Path -LiteralPath $evidencePath) {
+        Stop-Workflow $Stage "Live Smoke evidence remains after guarded Git cleanup; refusing to continue worktree deletion." @{
+            evidencePath = $evidencePath
+        }
+    }
+
+    return "deleted ignored repo-owned sensitive evidence: $relativePath"
+}
+
 function Assert-WorkflowCleanupArtifactsSafe {
     param(
         [string]$TaskRoot,

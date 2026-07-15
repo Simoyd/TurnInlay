@@ -135,6 +135,51 @@ try {
         Assert-WorkflowChangedGitlinkProofState $true "Blocked" "0123456789012345678901234567890123456789" | Out-Null
     } "Blocked sidecar posture must fail closed."
 
+    $evidenceCleanupRepo = Join-Path $testRoot "live-smoke-cleanup"
+    New-Item -ItemType Directory -Path $evidenceCleanupRepo | Out-Null
+    & git init --quiet --initial-branch=task $evidenceCleanupRepo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize Live Smoke cleanup test repository."
+    }
+    Invoke-TestGit $evidenceCleanupRepo @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $evidenceCleanupRepo @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    New-TestCommit $evidenceCleanupRepo ".gitignore" "artifacts/" | Out-Null
+    $publishedEvidenceBase = New-TestCommit $evidenceCleanupRepo "state.txt" "published"
+    Invoke-TestGit $evidenceCleanupRepo @("update-ref", "refs/remotes/origin/dev", $publishedEvidenceBase) | Out-Null
+
+    $liveSmokeRoot = Join-Path $evidenceCleanupRepo "artifacts/live-smoke"
+    $liveSmokeRun = Join-Path $liveSmokeRoot "run/environment"
+    $otherArtifact = Join-Path $evidenceCleanupRepo "artifacts/opencode-sidecars/cache.bin"
+    New-Item -ItemType Directory -Path $liveSmokeRun, (Split-Path -Parent $otherArtifact) -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $liveSmokeRun "auth.json"), "sensitive")
+    [System.IO.File]::WriteAllText($otherArtifact, "keep")
+
+    $externalEvidenceTarget = Join-Path $testRoot "live-smoke-external-target"
+    New-Item -ItemType Directory -Path $externalEvidenceTarget | Out-Null
+    $externalMarker = Join-Path $externalEvidenceTarget "keep.txt"
+    [System.IO.File]::WriteAllText($externalMarker, "keep")
+    try {
+        [System.IO.Directory]::CreateSymbolicLink((Join-Path $liveSmokeRoot "external-link"), $externalEvidenceTarget) | Out-Null
+    }
+    catch {
+        # Symbolic-link creation can require additional privileges on Windows; the guarded path test still runs.
+    }
+
+    New-TestCommit $evidenceCleanupRepo "state.txt" "not-yet-published" | Out-Null
+    Assert-Throws {
+        Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+    } "Live Smoke evidence cleanup must not run before origin/dev contains the task tip."
+    Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Pre-publication cleanup removed Live Smoke evidence."
+    Assert-True (Test-Path -LiteralPath $externalMarker) "Pre-publication cleanup touched external evidence content."
+
+    Invoke-TestGit $evidenceCleanupRepo @("update-ref", "refs/remotes/origin/dev", "HEAD") | Out-Null
+    $evidenceCleanupResult = Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo
+    Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" $evidenceCleanupResult "Published Live Smoke cleanup reported the wrong result."
+    Assert-True (-not (Test-Path -LiteralPath $liveSmokeRoot)) "Published Live Smoke evidence was not removed."
+    Assert-True (Test-Path -LiteralPath $otherArtifact) "Live Smoke cleanup removed an unrelated ignored artifact."
+    Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a symbolic link outside the task worktree."
+    Assert-Equal "none" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Absent Live Smoke evidence should be a cleanup no-op."
+
     $shallowSource = Join-Path $testRoot "shallow-source"
     New-Item -ItemType Directory -Path $shallowSource | Out-Null
     & git init --quiet --initial-branch=main $shallowSource

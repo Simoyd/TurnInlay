@@ -248,7 +248,7 @@ internal static class Program
         var bunWorkspace = await CopyUpstreamForWindowsBunBuildAsync(repoRoot, upstreamRoot, buildInputProof, options.Force, git).ConfigureAwait(false);
         var bunBuildRoot = bunWorkspace.BuildRoot;
         var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
-        var bunPath = ResolveCommandPath("bun");
+        var bunPath = ResolveBunCommandPath();
         var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
         WriteStep($"Building dev sidecar for {rid} from upstream commit {upstreamCommit} with Bun {bunVersion}.");
 
@@ -2583,16 +2583,33 @@ internal static class Program
 
         VerifyMaterializedSelectedSource(bunBuildRoot, buildInputProof);
 
+        var bunDirectory = Path.GetDirectoryName(Path.GetFullPath(bunPath));
+        if (string.IsNullOrWhiteSpace(bunDirectory))
+        {
+            Fail("Resolved Bun executable does not have a usable parent directory.");
+        }
+
+        var resolvedBunDirectory = bunDirectory!;
+        var currentPath = Environment.GetEnvironmentVariable("PATH");
+        var bunChildPath = string.IsNullOrWhiteSpace(currentPath)
+            ? resolvedBunDirectory
+            : resolvedBunDirectory + Path.PathSeparator + currentPath;
+        var bunEnvironment = new Dictionary<string, string>
+        {
+            ["PATH"] = bunChildPath,
+        };
         await InvokeToolAsync(
             bunPath,
             ["install", "--frozen-lockfile", "--ignore-scripts"],
             bunBuildRoot,
+            bunEnvironment,
             failureMessage: "Bun dependency install failed.").ConfigureAwait(false);
+        bunEnvironment["OPENCODE_VERSION"] = devVersion;
         await InvokeToolAsync(
             bunPath,
             ["run", "build", "--single", "--baseline", "--skip-install"],
             bunPackageRoot,
-            new Dictionary<string, string> { ["OPENCODE_VERSION"] = devVersion },
+            bunEnvironment,
             "OpenCode sidecar build failed.").ConfigureAwait(false);
     }
 
@@ -3696,6 +3713,78 @@ internal static class Program
         return matches;
     }
 
+    private static string ResolveBunCommandPath()
+    {
+        var resolved = ResolveExistingBunPath(
+            Environment.GetEnvironmentVariable("PATH"),
+            Environment.GetEnvironmentVariable("BUN_INSTALL"),
+            [
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetEnvironmentVariable("HOME"),
+                Environment.GetEnvironmentVariable("USERPROFILE"),
+            ],
+            File.Exists);
+        if (!string.IsNullOrWhiteSpace(resolved))
+        {
+            return resolved;
+        }
+
+        Fail("Required tool 'bun' was not found in PATH, $BUN_INSTALL/bin, the user Bun install directories, or the supported system install locations. Install Bun before building the repo-recorded OpenCode dev sidecar.");
+        return "bun";
+    }
+
+    internal static string? ResolveExistingBunPath(
+        string? pathValue,
+        string? bunInstall,
+        IEnumerable<string?> userHomePaths,
+        Func<string, bool> fileExists)
+    {
+        ArgumentNullException.ThrowIfNull(userHomePaths);
+        ArgumentNullException.ThrowIfNull(fileExists);
+
+        var pathMatch = TryResolveCommandPath("bun", pathValue, fileExists);
+        if (!string.IsNullOrWhiteSpace(pathMatch))
+        {
+            return pathMatch;
+        }
+
+        var candidateDirectories = new List<string>();
+        if (!string.IsNullOrWhiteSpace(bunInstall))
+        {
+            candidateDirectories.Add(Path.Combine(bunInstall.Trim().Trim('"'), "bin"));
+        }
+
+        foreach (var home in userHomePaths.Where(static home => !string.IsNullOrWhiteSpace(home))
+                     .Select(static home => home!.Trim().Trim('"'))
+                     .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+        {
+            candidateDirectories.Add(Path.Combine(home, ".bun", "bin"));
+            candidateDirectories.Add(Path.Combine(home, ".local", "share", "bun", "bin"));
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            candidateDirectories.Add("/usr/local/bin");
+            candidateDirectories.Add("/usr/bin");
+            candidateDirectories.Add("/opt/bun/bin");
+        }
+
+        foreach (var directory in candidateDirectories.Distinct(
+                     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+        {
+            foreach (var extension in GetExecutableExtensions("bun"))
+            {
+                var match = TryResolveExistingFile(Path.Combine(directory, "bun" + extension), fileExists);
+                if (!string.IsNullOrWhiteSpace(match))
+                {
+                    return match;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static string ResolveCommandPath(string name)
     {
         if (Path.IsPathFullyQualified(name) && File.Exists(name))
@@ -3703,7 +3792,18 @@ internal static class Program
             return Path.GetFullPath(name);
         }
 
-        var pathValue = Environment.GetEnvironmentVariable("PATH");
+        var resolved = TryResolveCommandPath(name, Environment.GetEnvironmentVariable("PATH"), File.Exists);
+        if (!string.IsNullOrWhiteSpace(resolved))
+        {
+            return resolved;
+        }
+
+        Fail($"Required tool '{name}' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar.");
+        return name;
+    }
+
+    private static string? TryResolveCommandPath(string name, string? pathValue, Func<string, bool> fileExists)
+    {
         if (!string.IsNullOrWhiteSpace(pathValue))
         {
             var extensions = GetExecutableExtensions(name);
@@ -3711,17 +3811,30 @@ internal static class Program
             {
                 foreach (var extension in extensions)
                 {
-                    var candidate = Path.Combine(directory.Trim(), name + extension);
-                    if (File.Exists(candidate))
+                    var candidate = Path.Combine(directory.Trim().Trim('"'), name + extension);
+                    var match = TryResolveExistingFile(candidate, fileExists);
+                    if (!string.IsNullOrWhiteSpace(match))
                     {
-                        return Path.GetFullPath(candidate);
+                        return match;
                     }
                 }
             }
         }
 
-        Fail($"Required tool '{name}' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar.");
-        return name;
+        return null;
+    }
+
+    private static string? TryResolveExistingFile(string candidate, Func<string, bool> fileExists)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(candidate);
+            return fileExists(fullPath) ? fullPath : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
     }
 
     internal static string ResolveWslExecutablePath()

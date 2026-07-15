@@ -213,6 +213,9 @@ function Remove-FastPathWorktree {
         }
     }
 
+    $liveSmokeCleanup = Remove-WorkflowLiveSmokeEvidence $TaskRoot "cleanup-live-smoke"
+    Write-WorkflowStep "Live Smoke evidence cleanup: $liveSmokeCleanup"
+
     $artifactSummary = Assert-WorkflowCleanupArtifactsSafe $TaskRoot "cleanup-artifacts"
     Write-WorkflowStep "Cleanup artifact classification: $artifactSummary"
 

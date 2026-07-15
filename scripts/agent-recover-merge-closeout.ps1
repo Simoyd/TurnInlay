@@ -231,6 +231,9 @@ function Remove-RecoveryWorktree {
         }
     }
 
+    $liveSmokeCleanup = Remove-WorkflowLiveSmokeEvidence $Root "recovery-live-smoke"
+    Write-WorkflowStep "Recovery Live Smoke evidence cleanup: $liveSmokeCleanup"
+
     $artifactSummary = Assert-WorkflowCleanupArtifactsSafe $Root "recovery-artifacts"
     Write-WorkflowStep "Recovery cleanup artifact classification: $artifactSummary"
 

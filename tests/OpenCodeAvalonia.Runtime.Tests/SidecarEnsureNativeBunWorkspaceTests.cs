@@ -39,6 +39,14 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
         Assert.True(runner.SafeSymlinkVisibleAtInstall);
         Assert.True(runner.ExecutableModeVisibleAtInstall);
         Assert.False(File.Exists(Path.Combine(install.WorkingDirectory, FakeRepo.UntrackedSentinelName)));
+        var build = Assert.Single(runner.BunRequests.Where(static request =>
+            request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install"], StringComparer.Ordinal)));
+        Assert.NotNull(build.Environment);
+        Assert.StartsWith(
+            Path.GetDirectoryName(build.FilePath) + Path.PathSeparator,
+            build.Environment!["PATH"],
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        Assert.Equal("1.16.2-avalonia.dev", build.Environment["OPENCODE_VERSION"]);
         Assert.Equal(before, repo.SnapshotSelectedCheckout());
         Assert.Equal(["archive", "install", "build"], runner.Order);
     }
