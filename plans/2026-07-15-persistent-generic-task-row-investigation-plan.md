@@ -25,8 +25,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 6 submitted parent prompts.
-- Remaining: 44 submitted-prompt budget units. A manual provider-backed compaction action also consumes one budget unit conservatively when reached.
+- Used: 9 budget units: eight submitted parent prompts plus one completed provider-backed compaction action.
+- Remaining: 41 budget units.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 - Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
@@ -36,6 +36,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - Fourth corrected run: target and alternate parent prompts ran concurrently, creating three and two foreground Scout Tasks respectively, while the harness performed twenty-two SampleHost-style workspace switches. The target remounted with three exact foreground lifecycles and final summaries of 5,389 ms, 10,274 ms, and 8,414 ms; no generic row appeared (`artifacts/live-smoke/20260715-210037579-52319483`).
 - Tab-only reproduction is saturated across one/three target Tasks, one/two active parent sessions, Tasks born while detached, full-turn detachment, and 12/14/22 switches. The next distinct candidate isolates the operator-reported compaction factor with one setup prompt, one manual compaction action, and one foreground inactive-workspace observation prompt in the same target session.
 - First compaction-sequence attempt was inconclusive before compaction: the setup Scout requested approval for `external_directory /*`, remained in `waitingForTool`, and timed out after 600 seconds. One setup parent prompt was submitted; compaction and the observation prompt were not reached (`artifacts/live-smoke/20260715-210810060-f0e57ef5`). No approval was granted or bypassed. Retry with exact authorized in-workspace file paths and explicit no-glob/no-other-path constraints.
+- Successful compaction sequence: two foreground setup Tasks completed while mounted, the normal Compact action completed, and three new foreground Tasks ran while the target stayed inactive through its full turn. Remount retained the compaction summary plus five exact lifecycles/bound Tasks with final durations of 5,290 ms, 4,391 ms, 3,343 ms, 11,593 ms, and 7,391 ms; no generic row appeared (`artifacts/live-smoke/20260715-211938405-84cf1bd0`).
+- Compaction plus inactive-workspace execution is healthy in this bounded sequence. The next distinct candidate tests same-child resume (`task_id`) while inactive because moving one child's current `taskOrigin` can affect prior invocation binding differently from unrelated fresh child sessions.
 
 ## Diagnostic Follow-up Authorization
 
@@ -475,6 +477,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Compaction-sequence harness focused tests: passed, 22/22.
 - Compaction-sequence canonical fast suite: failed one untouched Runtime concurrency test after 2,300 passes and four Windows-only skips: `StartingNewConversationRejectsActivityEventAlreadyWaitingForStateLock` expected zero late activity events and observed one. The exact test rerun passed 1/1. No Live Smoke test failed.
 - First compaction-sequence live attempt: timed out after 600 seconds in setup because an `external_directory /*` approval remained pending; compaction and corrected observation were not run.
+- Successful compaction-sequence live retry: passed operationally; compaction completed and all five pre/post-compaction foreground Tasks remained exact with final summaries after fourteen workspace switches.
 
 ### Dedicated Route Review
 
