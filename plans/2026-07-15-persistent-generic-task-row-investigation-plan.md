@@ -394,7 +394,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Correct the durable record so experimental background is a ruled-out lookalike rather than the operator-incident diagnosis.
 - [x] Identify the fidelity gap between direct `Window.Content` replacement and SampleHost pane-host pruning plus placeholder/hydration.
 - [x] Implement and deterministically validate faithful inactive-workspace pane-host lifecycle emulation in Live Smoke.
-- [ ] Commit the corrected harness before new provider use.
+- [x] Commit the corrected harness before new provider use (`0e80da8`).
 - [ ] Run the smallest normal foreground inactive-workspace reproduction under the new 50-prompt budget.
 - [ ] Stop on the first exact generic-row match or document healthy evidence before any next narrowing.
 - [ ] Select an implementation branch only after a later explicit user instruction.
@@ -446,6 +446,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Manual portable UI validation: not run; operator-specific managed-WSL profile enablement remains unconfirmed.
 - Corrected inactive-workspace harness focused tests: passed, 20/20. The lifecycle test proves the persistent root, target-control detachment, old pane-host pruning, idle-host hydration, new target-host creation, and same target-control remount.
 - Corrected inactive-workspace pre-provider canonical fast suite: passed, 2,300 tests with four Windows-only skips.
+- Corrected inactive-workspace pre-provider harness candidate: committed as `0e80da8` (`test: emulate SampleHost inactive workspace lifecycle`).
 
 ### Dedicated Route Review
 
