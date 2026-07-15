@@ -7,6 +7,8 @@ internal sealed record LiveSmokeOptions(
     string WorkspacePath,
     string Prompt,
     string? InactiveWorkspacePrompt,
+    string? SetupPrompt,
+    bool CompactAfterSetup,
     string Agent,
     string ProviderId,
     string ModelId,
@@ -32,6 +34,7 @@ internal sealed record LiveSmokeOptions(
         var stopOnGenericTask = false;
         var detachControlDuringTask = false;
         var enableBackgroundSubagents = false;
+        var compactAfterSetup = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -77,6 +80,18 @@ internal sealed record LiveSmokeOptions(
                 continue;
             }
 
+            if (argument == "--compact-after-setup")
+            {
+                if (compactAfterSetup)
+                {
+                    error = "--compact-after-setup may be supplied only once.";
+                    return false;
+                }
+
+                compactAfterSetup = true;
+                continue;
+            }
+
             if (!KnownOptions.Contains(argument))
             {
                 error = $"Unknown option '{argument}'.";
@@ -111,6 +126,7 @@ internal sealed record LiveSmokeOptions(
         var outputRoot = Read(values, "--out", defaults.OutputRoot);
         var sidecarRoot = ReadOptional(values, "--sidecar-root");
         var inactiveWorkspacePrompt = ReadOptional(values, "--inactive-workspace-prompt");
+        var setupPrompt = ReadOptional(values, "--setup-prompt");
 
         if (string.IsNullOrWhiteSpace(workspace)
             || string.IsNullOrWhiteSpace(agent)
@@ -153,11 +169,19 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (compactAfterSetup && string.IsNullOrWhiteSpace(setupPrompt))
+        {
+            error = "--compact-after-setup requires --setup-prompt.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
             prompt.Trim(),
             string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) ? null : inactiveWorkspacePrompt.Trim(),
+            string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
+            compactAfterSetup,
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
@@ -183,6 +207,7 @@ internal sealed record LiveSmokeOptions(
         "--timeout-seconds",
         "--task-remount-cycles",
         "--inactive-workspace-prompt",
+        "--setup-prompt",
         "--source-profile",
         "--out",
         "--sidecar-root",
@@ -196,6 +221,8 @@ internal sealed record LiveSmokeOptions(
             "/home/operator/source/repos/chat",
             string.Empty,
             null,
+            null,
+            false,
             "build",
             "openai",
             "gpt-5.6-luna",

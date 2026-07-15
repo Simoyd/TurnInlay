@@ -84,10 +84,14 @@ internal static class Program
             startedUtc,
             DateTimeOffset.UtcNow,
             options.Prompt,
+            options.SetupPrompt,
+            options.CompactAfterSetup,
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
-            (submission?.ParentSubmitted == true ? 1 : 0) + (submission?.InactiveWorkspacePromptSubmitted == true ? 1 : 0),
+            (submission?.SetupPromptSubmitted == true ? 1 : 0)
+            + (submission?.ParentSubmitted == true ? 1 : 0)
+            + (submission?.InactiveWorkspacePromptSubmitted == true ? 1 : 0),
             completed,
             stoppedOnGenericTask,
             options.DetachControlDuringTask,
@@ -111,7 +115,7 @@ internal static class Program
 
         Console.Error.WriteLine(stoppedOnGenericTask
             ? "Live Smoke stopped immediately after reproducing a completed generic Task row without an activity summary."
-            : "Live Smoke observation completed after one parent submission.");
+            : $"Live Smoke observation completed after {evidence.ParentSubmissionCount} parent submission(s).");
         return 0;
     }
 
@@ -138,6 +142,8 @@ internal static class Program
         IOpenCodeSession? idleSession = null;
         IOpenCodeServerProcess? dedicatedSidecar = null;
         var submitted = false;
+        var setupSubmitted = false;
+        var compactionCompleted = false;
         var inactiveWorkspaceSubmitted = false;
         var reproductionObserved = false;
         window.Show();
@@ -173,25 +179,53 @@ internal static class Program
                     options.ModelId,
                     options.Variant);
             uiHost.Attach(session);
+            diagnosticCollector = new LiveSmokeDiagnosticCollector(tokens, DateTimeOffset.UtcNow);
 
-            await CaptureFrameAsync(0, "before-submit", runRoot, session, control, uiHost, tokens, frames, null, false, cancellationToken);
+            if (options.SetupPrompt is not null)
+            {
+                await CaptureFrameAsync(frames.Count, "before-setup", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                var setupAssistantIds = session.Messages
+                    .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+                    .Select(message => message.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+                var setupMessageCount = session.Messages.Count;
+                Console.Error.WriteLine("Submitting one setup prompt before the corrected observation.");
+                setupSubmitted = true;
+                await SubmitPromptAsync(session, options.SetupPrompt, options, selection, cancellationToken);
+                await ObserveUntilTerminalAsync(
+                    session,
+                    control,
+                    uiHost,
+                    tokens,
+                    setupAssistantIds,
+                    setupMessageCount,
+                    runRoot,
+                    frames,
+                    diagnosticCollector,
+                    stopOnGenericTask: false,
+                    detachControlDuringTask: false,
+                    taskRemountCycles: 0,
+                    cancellationToken);
+
+                if (options.CompactAfterSetup)
+                {
+                    Console.Error.WriteLine("Compacting the target session after setup and before inactive-workspace observation.");
+                    await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
+                    compactionCompleted = true;
+                    await CaptureFrameAsync(frames.Count, "after-compaction", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                }
+            }
+
+            await CaptureFrameAsync(frames.Count, "before-submit", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
             var existingAssistantIds = session.Messages
                 .Where(message => message.Role == OpenCodeMessageRole.Assistant)
                 .Select(message => message.Id)
                 .ToHashSet(StringComparer.Ordinal);
             var initialMessageCount = session.Messages.Count;
 
-            diagnosticCollector = new LiveSmokeDiagnosticCollector(tokens, DateTimeOffset.UtcNow);
             submitted = true;
             Console.Error.WriteLine("Submitting one parent prompt for observation.");
-            await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(
-                new OpenCodePromptSubmission(options.Prompt, Array.Empty<OpenCodePromptAttachment>())
-                {
-                    Agent = options.Agent,
-                    Model = selection,
-                    Variant = options.Variant,
-                },
-                cancellationToken);
+            await SubmitPromptAsync(session, options.Prompt, options, selection, cancellationToken);
             if (idleSession is not null && idleSelection is not null && options.InactiveWorkspacePrompt is not null)
             {
                 Console.Error.WriteLine("Submitting one authorized prompt to the alternate workspace session.");
@@ -227,6 +261,8 @@ internal static class Program
                     false,
                     true,
                     true,
+                    setupSubmitted,
+                    compactionCompleted,
                     uiHost.DetachedDuringTask,
                     idleSession is not null,
                     inactiveWorkspaceSubmitted,
@@ -257,6 +293,8 @@ internal static class Program
                 true,
                 true,
                 false,
+                setupSubmitted,
+                compactionCompleted,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
                 inactiveWorkspaceSubmitted,
@@ -275,6 +313,8 @@ internal static class Program
                 false,
                 submitted,
                 false,
+                setupSubmitted,
+                compactionCompleted,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
                 inactiveWorkspaceSubmitted,
@@ -292,6 +332,8 @@ internal static class Program
                 false,
                 submitted,
                 false,
+                setupSubmitted,
+                compactionCompleted,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
                 inactiveWorkspaceSubmitted,
@@ -417,6 +459,23 @@ internal static class Program
 
             throw;
         }
+    }
+
+    private static Task SubmitPromptAsync(
+        IOpenCodeSession session,
+        string prompt,
+        LiveSmokeOptions options,
+        OpenCodeModelSelection selection,
+        CancellationToken cancellationToken)
+    {
+        return ((IOpenCodePromptSubmissionSession)session).SubmitAsync(
+            new OpenCodePromptSubmission(prompt, Array.Empty<OpenCodePromptAttachment>())
+            {
+                Agent = options.Agent,
+                Model = selection,
+                Variant = options.Variant,
+            },
+            cancellationToken);
     }
 
     private static Task<IOpenCodeSession> StartIdleRuntimeAsync(
@@ -703,6 +762,8 @@ internal static class Program
         writer.WriteLine("  --detach-control-during-task Emulate inactive SampleHost workspace until the parent turn finishes");
         writer.WriteLine("  --task-remount-cycles <0..20> Extra SampleHost-style workspace cycles while that Task is active");
         writer.WriteLine("  --inactive-workspace-prompt <text> Optional one-time prompt for the alternate live workspace session");
+        writer.WriteLine("  --setup-prompt <text>      Optional one-time target-session setup prompt before observation");
+        writer.WriteLine("  --compact-after-setup      Compact the target session after the setup prompt completes");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
@@ -714,6 +775,8 @@ internal sealed record LiveSmokeSubmissionEvidence(
     bool Completed,
     bool ParentSubmitted,
     bool StoppedOnGenericTask,
+    bool SetupPromptSubmitted,
+    bool CompactionCompleted,
     bool DetachedControlDuringTask,
     bool InactiveWorkspaceSessionAttached,
     bool InactiveWorkspacePromptSubmitted,
@@ -730,6 +793,8 @@ internal sealed record LiveSmokeEvidence(
     DateTimeOffset StartedUtc,
     DateTimeOffset CompletedUtc,
     string Prompt,
+    string? SetupPrompt,
+    bool CompactAfterSetupRequested,
     string Agent,
     string Model,
     string Variant,

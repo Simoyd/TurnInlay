@@ -19,19 +19,22 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - Keep a second normal runtime session attached to the alternate workspace control so both controls have the same shared-sidecar/session topology as SampleHost tabs; submit no prompt to that alternate session.
 - For the concurrent-activity narrowing only, accept one explicit alternate-workspace prompt, verify its exact run target independently, submit it once, and record it in the provider-prompt ledger and sensitive ignored evidence.
 - If tab-only execution stays healthy, isolate compaction separately; do not combine it with the first reproduction attempt.
+- For compaction isolation, submit one explicit setup prompt while mounted, wait for terminal ready, execute the normal Compact runtime action, capture the compacted state, then submit the foreground inactive-workspace observation prompt in that same target session.
 - Do not use `--enable-background-subagents` in this corrected pass.
 
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 3.
-- Remaining: 47.
+- Used: 5 submitted parent prompts.
+- Remaining: 45 submitted-prompt budget units. A manual provider-backed compaction action will also consume one budget unit conservatively.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 - Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
 - Second-run limitation: the harness remounted the target as soon as the first child Task completed. The next candidate remains inactive until the whole parent turn finishes so later Task rows can be created, run, and complete while detached.
 - Third corrected run: the target stayed inactive for the entire parent turn while three sequential foreground Scout Tasks ran; the second and third rows were created and completed while detached. Remount published three exact foreground lifecycles, three bound Tasks, and final one-tool summaries of 4,351 ms, 4,470 ms, and 4,936 ms. No generic row appeared (`artifacts/live-smoke/20260715-205316692-dc9d6253`).
 - Third-run limitation: only the target session had provider activity. The next distinct candidate submits an explicitly supplied prompt to the alternate live workspace session so both controls and shared-sidecar parent sessions are active during switching.
+- Fourth corrected run: target and alternate parent prompts ran concurrently, creating three and two foreground Scout Tasks respectively, while the harness performed twenty-two SampleHost-style workspace switches. The target remounted with three exact foreground lifecycles and final summaries of 5,389 ms, 10,274 ms, and 8,414 ms; no generic row appeared (`artifacts/live-smoke/20260715-210037579-52319483`).
+- Tab-only reproduction is saturated across one/three target Tasks, one/two active parent sessions, Tasks born while detached, full-turn detachment, and 12/14/22 switches. The next distinct candidate isolates the operator-reported compaction factor with one setup prompt, one manual compaction action, and one foreground inactive-workspace observation prompt in the same target session.
 
 ## Diagnostic Follow-up Authorization
 
@@ -467,6 +470,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Parent-terminal inactive-workspace canonical fast suite: passed, 2,300 tests with four Windows-only skips.
 - Concurrent-workspace prompt parsing focused tests: passed, 21/21.
 - Concurrent-workspace prompt canonical fast suite: passed, 2,301 tests with four Windows-only skips.
+- Compaction-sequence harness focused tests: passed, 22/22.
+- Compaction-sequence canonical fast suite: failed one untouched Runtime concurrency test after 2,300 passes and four Windows-only skips: `StartingNewConversationRejectsActivityEventAlreadyWaitingForStateLock` expected zero late activity events and observed one. The exact test rerun passed 1/1. No Live Smoke test failed.
 
 ### Dedicated Route Review
 

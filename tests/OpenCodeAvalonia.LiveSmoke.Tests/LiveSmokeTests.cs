@@ -30,6 +30,8 @@ public sealed class LiveSmokeTests
         Assert.Equal("low", options.Variant);
         Assert.Equal("Inspect the current behavior", options.Prompt);
         Assert.Null(options.InactiveWorkspacePrompt);
+        Assert.Null(options.SetupPrompt);
+        Assert.False(options.CompactAfterSetup);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
@@ -103,6 +105,23 @@ public sealed class LiveSmokeTests
             out _,
             out var dependencyError));
         Assert.Contains("requires --detach-control-during-task", dependencyError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CompactAfterSetupRequiresExplicitSetupPrompt()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--setup-prompt", "Prepare context", "--compact-after-setup"],
+            out var options,
+            out var error), error);
+        Assert.Equal("Prepare context", options.SetupPrompt);
+        Assert.True(options.CompactAfterSetup);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--compact-after-setup"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --setup-prompt", dependencyError, StringComparison.Ordinal);
     }
 
     [Fact]
