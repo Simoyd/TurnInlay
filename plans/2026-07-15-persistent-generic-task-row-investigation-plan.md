@@ -2,7 +2,7 @@
 
 Date: 2026-07-15
 
-Status: Active corrected inactive-workspace reproduction; product repair is not authorized
+Status: Corrected Linux selected-sidecar path saturated; Windows managed-WSL/operator evidence decision required; product repair is not authorized
 
 ## Goal
 
@@ -25,8 +25,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 10 budget units: nine submitted parent prompts plus one completed provider-backed compaction action.
-- Remaining: 40 budget units.
+- Used: 10 submitted parent prompts plus one completed provider-backed compaction action.
+- Remaining: 40 submitted parent prompts.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 - Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
@@ -39,7 +39,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - Successful compaction sequence: two foreground setup Tasks completed while mounted, the normal Compact action completed, and three new foreground Tasks ran while the target stayed inactive through its full turn. Remount retained the compaction summary plus five exact lifecycles/bound Tasks with final durations of 5,290 ms, 4,391 ms, 3,343 ms, 11,593 ms, and 7,391 ms; no generic row appeared (`artifacts/live-smoke/20260715-211938405-84cf1bd0`).
 - Compaction plus inactive-workspace execution is healthy in this bounded sequence. The next distinct candidate tests same-child resume (`task_id`) while inactive because moving one child's current `taskOrigin` can affect prior invocation binding differently from unrelated fresh child sessions.
 - Same-child resume sequence: one new foreground Scout Task completed, then the parent resumed that exact child with a nonblank `task_id` while the workspace remained inactive. Remount retained two exact bound Tasks with 3,574 ms and 2,948 ms summaries after fourteen switches; no generic row appeared (`artifacts/live-smoke/20260715-212152760-1e876989`).
-- The next stress candidate increases hidden event churn with ten sequential fresh foreground Tasks and the maximum twenty requested remount cycles before classifying the natural Linux selected-sidecar path as saturated.
+- High-churn sequence: ten sequential fresh foreground Scout Tasks completed while the target stayed inactive, with twenty requested remount cycles producing forty-two switches. Remount retained ten exact foreground lifecycles/bindings and ten final summaries between 3,104 ms and 8,295 ms; no generic row appeared (`artifacts/live-smoke/20260715-212328085-3ab04192`).
+- The corrected Linux current-RID selected-sidecar path is saturated across fresh/resumed Tasks, one/ten Tasks per turn, one/two active parent sessions, Tasks born while detached, full-turn detachment, compaction, and 12-42 switches. The remaining incident-specific topology difference is the Windows portable managed-WSL route. Repo policy makes that an explicitly authorized manual/operator launch, and this WSL-hosted Live Smoke process cannot acquire the Windows-owned managed-WSL route because Runtime resolves `%SystemRoot%\\System32\\wsl.exe` rather than ambient or Linux-side WSL access.
 
 ## Diagnostic Follow-up Authorization
 
@@ -417,24 +418,27 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Identify the fidelity gap between direct `Window.Content` replacement and SampleHost pane-host pruning plus placeholder/hydration.
 - [x] Implement and deterministically validate faithful inactive-workspace pane-host lifecycle emulation in Live Smoke.
 - [x] Commit the corrected harness before new provider use (`0e80da8`).
-- [ ] Run the smallest normal foreground inactive-workspace reproduction under the new 50-prompt budget.
-- [ ] Stop on the first exact generic-row match or document healthy evidence before any next narrowing.
+- [x] Run the smallest normal foreground inactive-workspace reproduction under the new 50-prompt budget.
+- [x] Saturate the corrected Linux selected-sidecar path with dual active sessions, full-turn detachment, compaction, same-child resume, and a ten-Task high-churn turn.
+- [x] Stop on the first exact generic-row match or document healthy evidence before any next narrowing; no corrected-path match occurred.
+- [ ] Obtain a user decision between an explicitly authorized Windows managed-WSL manual/operator reproduction route and fresh redacted facts from an actual newly generic row.
 - [ ] Select an implementation branch only after a later explicit user instruction.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed evidence or decision | Bypass/fallback | Status | Next action |
 | --- | --- | --- | --- | --- | --- |
-| Exact historical operator trigger | Experimental Live Smoke proves only a lookalike mechanism | Reproduce a normal foreground Task through faithful inactive-workspace control lifecycle | Do not attribute from similar screenshot wording | Active | Implement faithful pane-host emulation and run one prompt |
+| Exact historical operator trigger | Experimental Live Smoke proves only a lookalike mechanism | Reproduce a normal foreground Task through faithful inactive-workspace control lifecycle | Do not attribute from similar screenshot wording | Corrected Linux path saturated without reproduction | Decide whether to run the remaining Windows managed-WSL/operator route or capture a fresh row's redacted facts |
 | Sticky route hypothesis | A distinct foreground-classified generic row could still have another cause | Same-process `/new` versus full restart or Task Truth route facts | Do not generalize this background diagnosis to all possible rows | Deferred / not needed for reproduced mechanism | Reopen only if a fresh generic row has background absent/false |
 | Compaction versus tab switching | Both occurred near the historical report | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Deferred / ruled unnecessary for reproduced mechanism | Reopen only for a foreground-classified reproduction |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Deferred / unnecessary for current mechanism | No action unless future evidence disagrees |
-| Product behavior decision | The actual inactive-workspace divergence is not yet known | First divergent Runtime/Controls/rendering evidence from a normal foreground Task | Do not select a repair before reproduction | Blocked on corrected reproduction | Reproduce first |
+| Product behavior decision | The actual inactive-workspace divergence is not yet known | First divergent Runtime/Controls/rendering evidence from a normal foreground Task | Do not select a repair before reproduction | Blocked on corrected reproduction | Await Windows managed-WSL/operator evidence decision |
 | Additional live provider use | Further prompts no longer improve confidence in the selected mechanism | Later user authorized 30 additional submitted prompts | Preserve remaining budget; use source/evidence instead | Resolved; one used, 29 remain | No further provider use |
 | Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver plus a one-use Runtime lease carrying generated credentials, provenance, and liveness | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Resolved / targeted-verified and exercised | No further provider use |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request authorizes harness work and reproduction but excludes product repair | Later explicit implementation prompt after the corrected mechanism is proven | None | Blocked by scope | Stop after durable reproduction/diagnostic handoff |
 | First compaction setup approval | Model attempted `external_directory /*` despite a read-only workspace check | Retry with exact `/home/operator/source/repos/chat/AGENTS.md` reads and explicit prohibition on globbing/other paths | Do not auto-approve or widen filesystem access | Bypassed safely by narrower prompt; first attempt timed out | Retry once with exact path |
+| Windows managed-WSL reproduction | Remaining topology is Windows-host-owned and repo policy forbids agent-run app/UI launches without exact authorization | Explicit authorization for the exact Windows managed-WSL Live Smoke/manual route plus distro/workspace inputs, or fresh redacted row facts from the operator | Do not emulate Windows managed WSL from the Linux current-RID route or inspect private environment/profile contents | Blocked on user decision | Ask one targeted route question |
 
 ## Validation Record
 
@@ -480,6 +484,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Compaction-sequence canonical fast suite: failed one untouched Runtime concurrency test after 2,300 passes and four Windows-only skips: `StartingNewConversationRejectsActivityEventAlreadyWaitingForStateLock` expected zero late activity events and observed one. The exact test rerun passed 1/1. No Live Smoke test failed.
 - First compaction-sequence live attempt: timed out after 600 seconds in setup because an `external_directory /*` approval remained pending; compaction and corrected observation were not run.
 - Successful compaction-sequence live retry: passed operationally; compaction completed and all five pre/post-compaction foreground Tasks remained exact with final summaries after fourteen workspace switches.
+- Same-child-resume live run: passed operationally; both exact invocations retained bindings and final summaries after fourteen switches.
+- Ten-Task high-churn live run: passed operationally; all ten fresh foreground Tasks retained exact bindings and final summaries after forty-two switches.
 
 ### Dedicated Route Review
 
@@ -492,4 +498,4 @@ Do not fabricate duration, infer child identity from description/order, expose r
 
 ## Current Next Action
 
-Replace direct `Window.Content` swapping with faithful SampleHost pane-host pruning and placeholder/hydration emulation, validate and commit that harness, then submit one normal foreground Scout prompt with bounded repeated workspace switching. Stop immediately on the first completed generic Task row without an activity summary.
+Ask whether to proceed with an explicitly authorized Windows portable managed-WSL manual/operator reproduction route, or instead classify one fresh actual generic row from redacted `background`, `task_id`, output-wording, and execution-target facts. Do not spend more provider budget on the saturated Linux selected-sidecar topology.
