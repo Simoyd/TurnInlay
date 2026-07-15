@@ -4,13 +4,13 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted policy; integrated source advancement validation in progress. The selected gitlink and both operational pins advance to upstream merge commit `fa96147280336cf82c3d5befdb13f8a9571e84b8`, whose parents are resumed-Task boundary commit `f6211c5e223b8f3a322d7b9ee2858025126145a2` and row-local compacted-range merge `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation. Exact combined-source validation must pass before this status returns to an unqualified accepted source state.
+Accepted. The selected gitlink and both operational pins advance to published upstream merge commit `fa96147280336cf82c3d5befdb13f8a9571e84b8` on `avalonia/resumed-task-turn-boundary`, whose parents are resumed-Task boundary commit `f6211c5e223b8f3a322d7b9ee2858025126145a2` and row-local compacted-range merge `7a57a52fdb6d6f85cd56032daf03fadecfed1bdb`. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Current Evidence
 
 - Both parent commits are published and retain their separately recorded source, deterministic, selected-artifact, fast-suite, and risk evidence; that evidence is not attributed to the new merge commit.
 - The resumed-Task candidate passed its deterministic Runtime/Controls suites, selected-sidecar 54/54 risk group, and one approved real-provider fresh/resumed observation before integration.
-- Exact selected-source provisioning and the applicable integrated risk groups must be rerun against `fa96147280336cf82c3d5befdb13f8a9571e84b8`. The route-specific selected-binary third-compaction response remains unclaimed unless a matching live test is present and run.
+- Exact combined-source proof for `fa96147280336cf82c3d5befdb13f8a9571e84b8` passed: the solution build produced 0 warnings/errors, the canonical fast suite passed 2,270 with four Windows-only skips, `Risk=RuntimeSidecar` passed 54/54, and `Risk=TranscriptScroll` passed 18/18. The selected executable SHA-256 is `5d2d0d002b528e5fee2e853e404ebcf4e71880677d86e4d54840cc6bb3fdf230`; its stamp SHA-256 is `678270d2f7f65f6e27ffbc52c3088e48e9ff50c54f2be6bb41745abf15d0c838`. The route-specific selected-binary third-compaction response remains unclaimed because no matching live test is present.
 
 ## Decision
 

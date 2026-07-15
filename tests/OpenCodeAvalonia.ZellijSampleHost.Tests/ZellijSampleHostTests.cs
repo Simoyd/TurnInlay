@@ -6506,7 +6506,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Empty(FindControls<Border>(window, "Unread operator input in Workspace A"));
 
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Completed));
-            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow)];
+            sourceSession.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, parentSessionId, "msg-1", "tool-1", OpenCodeToolStatus.Completed, DateTimeOffset.UtcNow)];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await WaitUntilAsync(() => !childPane.IsControlledSubagentNavigationPane);
             Assert.Equal(OpenCodeControlInteractionMode.Interactive, childPane.Control.InteractionMode);
@@ -6515,7 +6515,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var restartedChild = child with { SourceMessageId = "msg-2", SourceToolCallId = "tool-2" };
             sourceSession.SetMessages(CreateAssistantTaskMessage("msg-2", "tool-2", OpenCodeToolStatus.Running));
-            sourceSession.ChildTaskLifecycles = [new OpenCodeChildTaskLifecycle(restartedChild, parentSessionId, "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            sourceSession.ChildTaskLifecycles = [CreateExactTaskLifecycle(restartedChild, parentSessionId, "msg-2", "tool-2", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
             sourceSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
             await WaitUntilAsync(() => childPane.IsControlledSubagentNavigationPane);
             Assert.Equal(OpenCodeControlInteractionMode.Monitor, childPane.Control.InteractionMode);
