@@ -308,7 +308,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
 - Product code and public contracts: unchanged; no product repair is included.
-- Focused Live Smoke tests: passed, 20/20, including dedicated lease credentials/provenance/liveness, bounded abort, and faulted-cleanup ordering.
+- Final focused Live Smoke tests: passed, 20/20 with a truly token-ignoring abort task returning within the bound.
 - Live Smoke project build: passed with 0 warnings and 0 errors.
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
 - Immediate-stop canonical fast suite: passed, 2,293 tests with four Windows-only skips.
@@ -316,6 +316,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Repeated-switch canonical fast suite: passed, 2,296 tests with four Windows-only skips.
 - Dedicated background-sidecar canonical fast suite: passed, 2,297 tests with four Windows-only skips.
 - Security-remediated dedicated-route canonical fast suite: passed, 2,300 tests with four Windows-only skips.
+- Final abort-boundary canonical fast suite was attempted twice. Each run passed 2,299 tests with four Windows-only skips and hit one unrelated Avalonia.Headless thread-ownership failure in a different untouched project: `BrowseWslWorkspaceKeepsExistingFieldsWhenPickerResultIsNotUsable` first, then `ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled`. Their exact reruns passed 4/4 and 1/1 respectively. No Live Smoke test or touched security/lifecycle path failed.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
 - Pre-provider detach/remount candidate: committed as `24ffe73` (`test: emulate hidden Task control lifecycle`).
@@ -333,6 +334,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Comprehensive security/lifecycle review `session-id-0245` on provisional commit `0395b1a` found three P1 blockers: injected clients bypassed Runtime lease liveness/redaction authority, cancellation/cleanup were not bounded strongly enough to preserve immediate-stop evidence, and tests overstated dedicated-route proof.
 - Accepted remediation: supply the dedicated process through a one-use Live Smoke lease provider with credentials/provenance/liveness, bound abort and all post-trigger cleanup with process termination first, retain reproduction status despite cleanup failures, and add deterministic lease/abort/faulted-cleanup tests.
 - Targeted re-review: pending after remediation validation and commit.
+- First targeted re-review on `c7cc929` returned `targeted-failed`: lease security and cleanup ordering were resolved, but abort timeout still relied on cancellation cooperation. Accepted fix bounds the abort task itself and replaces the cooperative delay test with a token-ignoring task.
 
 ## Current Next Action
 

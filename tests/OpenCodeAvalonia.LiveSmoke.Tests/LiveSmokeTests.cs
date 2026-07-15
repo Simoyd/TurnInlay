@@ -150,8 +150,9 @@ public sealed class LiveSmokeTests
     public async Task ReproductionAbortIsBoundedWhenCancellationNeverCompletes()
     {
         var stopwatch = Stopwatch.StartNew();
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var aborted = await LiveSmokeReproductionStop.TryAbortAsync(
-            cancellationToken => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+            _ => neverCompletes.Task,
             CancellationToken.None,
             TimeSpan.FromMilliseconds(20));
 

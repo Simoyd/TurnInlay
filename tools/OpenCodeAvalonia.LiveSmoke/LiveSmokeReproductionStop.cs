@@ -12,13 +12,20 @@ internal static class LiveSmokeReproductionStop
     {
         using var abortCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         abortCts.CancelAfter(timeout ?? AbortTimeout);
+        Task? abortTask = null;
         try
         {
-            await abort(abortCts.Token);
+            abortTask = abort(abortCts.Token);
+            await abortTask.WaitAsync(abortCts.Token);
             return true;
         }
         catch
         {
+            if (abortTask is { IsCompleted: false })
+            {
+                _ = ObserveLateCompletionAsync(abortTask);
+            }
+
             return false;
         }
     }
@@ -56,6 +63,17 @@ internal static class LiveSmokeReproductionStop
         catch
         {
             failures.Add(name);
+        }
+    }
+
+    private static async Task ObserveLateCompletionAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch
+        {
         }
     }
 }
