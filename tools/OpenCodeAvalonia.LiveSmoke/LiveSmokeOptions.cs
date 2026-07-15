@@ -6,6 +6,7 @@ internal sealed record LiveSmokeOptions(
     bool ShowHelp,
     string WorkspacePath,
     string Prompt,
+    string? InactiveWorkspacePrompt,
     string Agent,
     string ProviderId,
     string ModelId,
@@ -109,6 +110,7 @@ internal sealed record LiveSmokeOptions(
         var sourceProfile = Read(values, "--source-profile", defaults.SourceProfileRoot);
         var outputRoot = Read(values, "--out", defaults.OutputRoot);
         var sidecarRoot = ReadOptional(values, "--sidecar-root");
+        var inactiveWorkspacePrompt = ReadOptional(values, "--inactive-workspace-prompt");
 
         if (string.IsNullOrWhiteSpace(workspace)
             || string.IsNullOrWhiteSpace(agent)
@@ -145,10 +147,17 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (!string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) && !detachControlDuringTask)
+        {
+            error = "--inactive-workspace-prompt requires --detach-control-during-task.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
             prompt.Trim(),
+            string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) ? null : inactiveWorkspacePrompt.Trim(),
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
@@ -173,6 +182,7 @@ internal sealed record LiveSmokeOptions(
         "--variant",
         "--timeout-seconds",
         "--task-remount-cycles",
+        "--inactive-workspace-prompt",
         "--source-profile",
         "--out",
         "--sidecar-root",
@@ -185,6 +195,7 @@ internal sealed record LiveSmokeOptions(
             showHelp,
             "/home/operator/source/repos/chat",
             string.Empty,
+            null,
             "build",
             "openai",
             "gpt-5.6-luna",

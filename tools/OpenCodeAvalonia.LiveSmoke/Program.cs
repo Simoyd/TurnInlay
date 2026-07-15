@@ -87,12 +87,13 @@ internal static class Program
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
-            submission?.ParentSubmitted == true ? 1 : 0,
+            (submission?.ParentSubmitted == true ? 1 : 0) + (submission?.InactiveWorkspacePromptSubmitted == true ? 1 : 0),
             completed,
             stoppedOnGenericTask,
             options.DetachControlDuringTask,
             options.TaskRemountCycles,
             options.EnableBackgroundSubagents,
+            options.InactiveWorkspacePrompt,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
             submission,
@@ -137,6 +138,7 @@ internal static class Program
         IOpenCodeSession? idleSession = null;
         IOpenCodeServerProcess? dedicatedSidecar = null;
         var submitted = false;
+        var inactiveWorkspaceSubmitted = false;
         var reproductionObserved = false;
         window.Show();
 
@@ -162,6 +164,14 @@ internal static class Program
                 options.ProviderId,
                 options.ModelId,
                 options.Variant);
+            var idleSelection = idleSession is null
+                ? null
+                : LiveSmokeValidation.RequireExactSelection(
+                    idleSession.Capabilities,
+                    options.Agent,
+                    options.ProviderId,
+                    options.ModelId,
+                    options.Variant);
             uiHost.Attach(session);
 
             await CaptureFrameAsync(0, "before-submit", runRoot, session, control, uiHost, tokens, frames, null, false, cancellationToken);
@@ -182,6 +192,19 @@ internal static class Program
                     Variant = options.Variant,
                 },
                 cancellationToken);
+            if (idleSession is not null && idleSelection is not null && options.InactiveWorkspacePrompt is not null)
+            {
+                Console.Error.WriteLine("Submitting one authorized prompt to the alternate workspace session.");
+                inactiveWorkspaceSubmitted = true;
+                await ((IOpenCodePromptSubmissionSession)idleSession).SubmitAsync(
+                    new OpenCodePromptSubmission(options.InactiveWorkspacePrompt, Array.Empty<OpenCodePromptAttachment>())
+                    {
+                        Agent = options.Agent,
+                        Model = idleSelection,
+                        Variant = options.Variant,
+                    },
+                    cancellationToken);
+            }
 
             var observation = await ObserveUntilTerminalAsync(
                 session,
@@ -206,6 +229,7 @@ internal static class Program
                     true,
                     uiHost.DetachedDuringTask,
                     idleSession is not null,
+                    inactiveWorkspaceSubmitted,
                     uiHost.ControlSwitchCount,
                     session.State,
                     null,
@@ -235,6 +259,7 @@ internal static class Program
                 false,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
+                inactiveWorkspaceSubmitted,
                 uiHost.ControlSwitchCount,
                 session.State,
                 responseText,
@@ -252,6 +277,7 @@ internal static class Program
                 false,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
+                inactiveWorkspaceSubmitted,
                 uiHost.ControlSwitchCount,
                 session?.State,
                 null,
@@ -268,6 +294,7 @@ internal static class Program
                 false,
                 uiHost.DetachedDuringTask,
                 idleSession is not null,
+                inactiveWorkspaceSubmitted,
                 uiHost.ControlSwitchCount,
                 session?.State,
                 null,
@@ -675,6 +702,7 @@ internal static class Program
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
         writer.WriteLine("  --detach-control-during-task Emulate inactive SampleHost workspace until the parent turn finishes");
         writer.WriteLine("  --task-remount-cycles <0..20> Extra SampleHost-style workspace cycles while that Task is active");
+        writer.WriteLine("  --inactive-workspace-prompt <text> Optional one-time prompt for the alternate live workspace session");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
@@ -688,6 +716,7 @@ internal sealed record LiveSmokeSubmissionEvidence(
     bool StoppedOnGenericTask,
     bool DetachedControlDuringTask,
     bool InactiveWorkspaceSessionAttached,
+    bool InactiveWorkspacePromptSubmitted,
     int ControlSwitchCount,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
@@ -710,6 +739,7 @@ internal sealed record LiveSmokeEvidence(
     bool DetachControlDuringTaskRequested,
     int TaskRemountCyclesRequested,
     bool EnableBackgroundSubagentsRequested,
+    string? InactiveWorkspacePrompt,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
     LiveSmokeSubmissionEvidence? Submission,

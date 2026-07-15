@@ -35,6 +35,8 @@ Append `--detach-control-during-task` only for an authorized inactive-workspace 
 
 Add `--task-remount-cycles <0..20>` with detach mode to emulate repeated workspace switching while the parent turn remains active. Each cycle prunes the current pane host, commits the other workspace's placeholder, and hydrates that newly created host with the existing workspace control; after the requested cycles, the target stays detached until parent-turn completion.
 
+Add `--inactive-workspace-prompt "<exact authorized prompt>"` with detach mode only when the authorized observation requires concurrent provider activity in both SampleHost-style workspace sessions. The alternate prompt is submitted exactly once through the alternate session's independently verified exact run target; it is recorded in sensitive local evidence and increases the parent-submission count by one.
+
 Append `--enable-background-subagents` only for an explicitly authorized experimental background-Task observation. Live Smoke still resolves the repo-selected current-RID custom artifact and preserves the private run-local profile, generated Basic authentication, loopback endpoint, stream diagnostics, credential redaction, process-liveness checks, and process disposal, but starts one dedicated non-shared sidecar so the experimental environment flag can be applied after the normal inherited-environment scrub. The dedicated process is supplied to Runtime through its normal lease contract; product Runtime launch policy is unchanged.
 
 The ensure step uses the same selected-source/current-RID artifact route as DebugHost. It does not accept official sidecars or ambient `PATH` executables.

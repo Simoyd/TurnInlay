@@ -29,6 +29,7 @@ public sealed class LiveSmokeTests
         Assert.Equal("gpt-5.6-luna", options.ModelId);
         Assert.Equal("low", options.Variant);
         Assert.Equal("Inspect the current behavior", options.Prompt);
+        Assert.Null(options.InactiveWorkspacePrompt);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
@@ -86,6 +87,22 @@ public sealed class LiveSmokeTests
             out _,
             out var boundError));
         Assert.Contains("0 through 20", boundError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InactiveWorkspacePromptRequiresDetachMode()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect target", "--detach-control-during-task", "--inactive-workspace-prompt", "Inspect alternate"],
+            out var options,
+            out var error), error);
+        Assert.Equal("Inspect alternate", options.InactiveWorkspacePrompt);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect target", "--inactive-workspace-prompt", "Inspect alternate"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --detach-control-during-task", dependencyError, StringComparison.Ordinal);
     }
 
     [Fact]
