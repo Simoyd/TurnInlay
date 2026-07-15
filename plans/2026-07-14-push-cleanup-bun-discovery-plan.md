@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: In progress — initial hard-risk review findings remediated; final validation and targeted re-review pending
+Status: In progress — second targeted-review findings remediated; final targeted re-review pending
 
 ## Goal
 
@@ -51,13 +51,15 @@ After a successful authorized closeout, the helper proves remote containment, de
 - **Passed:** canonical fast suite, 2,275 passed with four Windows-only skips.
 - **Passed:** `Risk=RuntimeSidecar`, 54/54.
 - **Blocked:** `tests/WorkflowScripts.Tests.ps1` for the environment reason recorded above; the new tests remain deterministic and committed for a supported PowerShell route.
-- **Passed after review remediation:** focused SidecarEnsure Bun discovery/native workspace tests, 35/35.
+- **Passed after final remediation:** focused SidecarEnsure Bun discovery/native workspace tests, 36/36.
 - **Passed after review remediation:** forced exact-source SidecarEnsure build with Bun absent from `PATH` and `BUN_INSTALL`; SidecarEnsure selected `/home/operator/.bun/bin/bun` and produced the selected sidecar.
 - **Passed after review remediation:** `dotnet build OpenCodeAvalonia.sln --no-restore -m:1`, 0 warnings/errors.
-- **Passed after review remediation:** canonical fast suite, 2,285 passed with four Windows-only skips. An initial run had two unrelated Avalonia headless thread-ownership flakes; both exact reruns passed, and the complete suite rerun then passed.
+- **Passed before the final effective-access/submodule-gate edits:** canonical fast suite, 2,285 passed with four Windows-only skips. After those narrow edits, the full suite had one unrelated runtime snapshot race and the Runtime test-project rerun had two different shared-sidecar timing failures; all three exact reruns passed. The latest complete fast run is therefore honestly `failed` on unrelated intermittent runtime tests rather than claimed green.
 - **Passed after review remediation:** `Risk=RuntimeSidecar`, 54/54.
+- **Passed after final remediation:** Windows PowerShell 5.1 parser validation for the four touched workflow scripts and `tests/WorkflowScripts.Tests.ps1`.
 
 ## Independent Review Ledger
 
 - Cleanup/filesystem/publication review `session-id-0263` failed provisional commit `56e07a9` on three P1 mechanisms: PowerShell 5.1-incompatible `Join-Path`, full-status gates that let unrelated untracked files preserve sensitive evidence, and symlink/nested-repository coverage that could pass without exercising the boundary. The candidate now uses nested `Join-Path`, tracked-only post-publication gates followed by unchanged full artifact classification, explicit symlink skip reporting, fixed-drive Windows junction coverage, and nested-repository blocking coverage.
 - Bun-boundary review `session-id-0262` found three P1 mechanisms: malformed/relative environment roots and PATHEXT traversal, non-runnable higher-precedence candidates masking valid installs, and omitted Homebrew prefixes. The candidate now normalizes fully qualified control-free non-traversing roots, uses fixed native executable names plus Unix execute checks with fallback, includes `/opt/homebrew/bin` and `/home/linuxbrew/.linuxbrew/bin`, and exposes bounded system-directory input for deterministic tests.
+- Targeted review of `06c7aae` found two residual P1 mechanisms plus one test-policy regression. Cleanup tracked status still observed untracked-only submodule state, Unix any-mode-bit checks did not prove effective executable access, and the attempted `%TEMP%` Windows fixture route violated repository-local write policy. The final candidate adds `--ignore-submodules=untracked` while preserving tracked submodule blocking and final recursive artifact classification, tests untracked/dirty/unknown submodule sequencing, uses libc `access(X_OK)` for effective Unix access with production-predicate fallback coverage, and restores every workflow fixture under the checkout's ignored `artifacts/` tree. Fixed-drive junction coverage now runs only from an authorized native fixed-drive checkout and otherwise reports the explicit skip/blocker.

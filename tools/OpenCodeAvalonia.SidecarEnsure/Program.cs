@@ -3868,14 +3868,17 @@ internal static class Program
 
         try
         {
-            const UnixFileMode executeMask = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
-            return (File.GetUnixFileMode(path) & executeMask) != 0;
+            const int executeAccessMode = 1;
+            return CheckUnixAccess(path, executeAccessMode) == 0;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
         {
             return false;
         }
     }
+
+    [DllImport("libc", EntryPoint = "access", SetLastError = true)]
+    private static extern int CheckUnixAccess(string path, int mode);
 
     private static string ResolveCommandPath(string name)
     {

@@ -73,13 +73,7 @@ function New-TestCommit {
     return Invoke-TestGit $Repository @("rev-parse", "HEAD")
 }
 
-$testRootParent = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-    Join-Path ([System.IO.Path]::GetTempPath()) "OpenCodeAvalonia/workflow-script-tests"
-}
-else {
-    Join-Path $repoRoot "artifacts"
-}
-$testRoot = Join-Path $testRootParent ("workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
+$testRoot = Join-Path $repoRoot ("artifacts/workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
 $junctions = New-Object System.Collections.Generic.List[string]
 
 try {
@@ -220,6 +214,53 @@ try {
     } "Nested Git repositories must block complete Live Smoke evidence deletion."
     Assert-True (Test-Path -LiteralPath (Join-Path $nestedEvidenceRepo ".git")) "Nested Git repository protection was bypassed."
 
+    $submoduleSource = Join-Path $testRoot "evidence-submodule-source"
+    New-Item -ItemType Directory -Path $submoduleSource | Out-Null
+    & git init --quiet --initial-branch=main $submoduleSource
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize Live Smoke submodule source fixture."
+    }
+    Invoke-TestGit $submoduleSource @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $submoduleSource @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    New-TestCommit $submoduleSource "tracked.txt" "tracked" | Out-Null
+
+    $submoduleEvidenceRepo = Join-Path $testRoot "submodule-evidence"
+    New-Item -ItemType Directory -Path $submoduleEvidenceRepo | Out-Null
+    & git init --quiet --initial-branch=main $submoduleEvidenceRepo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize Live Smoke submodule superproject fixture."
+    }
+    Invoke-TestGit $submoduleEvidenceRepo @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $submoduleEvidenceRepo @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $submoduleEvidenceRepo ".gitignore"), "artifacts/`n")
+    Invoke-TestGit $submoduleEvidenceRepo @("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", $submoduleSource, "upstream/opencode") | Out-Null
+    Invoke-TestGit $submoduleEvidenceRepo @("add", "--", ".gitignore", ".gitmodules", "upstream/opencode") | Out-Null
+    Invoke-TestGit $submoduleEvidenceRepo @("commit", "--quiet", "-m", "base") | Out-Null
+    Invoke-TestGit $submoduleEvidenceRepo @("update-ref", "refs/remotes/origin/dev", "HEAD") | Out-Null
+
+    $submoduleLiveSmoke = Join-Path (Join-Path $submoduleEvidenceRepo "artifacts") "live-smoke"
+    New-Item -ItemType Directory -Path $submoduleLiveSmoke -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $submoduleLiveSmoke "evidence.txt"), "sensitive")
+    $submoduleRoot = Join-Path $submoduleEvidenceRepo "upstream/opencode"
+    $submoduleUnknown = Join-Path $submoduleRoot "unknown.txt"
+    [System.IO.File]::WriteAllText($submoduleUnknown, "unknown")
+
+    Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $submoduleEvidenceRepo) "Untracked-only submodule content blocked Live Smoke deletion."
+    Assert-True (-not (Test-Path -LiteralPath $submoduleLiveSmoke)) "Untracked-only submodule fixture retained Live Smoke evidence."
+    Assert-True (Test-Path -LiteralPath $submoduleUnknown) "Live Smoke cleanup removed unknown submodule content."
+    Assert-Throws {
+        Assert-WorkflowCleanupArtifactsSafe $submoduleEvidenceRepo | Out-Null
+    } "Unknown submodule artifacts must block final worktree removal."
+
+    Remove-Item -LiteralPath $submoduleUnknown
+    [System.IO.File]::WriteAllText((Join-Path $submoduleRoot "tracked.txt"), "modified")
+    New-Item -ItemType Directory -Path $submoduleLiveSmoke -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $submoduleLiveSmoke "evidence.txt"), "sensitive")
+    Assert-Throws {
+        Remove-WorkflowLiveSmokeEvidence $submoduleEvidenceRepo | Out-Null
+    } "Tracked submodule changes must preserve Live Smoke evidence."
+    Assert-True (Test-Path -LiteralPath $submoduleLiveSmoke) "Tracked submodule changes did not preserve Live Smoke evidence."
+
     $shallowSource = Join-Path $testRoot "shallow-source"
     New-Item -ItemType Directory -Path $shallowSource | Out-Null
     & git init --quiet --initial-branch=main $shallowSource
@@ -357,7 +398,7 @@ try {
     Invoke-TestGit $cleanupSuperproject @("worktree", "remove", "--force", $forceIneligibleRoot) | Out-Null
 
     $repoDrive = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($testRoot))
+        New-Object -TypeName System.IO.DriveInfo -ArgumentList ([System.IO.Path]::GetPathRoot($repoRoot))
     }
     else {
         $null
@@ -459,7 +500,7 @@ try {
         } "Parent alias into the protected root must fail closed."
     }
     elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
-        Write-Host "Skipping NTFS path-identity tests because no fixed-drive test root is available."
+        Write-Host "Skipping NTFS path-identity tests because the checkout is not on an authorized fixed Windows drive."
     }
 
     Write-Host "Workflow script tests passed."

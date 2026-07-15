@@ -783,7 +783,7 @@ function Get-WorkflowStatusShort {
 
 function Get-WorkflowTrackedStatusShort {
     param([string]$RepoRoot)
-    return Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $RepoRoot "tracked-status" "Unable to inspect tracked Git status."
+    return Invoke-WorkflowGit @("status", "--short", "--untracked-files=no", "--ignore-submodules=untracked") $RepoRoot "tracked-status" "Unable to inspect tracked Git status."
 }
 
 function ConvertTo-WorkflowStatusRelativePath {

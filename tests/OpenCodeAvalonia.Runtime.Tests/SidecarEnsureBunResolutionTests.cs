@@ -194,6 +194,30 @@ public sealed class SidecarEnsureBunResolutionTests : IDisposable
         Assert.True(Program.IsRunnableBunExecutable(path));
     }
 
+    [Fact]
+    public void ProductionAccessCheckFallsBackAfterNonExecutableUnixShadow()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var shadowPath = Path.Combine(CreateBun("production-shadow"), BunExecutableName);
+        File.SetUnixFileMode(shadowPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var bunInstall = Path.Combine(root, "production-install");
+        var usablePath = Path.Combine(CreateBun(Path.Combine("production-install", "bin")), BunExecutableName);
+        File.SetUnixFileMode(usablePath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        var resolved = Program.ResolveExistingBunPath(
+            Path.GetDirectoryName(shadowPath),
+            bunInstall,
+            [],
+            Program.IsRunnableBunExecutable,
+            []);
+
+        Assert.Equal(usablePath, resolved);
+    }
+
     public void Dispose()
     {
         try
