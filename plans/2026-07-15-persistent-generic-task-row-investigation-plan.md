@@ -28,6 +28,12 @@ After the mounted-control baseline:
 - Remaining: at least 46.
 - Result: operationally complete and healthy; the exact `Scout Task — Check top-level AGENTS` row retained `↳ 1 toolcall · 3.7s`, so the generic-row stop condition did not occur.
 
+After one hide-until-complete cycle:
+
+- Conservatively used: 4 more LLM invocations; 8 cumulative, at least 42 remaining.
+- Result: the same target control detached while the exact Scout Task was active, remounted after it finished, and retained `↳ 1 toolcall · 3.2s`; the generic-row stop condition did not occur.
+- Next narrowing: repeat target/idle remount cycles while one exact Task is still active, then leave it hidden until completion.
+
 ## UI Affordance Precedent Brief
 
 - **Comparable/local precedent:** Zellij SampleHost removes inactive pane controls from their `Panel`, `Decorator`, or `ContentControl` parent while preserving each control/session instance; DebugHost has a same-instance detach/remount probe.
@@ -260,7 +266,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Add and deterministically validate a Live Smoke stop-on-first-matching-row mode.
 - [x] Commit the validated harness before any provider use.
 - [x] Run the smallest baseline scout-Task reproduction and account conservatively for parent/child invocations.
-- [ ] Emulate one inactive-control detach/remount during the next exact Task and retry within the remaining budget.
+- [x] Emulate one inactive-control detach/remount during an exact Task and retry within the remaining budget.
+- [ ] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
@@ -277,7 +284,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 4 used, at least 46 remain | Run one detach/remount Scout Task |
+| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 8 used, at least 42 remain | Run one repeated-switch Scout Task |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate-stop harness `64fbc4c`; validated detach/remount extension `24ffe73`; both committed before their provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -286,19 +293,21 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
 - Product code and public contracts: unchanged; no product repair is included.
-- Focused Live Smoke tests: passed, 15/15, including exact flag parsing and same-target headless detach/remount proof.
+- Focused Live Smoke tests: passed, 16/16, including bounded repeated-switch parsing and same-target headless detach/remount proof.
 - Live Smoke project build: passed with 0 warnings and 0 errors.
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
 - Immediate-stop canonical fast suite: passed, 2,293 tests with four Windows-only skips.
 - Detach/remount canonical fast suite: passed, 2,295 tests with four Windows-only skips.
+- Repeated-switch canonical fast suite: passed, 2,296 tests with four Windows-only skips.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
 - Pre-provider detach/remount candidate: committed as `24ffe73` (`test: emulate hidden Task control lifecycle`).
 - Portable SampleHost reproduction: not run; this pass uses the explicitly authorized headless Live Smoke path.
 - Manual UI validation: not run.
 - Live Smoke mounted-control baseline: passed operationally; one exact Scout Task completed with `1 toolcall · 3.7s` and did not reproduce the generic row.
-- Live Smoke inactive-control reproduction: pending.
+- Live Smoke single inactive-control cycle: passed operationally; the target detached during the Task, remounted after completion with `1 toolcall · 3.2s`, and did not reproduce the generic row.
+- Live Smoke repeated-switch reproduction: pending.
 
 ## Current Next Action
 
-Validate and commit the one-Task detach/remount extension, then repeat the same authorized single-scout prompt. If the exact generic completed row appears after remount, abort immediately and report the minimal reproduction sequence without diagnosis.
+Validate and commit bounded repeated remount cycles, then repeat the same authorized single-scout prompt with six cycles. If the exact generic completed row appears on any mounted frame, abort immediately and report the minimal reproduction sequence without diagnosis.

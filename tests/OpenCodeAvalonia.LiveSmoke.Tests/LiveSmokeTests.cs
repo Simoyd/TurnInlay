@@ -29,6 +29,7 @@ public sealed class LiveSmokeTests
         Assert.Equal("Inspect the current behavior", options.Prompt);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
+        Assert.Equal(0, options.TaskRemountCycles);
     }
 
     [Fact]
@@ -61,6 +62,27 @@ public sealed class LiveSmokeTests
             out _,
             out var duplicateError));
         Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TaskRemountCyclesAreBoundedAndRequireDetachMode()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--detach-control-during-task", "--task-remount-cycles", "6"],
+            out var options,
+            out var error), error);
+        Assert.Equal(6, options.TaskRemountCycles);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--task-remount-cycles", "6"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --detach-control-during-task", dependencyError, StringComparison.Ordinal);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--detach-control-during-task", "--task-remount-cycles", "21"],
+            out _,
+            out var boundError));
+        Assert.Contains("0 through 20", boundError, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -132,10 +154,12 @@ public sealed class LiveSmokeTests
             await host.ShowBackgroundControlAsync(CancellationToken.None);
             Assert.False(host.IsTargetControlMounted);
             Assert.True(host.DetachedDuringTask);
+            Assert.Equal(1, host.ControlSwitchCount);
 
             await host.ShowTargetControlAsync(CancellationToken.None);
             Assert.True(host.IsTargetControlMounted);
             Assert.Same(target, window.Content);
+            Assert.Equal(2, host.ControlSwitchCount);
 
             await host.CloseAsync();
             return true;

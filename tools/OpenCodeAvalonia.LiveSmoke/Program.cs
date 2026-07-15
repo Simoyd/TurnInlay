@@ -89,6 +89,7 @@ internal static class Program
             completed,
             stoppedOnGenericTask,
             options.DetachControlDuringTask,
+            options.TaskRemountCycles,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
             submission,
@@ -192,6 +193,7 @@ internal static class Program
                 diagnosticCollector,
                 options.StopOnGenericTask,
                 options.DetachControlDuringTask,
+                options.TaskRemountCycles,
                 cancellationToken);
             if (observation.StoppedOnGenericTask)
             {
@@ -200,6 +202,7 @@ internal static class Program
                     true,
                     true,
                     uiHost.DetachedDuringTask,
+                    uiHost.ControlSwitchCount,
                     session.State,
                     null,
                     null,
@@ -227,6 +230,7 @@ internal static class Program
                 true,
                 false,
                 uiHost.DetachedDuringTask,
+                uiHost.ControlSwitchCount,
                 session.State,
                 responseText,
                 exactMetadata,
@@ -242,6 +246,7 @@ internal static class Program
                 submitted,
                 false,
                 uiHost.DetachedDuringTask,
+                uiHost.ControlSwitchCount,
                 session?.State,
                 null,
                 null,
@@ -256,6 +261,7 @@ internal static class Program
                 submitted,
                 false,
                 uiHost.DetachedDuringTask,
+                uiHost.ControlSwitchCount,
                 session?.State,
                 null,
                 null,
@@ -293,6 +299,7 @@ internal static class Program
         LiveSmokeDiagnosticCollector diagnosticCollector,
         bool stopOnGenericTask,
         bool detachControlDuringTask,
+        int taskRemountCycles,
         CancellationToken cancellationToken)
     {
         const int maximumFrames = 600;
@@ -301,6 +308,9 @@ internal static class Program
         var observedRunActivity = false;
         OpenCodeMessage? latestAssistant = null;
         OpenCodeSessionBoundTaskKey? detachedTaskKey = null;
+        var remainingRemountCycles = taskRemountCycles;
+        var nextControlSwitch = TimeSpan.MaxValue;
+        var detachProbeFinished = false;
 
         while (true)
         {
@@ -328,41 +338,66 @@ internal static class Program
                     detachedTaskKey = activeTask.TaskKey;
                     Console.Error.WriteLine("Detaching the target control while its exact Task is active.");
                     await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                    nextControlSwitch = stopwatch.Elapsed + TimeSpan.FromMilliseconds(200);
                     continue;
                 }
             }
 
-            if (!uiHost.IsTargetControlMounted)
+            if (detachedTaskKey is { } taskKey && !detachProbeFinished)
             {
-                var taskFinished = detachedTaskKey is { } taskKey && IsTaskFinished(session, taskKey);
+                var taskFinished = IsTaskFinished(session, taskKey);
                 var parentFinished = observedRunActivity && session.State == OpenCodeSessionState.Ready && !session.IsBusy;
-                if (!taskFinished && !parentFinished)
+                if (taskFinished || parentFinished)
+                {
+                    detachProbeFinished = true;
+                    Console.Error.WriteLine("Remounting the target control after the hidden Task finished.");
+                    await uiHost.ShowTargetControlAsync(cancellationToken);
+                    var remountedFrame = await CaptureFrameAsync(
+                        frames.Count,
+                        "remounted",
+                        runRoot,
+                        session,
+                        control,
+                        uiHost,
+                        tokens,
+                        frames,
+                        diagnosticCollector,
+                        stopOnGenericTask,
+                        cancellationToken);
+                    if (stopOnGenericTask && remountedFrame.CompletedGenericTaskWithoutActivitySummary)
+                    {
+                        await StopAfterGenericTaskReproductionAsync(session, cancellationToken);
+                        return new LiveSmokeObservationResult(latestAssistant, true);
+                    }
+
+                    nextCapture = stopwatch.Elapsed + TimeSpan.FromMilliseconds(500);
+                }
+                else if (stopwatch.Elapsed >= nextControlSwitch && remainingRemountCycles > 0)
+                {
+                    if (uiHost.IsTargetControlMounted)
+                    {
+                        await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                    }
+                    else
+                    {
+                        await uiHost.ShowTargetControlAsync(cancellationToken);
+                        remainingRemountCycles--;
+                    }
+
+                    nextControlSwitch = stopwatch.Elapsed + TimeSpan.FromMilliseconds(200);
+                }
+                else if (stopwatch.Elapsed >= nextControlSwitch
+                    && remainingRemountCycles == 0
+                    && uiHost.IsTargetControlMounted)
+                {
+                    await uiHost.ShowBackgroundControlAsync(cancellationToken);
+                }
+
+                if (!detachProbeFinished && !uiHost.IsTargetControlMounted)
                 {
                     await Task.Delay(100, cancellationToken);
                     continue;
                 }
-
-                Console.Error.WriteLine("Remounting the target control after the hidden Task finished.");
-                await uiHost.ShowTargetControlAsync(cancellationToken);
-                var remountedFrame = await CaptureFrameAsync(
-                    frames.Count,
-                    "remounted",
-                    runRoot,
-                    session,
-                    control,
-                    uiHost,
-                    tokens,
-                    frames,
-                    diagnosticCollector,
-                    stopOnGenericTask,
-                    cancellationToken);
-                if (stopOnGenericTask && remountedFrame.CompletedGenericTaskWithoutActivitySummary)
-                {
-                    await StopAfterGenericTaskReproductionAsync(session, cancellationToken);
-                    return new LiveSmokeObservationResult(latestAssistant, true);
-                }
-
-                nextCapture = stopwatch.Elapsed + TimeSpan.FromMilliseconds(500);
             }
 
             if (frames.Count < maximumFrames && stopwatch.Elapsed >= nextCapture)
@@ -509,6 +544,7 @@ internal static class Program
         writer.WriteLine("  --timeout-seconds <1..1800> Default: 180");
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
         writer.WriteLine("  --detach-control-during-task Swap to an idle control until the first exact Task finishes");
+        writer.WriteLine("  --task-remount-cycles <0..20> Extra target/idle cycles while that Task is active");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
         writer.WriteLine("  --sidecar-root <path>      Optional exact selected custom sidecar root/executable");
@@ -520,6 +556,7 @@ internal sealed record LiveSmokeSubmissionEvidence(
     bool ParentSubmitted,
     bool StoppedOnGenericTask,
     bool DetachedControlDuringTask,
+    int ControlSwitchCount,
     OpenCodeSessionState? TerminalState,
     string? ResponseText,
     bool? ExactResponseMetadata,
@@ -539,6 +576,7 @@ internal sealed record LiveSmokeEvidence(
     bool Completed,
     bool StoppedOnGenericTask,
     bool DetachControlDuringTaskRequested,
+    int TaskRemountCyclesRequested,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
     LiveSmokeSubmissionEvidence? Submission,

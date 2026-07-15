@@ -57,6 +57,8 @@ internal sealed class LiveSmokeUiHost
 
     internal bool DetachedDuringTask { get; private set; }
 
+    internal int ControlSwitchCount { get; private set; }
+
     internal void Attach(IOpenCodeSession session)
     {
         _control.Session = session;
@@ -158,6 +160,7 @@ internal sealed class LiveSmokeUiHost
 
         _window.Content = _backgroundControl;
         DetachedDuringTask = true;
+        ControlSwitchCount++;
     }
 
     private void ShowTargetControl(CancellationToken cancellationToken)
@@ -169,6 +172,7 @@ internal sealed class LiveSmokeUiHost
         }
 
         _window.Content = _control;
+        ControlSwitchCount++;
     }
 
     private static IEnumerable<string> ReadVisibleText(Control root)

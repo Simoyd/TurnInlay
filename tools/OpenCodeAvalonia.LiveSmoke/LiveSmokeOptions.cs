@@ -13,6 +13,7 @@ internal sealed record LiveSmokeOptions(
     TimeSpan Timeout,
     bool StopOnGenericTask,
     bool DetachControlDuringTask,
+    int TaskRemountCycles,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
@@ -118,6 +119,18 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (!TryReadBoundedInt(values, "--task-remount-cycles", defaults.TaskRemountCycles, 0, 20, out var taskRemountCycles, out error))
+        {
+            error ??= "A bounded numeric option was invalid.";
+            return false;
+        }
+
+        if (taskRemountCycles > 0 && !detachControlDuringTask)
+        {
+            error = "--task-remount-cycles requires --detach-control-during-task.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
@@ -129,6 +142,7 @@ internal sealed record LiveSmokeOptions(
             TimeSpan.FromSeconds(timeoutSeconds),
             stopOnGenericTask,
             detachControlDuringTask,
+            taskRemountCycles,
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
             string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
@@ -143,6 +157,7 @@ internal sealed record LiveSmokeOptions(
         "--model",
         "--variant",
         "--timeout-seconds",
+        "--task-remount-cycles",
         "--source-profile",
         "--out",
         "--sidecar-root",
@@ -162,6 +177,7 @@ internal sealed record LiveSmokeOptions(
             TimeSpan.FromMinutes(3),
             false,
             false,
+            0,
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
             null);
