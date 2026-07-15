@@ -12,6 +12,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction replay/summary projection correction | `plans/2026-04-30-compaction-replay-summary-projection-plan.md` |
 | Multiple compaction archive projection correction | `plans/2026-04-30-multiple-compaction-archives-plan.md` |
 | Multiple compaction region-local expansion correction | `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` |
+| Compaction resident-memory windowing and hard archive eviction | `plans/2026-07-15-compaction-memory-windowing-plan.md` |
 | Compaction archive nested summary/replay prompt correction | `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` |
 | Compaction archive carry-forward correction | `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` |
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
